@@ -105,11 +105,13 @@ Found by the reviews from the maintenance and operations point of view (A: stati
 - Full reflector: a shutdown while the drain timer of a closed control connection was releasing a session could return before that session's UDP reader had stopped (#1).
 - Tests: the kernel receive timestamp tests waited for nothing before measuring, and could see packets without a timestamp while Linux was still enabling receive timestamps (#1).
 - SQLite result store: times read back from the database came back in the local zone of the host, and the times in summaries in the zone they were written in (the tests failed outside UTC). They are now read back in UTC.
+- JSON Lines: after a failed write, `Dropped` could already count the lost records while `Err` still returned nil. The error is now recorded before the records are counted (`TestRecoverAfterWriteError` failed now and then in CI).
 
 ### Security
 
 - Go 1.26.9 (`go` directive) and golang.org/x/net v0.61.0: fixes GO-2026-6607 (crypto/tls), GO-2026-6608 (net/textproto), GO-2026-6611 / 6612 / 6613 / 6617 (net/http and the HTTP/2 framer that gRPC uses).
 - Go 1.27.4 (`go` directive): fixes GO-2026-6809 (crypto/x509) and GO-2026-6859 (net/http).
+- Go 1.27.5 (`go` directive): fixes GO-2026-7037 (net/http, mime/multipart), GO-2026-7038 (encoding/json), GO-2026-7039 (mime/multipart), GO-2026-7051 (net/http) and GO-2026-7052 (net/http/internal/http2), which govulncheck reported as called.
 - `google.golang.org/grpc` v1.85.0: carries the fix for GO-2026-6443 (the affected path was not called). govulncheck reports nothing.
 
 ### TODO
