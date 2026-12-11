@@ -327,10 +327,14 @@ func (w *Writer) loop() {
 
 // flush writes the buffer out and settles the records it held: written
 // when the flush succeeds, dropped when it fails. A record the buffer wrote
-// out on its own before a later failure is counted as dropped too.
+// out on its own before a later failure is counted as dropped too. A failed
+// flush is stored as the last error before the records are counted, so that
+// Err is set by the time Dropped shows the loss; the caller still reports it.
 func (w *Writer) flush() error {
 	err := w.buf.Flush()
 	if err != nil {
+		werr := fmt.Errorf("jsonl: write: %w", err)
+		w.lastErr.Store(&werr)
 		w.dropped.Add(w.pending)
 	} else {
 		w.written.Add(w.pending)
@@ -360,8 +364,8 @@ func (w *Writer) write(e store.Event) {
 	line, err := encode(e, w.cfg.Location)
 	if err != nil {
 		// A record that cannot be encoded is a bug, not a failing output.
-		w.dropped.Add(1)
 		w.lastErr.Store(&err)
+		w.dropped.Add(1)
 		w.cfg.Logger.Error("JSON Lines record not encodable; dropped", "kind", e.Kind.String(),
 			"session", e.Session.Name, "run_id", e.RunID, "error", err)
 		return
@@ -382,10 +386,11 @@ func (w *Writer) write(e store.Event) {
 	n, err := w.buf.Write(line)
 	w.size += int64(n)
 	if err != nil {
-		// The buffer keeps the error: everything it held is lost.
+		// The buffer keeps the error: everything it held is lost. Fail
+		// first, so that Err is set by the time Dropped shows the loss.
+		w.fail(fmt.Errorf("jsonl: write: %w", err))
 		w.dropped.Add(w.pending + 1)
 		w.pending = 0
-		w.fail(fmt.Errorf("jsonl: write: %w", err))
 		w.discard()
 		return
 	}
