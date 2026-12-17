@@ -24,7 +24,7 @@ PROTOC_GEN_GO_GRPC_VERSION ?= v1.6.2
 GOFUMPT_VERSION            ?= v0.12.0
 GOLANGCI_LINT_VERSION      ?= v2.14.0
 GOVULNCHECK_VERSION        ?= v1.8.0
-DECLSCOPE_VERSION          ?= v0.27.0
+DECLSCOPE_VERSION          ?= v0.28.0
 
 # The docker compose staging (deploy/staging, docs/ops/staging.md).
 STAGING      := docker compose -f deploy/staging/docker-compose.yml
