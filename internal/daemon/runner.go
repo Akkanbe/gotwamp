@@ -29,6 +29,8 @@ type startFunc func(local, remote netip.AddrPort, sid []byte)
 //declscope:shared // Start builds it; RunTest and the scheduler run through it
 type runner struct {
 	// resolve looks host names up; tests replace it.
+	//
+	//declscope:shared(test) // sendersvc_test.go replaces it
 	resolve func(ctx context.Context, network, host string) ([]netip.Addr, error)
 	//declscope:private
 	clock func() (bool, time.Duration)

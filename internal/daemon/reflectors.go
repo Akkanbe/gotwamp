@@ -265,7 +265,7 @@ func (r *reflectors) controlAddrs() []netip.AddrPort {
 // timestamping returns the timestamping mode of the reflector's sockets,
 // or false when no socket reports one.
 //
-//declscope:shared // GetStatus and the exporter report it
+//declscope:shared(test) // daemon_test.go checks GetStatus against it
 func (r *reflectors) timestamping() (tstamp.Mode, bool) {
 	if r == nil || r.light == nil {
 		return 0, false
