@@ -389,7 +389,8 @@ ends with a **Result** that takes its DoD clause by clause.
       Rocky Linux 9.
     - The snapshot binaries reported `commit none`.
     - The systemd unit has not been started under a real systemd.
-  - Nightly interop: not verified. `interop.yml` is scheduled, but no run has been recorded.
+  - Nightly interop: not verified. `interop.yml` is scheduled, but no run has been recorded. Update (2026-12-26): it has run 72 times,
+    every night since 2026-12-10 with success.
   - Release v0.1.0: not done. There is no tag, and CHANGELOG.md keeps everything under "Unreleased". The steps above (a release workflow and
     green CI) come first (N1, N2)
   - 2026-12-26: `release.yml` runs goreleaser on a `v*` tag and publishes the image to ghcr.io (ADR 0017); no tag has been pushed. The
@@ -417,7 +418,7 @@ half done (mTLS yes, OTLP no), and item 6 is not done. Update (2026-12-26): OTLP
 | 2 | RFC 6038, RFC 7750, RFC 5938 | RFC 6038, RFC 7750 (Light and Full) and RFC 5938: done (RFC 7750 in Full on 2026-12-26) | Golden files from the RFC figures and independent A / E vectors, negotiation tests, loopback tests (measured lengths), daemon and CLI tests, `FuzzServerConn` | perfSONAR does not support these extensions, so they are untested against other implementations (N3). The RFC 7750 layouts agree with the RFC Editor's text (§11 #18); #19 is open. An ISC Stop-N cannot ask to discard results |
 | 3 | STAMP base-packet reflector / sender | Done: base packet and the RFC 8972 SSID (ADR 0012) | Golden files, loopback and daemon tests | TLV processing and STAMP authentication are out of scope. Untested against other implementations, SR Linux included (N3) |
 | 4 | Hardware timestamping | Implemented and wired; not verified on hardware (ADR 0014) | A fake ioctl for the code paths. The real ioctl on loopback falls back to kernel timestamps. The development host's virtio NIC has no PHC | Verification on a NIC with a PHC. Timestamps rejected by the PHC guard are exported since 2026-12-26 (`gotwamp_timestamping_hardware_rejected_total`, N6) |
-| 5 | gRPC over TCP + mTLS; OTLP export | mTLS: done (ADR 0010). OTLP: done on 2026-12-26 (ADR 0018, N4) | `TestRemoteAPI` and the CLI tests on loopback. The CLI with `--server` and certificates made with openssl. A test between two hosts was not run. OTLP: an in-process receiver in the tests, and a real OpenTelemetry Collector v0.167.0 run locally | The Docker staging scenario `otlp.sh` has not run against real containers. `gotwamp status` does not show the exporter (§11 #15) |
+| 5 | gRPC over TCP + mTLS; OTLP export | mTLS: done (ADR 0010). OTLP: done on 2026-12-26 (ADR 0018, N4) | `TestRemoteAPI` and the CLI tests on loopback. The CLI with `--server` and certificates made with openssl. A test between two hosts was not run. OTLP: an in-process receiver in the tests, and a real OpenTelemetry Collector v0.167.0 run locally | The Docker staging scenario `otlp.sh` passed against real containers on 2026-12-26 (IPv4 only, N4). A test between two hosts was not run |
 | 6 | Daemon-independent CLI (`gotwamp ping --direct`) | Done on 2026-12-26 (ADR 0019, N5) | `TestDirectMatchesDaemon`: 27 cases compare the output, the JSON shape and the exit status with and without the daemon. The real binary as an unprivileged user | The perfSONAR `--direct` cases of `run.sh` and the IPv6 case have not run |
 | 7 | Result persistence (SQLite) | Done (ADR 0013) | Contract tests shared with the memory store, the 30-minute soak, `gotwamp stats --since` reading back to the retention. The fixes of Codex review round 4 (lock order, cache bound, recovery after a failed commit) have regression tests | Per-packet records stay in memory only. No test of disk failure or power loss |
 
@@ -519,8 +520,13 @@ netns and veth, Docker; no IPv6, no netem qdisc, no systemd.
   - The CHANGELOG TODO on real-device interoperability of STAMP, RFC 6038 and RFC 5938 is closed, or narrowed to named devices
 
 - **Status (2026-12-26)**: not done.
-  - SR Linux: in the development container the image could not be pulled; the session's network policy does not allow the blob storage
-    of ghcr.io. The container also has no IPv6 and no netem
+  - SR Linux: a second attempt on 2026-12-26 pulled the image (26.7.2-519) and deployed a two-node lab (gotwamp and `srl`, type
+    `ixr-x1b`) with containerlab v0.83.0, but SR Linux does not start in the development container: that container's capability
+    bounding set has no CAP_SYS_RESOURCE, which `sr_app_mgr` and four more SR Linux binaries require (`Operation not permitted`; with
+    the capability taken off the files, `sr_app_mgr` exits with "Insufficient permissions to run this program!"). So `configs/srl.cli`
+    and the `/oam` tree of `ixr-x1b` are still unchecked. containerlab itself needed three local changes to get that far, all
+    because of that container: no `/proc/modules`, no IPv6 sysctls, and an IPv4-only management network. The container also has no
+    netem
   - vJunos-router: the image needs a download from Juniper with an account
   - Nothing in `deploy/containerlab` changed. The item needs a host with containerlab, root and unrestricted access to the images
 #### N4: OTLP export
@@ -540,8 +546,10 @@ netns and veth, Docker; no IPv6, no netem qdisc, no systemd.
     mTLS and headers from a 0600 file. It uses `go.opentelemetry.io/proto/otlp` directly, not the SDK. The metric names are those of
     `/metrics`; a test checks the parity. Any change to `export.otlp` takes a restart
   - DoD, collector in an automated test: met with an in-process OTLP receiver. In addition gotwampd ran against a real OpenTelemetry
-    Collector v0.167.0 locally, over gRPC and HTTP. The Docker staging (`observability` profile, `scenarios/otlp.sh`) is unverified
-    against real containers
+    Collector v0.167.0 locally, over gRPC and HTTP. The Docker staging (`observability` profile, `scenarios/otlp.sh`) passed
+    against real containers on 2026-12-26, all 21 checks, delivery and a collector stopped for 40 s included. That run was IPv4 only (the
+    development container has no IPv6; `r1-light-v6` ran over IPv4) and used the binaries of `main` on an Ubuntu base image, because
+    `deb.debian.org` is not reachable there
   - DoD, never holds up a measurement: met. `Publish` only counts and queues; a full queue drops the newest result and counts it;
     retries back off from 1 s to 30 s
   - DoD, documents: met (docs/ops/config.md, metrics.md, staging.md)
