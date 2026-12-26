@@ -64,7 +64,7 @@ type Memory struct {
 // sessionResults is the history of one session.
 type sessionResults struct {
 	// ring holds the summaries and errors; next is where the next one goes.
-	ring []Event
+	ring []storedResult
 	next int
 	full bool
 	// packets holds the latest records of the run and window identified by
@@ -120,12 +120,32 @@ func (m *Memory) results(name string) *sessionResults {
 	return r
 }
 
+// storedResult is what the history keeps of a summary or run error: an
+// Event without its per-packet fields, which take three quarters of it and
+// are never set on these kinds. With result_history entries per session,
+// that is what the memory of a daemon with many sessions comes down to
+// (SPEC §12.1).
+type storedResult struct {
+	kind    EventKind
+	time    time.Time
+	session *SessionInfo
+	runID   string
+	sid     []byte
+	summary *sender.Summary
+	err     *RunError
+}
+
+func (s storedResult) event() Event {
+	return Event{Kind: s.kind, Time: s.time, Session: s.session, RunID: s.runID, SID: s.sid, Summary: s.summary, Error: s.err}
+}
+
 func (r *sessionResults) add(e Event, history int) {
+	s := storedResult{kind: e.Kind, time: e.Time, session: e.Session, runID: e.RunID, sid: e.SID, summary: e.Summary, err: e.Error}
 	if len(r.ring) < history {
-		r.ring = append(r.ring, e)
+		r.ring = append(r.ring, s)
 		return
 	}
-	r.ring[r.next] = e
+	r.ring[r.next] = s
 	r.next = (r.next + 1) % history
 	r.full = true
 }
@@ -146,10 +166,18 @@ func (r *sessionResults) addPacket(e Event, limit int) {
 
 // ordered returns the ring oldest first.
 func (r *sessionResults) ordered() []Event {
-	if !r.full {
-		return slices.Clone(r.ring)
+	if len(r.ring) == 0 {
+		return nil
 	}
-	return append(slices.Clone(r.ring[r.next:]), r.ring[:r.next]...)
+	out := make([]Event, 0, len(r.ring))
+	start := 0
+	if r.full {
+		start = r.next
+	}
+	for i := range r.ring {
+		out = append(out, r.ring[(start+i)%len(r.ring)].event())
+	}
+	return out
 }
 
 // PacketSample is the record the store keeps of one reply: 64 octets rather
