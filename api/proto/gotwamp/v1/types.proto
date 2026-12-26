@@ -203,8 +203,10 @@ message TestSpec {
   google.protobuf.Duration control_timeout = 16;
   // Interoperability knobs.
   CompatOptions compat = 17;
-  // Read the DSCP and ECN the reflector received from its replies (RFC 7750;
-  // Light only).
+  // Read the DSCP and ECN the reflector received from its replies (RFC
+  // 7750). A Light reflector must be configured to report them; a Full test
+  // asks the server for it (Modes bit 8) and goes on without it where it is
+  // not offered.
   optional bool dscp_ecn_monitoring = 18;
   // KeyID of the shared secret in gotwampd's sender.keys_file, for the
   // modes other than unauthenticated (RFC 4656: up to 80 octets of UTF-8).

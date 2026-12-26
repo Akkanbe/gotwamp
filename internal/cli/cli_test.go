@@ -38,6 +38,12 @@ func TestStatus(t *testing.T) {
 	if code != ExitOK || json.Unmarshal([]byte(out), &v) != nil || v["version"] != "v0.2.0" || v["timestamping_mode"] != "TIMESTAMPING_MODE_USERSPACE" {
 		t.Errorf("--json: exit %d, %s", code, out)
 	}
+	if o, _ := v["otlp"].(map[string]any); o["endpoint"] != "collector:4317" || o["results_sent"] != "9" || o["last_error"] != "down" {
+		t.Errorf("--json: otlp = %v", v["otlp"])
+	}
+	if _, ok := v["jsonl"]; ok {
+		t.Error("--json shows an exporter that is off")
+	}
 	code, out, _ = h.run(t.Context(), "--output", "jsonl", "status")
 	if code != ExitOK || strings.Count(out, "\n") != 1 {
 		t.Errorf("jsonl: exit %d, %q", code, out)

@@ -10,6 +10,8 @@ import (
 	"net/netip"
 	"os"
 	"slices"
+	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -401,6 +403,30 @@ func TestListenErrors(t *testing.T) {
 		if c, err := Listen(tc.network, tc.local, tc.opts); err == nil {
 			_ = c.Close()
 			t.Errorf("%s: Listen succeeded, want an error", tc.name)
+		}
+	}
+}
+
+// TestReadBuffer: a Conn reports the receive buffer the kernel granted, which
+// is what was asked for up to net.core.rmem_max.
+func TestReadBuffer(t *testing.T) {
+	b, err := os.ReadFile("/proc/sys/net/core/rmem_max")
+	if err != nil {
+		t.Skipf("net.core.rmem_max: %v", err)
+	}
+	limit, err := strconv.Atoi(strings.TrimSpace(string(b)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, size := range []int{0, 4096, 128 << 10, 512 << 20} {
+		c := listenLoopback(t, families[0], Options{ReadBuffer: size})
+		want := size
+		if size == 0 {
+			want = DefaultReadBuffer
+		}
+		want = min(want, limit)
+		if got := c.(ReadBufferReporter).ReadBuffer(); got != want {
+			t.Errorf("ReadBuffer %d: granted %d, want %d", size, got, want)
 		}
 	}
 }

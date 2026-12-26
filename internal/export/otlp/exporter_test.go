@@ -180,6 +180,9 @@ func TestQueueFull(t *testing.T) {
 		synctest.Wait() // in flight
 		publish(x, 10)
 		wantStats(t, x, Stats{Dropped: 7})
+		if n := x.Queued(); n != 3 {
+			t.Errorf("Queued = %d, want 3", n)
+		}
 		close(up)
 		synctest.Wait()
 		wantStats(t, x, Stats{Sent: 4, Dropped: 7})
@@ -265,5 +268,46 @@ func TestLargeBatch(t *testing.T) {
 		if s := x.Stats(); s.Sent == 0 || s.Sent+s.Dropped != n {
 			t.Errorf("after a cut short delivery: %+v", s)
 		}
+	})
+}
+
+// TestLastError: the failure of the latest attempt is kept with its time until
+// an attempt succeeds, and neither it nor the log shows a header value that
+// the receiver repeats.
+func TestLastError(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		var logs bytes.Buffer
+		reply := &sendError{err: errors.New("bad token acme-hunter2 of acme\xff" + strings.Repeat("x", 2*maxErrorText))}
+		f := &fakeTransport{answer: func(_ context.Context, n int) error {
+			if n <= 2 {
+				return reply
+			}
+			return nil
+		}}
+		x := start(Config{
+			BatchSize: 1, Logger: slog.New(slog.NewTextHandler(&logs, nil)),
+			Headers: map[string]string{"authorization": "Bearer acme-hunter2", "x-tenant": "acme", "x-shard": "a"},
+		}, f)
+		if text, at := x.LastError(); text != "" || !at.IsZero() {
+			t.Errorf("before the first attempt: %q at %v", text, at)
+		}
+		publish(x, 1)
+		synctest.Wait()
+		time.Sleep(time.Minute)
+		publish(x, 1)
+		synctest.Wait()
+		text, at := x.LastError()
+		if !strings.HasPrefix(text, "bad token *** of ***?xxx") || len(text) > maxErrorText+3 || !at.Equal(time.Now()) {
+			t.Errorf("LastError = %q at %v, want the second failure", text, at)
+		}
+		if s := logs.String(); !strings.Contains(s, "bad token ***") || strings.Contains(s, "hunter2") {
+			t.Errorf("log: %s", s)
+		}
+		publish(x, 1)
+		synctest.Wait()
+		if text, at := x.LastError(); text != "" || !at.IsZero() {
+			t.Errorf("after a success: %q at %v", text, at)
+		}
+		_ = stop(t, x, time.Second)
 	})
 }

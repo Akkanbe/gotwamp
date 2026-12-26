@@ -32,4 +32,9 @@ The following files, transcribed by hand from the RFC figures, are checked by `i
 - `start-n-sessions.hex` / `stop-n-ack.hex`: the Individual Session Control messages of RFC 5938 §3.2 / §3.5
 - `sender-packet-symmetrical.hex` / `reflector-packet-symmetrical.hex`: Symmetrical Size per RFC 6038 §5.1.4 / §5.2.2
   (the sender's 27-octet MBZ and the padding returned unchanged)
+- `reflector-packet-auth-dscpecn.hex`: the authenticated / encrypted reply with the S-DSCP-ECN octet, RFC 7750 §2.2.1
+  Figure 3, in plaintext (`reflector-packet-dscpecn.hex` is the unauthenticated one, Figure 2; the sealed packets are
+  `reflector_dscpecn_auth` / `reflector_dscpecn_enc` in `auth-vectors.txt`)
+- `sender-packet-symmetrical-dscpecn.hex` / `reflector-packet-symmetrical-dscpecn.hex`: Symmetrical Size combined with
+  DSCP and ECN Monitoring, RFC 7750 §2.2.2 Figure 4 (28 MBZ octets) and the reply
 - `stamp-sender.hex` / `stamp-reflector.hex`: the STAMP base packets of RFC 8762 §4.2.1 / §4.3.1 and the SSID / TLV of RFC 8972

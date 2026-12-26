@@ -71,6 +71,10 @@ func (m Mode) String() string {
 	}
 }
 
+// DefaultReadBuffer is the SO_RCVBUF a Conn asks for when Options.ReadBuffer
+// is zero, in octets.
+const DefaultReadBuffer = 1 << 20
+
 // Options configures a Conn.
 type Options struct {
 	// TTL is the TTL / Hop Limit of sent packets, 1-255. Zero means 255.
@@ -80,7 +84,9 @@ type Options struct {
 	TOS int
 	// Mode is the timestamping method to use.
 	Mode Mode
-	// ReadBuffer is SO_RCVBUF in octets. Zero means 1 MiB.
+	// ReadBuffer is the SO_RCVBUF to ask for, in octets. Zero means
+	// DefaultReadBuffer. The kernel silently grants at most
+	// net.core.rmem_max; ReadBufferReporter tells what it granted.
 	ReadBuffer int
 	// TxTimestamps asks for transmit timestamps (SO_TIMESTAMPING with
 	// OPT_ID and OPT_TSONLY), read through TxTimestamper. It takes effect
@@ -184,6 +190,15 @@ type TxTimestamper interface {
 	// waiting, calls fn for each, and returns how many it read. The packet
 	// identifier is the one WriteToID returned.
 	ReadTxTimestamps(fn func(id uint32, at time.Time)) (int, error)
+}
+
+// ReadBufferReporter is implemented by every Conn of Listen. It is separate
+// from Conn so that other implementations of Conn need not provide it.
+type ReadBufferReporter interface {
+	// ReadBuffer returns the receive buffer the kernel granted, in octets
+	// and comparable with Options.ReadBuffer: half of what getsockopt
+	// returns for SO_RCVBUF, which the kernel doubles for its bookkeeping.
+	ReadBuffer() int
 }
 
 // HardwareReporter is implemented by every Conn of Listen. It is separate

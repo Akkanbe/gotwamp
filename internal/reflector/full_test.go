@@ -285,6 +285,55 @@ func TestFullDSCPECNMonitoring(t *testing.T) {
 	})
 }
 
+// TestFullDSCPECNMonitoringSymmetrical: with Symmetrical Size the padding
+// starts after 28 MBZ octets in the request and at 44 in the reply (RFC 7750
+// §2.2.2), the reflected octets first, and the lengths match.
+func TestFullDSCPECNMonitoringSymmetrical(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		h := newFull(t, reflector.FullConfig{})
+		s, c := h.open(server.SessionSpec{
+			DSCPECNMonitoring: true, Layout: wire.PaddingLayout{SymmetricalSize: true, ReflectLength: 4}, PaddingLength: 8,
+		})
+		s.Start(time.Now())
+		in := senderPacket(3, 42+8)
+		clear(in[14:42])
+		copy(in[42:], []byte{0xbe, 0xef, 1, 2, 5, 6, 7, 8})
+		out := send(c, in, fullSender)
+		if len(out) != 1 || len(out[0].b) != len(in) || !bytes.Equal(out[0].b[44:], in[42:48]) {
+			t.Fatalf("replies %d: %+v", len(out), out)
+		}
+		if out := send(c, senderPacket(4, 41), fullSender); len(out) != 0 {
+			t.Error("reflected a 41-octet packet")
+		}
+	})
+}
+
+// TestFullDSCPECNMonitoringAuthenticated: the octet is at 81 of the replies
+// of the authenticated modes, whose length does not change (RFC 7750 §2.2.1).
+func TestFullDSCPECNMonitoringAuthenticated(t *testing.T) {
+	for _, mode := range []wire.SecurityMode{wire.SecurityAuthenticated, wire.SecurityEncrypted} {
+		t.Run(mode.String(), func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				h := newFull(t, reflector.FullConfig{})
+				spec, sc := authSession(t, mode, 7)
+				spec.DSCPECNMonitoring = true
+				s, c := h.open(spec)
+				s.Start(time.Now())
+				c.in <- rxPacket{b: authPacket(sc, 1, 64), from: fullSender, meta: tstamp.RxMeta{At: time.Now(), TTL: 64, TOS: 46<<2 | 3}}
+				synctest.Wait()
+				out := c.sent()
+				if len(out) != 1 || len(out[0].b) != 112 {
+					t.Fatalf("replies %+v", out)
+				}
+				p := wire.AuthReflectorPacket{HasDSCPECN: true}
+				if err := sc.OpenReflector(out[0].b); err != nil || p.Decode(out[0].b) != nil || p.DSCPECN != wire.NewDSCPECN(46, 3) {
+					t.Errorf("reply %+v, %v", p, err)
+				}
+			})
+		})
+	}
+}
+
 // TestFullRefusesPaddingAboveMaxPacket checks that a session whose packets
 // would exceed max_packet_size is refused rather than accepted and lost
 // (audit W5), and that the server answers it with Accept 3.

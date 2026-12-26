@@ -162,6 +162,20 @@ func goldenCases() []struct {
 			DSCPECN:             wire.NewDSCPECN(46, 2),
 			Padding:             []byte{0xde, 0xad, 0xbe, 0xef},
 		}, func() codec { return &wire.ReflectorPacket{HasDSCPECN: true} }},
+		{"reflector-packet-auth-dscpecn.hex", &wire.AuthReflectorPacket{
+			Seq:                 42,
+			Timestamp:           ntptime.New(0xee6c1580, 0x80010000),
+			ErrorEstimate:       errest.New(true, true, 0, 5),
+			ReceiveTimestamp:    ntptime.New(0xee6c1580, 0x80008000),
+			SenderSeq:           43,
+			SenderTimestamp:     goldenTime,
+			SenderErrorEstimate: goldenEE,
+			SenderTTL:           254,
+			HasDSCPECN:          true,
+			DSCPECN:             wire.NewDSCPECN(46, 2),
+			HMAC:                [16]byte(seqBytes(16, 0x10)),
+			Padding:             []byte{0xde, 0xad, 0xbe, 0xef},
+		}, func() codec { return &wire.AuthReflectorPacket{HasDSCPECN: true} }},
 	}
 }
 
@@ -226,17 +240,18 @@ var ignoredOctets = map[string][]struct {
 	from, to int
 	mask     byte
 }{
-	"server-greeting.hex":          {{0, 12, 0xff}, {52, 64, 0xff}},
-	"server-start.hex":             {{0, 15, 0xff}, {40, 48, 0xff}},
-	"request-tw-session-ipv4.hex":  {{1, 2, 0xf0}, {20, 32, 0xff}, {36, 48, 0xff}, {92, 112, 0xff}},
-	"request-tw-session-ipv6.hex":  {{1, 2, 0xf0}, {92, 112, 0xff}},
-	"accept-session.hex":           {{1, 2, 0xff}, {24, 48, 0xff}},
-	"start-sessions.hex":           {{1, 32, 0xff}},
-	"start-ack.hex":                {{1, 32, 0xff}},
-	"stop-sessions.hex":            {{2, 4, 0xff}, {8, 32, 0xff}},
-	"reflector-packet.hex":         {{14, 16, 0xff}, {38, 40, 0xff}},
-	"reflector-packet-padding.hex": {{14, 16, 0xff}, {38, 40, 0xff}},
-	"reflector-packet-dscpecn.hex": {{14, 16, 0xff}, {38, 40, 0xff}, {42, 44, 0xff}},
+	"server-greeting.hex":               {{0, 12, 0xff}, {52, 64, 0xff}},
+	"server-start.hex":                  {{0, 15, 0xff}, {40, 48, 0xff}},
+	"request-tw-session-ipv4.hex":       {{1, 2, 0xf0}, {20, 32, 0xff}, {36, 48, 0xff}, {92, 112, 0xff}},
+	"request-tw-session-ipv6.hex":       {{1, 2, 0xf0}, {92, 112, 0xff}},
+	"accept-session.hex":                {{1, 2, 0xff}, {24, 48, 0xff}},
+	"start-sessions.hex":                {{1, 32, 0xff}},
+	"start-ack.hex":                     {{1, 32, 0xff}},
+	"stop-sessions.hex":                 {{2, 4, 0xff}, {8, 32, 0xff}},
+	"reflector-packet.hex":              {{14, 16, 0xff}, {38, 40, 0xff}},
+	"reflector-packet-padding.hex":      {{14, 16, 0xff}, {38, 40, 0xff}},
+	"reflector-packet-dscpecn.hex":      {{14, 16, 0xff}, {38, 40, 0xff}, {42, 44, 0xff}},
+	"reflector-packet-auth-dscpecn.hex": {{4, 16, 0xff}, {26, 32, 0xff}, {40, 48, 0xff}, {52, 64, 0xff}, {74, 80, 0xff}, {82, 96, 0xff}},
 }
 
 // TestGoldenIgnoresMBZ sets every ignored octet of each golden message and
@@ -279,6 +294,8 @@ func TestGoldenShortBuffer(t *testing.T) {
 			case *wire.SenderPacket:
 				minLen -= len(w.Padding)
 			case *wire.ReflectorPacket:
+				minLen -= len(w.Padding)
+			case *wire.AuthReflectorPacket:
 				minLen -= len(w.Padding)
 			}
 			for _, n := range []int{0, 1, minLen - 1} {

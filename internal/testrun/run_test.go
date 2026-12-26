@@ -3,11 +3,17 @@ package testrun
 import (
 	"context"
 	"errors"
+	"fmt"
+	"net"
 	"net/netip"
 	"strings"
+	"syscall"
 	"testing"
+	"time"
 
 	"github.com/Akkanbe/gotwamp/internal/config"
+	"github.com/Akkanbe/gotwamp/internal/control/server"
+	"github.com/Akkanbe/gotwamp/internal/reflector"
 	"github.com/Akkanbe/gotwamp/internal/schedule"
 	"github.com/Akkanbe/gotwamp/internal/sender"
 	"github.com/Akkanbe/gotwamp/internal/tstamp"
@@ -78,5 +84,184 @@ func TestRecovered(t *testing.T) {
 	}
 	if _, err := recovered(func() (sender.Summary, error) { return sender.Summary{}, nil }); err != nil {
 		t.Errorf("err = %v", err)
+	}
+}
+
+// TestTargetFamily: an address of the wrong family is no target, whatever
+// the resolver returns.
+func TestTargetFamily(t *testing.T) {
+	v4, v6 := netip.MustParseAddr("192.0.2.10"), netip.MustParseAddr("2001:db8::10")
+	for _, tc := range []struct {
+		ipv     string
+		source  netip.Addr
+		answer  netip.Addr
+		network string
+		err     string
+	}{
+		{"6", netip.Addr{}, v4, "ip6", "no IPv6 address"},
+		{"4", netip.Addr{}, v6, "ip4", "no IPv4 address"},
+		{"", v6, v4, "ip6", "no IPv6 address"},
+		{"4", v6, v4, "ip4", "no IPv4 address"}, // the source cannot reach it
+		{"6", netip.Addr{}, v6, "ip6", ""},
+	} {
+		var asked string
+		r := &Runner{Resolve: func(_ context.Context, network, _ string) ([]netip.Addr, error) {
+			asked = network
+			return []netip.Addr{tc.answer}, nil
+		}}
+		got, err := r.target(t.Context(), &Plan{host: "h", ipv: tc.ipv, source: tc.source})
+		if asked != tc.network {
+			t.Errorf("ipv %q, source %v: asked for %s, want %s", tc.ipv, tc.source, asked, tc.network)
+		}
+		switch {
+		case tc.err == "" && (err != nil || got != tc.answer):
+			t.Errorf("ipv %q: %v, %v; want %v", tc.ipv, got, err, tc.answer)
+		case tc.err != "" && (err == nil || !strings.Contains(err.Error(), tc.err)):
+			t.Errorf("ipv %q, source %v: %v, want an error with %q", tc.ipv, tc.source, err, tc.err)
+		}
+	}
+}
+
+// fullPlan is a Full test of three packets against port on 127.0.0.1.
+func fullPlan(t *testing.T, port int) Plan {
+	t.Helper()
+	c := config.Default()
+	p := &c.Sender.Defaults
+	p.Mode, p.ControlPort, p.Count, p.Interval, p.Timeout = "full", port, 3, time.Millisecond, time.Second
+	p.Resolve(*p)
+	plan, err := NewPlan("127.0.0.1", "4", "127.0.0.1", *p, c.Daemon, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return plan
+}
+
+// TestRunFull: a Full run reports its addresses with the SID and its control
+// setup time, reports the runner's clock and opens its socket through Listen.
+func TestRunFull(t *testing.T) {
+	full, err := reflector.NewFull(reflector.FullConfig{}, reflector.Deps{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv, err := server.New(server.Config{}, full, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ln, err := net.Listen("tcp4", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	served := make(chan error, 1)
+	go func() { served <- srv.Serve(ctx, ln) }()
+	defer func() {
+		cancel()
+		if err := <-served; err != nil {
+			t.Errorf("Serve: %v", err)
+		}
+	}()
+
+	var opened, local, remote netip.AddrPort
+	var sid []byte
+	var setup time.Duration
+	r := &Runner{
+		Clock: func() (bool, time.Duration) { return true, time.Millisecond },
+		Listen: func(network string, l netip.AddrPort, opts tstamp.Options, _ netip.Addr) (tstamp.Conn, error) {
+			c, err := tstamp.Listen(network, l, opts)
+			if err == nil {
+				opened = c.LocalAddr()
+			}
+			return c, err
+		},
+	}
+	plan := fullPlan(t, ln.Addr().(*net.TCPAddr).Port)
+	sum, err := r.Run(t.Context(), &plan, plan.Test, sender.Hooks{}, Observer{
+		Started:      func(l, rem netip.AddrPort, s []byte) { local, remote, sid = l, rem, s },
+		ControlSetup: func(d time.Duration) { setup = d },
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if sum.Sent != 3 || sum.Received != 3 || !sum.SenderSynced {
+		t.Errorf("summary = %+v", sum)
+	}
+	if !opened.IsValid() || local != opened || remote != sum.Remote || string(sid) != string(sum.SID[:]) || len(sid) != 16 {
+		t.Errorf("started from %v to %v with SID %x; the socket is %v and the summary has %v and %x", local, remote, sid, opened, sum.Remote, sum.SID)
+	}
+	if setup <= 0 {
+		t.Errorf("control setup took %v", setup)
+	}
+}
+
+// TestRunStages: a run that cannot start fails in the stage of its cause,
+// which stays in the error.
+func TestRunStages(t *testing.T) {
+	ln, err := net.Listen("tcp4", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	refused := fullPlan(t, ln.Addr().(*net.TCPAddr).Port)
+	_ = ln.Close()
+	light := Plan{host: "h", addr: netip.MustParseAddr("127.0.0.1"), senderPorts: config.PortRange{First: 50000, Last: 50002}}
+	unresolved, invalid := light, light
+	unresolved.addr = netip.Addr{}
+	noHost, noSocket := errors.New("no such host"), errors.New("no socket")
+
+	for _, tc := range []struct {
+		name  string
+		plan  Plan
+		cfg   sender.Config
+		r     Runner
+		stage string
+		cause error // nil: any
+	}{
+		{"refused control connection", refused, refused.Test, Runner{}, "connect", syscall.ECONNREFUSED},
+		{"unknown host", unresolved, sender.Config{}, Runner{
+			Resolve: func(context.Context, string, string) ([]netip.Addr, error) { return nil, noHost },
+		}, "connect", noHost},
+		{"no socket", light, sender.Config{}, Runner{
+			Listen: func(string, netip.AddrPort, tstamp.Options, netip.Addr) (tstamp.Conn, error) { return nil, noSocket },
+		}, "test", noSocket},
+		{"invalid test", invalid, sender.Config{Interval: -1}, Runner{}, "test", nil},
+	} {
+		_, err := tc.r.Run(t.Context(), &tc.plan, tc.cfg, sender.Hooks{}, Observer{})
+		se, ok := errors.AsType[*schedule.StageError](err)
+		if !ok || se.Stage != tc.stage || (tc.cause != nil && !errors.Is(err, tc.cause)) {
+			t.Errorf("%s: %v, want stage %s with %v", tc.name, err, tc.stage, tc.cause)
+		}
+	}
+}
+
+// TestOpenLightPorts: a Light run tries every port of its range while they
+// are taken, gives up at once on another failure, and a fixed Sender Port is
+// the only one tried. All of it goes from the configured source.
+func TestOpenLightPorts(t *testing.T) {
+	source := netip.MustParseAddr("192.0.2.1")
+	target := netip.MustParseAddrPort("192.0.2.10:862")
+	for _, tc := range []struct {
+		fixed uint16
+		err   error
+		tries int
+	}{
+		{0, syscall.EADDRINUSE, 4},
+		{0, syscall.EACCES, 4},
+		{0, syscall.EADDRNOTAVAIL, 1},
+		{50001, syscall.EADDRINUSE, 1},
+	} {
+		tried := map[uint16]bool{}
+		r := &Runner{Listen: func(network string, local netip.AddrPort, _ tstamp.Options, to netip.Addr) (tstamp.Conn, error) {
+			if network != "udp4" || local.Addr() != source || to != target.Addr() {
+				t.Errorf("opens %s %v towards %v", network, local, to)
+			}
+			tried[local.Port()] = true
+			return nil, fmt.Errorf("bind: %w", tc.err)
+		}}
+		p := &Plan{source: source, senderPort: tc.fixed, senderPorts: config.PortRange{First: 50000, Last: 50003}}
+		if _, err := r.openLight(p, target, sender.DefaultConfig(target)); !errors.Is(err, tc.err) {
+			t.Errorf("fixed port %d: %v, want %v", tc.fixed, err, tc.err)
+		}
+		if len(tried) != tc.tries || (tc.fixed != 0 && !tried[tc.fixed]) {
+			t.Errorf("fixed port %d, %v: tried %v, want %d ports", tc.fixed, tc.err, tried, tc.tries)
+		}
 	}
 }

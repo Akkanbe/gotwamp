@@ -66,7 +66,7 @@ These indicate clock or path anomalies. They should stay at `0`.
 
 ### DSCP / ECN (RFC 7750)
 
-Only sessions with `dscp_ecn_monitoring` enabled have values.
+Only sessions with `dscp_ecn_monitoring` enabled have values, and of TWAMP Full ones only those whose server offers the mode.
 
 | Name | Type | Description |
 |------|----|------|
@@ -126,7 +126,7 @@ Values of `reason`:
 | Value | Applies to | Meaning |
 |----|------|------|
 | `acl` | Light | The source is not in `reflector.light.acl` |
-| `malformed` | Both | Shorter than 14 octets, or larger than `max_packet_size`. For Full Authenticated / Encrypted sessions, also includes packets shorter than 48 octets. For Symmetrical Size (RFC 6038) sessions, also includes packets shorter than 41 octets (112 in authenticated modes) |
+| `malformed` | Both | Shorter than 14 octets, or larger than `max_packet_size`. For Full Authenticated / Encrypted sessions, also includes packets shorter than 48 octets. For Symmetrical Size (RFC 6038) sessions, also includes packets shorter than 41 octets (42 with DSCP / ECN monitoring, 112 in authenticated modes) |
 | `unknown_session` | Full | The source does not match the session's Sender (`verify_sender`) |
 | `rate_limit` | Light | Exceeded the per-source `rate_limit_pps` |
 | `not_started` | Full | Arrived before Start-Sessions (or, when Start Time is enforced, before Start Time) |

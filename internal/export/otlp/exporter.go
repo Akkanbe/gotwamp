@@ -13,6 +13,8 @@ import (
 	"fmt"
 	"log/slog"
 	"math/rand/v2"
+	"slices"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -117,10 +119,18 @@ type Exporter struct {
 	done    chan struct{}
 
 	sent, dropped, failed, rejected atomic.Uint64
+	// lastErr is the failure of the latest attempt, nil after a success.
+	lastErr atomic.Pointer[failure]
 
 	// failing belongs to the sending goroutine: exporting fails since the
 	// last warning.
 	failing bool
+}
+
+// failure is a failed attempt to send.
+type failure struct {
+	text string
+	at   time.Time
 }
 
 // New returns a running Exporter. It fails on unusable settings, such as
@@ -219,6 +229,19 @@ func (x *Exporter) Stats() Stats {
 	}
 }
 
+// Queued returns how many results wait in the queue, without the batch being
+// sent.
+func (x *Exporter) Queued() int { return len(x.ch) }
+
+// LastError returns why and when the latest attempt to send failed, or an
+// empty text when it succeeded. The text holds no header values.
+func (x *Exporter) LastError() (text string, at time.Time) {
+	if f := x.lastErr.Load(); f != nil {
+		return f.text, f.at
+	}
+	return "", time.Time{}
+}
+
 // Shutdown sends the queued results until ctx is done, or until an attempt
 // fails: with the end near, a receiver that does not answer is not waited
 // for. What is left is dropped and counted. It returns nil when every queued
@@ -302,8 +325,8 @@ func (x *Exporter) deliver(batch []result) bool {
 	for {
 		err := x.attempt(req)
 		if err == nil {
-			x.sent.Add(uint64(len(batch)))
 			x.recovered()
+			x.sent.Add(uint64(len(batch)))
 			return true
 		}
 		var se *sendError
@@ -342,7 +365,7 @@ func (x *Exporter) attempt(req *colmetricspb.ExportMetricsServiceRequest) error 
 		n := uint64(p.GetRejectedDataPoints()) //nolint:gosec // G115: positive
 		if x.rejected.Add(n) == n {
 			x.log.Warn("OTLP receiver rejected data points; later rejections are only counted",
-				"endpoint", x.cfg.Endpoint, "points", n, "reason", p.GetErrorMessage())
+				"endpoint", x.cfg.Endpoint, "points", n, "reason", x.clean(p.GetErrorMessage()))
 		}
 	}
 	return nil
@@ -358,18 +381,48 @@ func (x *Exporter) stopping() bool {
 	}
 }
 
-// fail logs err when exporting was fine until now: an unreachable receiver
-// fails every attempt, and one line says it.
+// maxErrorText bounds the error texts, which may come from the receiver.
+const maxErrorText = 512
+
+// clean makes a text that may come from the receiver fit to show: valid
+// UTF-8 of bounded length, without the header values, which a receiver may
+// repeat when it refuses them. Words of a value under 4 octets stay: they are
+// no secrets, and removing them would garble the text.
+func (x *Exporter) clean(text string) string {
+	var words []string
+	for _, v := range x.cfg.Headers {
+		words = append(words, strings.Fields(v)...) // "Bearer TOKEN" may come back as TOKEN alone
+	}
+	// The longest first: a word may be part of another one.
+	slices.SortFunc(words, func(a, b string) int { return len(b) - len(a) })
+	for _, w := range words {
+		if len(w) >= 4 {
+			text = strings.ReplaceAll(text, w, "***")
+		}
+	}
+	if len(text) > maxErrorText {
+		text = text[:maxErrorText] + "..."
+	}
+	return strings.ToValidUTF8(text, "?")
+}
+
+// fail records err as the last error, and logs it when exporting was fine
+// until now: an unreachable receiver fails every attempt, and one line says
+// it.
 func (x *Exporter) fail(err error) {
+	text := x.clean(err.Error())
+	x.lastErr.Store(&failure{text: text, at: time.Now()})
 	if !x.failing {
 		x.failing = true
 		x.log.Warn("OTLP export failing; results are dropped once the queue is full",
-			"endpoint", x.cfg.Endpoint, "error", err)
+			"endpoint", x.cfg.Endpoint, "error", text)
 	}
 }
 
-// recovered logs the first success after a failure.
+// recovered clears the last error, and logs the first success after a
+// failure.
 func (x *Exporter) recovered() {
+	x.lastErr.Store(nil)
 	if x.failing {
 		x.failing = false
 		x.log.Info("OTLP export recovered", "endpoint", x.cfg.Endpoint,

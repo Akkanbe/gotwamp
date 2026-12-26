@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"io/fs"
 	"net/netip"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -148,11 +149,18 @@ func ParsePrefix(s string) (netip.Prefix, error) {
 //declscope:shared // Validate checks both keys against it
 var securityModes = []string{"unauthenticated", "authenticated", "encrypted", "mixed"}
 
-// extensions are the values of extensions: the TWAMP extensions of RFC 5938
-// and RFC 6038.
+// extensions are the values of a test's extensions: the TWAMP extensions of
+// RFC 5938 and RFC 6038. A test asks for the extension of RFC 7750 with
+// dscp_ecn_monitoring instead, which Light has too.
+//
+//declscope:shared // Validate checks against them
+var extensions = []string{"individual_session_control", "reflect_octets", "symmetrical_size"}
+
+// offeredExtensions are the values of reflector.control.extensions: those of
+// a test, and the DSCP and ECN monitoring of RFC 7750.
 //
 //declscope:shared // Default offers them all and Validate checks against them
-var extensions = []string{"individual_session_control", "reflect_octets", "symmetrical_size"}
+var offeredExtensions = append(slices.Clone(extensions), "dscp_ecn_monitoring")
 
 // OfferedModes returns the security modes the control server offers: Modes,
 // or by default unauthenticated alone, and all four with a keys file.

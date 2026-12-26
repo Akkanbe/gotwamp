@@ -41,6 +41,12 @@ func TestPaddingLayout(t *testing.T) {
 		{"reflect octets", wire.PaddingLayout{ReflectLength: 8}, 100, 8, 92, 14, 48, 35, 72},
 		{"symmetrical size", wire.PaddingLayout{SymmetricalSize: true}, 100, 0, 100, 41, 112, 0, 0},
 		{"both", wire.PaddingLayout{SymmetricalSize: true, ReflectLength: 8}, 100, 8, 92, 41, 112, 9, 9},
+		// RFC 7750 §2.2: the 44-octet reply header, and 28 MBZ octets in the
+		// sender's; the authenticated headers do not change.
+		{"dscp ecn", wire.PaddingLayout{DSCPECN: true}, 100, 0, 100, 14, 48, 0, 0},
+		{"dscp ecn, reflect octets", wire.PaddingLayout{DSCPECN: true, ReflectLength: 8}, 100, 8, 92, 14, 48, 38, 72},
+		{"dscp ecn, symmetrical size", wire.PaddingLayout{DSCPECN: true, SymmetricalSize: true}, 100, 0, 100, 42, 112, 0, 0},
+		{"dscp ecn, both", wire.PaddingLayout{DSCPECN: true, SymmetricalSize: true, ReflectLength: 8}, 100, 8, 92, 42, 112, 10, 9},
 		{"padding shorter than the parts", wire.PaddingLayout{ReflectLength: 8}, 3, 3, 0, 14, 48, 35, 72},
 	}
 	for _, tt := range tests {

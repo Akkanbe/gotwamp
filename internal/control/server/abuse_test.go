@@ -80,6 +80,7 @@ func abuseSeeds() [][]byte {
 	}
 	reflect := validRequest()
 	reflect.PaddingLength, reflect.OctetsToReflect, reflect.PaddingToReflect = 40, 0xbeef, 8
+	every := (&wire.SetUpResponse{Mode: wire.ModeUnauthenticated | server.FeatureModes}).Append(nil)
 	return [][]byte{
 		nil,
 		setup[:10],                          // partial Set-Up-Response
@@ -103,6 +104,9 @@ func abuseSeeds() [][]byte {
 		cat(isc, startN(), stopN(make([]wire.SID, 40)...)),
 		cat(isc, start, stop),
 		cat((&wire.SetUpResponse{Mode: wire.ModeUnauthenticated | wire.ModeReflectOctets | wire.ModeSymmetricalSize}).Append(nil), reflect.Append(nil), start),
+		// DSCP and ECN Monitoring, alone and with every other extension.
+		cat((&wire.SetUpResponse{Mode: wire.ModeUnauthenticated | wire.ModeDSCPECNMonitoring}).Append(nil), req.Append(nil), start, stop),
+		cat(every, reflect.Append(nil), startN(wire.SID{1}), stopN(wire.SID{1})),
 	}
 }
 

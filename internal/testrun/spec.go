@@ -127,10 +127,12 @@ var extensionModes = map[string]wire.Modes{
 	"individual_session_control": wire.ModeIndividualSessionControl,
 	"reflect_octets":             wire.ModeReflectOctets,
 	"symmetrical_size":           wire.ModeSymmetricalSize,
+	"dscp_ecn_monitoring":        wire.ModeDSCPECNMonitoring, // offered only: a test has its own field
 }
 
-// FeatureModes converts the extensions of a Full test; reflect, set when
-// the test fills a Reflect Octets field, asks for Reflect Octets too.
+// FeatureModes converts the extensions of a Full test, or those that
+// reflector.control offers. reflect, set when the test fills a Reflect Octets
+// field, asks for Reflect Octets too.
 func FeatureModes(names []string, reflect bool) wire.Modes {
 	var m wire.Modes
 	for _, n := range names {

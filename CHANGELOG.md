@@ -74,9 +74,14 @@ Work in progress toward the first release (v0.1.0).
 - **Tests and measurements**:
   - Nightly fuzzing of every fuzz target (`fuzz.yml`, `make fuzz`)
   - RTT accuracy measurement over veth + netem (`make accuracy`, docs/ops/accuracy.md), published by CI
-  - `make load`: a load test of the TWAMP Light reflector that accounts for every lost packet (NFR-03)
+  - `make load`: a load test of the TWAMP Light reflector that accounts for every lost packet (NFR-03). `make load LOAD_RUN=TestLoadFull` loads the TWAMP Full reflector through real control connections, in the mode `LOAD_SECURITY` names (`unauthenticated`, `authenticated`, `encrypted`)
+  - The real `gotwampd` binary is tested with 1,000 configured sessions (startup, reload, `--validate`, shutdown) and for its exit after SIGTERM with Full runs in progress (NFR-05)
+  - Statement coverage of `internal/testrun` by its own tests went from 69% to 98%
   - The soak test measures the send-interval error (`-soak.interval-stats`, `-soak.max-interval-p99`, NFR-02)
   - docs/ops/performance.md: how performance and endurance are measured, with results
+- **DSCP and ECN monitoring in TWAMP Full** (RFC 7750): the Control-Client and the server negotiate Modes bit 8, and the reflector returns the DSCP and ECN it received in S-DSCP-ECN. The server offers it by default (`dscp_ecn_monitoring` in `reflector.control.extensions`). A test asks for it with `dscp_ecn_monitoring: true` or `gotwamp ping --dscp-ecn`, and runs without it when the server does not offer it. Untested against other implementations.
+- **`reflector.read_buffer` and `sender.read_buffer`**: the receive buffer (SO_RCVBUF) of the test sockets, 4KiB–512MiB; unset is the built-in 1MiB. At startup gotwampd logs when `net.core.rmem_max` caps the buffer: a warning for a written setting, information for the default.
+- **Exporters in the status**: `gotwamp status` and `GetStatus` (`GetStatusResponse.otlp`, `GetStatusResponse.jsonl`) show the OTLP exporter (endpoint, protocol, results sent / dropped / failed, rejected points, queue length, latest error and its time) and the JSON Lines exporter (path, records written / dropped, latest error).
 - **ADRs**: 0015 (default padding of the authenticated modes), 0016 (drop and discard reasons), 0017 (release and image publication), 0018 (OTLP export), 0019 (direct mode)
 
 ### Changed
@@ -98,6 +103,16 @@ Work in progress toward the first release (v0.1.0).
 - Release binaries report the version with the tag's `v` (`v0.1.0`), as `make build` does. Pre-release deb / rpm file names use `-` instead of `~`.
 - The CI component tests fail instead of skipping when a tool or a privilege is missing, and list their results.
 - The soak test judges the growth of memory, goroutines and file descriptors by their trend over the second half of the run, writes its CSV as it goes, still reports when interrupted, and caps its in-memory history at 120 results per session.
+- The Greeting of the TWAMP-Control server offers Modes bit 8 (RFC 7750) by default. A written `reflector.control.extensions` list has to name `dscp_ecn_monitoring` to offer it.
+- `dscp_ecn_monitoring` is no longer refused for TWAMP Full tests. Full sessions now take it from `sender.defaults` like the Light ones.
+- The error texts of an OTLP receiver are cut to 512 octets, and the header values they repeat are blanked, before they are logged or shown in the status.
+- The in-memory result history keeps compact entries: about 1.44KiB per result instead of 1.86KiB (100 sessions × 1,440 results: 197MiB of heap instead of 256MiB).
+- The memory target of SPEC §12.1 is now RSS < 80MiB + sessions × `result_history` × 3KiB once the histories are full, instead of 200MiB for 100 sessions. The default `daemon.limits.result_history` stays 1440: 100 sessions stay below 500MiB (measured 437–464MiB), and below 190MiB with 360. The soak test's default RSS limit follows the formula.
+- The load test names the reason of every drop that is not a receive-buffer overflow.
+
+### Removed
+
+- The older reflector load harness in `internal/reflector` and its environment variables `LOAD_PPS`, `LOAD_SECONDS` and `LOAD_CPUPROFILE`. `make load` (`test/load`) replaces it; `LOAD_PPS` is now a Make variable.
 
 ### Fixed
 
@@ -119,7 +134,7 @@ Found by the reviews from the maintenance and operations point of view (A: stati
 - Component tests: tshark could not open the capture file on the Ubuntu 26 runners (the capture is now piped to it).
 - Light reflector: a wildcard listener replied from the address the route chose rather than from the destination it was reached at (senders on multihomed hosts discarded the replies).
 - Full reflector: sessions whose padding did not fit max_packet_size were accepted and lost every packet (now refused with Accept 3).
-- Sender (Full): invalid security settings, an unknown timestamping mode, a negative read buffer or timestamping error, DSCP/ECN monitoring, and octets or padding to reflect that no negotiation can accept are now rejected before the control connection is opened, with the same control error stage as before (setup or request) (#1).
+- Sender (Full): invalid security settings, an unknown timestamping mode, a negative read buffer or timestamping error, and octets or padding to reflect that no negotiation can accept are now rejected before the control connection is opened, with the same control error stage as before (setup or request) (#1).
 - Sender (Full): the summary of a bounded run, and those of aborted windows, were reported before EndDelay and Stop-Sessions could fail. They are now reported afterwards, marked invalid when the control connection was lost or Stop-Sessions failed; a control connection lost during EndDelay ends the wait at once (#1).
 - Sender: an IPv4-mapped source address was refused with an IPv4 target, and a second `Close` returned an error (#1).
 - ISC control client: a server closing the control connection after the Stop-N-Ack of the last session was reported as a lost connection (#1).
@@ -145,4 +160,4 @@ Found by the reviews from the maintenance and operations point of view (A: stati
 - Check interoperability of STAMP / RFC 6038 / RFC 5938 with real devices (SR Linux and others); perfSONAR does not support them
 - Verify hardware timestamping on a NIC with a PHC (ADR 0014); it has run only against a fake ioctl and on loopback
 - Run the 24-hour soak (`make soak SOAK_SESSIONS=100 SOAK_DURATION=24h`, docs/ops/performance.md)
-- Undecided: the default `daemon.limits.result_history` of 1440 against the RSS target below 200 MiB of SPEC §12.1 (100 sessions with a full history hold at least 254 MiB of heap)
+- Check the RFC 7750 packet layouts against another implementation (docs/PLAN.md §11 #18, #19); they agree with the RFC Editor's text, which has no errata

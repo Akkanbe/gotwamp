@@ -81,6 +81,7 @@ func startReflectors(cfg *config.Config, keys keystore.Store, open *socketOpener
 		UserspaceError:   cfg.Daemon.Clock.UserspaceError,
 		KernelError:      cfg.Daemon.Clock.KernelError,
 		EnforceStartTime: c.EnforceStartTime,
+		ReadBuffer:       int(cfg.Reflector.ReadBuffer),
 	}, reflector.Deps{Listen: open.listen, Clock: clockState, Logger: log.With("component", "full")})
 	if err != nil {
 		r.close()
@@ -172,6 +173,7 @@ func lightConfig(cfg *config.Config) (reflector.Config, error) {
 		DSCPFixed:      uint8(r.Light.DSCPFixed),
 		TTL:            r.TTL,
 		MaxPacketSize:  r.MaxPacketSize,
+		ReadBuffer:     int(r.ReadBuffer),
 		Timestamping:   testrun.TimestampingMode(cfg.Daemon.Timestamping),
 		UserspaceError: cfg.Daemon.Clock.UserspaceError,
 		KernelError:    cfg.Daemon.Clock.KernelError,

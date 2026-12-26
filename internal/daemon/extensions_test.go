@@ -40,6 +40,39 @@ func TestRunTestExtensions(t *testing.T) {
 	}
 }
 
+// TestRunTestFullDSCPECN: a Full test with DSCP and ECN monitoring against
+// the daemon's own control server (RFC 7750) reports the DSCP the reflector
+// received; a server that does not offer the mode leaves the field out.
+func TestRunTestFullDSCPECN(t *testing.T) {
+	for _, offered := range []bool{true, false} {
+		c := testConfig(t)
+		if !offered {
+			c.Reflector.Control.Extensions = nil
+		}
+		r := start(t, c, Options{})
+		spec := &gotwampv1.TestSpec{
+			Target: "127.0.0.1", Mode: gotwampv1.Mode_MODE_FULL, ControlPort: uint32(r.d.ControlAddrs()[0].Port()),
+			Count: proto.Uint32(3), Interval: durationpb.New(10 * time.Millisecond), Timeout: durationpb.New(time.Second),
+			Dscp: proto.Uint32(46), DscpEcnMonitoring: proto.Bool(true),
+		}
+		stream, err := gotwampv1.NewSenderServiceClient(r.conn).RunTest(t.Context(), &gotwampv1.RunTestRequest{Spec: spec})
+		if err != nil {
+			t.Fatal(err)
+		}
+		evs := collect(t, stream)
+		r.stop(t)
+		for _, ev := range evs {
+			if p := ev.GetPacket(); p != nil && ((p.DscpReflected != nil) != offered || offered && (p.GetDscpReflected() != 46 || p.EcnReflected == nil)) {
+				t.Errorf("offered %v: packet %v", offered, p)
+			}
+		}
+		sum := evs[len(evs)-1].GetSummary()
+		if d := sum.GetDscpReflected(); sum.GetReceived() != 3 || (d != nil) != offered || offered && (d.GetCount() != 3 || d.GetMode() != 46 || d.GetRemarked() != 0) {
+			t.Errorf("offered %v: summary %v", offered, sum)
+		}
+	}
+}
+
 // TestRunTestSTAMP: a STAMP Light test against the daemon's Light
 // reflector in STAMP mode (RFC 8762, RFC 8972).
 func TestRunTestSTAMP(t *testing.T) {
@@ -61,7 +94,7 @@ func TestRunTestSTAMP(t *testing.T) {
 
 // TestExtensionsOffered: the control server offers the extensions by default.
 func TestExtensionsOffered(t *testing.T) {
-	if !strings.Contains(config.Default().Reflector.Control.Extensions[0], "individual") {
+	if ext := config.Default().Reflector.Control.Extensions; !strings.Contains(ext[0], "individual") || !slices.Contains(ext, "dscp_ecn_monitoring") {
 		t.Error("the control server does not offer the extensions by default")
 	}
 }

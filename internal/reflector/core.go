@@ -113,7 +113,8 @@ type replyFormat struct {
 	// socket could not read it), and the reply is at least 44 octets.
 	dscpecn bool
 	// symmetric keeps the padding in place (RFC 6038 Symmetrical Size): the
-	// reply is as long as the request.
+	// reply is as long as the request. With dscpecn it moves by two octets
+	// (RFC 7750 §2.2.2).
 	symmetric bool
 	// stamp answers in the STAMP format (RFC 8762 §4.3.1): the SSID copied,
 	// a 44-octet base, the octets after it copied back with any TLVs marked

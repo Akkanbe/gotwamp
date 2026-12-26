@@ -10,6 +10,7 @@ import (
 
 	gotwampv1 "github.com/Akkanbe/gotwamp/internal/api/gen/gotwamp/v1"
 	"github.com/Akkanbe/gotwamp/internal/config"
+	"github.com/Akkanbe/gotwamp/internal/control/server"
 	"github.com/Akkanbe/gotwamp/internal/twamp/wire"
 )
 
@@ -107,6 +108,9 @@ func TestExtensionRequests(t *testing.T) {
 	}
 	if m := FeatureModes([]string{"individual_session_control", "symmetrical_size"}, true); m != wire.ModeIndividualSessionControl|wire.ModeSymmetricalSize|wire.ModeReflectOctets {
 		t.Errorf("FeatureModes = %v", m)
+	}
+	if m := FeatureModes(config.Default().Reflector.Control.Extensions, false); m != server.FeatureModes {
+		t.Errorf("offered by default: %v, want every mode the server implements", m)
 	}
 }
 

@@ -8,20 +8,23 @@ import (
 	"github.com/Akkanbe/gotwamp/internal/twamp/wire"
 )
 
-// This file is the server side of the RFC 6038 and RFC 5938 extensions
+// This file is the server side of the RFC 6038, RFC 7750 and RFC 5938 extensions
 // (SPEC §13): the padding layout of a request, and starting and stopping
 // sessions by SID.
 
 // FeatureModes are the Modes bits beyond the security modes that the server
 // can offer: Individual Session Control (RFC 5938), Reflect Octets and
-// Symmetrical Size (RFC 6038).
-const FeatureModes = wire.ModeIndividualSessionControl | wire.ModeReflectOctets | wire.ModeSymmetricalSize
+// Symmetrical Size (RFC 6038), and DSCP and ECN Monitoring (RFC 7750).
+const FeatureModes = wire.ModeIndividualSessionControl | wire.ModeReflectOctets | wire.ModeSymmetricalSize | wire.ModeDSCPECNMonitoring
 
-// layout returns the RFC 6038 layout of the test packets r asks for under
+// layout returns the layout of the test packets r asks for under
 // the modes negotiated. Without Reflect Octets, offsets 88–91 are MBZ and
 // ignored.
 func (c *conn) layout(r *wire.RequestTWSession) wire.PaddingLayout {
-	l := wire.PaddingLayout{SymmetricalSize: c.features.Has(wire.ModeSymmetricalSize)}
+	l := wire.PaddingLayout{
+		SymmetricalSize: c.features.Has(wire.ModeSymmetricalSize),
+		DSCPECN:         c.features.Has(wire.ModeDSCPECNMonitoring),
+	}
 	if c.features.Has(wire.ModeReflectOctets) {
 		l.ReflectLength = r.PaddingToReflect
 	}

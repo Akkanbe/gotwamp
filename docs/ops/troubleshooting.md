@@ -156,7 +156,10 @@ Hardware Receive Filter Modes:
 
 The reflector receives and replies in one goroutine per listener. Per-packet processing measured over loopback is about 20µs (sendmsg about 13µs, recvmsg about 5µs, gotwampd's own processing about 2µs, no allocations), so a single listener tops out at roughly 50,000 pps.
 
-- **Receive buffer**: gotwampd requests 1 MiB for SO_RCVBUF (the Light default), but the kernel caps it at `net.core.rmem_max` (208 KiB on many distributions). That holds only a few hundred small test packets, so if the host is busy and the reflector goroutine runs a few ms late, the kernel silently drops packets (`receive buffer errors` in `netstat -su`). For reflectors receiving high rates, `sysctl -w net.core.rmem_max=8388608` is recommended (persist it in `/etc/sysctl.d/`).
+- **Receive buffer**: gotwampd requests 1 MiB for SO_RCVBUF by default, but the kernel caps it at `net.core.rmem_max` (208 KiB on many distributions). That holds only a few hundred small test packets, so if the host is busy and the reflector goroutine runs a few ms late, the kernel silently drops packets.
+  - **Seeing the drops**: `receive buffer errors` in `netstat -su` (`nstat -az UdpRcvbufErrors`) counts them for the whole host. `ss -uanpm` shows each socket: in `skmem:(…)`, `d` is its drops and `rb` its buffer, which is twice the size granted because the kernel doubles it.
+  - **A capped buffer**: at startup gotwampd logs a line such as `reflector.read_buffer: the kernel grants a receive buffer of 212992 octets instead of 1048576, …; set net.core.rmem_max to at least 1048576`.
+  - **Remedy**: raise the limit first (`sysctl -w net.core.rmem_max=8388608`; persist it in `/etc/sysctl.d/`), then, if 1 MiB is not enough, set `reflector.read_buffer: 8MiB` (or `sender.read_buffer` for drops on the sender) and restart gotwampd. The buffer is set when a socket opens, so raising `rmem_max` alone also needs the restart.
 - **CPU contention**: do not run other heavy workloads on the measurement host. Consider `realtime.lock_os_thread`. If that is still not enough, raise gotwampd's priority as described in "Scheduling priority" below.
 - **Split listeners**: receive rates above the limit of one listener on multiple listeners with different ports or addresses.
 
@@ -208,7 +211,7 @@ When `gotwamp ping` exits with code 4 (or `gotwamp_sender_run_errors_total{stage
 | `setup: rejected by server: server-start accept=1 (failure)` (`security` other than unauthenticated) | The peer rejected authentication: the KeyID is not in the peer's keys file, the passphrase is wrong, or the Client-IV was reused | Compare the identity and passphrase in the keys files on both ends. If the peer is gotwampd, the `reason` of `control server: set-up refused` in its log is one of `unknown key id` / `token does not hold the challenge: wrong passphrase` / `client-iv used before` |
 | `greeting: greeting count too small` | The peer offered a PBKDF2 Count below 1024 (a violation of RFC 4656). Rejected in authenticated modes | Set the peer's setting (`pbkdf2_count` in twampd, for example) to 1024 or more |
 | `... control message hmac mismatch` | A control message HMAC did not match (wrong key, modification in transit), so the connection was closed (RFC 4656 §6.10) | Check the keys. Suspect a middlebox rewriting TCP. gotwampd logs Warn `message failed its integrity check` |
-| `request: rejected by server: accept-session accept=3` (with `octets_to_reflect` / `padding_to_reflect` set) | For Reflect Octets (RFC 6038), the padding is too short for the length to be reflected (`padding` must be longer than `padding_to_reflect`, and without Symmetrical Size at least 27 + `padding_to_reflect`, or 64 + in authenticated modes) | Increase `padding`. gotwamp also checks this before sending |
+| `request: rejected by server: accept-session accept=3` (with `octets_to_reflect` / `padding_to_reflect` set) | For Reflect Octets (RFC 6038), the padding is too short for the length to be reflected (`padding` must be longer than `padding_to_reflect`, and without Symmetrical Size at least 27 + `padding_to_reflect`, or 64 + in authenticated modes; with `dscp_ecn_monitoring` in unauthenticated and mixed mode 30 +, or 2 + with Symmetrical Size) | Increase `padding`. gotwamp also checks this before sending |
 | `request: server did not reflect the octets to be reflected` | The peer did not return Octets to be reflected in Accept-Session. It claims RFC 6038 but does not implement it | Check the peer's implementation. Removing `octets_to_reflect` lets the measurement run |
 | `request: rejected by server: accept-session accept=3` | Part of the request is not acceptable (padding too large, Receiver Port restrictions, and so on) | Review `padding` and `receiver_port`. SR Linux / Junos Evolved accept only 862 or 49152-65535 as the Receiver Port |
 | `accept=4` / `accept=5` | Peer resource limits | Reduce concurrent sessions, or raise the peer's limits |
@@ -217,9 +220,10 @@ When `gotwamp ping` exits with code 4 (or `gotwamp_sender_run_errors_total{stage
 | `test: control connection lost` | The control connection dropped during the measurement (peer restart, NAT timeout) | The result is treated as invalid. Across NAT, check the keepalive interval |
 | Total packet loss (exit code 1) | Test packets do not arrive, or replies do not come back | See "Total loss" below |
 
-### TWAMP extensions (RFC 5938 / RFC 6038) and STAMP
+### TWAMP extensions (RFC 5938 / RFC 6038 / RFC 7750) and STAMP
 
 - **Extension negotiation**: extensions listed in `extensions` are used only if the peer's Server Greeting offers them. If the peer does not, the measurement silently runs as plain RFC 5357.
+- **No DSCP / ECN in the results of a Full session with `dscp_ecn_monitoring`**: the peer does not offer Modes bit 8 (RFC 7750), and the measurement runs without it. On gotwampd, `reflector.control.extensions` must include `dscp_ecn_monitoring` (the default does).
 - **Stop with ISC**: in runs that use Individual Session Control, Stop-N-Sessions has no Accept field. So even if a socket fails during the measurement, gotwamp cannot send the peer a Stop that "invalidates the results" (gotwamp records that run as failed on its side).
 - **`reflected_mismatch` increases**: the peer accepted Reflect Octets but the reflected padding does not match the request. This is a defect in the peer's implementation; the measurement still runs.
 - **STAMP replies counted as "foreign"**: when sending with `stamp` and `ssid`, the SSID in the reply is neither your own SSID nor 0. These are replies for another sender sharing the same reflector, so pick non-overlapping `ssid` values.
@@ -263,7 +267,10 @@ If the Light Sequence Number resets to 0 mid-run, the sender is sending at inter
 
 ## 6. Checking logs and state
 
-- `gotwamp status`: version, role, timestamping mode, clock synchronization state, session counts.
+- `gotwamp status`: version, role, timestamping mode, clock synchronization state, session counts, and the result store and exporters with their counters.
+  - `otlp` line: `failed` or `dropped` growing, or a `last error`, means that the results do not reach the receiver. `queued` near `queue_size` means that it is slow or away. `points rejected` counts what it refused out of requests it took; the log has the reason of the first.
+  - `jsonl` line: `dropped` growing means that the disk is slow, full or not writable; `last error` says which.
+  - No line means that the exporter is off (`export.otlp.enabled`, `export.jsonl.enabled`).
 - `gotwamp reflector`: reflector listeners, counters, and the list of Full sessions and Light flows (`ListReflectorSessions`).
 - `journalctl -u gotwampd`: bind errors at startup, configuration warnings, reasons for run failures. `daemon.log.level: debug` logs details such as send failures (applied on reload).
 - `/healthz`: 200 while the daemon is running.

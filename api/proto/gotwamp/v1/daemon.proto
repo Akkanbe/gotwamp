@@ -68,6 +68,10 @@ message GetStatusResponse {
   // with the kernel's software timestamp by more than a millisecond: a sign
   // that the card's clock is not synchronized to CLOCK_REALTIME.
   uint64 hardware_timestamps_rejected = 13;
+  // The OTLP exporter. Unset when export.otlp is off.
+  OTLPStatus otlp = 14;
+  // The JSON Lines exporter. Unset when export.jsonl is off.
+  JSONLStatus jsonl = 15;
 }
 
 // StoreStatus describes the result store (store.backend).
@@ -81,6 +85,41 @@ message StoreStatus {
   uint64 results_written = 3;
   uint64 results_dropped = 4;
   uint64 results_failed = 5;
+}
+
+// OTLPStatus describes the OTLP exporter (export.otlp).
+message OTLPStatus {
+  // host:port of the receiver.
+  string endpoint = 1;
+  // "grpc" or "http".
+  string protocol = 2;
+  // Results the receiver took, dropped because the queue was full, and
+  // refused by the receiver or retried in vain.
+  uint64 results_sent = 3;
+  uint64 results_dropped = 4;
+  uint64 results_failed = 5;
+  // Data points the receiver refused out of requests it otherwise took.
+  uint64 points_rejected = 6;
+  // Results waiting in the queue, without the batch being sent.
+  uint32 queue_length = 7;
+  // Why the latest attempt to send failed, without the values of the
+  // configured headers. Empty when it succeeded.
+  string last_error = 8;
+  // Time of last_error. Unset without one.
+  google.protobuf.Timestamp last_error_at = 9;
+}
+
+// JSONLStatus describes the JSON Lines exporter (export.jsonl).
+message JSONLStatus {
+  // The file written to.
+  string path = 1;
+  // Records written to the file, and dropped because the writer was behind
+  // or could not write.
+  uint64 records_written = 2;
+  uint64 records_dropped = 3;
+  // The latest failure to write. Empty when there was none since the file was
+  // last opened or rotated.
+  string last_error = 4;
 }
 
 // ReloadConfigRequest is the request of ReloadConfig.

@@ -7,6 +7,7 @@ import (
 	gotwampv1 "github.com/Akkanbe/gotwamp/internal/api/gen/gotwamp/v1"
 	"github.com/Akkanbe/gotwamp/internal/sender"
 	"github.com/Akkanbe/gotwamp/internal/stats"
+	"github.com/Akkanbe/gotwamp/internal/twamp/errest"
 	"github.com/Akkanbe/gotwamp/internal/twamp/wire"
 )
 
@@ -38,5 +39,70 @@ func TestRunSummaryCounters(t *testing.T) {
 	}
 	if ev := ErrorEvent("internal", "panic", 0); ev.GetError().GetStage() != gotwampv1.RunStage_RUN_STAGE_INTERNAL {
 		t.Errorf("stage internal = %v", ev.GetError().GetStage())
+	}
+}
+
+// TestPacketEvent: the delays of a reply reach its event only when they are
+// usable, the reflected DSCP and ECN only when the reflector wrote them, and
+// an error estimate only when it bounds the error.
+func TestPacketEvent(t *testing.T) {
+	t1 := time.Unix(1_800_000_000, 0)
+	r := sender.PacketResult{TOS: 46<<2 | 1, T1FromKernel: true, SenderErrorEstimate: errest.New(true, false, 32, 2)}
+	r.Record = stats.PacketRecord{
+		SenderSeq: 3, ReflectorSeq: 4, SenderTTL: 254, ReplyTTL: 253, HasDSCPECN: true, DSCPECN: 34<<2 | 3,
+		T1: t1, T2: t1.Add(1 * time.Millisecond), T3: t1.Add(3 * time.Millisecond), T4: t1.Add(7 * time.Millisecond),
+	}
+	r.Result.Reordered = true
+	r.Result.Metrics = stats.Metrics{
+		DelayUsable: true, OWDValid: true, RTT: 5 * time.Millisecond, RTTRaw: 7 * time.Millisecond, Forward: time.Millisecond,
+		Reverse: 4 * time.Millisecond, ReflectorDelay: 2 * time.Millisecond, ClockOffset: -1500 * time.Microsecond,
+	}
+	p := PacketEvent(r).GetPacket()
+	if p.GetSeq() != 3 || p.GetReflectorSeq() != 4 || p.GetSenderTtlAtReflector() != 254 || p.GetReflectorTtlReceived() != 253 ||
+		!p.GetReordered() || !p.GetT1FromKernel() || !p.GetOwdValid() || p.GetDuplicate() {
+		t.Errorf("packet = %v", p)
+	}
+	if !p.GetT1().AsTime().Equal(r.Record.T1) || !p.GetT2().AsTime().Equal(r.Record.T2) || !p.GetT3().AsTime().Equal(r.Record.T3) || !p.GetT4().AsTime().Equal(r.Record.T4) {
+		t.Errorf("timestamps of %v", p)
+	}
+	if p.GetRtt().AsDuration() != 5*time.Millisecond || p.GetRttRaw().AsDuration() != 7*time.Millisecond || p.GetFwdDelay().AsDuration() != time.Millisecond ||
+		p.GetRevDelay().AsDuration() != 4*time.Millisecond || p.GetReflectorDelay().AsDuration() != 2*time.Millisecond || p.GetClockOffsetHint().AsDuration() != -1500*time.Microsecond {
+		t.Errorf("delays of %v", p)
+	}
+	if p.GetDscpReceived() != 46 || p.GetDscpReflected() != 34 || p.GetEcnReflected() != 3 {
+		t.Errorf("DSCP received %d, reflected %d with ECN %d; want 46, 34 and 3", p.GetDscpReceived(), p.GetDscpReflected(), p.GetEcnReflected())
+	}
+	// Scale 32 counts whole seconds; a Multiplier of 0 is no estimate.
+	if e := p.GetSenderErrest(); !e.GetSynchronized() || e.GetScale() != 32 || e.GetMultiplier() != 2 || e.GetError().AsDuration() != 2*time.Second {
+		t.Errorf("sender error estimate = %v", e)
+	}
+	if e := p.GetReflectorErrest(); e.GetSynchronized() || e.GetError() != nil {
+		t.Errorf("reflector error estimate = %v, want one without a bound", e)
+	}
+
+	r.TOS, r.Record.HasDSCPECN, r.Result.Metrics.DelayUsable = -1, false, false
+	p = PacketEvent(r).GetPacket()
+	if p.GetDscpReceived() != 0 || p.DscpReflected != nil || p.EcnReflected != nil || p.GetRtt() != nil || p.GetFwdDelay() != nil || p.GetClockOffsetHint() != nil {
+		t.Errorf("without TOS, DSCP-ECN and usable delays: %v", p)
+	}
+}
+
+// TestPacketEventKinds: duplicates say on which path they arose, and replies
+// that belong to no outstanding packet have no event.
+func TestPacketEventKinds(t *testing.T) {
+	for kind, want := range map[stats.Kind]gotwampv1.DuplicateKind{
+		stats.KindAccepted:   gotwampv1.DuplicateKind_DUPLICATE_KIND_UNSPECIFIED,
+		stats.KindDupForward: gotwampv1.DuplicateKind_DUPLICATE_KIND_FORWARD,
+		stats.KindDupReverse: gotwampv1.DuplicateKind_DUPLICATE_KIND_REVERSE,
+	} {
+		p := PacketEvent(sender.PacketResult{Result: stats.Result{Kind: kind}}).GetPacket()
+		if p == nil || p.GetDuplicateKind() != want || p.GetDuplicate() != (kind != stats.KindAccepted) {
+			t.Errorf("%v: %v, want duplicate kind %v", kind, p, want)
+		}
+	}
+	for _, kind := range []stats.Kind{stats.KindLate, stats.KindStray} {
+		if ev := PacketEvent(sender.PacketResult{Result: stats.Result{Kind: kind}}); ev != nil {
+			t.Errorf("%v: %v, want no event", kind, ev)
+		}
 	}
 }

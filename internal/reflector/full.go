@@ -147,6 +147,7 @@ func (f *Full) Open(spec server.SessionSpec) (server.Session, error) {
 		}
 		sealer = &replySealer{crypto: crypto}
 	}
+	spec.Layout.DSCPECN = spec.DSCPECNMonitoring
 	// A Session-Sender packet is its header (14 octets, 48 when
 	// authenticated, both grown by the MBZ octets of Symmetrical Size) plus
 	// the padding; one longer than max_packet_size would be dropped, so the
@@ -186,8 +187,8 @@ type fullSession struct {
 	conn tstamp.Conn
 	done chan struct{}
 	// header is the least length of a Session-Sender packet: 14, or 48 in
-	// the authenticated and encrypted modes, 27 or 64 more under
-	// Symmetrical Size.
+	// the authenticated and encrypted modes, 27 (28 with DSCP and ECN
+	// Monitoring) or 64 more under Symmetrical Size.
 	header int
 	// sealer protects the packets of those modes; nil when unauthenticated.
 	sealer *replySealer

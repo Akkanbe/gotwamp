@@ -13,6 +13,13 @@ import (
 // MBZ at 42–43, padding from 44.
 const ReflectorDSCPECNHeaderSize = 44
 
+// symmetricalDSCPECNHeaderSize is the unauthenticated Session-Sender header
+// under both Symmetrical Size and DSCP and ECN Monitoring: 14 octets and 28
+// MBZ octets, padding from 42 (RFC 7750 §2.2.2, Figure 4).
+//
+//declscope:shared // PaddingLayout gives it as the sender header size
+const symmetricalDSCPECNHeaderSize = SenderHeaderSize + 28
+
 var errShortReflectorPacket = fmt.Errorf("reflector packet: %w", ErrShortBuffer)
 
 // ReflectorPacket is an unauthenticated Session-Reflector packet
@@ -51,6 +58,8 @@ type ReflectorPacket struct {
 	// SymmetricalSize selects the RFC 6038 Symmetrical Size reflection: the
 	// Session-Sender header already spans the reflector header, so Reflect
 	// leaves the padding in place and the reply is as long as the request.
+	// With HasDSCPECN the padding moves by the two octets that RFC 7750
+	// leaves between the headers (see PaddingLayout).
 	// It is an input of Reflect only.
 	SymmetricalSize bool
 	// SSID is the STAMP Session-Sender Identifier at offset 14 (RFC 8972
@@ -128,7 +137,8 @@ func (p *ReflectorPacket) Decode(b []byte) error {
 // reply's padding, and the highest-numbered octets that no longer fit are
 // dropped (RFC 5357 §4.2.1), so the reply is as long as the request unless
 // the request is shorter than the reply header. With SymmetricalSize the
-// padding stays where it is instead (RFC 6038 §5.2.2). p.Padding is set to
+// padding stays where it is instead (RFC 6038 §5.2.2), or moves from 42 to
+// 44 when HasDSCPECN is set too (RFC 7750 §2.2.2). p.Padding is set to
 // the reply's padding, which aliases b. Offset 14 carries p.SSID, which is
 // zero (MBZ) for TWAMP.
 //
@@ -143,9 +153,12 @@ func (p *ReflectorPacket) Reflect(b []byte, n int) (int, error) {
 	p.SenderTimestamp = ntptime.Timestamp(binary.BigEndian.Uint64(b[4:]))
 	p.SenderErrorEstimate = errest.Estimate(binary.BigEndian.Uint16(b[12:]))
 	reply := max(n, hdr)
-	if !p.SymmetricalSize {
-		// Move the padding before writing the header, which overlaps it.
+	// Move the padding before writing the header, which overlaps it.
+	switch {
+	case !p.SymmetricalSize:
 		copy(b[hdr:reply], b[SenderHeaderSize:])
+	case p.HasDSCPECN:
+		copy(b[hdr:reply], b[symmetricalDSCPECNHeaderSize:])
 	}
 	p.putHeader(b[:hdr])
 	p.Padding = b[hdr:reply]

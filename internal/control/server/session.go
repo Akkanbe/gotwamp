@@ -28,8 +28,9 @@ type SessionSpec struct {
 	// StartTime is the requested Start Time; zero means at Start-Sessions.
 	StartTime time.Time
 	// DSCPECNMonitoring selects the RFC 7750 reply layout, with the received
-	// DSCP and ECN at offset 41. It is set when DSCP and ECN Monitoring (Modes
-	// bit 8) is negotiated, which this server does not offer yet (SPEC §13).
+	// DSCP and ECN at offset 41 (81 in the authenticated and encrypted
+	// modes). It is set when DSCP and ECN Monitoring (Modes bit 8) is
+	// negotiated, as is Layout.DSCPECN.
 	DSCPECNMonitoring bool
 	// Security is the mode of the test packets: unauthenticated (also for a
 	// connection in mixed mode), authenticated or encrypted.
@@ -38,8 +39,9 @@ type SessionSpec struct {
 	// encrypted modes, derived from the control session keys and the SID
 	// (RFC 5357 §4.2.1).
 	TestKeys wire.TestKeys
-	// Layout is the RFC 6038 layout of the test packets: Symmetrical Size,
-	// and the length of padding to reflect under Reflect Octets.
+	// Layout is the layout of the test packets under the extensions:
+	// Symmetrical Size, DSCP and ECN Monitoring, and the length of padding
+	// to reflect under Reflect Octets.
 	Layout wire.PaddingLayout
 }
 

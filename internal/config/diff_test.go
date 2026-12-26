@@ -90,6 +90,29 @@ reflector: {control: {enforce_start_time: %t}}
 	}
 }
 
+// TestDiffReadBuffer: a changed sender.read_buffer applies at once, without
+// touching the sessions; reflector.read_buffer takes a restart (ADR 0008).
+func TestDiffReadBuffer(t *testing.T) {
+	parse := func(sender, reflector string) *Config {
+		t.Helper()
+		c, err := Parse(fmt.Appendf(nil, `
+sender:
+  enabled: true
+  read_buffer: %s
+  sessions: [{name: a, target: x, schedule: {frequency: 1m}}]
+reflector: {read_buffer: %s}
+`, sender, reflector))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return c
+	}
+	want := Changes{SessionsUnchanged: []string{"a"}, Applied: []string{"sender.read_buffer"}, Restart: []string{"reflector"}}
+	if got := Diff(parse("0", "0"), parse("4MiB", "8MiB")); !reflect.DeepEqual(got, want) {
+		t.Errorf("Diff = %+v\nwant %+v", got, want)
+	}
+}
+
 func TestValidateSessionAndTest(t *testing.T) {
 	s := Session{Name: "Bad", TestParams: Default().Sender.Defaults, Schedule: Schedule{Frequency: 60e9}}
 	err := ValidateSession(&s)

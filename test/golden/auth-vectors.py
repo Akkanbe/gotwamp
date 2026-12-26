@@ -84,6 +84,12 @@ refl[80] = 64
 print("reflector_auth", seal(refl, 16, 96).hex())
 print("reflector_enc", seal(refl, 96, 96).hex())
 
+# The same packet with the S-DSCP-ECN octet of RFC 7750 (Figure 3) at 81:
+# DSCP 46, ECN 1. Only the encrypted mode protects it.
+refl[81] = 46 << 2 | 1
+print("reflector_dscpecn_auth", seal(refl, 16, 96).hex())
+print("reflector_dscpecn_enc", seal(refl, 96, 96).hex())
+
 # Control streams (RFC 4656 §3.2, §3.4). Client: Request-TW-Session
 # (command 5, IPVN 4, zeros) whose HMAC covers octets 0-95 only.
 req = bytearray(112)

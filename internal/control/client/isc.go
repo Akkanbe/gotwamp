@@ -15,9 +15,14 @@ import (
 // isc reports whether Individual Session Control was negotiated.
 func (c *Client) isc() bool { return c.features.Has(wire.ModeIndividualSessionControl) }
 
-// layout returns the RFC 6038 layout of the test packets req asks for.
+// layout returns the layout of the test packets req asks for under the modes
+// negotiated.
 func (c *Client) layout(req *wire.RequestTWSession) wire.PaddingLayout {
-	return wire.PaddingLayout{SymmetricalSize: c.features.Has(wire.ModeSymmetricalSize), ReflectLength: req.PaddingToReflect}
+	return wire.PaddingLayout{
+		SymmetricalSize: c.features.Has(wire.ModeSymmetricalSize),
+		DSCPECN:         c.features.Has(wire.ModeDSCPECNMonitoring),
+		ReflectLength:   req.PaddingToReflect,
+	}
 }
 
 // StartN sends Start-N-Sessions for sessions, which must be accepted and not

@@ -5,18 +5,24 @@ package load
 import (
 	"context"
 	"flag"
+	"fmt"
+	"net"
 	"net/netip"
 	"os"
 	"path/filepath"
 	"runtime"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"syscall"
 	"testing"
 	"time"
 
+	"github.com/Akkanbe/gotwamp/internal/control/keystore"
+	"github.com/Akkanbe/gotwamp/internal/control/server"
 	"github.com/Akkanbe/gotwamp/internal/reflector"
 	"github.com/Akkanbe/gotwamp/internal/tstamp"
+	"github.com/Akkanbe/gotwamp/internal/twamp/wire"
 )
 
 var (
@@ -27,12 +33,13 @@ var (
 	flagReadBuffer = flag.Int("load.read-buffer", 0, "SO_RCVBUF the reflector asks for, in octets; 0 is what gotwampd uses (1 MiB). net.core.rmem_max caps it")
 	flagMode       = flag.String("load.timestamping", "auto", "receive timestamping of the reflector: auto, kernel or userspace")
 	flagProcs      = flag.Int("load.procs", 0, "GOMAXPROCS of the reflector's process; 0 leaves the default")
+	flagSecurity   = flag.String("load.security", "unauthenticated", "mode of the TWAMP Full sessions: unauthenticated, authenticated or encrypted")
 	flagMaxLoss    = flag.Float64("load.max-loss", 0, "largest acceptable share of packets the reflector did not reflect")
 	flagMinRate    = flag.Float64("load.min-rate", 0.99, "smallest share of -load.pps the generator must reach for the run to count")
 )
 
 // TestMain runs the generator instead of the tests in the child process that
-// TestLoadLight starts.
+// the load tests start.
 func TestMain(m *testing.M) {
 	if isGenerator() {
 		os.Exit(generatorMain())
@@ -40,24 +47,12 @@ func TestMain(m *testing.M) {
 	os.Exit(m.Run())
 }
 
+// TestLoadLight loads the TWAMP Light reflector: one socket for all flows.
 func TestLoadLight(t *testing.T) {
-	if *flagPPS < 1 || *flagFlows < 1 || *flagDuration < time.Second {
-		t.Fatal("need at least 1 pps, one flow and one second")
-	}
-	mode, ok := map[string]tstamp.Mode{
-		"auto": tstamp.ModeAuto, "kernel": tstamp.ModeKernel, "userspace": tstamp.ModeUserspace,
-	}[*flagMode]
-	if !ok {
-		t.Fatalf("unknown -load.timestamping %q", *flagMode)
-	}
-	if *flagProcs > 0 {
-		defer runtime.GOMAXPROCS(runtime.GOMAXPROCS(*flagProcs))
-	}
-
 	light, err := reflector.ListenLight(reflector.Config{
 		Listeners:    []netip.AddrPort{netip.MustParseAddrPort("127.0.0.1:0")},
 		ReadBuffer:   *flagReadBuffer,
-		Timestamping: mode,
+		Timestamping: timestamping(t),
 	}, reflector.Deps{})
 	if err != nil {
 		t.Fatal(err)
@@ -73,35 +68,154 @@ func TestLoadLight(t *testing.T) {
 		}
 	}()
 	target := light.Addrs()[0]
-	t.Logf("%d pps for %v over %d flows, padding %d, against %v (timestamping %v, SO_RCVBUF in effect %d octets, GOMAXPROCS %d of %d CPUs, host load %s)",
-		*flagPPS, *flagDuration, *flagFlows, *flagPadding, target, light.Status().Listeners[0].Timestamping,
-		receiveBuffer(target.Port()), runtime.GOMAXPROCS(0), runtime.NumCPU(), loadavg())
+	measure(t, generatorSpec{Target: target}, subject{
+		name:         "TWAMP Light",
+		counters:     func() reflector.Counters { return light.Status().Counters },
+		ports:        func() []uint16 { return []uint16{target.Port()} },
+		timestamping: func() tstamp.Mode { return light.Status().Listeners[0].Timestamping },
+	})
+}
 
-	runtime.GC()
-	before := readUsage()
-	gen, err := startGenerator(t.Context(), generatorSpec{
-		Target: target, PPS: *flagPPS, Duration: *flagDuration, Flows: *flagFlows, Padding: *flagPadding,
+// TestLoadFull loads the TWAMP Full reflector: every flow is a session of its
+// own, set up by a Control-Client in the generator over its own control
+// connection, with its own reflector socket.
+func TestLoadFull(t *testing.T) {
+	security, ok := map[string]wire.SecurityMode{
+		"unauthenticated": wire.SecurityUnauthenticated,
+		"authenticated":   wire.SecurityAuthenticated,
+		"encrypted":       wire.SecurityEncrypted,
+	}[*flagSecurity]
+	if !ok {
+		t.Fatalf("unknown -load.security %q", *flagSecurity)
+	}
+	var effective atomic.Value // the tstamp.Mode of the session sockets
+	full, err := reflector.NewFull(reflector.FullConfig{
+		ReadBuffer:   *flagReadBuffer,
+		Timestamping: timestamping(t),
+	}, reflector.Deps{
+		Listen: func(network string, local netip.AddrPort, opts tstamp.Options) (tstamp.Conn, error) {
+			conn, err := tstamp.Listen(network, local, opts)
+			if err == nil {
+				effective.Store(conn.Mode())
+			}
+			return conn, err
+		},
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
+	srv, err := server.New(server.Config{
+		MaxConnections: *flagFlows,
+		MaxSessions:    *flagFlows,
+		Modes:          security.Mode(),
+		Keys:           keystore.Map{controlKeyID: []byte(controlPassphrase)},
+	}, full, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ln, err := net.Listen("tcp4", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	served := make(chan error, 1)
+	go func() { served <- srv.Serve(ctx, ln) }()
+	defer func() {
+		cancel()
+		if err := <-served; err != nil {
+			t.Error(err)
+		}
+	}()
+	measure(t, generatorSpec{Target: ln.Addr().(*net.TCPAddr).AddrPort(), Security: security}, subject{
+		name:     "TWAMP Full, " + security.String(),
+		counters: full.Counters,
+		ports: func() []uint16 {
+			var ports []uint16
+			for _, s := range srv.Sessions() {
+				ports = append(ports, s.Reflector.Port())
+			}
+			return ports
+		},
+		timestamping: func() tstamp.Mode { return effective.Load().(tstamp.Mode) },
+	})
+}
+
+// timestamping returns the mode -load.timestamping asks for.
+func timestamping(t *testing.T) tstamp.Mode {
+	t.Helper()
+	mode, ok := map[string]tstamp.Mode{
+		"auto": tstamp.ModeAuto, "kernel": tstamp.ModeKernel, "userspace": tstamp.ModeUserspace,
+	}[*flagMode]
+	if !ok {
+		t.Fatalf("unknown -load.timestamping %q", *flagMode)
+	}
+	return mode
+}
+
+// subject is the reflector under load. ports and timestamping are called once
+// the generator is ready: a Full reflector has no socket before that.
+type subject struct {
+	name         string
+	counters     func() reflector.Counters
+	ports        func() []uint16 // of the reflector's UDP sockets
+	timestamping func() tstamp.Mode
+}
+
+// drops sums the receive-buffer drops of the reflector's sockets.
+func (s subject) drops() uint64 {
+	var n uint64
+	for _, p := range s.ports() {
+		n += socketDrops(p)
+	}
+	return n
+}
+
+// measure runs the generator against s at the size the flags give, spec
+// naming the target, and reports. What it measures starts after the sessions
+// are set up and ends before they are stopped.
+func measure(t *testing.T, spec generatorSpec, s subject) {
+	t.Helper()
+	if *flagPPS < 1 || *flagFlows < 1 || *flagDuration < time.Second {
+		t.Fatal("need at least 1 pps, one flow and one second")
+	}
+	if *flagProcs > 0 {
+		defer runtime.GOMAXPROCS(runtime.GOMAXPROCS(*flagProcs))
+	}
+	spec.PPS, spec.Duration, spec.Flows, spec.Padding = *flagPPS, *flagDuration, *flagFlows, *flagPadding
+	gen, err := startGenerator(t.Context(), spec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ports := s.ports()
+	t.Logf("%s: %d pps for %v over %d flows, padding %d, against %v (reflector sockets %d, timestamping %v, SO_RCVBUF in effect %d octets each, GOMAXPROCS %d of %d CPUs, host load %s)",
+		s.name, *flagPPS, *flagDuration, *flagFlows, *flagPadding, spec.Target, len(ports), s.timestamping(),
+		receiveBuffer(ports[0]), runtime.GOMAXPROCS(0), runtime.NumCPU(), loadavg())
+
+	runtime.GC()
+	before := readUsage()
+	res, err := gen.run()
+	if err != nil {
+		t.Fatal(err)
+	}
 	used := readUsage().since(before)
-	report(t, light.Status(), socketDrops(target.Port()), gen, used)
+	report(t, s.counters(), s.drops(), res, used)
+	if err := gen.stop(); err != nil {
+		t.Error(err)
+	}
 }
 
 // report accounts for every packet and judges the run. Three sums are
 // compared: what the generator sent, what the reflector's counters saw and
 // what came back; the kernel's per-socket drop counters say where the
 // difference went.
-func report(t *testing.T, st reflector.Status, drops uint64, gen generatorResult, used usage) {
+func report(t *testing.T, c reflector.Counters, drops uint64, gen generatorResult, used usage) {
 	t.Helper()
 	rate := float64(gen.Sent) / gen.Elapsed.Seconds()
-	c := st.Counters
 	t.Logf("generator: sent %d in %v (%.0f pps), send errors %d; latest %v behind schedule; CPU %.1f%% of one core",
 		gen.Sent, gen.Elapsed.Round(time.Millisecond), rate, gen.SendErrors, gen.MaxLate.Round(time.Microsecond),
 		100*gen.CPU.Seconds()/gen.Elapsed.Seconds())
-	t.Logf("reflector: received %d, reflected %d, receive-buffer drops %d, other drops %v, send errors %d; flows %d",
-		c.Received, c.Reflected, drops, c.Dropped, c.SendErrors, st.FlowsActive)
+	t.Logf("reflector: received %d, reflected %d, receive-buffer drops %d, other drops: %s, send errors %d",
+		c.Received, c.Reflected, drops, dropsByReason(c), c.SendErrors)
 	t.Logf("reflector: CPU %v (%.1f%% of one core, %.1f µs per packet); %.4f allocations per packet, %d GCs; threads waited %v for a CPU",
 		used.cpu.Round(time.Millisecond), 100*used.cpu.Seconds()/gen.Elapsed.Seconds(),
 		float64(used.cpu.Microseconds())/float64(max(c.Received, 1)),
@@ -131,6 +245,20 @@ func report(t *testing.T, st reflector.Status, drops uint64, gen generatorResult
 	if n := int64(c.Reflected) - int64(gen.Replies) - int64(gen.Duplicates) - int64(gen.Drops); n != 0 {
 		t.Errorf("%d replies neither reached the generator nor were counted as its receive-buffer drops", n)
 	}
+}
+
+// dropsByReason lists the packets the reflector discarded.
+func dropsByReason(c reflector.Counters) string {
+	var by []string
+	for _, r := range reflector.DropReasons() {
+		if n := c.Dropped[r]; n != 0 {
+			by = append(by, fmt.Sprintf("%v %d", r, n))
+		}
+	}
+	if len(by) == 0 {
+		return "none"
+	}
+	return strings.Join(by, ", ")
 }
 
 // usage is what this process, the reflector's, has consumed.

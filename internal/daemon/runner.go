@@ -33,6 +33,8 @@ type runner struct {
 
 // openFunc opens a test socket that sends to target, which is the zero Addr
 // when the local address already follows from the control connection.
+//
+//declscope:shared // readbuffer.go wraps the runner's
 type openFunc = func(network string, local netip.AddrPort, opts tstamp.Options, target netip.Addr) (tstamp.Conn, error)
 
 // newRunner returns a runner whose test sockets open opens.

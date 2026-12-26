@@ -102,6 +102,37 @@ func TestGoldenSymmetricalSize(t *testing.T) {
 	}
 }
 
+// TestGoldenSymmetricalSizeDSCPECN: with DSCP and ECN Monitoring too, the
+// sender header has 28 MBZ octets and the reply header 44 octets (RFC 7750
+// §2.2.2), so the padding moves by two octets.
+func TestGoldenSymmetricalSizeDSCPECN(t *testing.T) {
+	sender := readGolden(t, "sender-packet-symmetrical-dscpecn.hex")
+	buf := bytes.Repeat([]byte{0xee}, 2048) // stale octets
+	n := copy(buf, sender)
+	p := goldenReplyFields()
+	p.SymmetricalSize, p.HasDSCPECN, p.DSCPECN = true, true, wire.NewDSCPECN(10, 1)
+	m, err := p.Reflect(buf, n)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = wire.PutTimestamp(buf[:m], goldenT3)
+	if want := readGolden(t, "reflector-packet-symmetrical-dscpecn.hex"); !bytes.Equal(buf[:m], want) || m != len(sender) {
+		t.Errorf("reflected\n got  %x\n want %x", buf[:m], want)
+	}
+	layout := wire.PaddingLayout{SymmetricalSize: true, DSCPECN: true, ReflectLength: 4}
+	refl, extra := layout.Sender(sender[layout.SenderHeaderSize(wire.SecurityUnauthenticated):])
+	if !bytes.Equal(refl, []byte{0, 1, 2, 3}) || len(extra) != 4 || !bytes.HasPrefix(p.Padding, refl) {
+		t.Errorf("sender parts %x %x, reply padding %x", refl, extra, p.Padding)
+	}
+	// A packet that ends at or before the 42-octet header has no padding.
+	for _, n := range []int{41, 42, 43} {
+		copy(buf, sender)
+		if m, err := p.Reflect(buf, n); err != nil || m != wire.ReflectorDSCPECNHeaderSize || len(p.Padding) != 0 {
+			t.Errorf("Reflect of %d octets = %d, %v, padding %x", n, m, err, p.Padding)
+		}
+	}
+}
+
 func TestGoldenSTAMP(t *testing.T) {
 	sender := readGolden(t, "stamp-sender.hex")
 	b := make([]byte, len(sender))

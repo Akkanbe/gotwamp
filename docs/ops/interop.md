@@ -158,7 +158,7 @@ gotwamp supports STAMP in unauthenticated mode only, implemented as a switch on 
 ## Known behavioral differences and caveats
 
 - perfSONAR does not implement TWAMP Light, so Light interoperability cannot be verified by this suite (planned with SR Linux STAMP, Junos, and Cisco PM).
-- perfSONAR also does not implement RFC 5938 (Individual Session Control), RFC 6038 (Reflect Octets / Symmetrical Size), or STAMP. twampd does not offer these Modes bits, so even if gotwamp's `extensions` is set, measurement proceeds as plain RFC 5357. These extensions are verified by gotwamp-to-gotwamp integration tests (`TestRunFullExtensions`, `TestSTAMPLoopback`).
+- perfSONAR also does not implement RFC 5938 (Individual Session Control), RFC 6038 (Reflect Octets / Symmetrical Size), RFC 7750 (DSCP and ECN Monitoring), or STAMP. twampd does not offer these Modes bits, so even if gotwamp's `extensions` or `dscp_ecn_monitoring` is set, measurement proceeds as plain RFC 5357. These extensions are verified by gotwamp-to-gotwamp integration tests (`TestRunFullExtensions`, `TestRunFullDSCPECNMonitoring`, `TestSTAMPLoopback`).
 - twampd returns an alternate port when the requested Receiver Port is outside the `testports` range. gotwamp accepts it by default (`accept_alternate_port: true`).
 - **twping clock and Start Time**:
   - twping (perfSONAR's owamp library) adds the NTP offset the kernel is still slewing (adjtimex `offset`) to its own time. As a result, T1 and the Start Time in the Request can be a few ms ahead of the system clock (5 ms on this host).

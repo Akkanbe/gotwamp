@@ -180,3 +180,13 @@ func TestWatch(t *testing.T) {
 		t.Errorf("default buffer %d", onlyAlpha.opts.Buffer)
 	}
 }
+
+// TestStoredResultSize keeps the history entry small: with result_history
+// entries per session it decides the memory of a daemon with many sessions
+// (SPEC §12.1). An Event is over four times this size.
+func TestStoredResultSize(t *testing.T) {
+	const limit = 96
+	if got := unsafe.Sizeof(storedResult{}); got > limit {
+		t.Errorf("a history entry takes %d octets, want at most %d", got, limit)
+	}
+}

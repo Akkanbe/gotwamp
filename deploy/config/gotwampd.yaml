@@ -16,6 +16,7 @@ daemon:
 
 sender:
   enabled: true
+  #read_buffer: 4MiB               # receive buffer of the test sockets (default 1MiB)
 
 reflector:
   enabled: true
@@ -27,6 +28,9 @@ reflector:
       - listen: "0.0.0.0:862"
       - listen: "[::]:862"
     acl: []
+  # Receive buffer of the test sockets (default 1MiB), for high packet rates.
+  # The kernel caps it: raise the sysctl net.core.rmem_max as well.
+  #read_buffer: 8MiB
 
 # Results as metrics to an OpenTelemetry Collector or another OTLP receiver.
 # Every key is in docs/ops/config.md.

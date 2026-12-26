@@ -859,8 +859,10 @@ type TestSpec struct {
 	ControlTimeout *durationpb.Duration `protobuf:"bytes,16,opt,name=control_timeout,json=controlTimeout,proto3" json:"control_timeout,omitempty"`
 	// Interoperability knobs.
 	Compat *CompatOptions `protobuf:"bytes,17,opt,name=compat,proto3" json:"compat,omitempty"`
-	// Read the DSCP and ECN the reflector received from its replies (RFC 7750;
-	// Light only).
+	// Read the DSCP and ECN the reflector received from its replies (RFC
+	// 7750). A Light reflector must be configured to report them; a Full test
+	// asks the server for it (Modes bit 8) and goes on without it where it is
+	// not offered.
 	DscpEcnMonitoring *bool `protobuf:"varint,18,opt,name=dscp_ecn_monitoring,json=dscpEcnMonitoring,proto3,oneof" json:"dscp_ecn_monitoring,omitempty"`
 	// KeyID of the shared secret in gotwampd's sender.keys_file, for the
 	// modes other than unauthenticated (RFC 4656: up to 80 octets of UTF-8).

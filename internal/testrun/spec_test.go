@@ -1,0 +1,101 @@
+package testrun
+
+import (
+	"strings"
+	"testing"
+	"time"
+
+	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/types/known/durationpb"
+
+	gotwampv1 "github.com/Akkanbe/gotwamp/internal/api/gen/gotwamp/v1"
+	"github.com/Akkanbe/gotwamp/internal/config"
+)
+
+// TestSpecRoundTrip: a request that sets every field survives Overlay and
+// SpecProto, so that no field is dropped or crossed with another on the way
+// to a run and back into its results.
+func TestSpecRoundTrip(t *testing.T) {
+	for _, security := range []gotwampv1.SecurityMode{
+		gotwampv1.SecurityMode_SECURITY_MODE_UNAUTHENTICATED, gotwampv1.SecurityMode_SECURITY_MODE_AUTHENTICATED,
+		gotwampv1.SecurityMode_SECURITY_MODE_ENCRYPTED, gotwampv1.SecurityMode_SECURITY_MODE_MIXED,
+	} {
+		for _, fill := range []gotwampv1.PaddingFill{
+			gotwampv1.PaddingFill_PADDING_FILL_AUTO, gotwampv1.PaddingFill_PADDING_FILL_RANDOM, gotwampv1.PaddingFill_PADDING_FILL_ZERO,
+		} {
+			for _, family := range []gotwampv1.AddressFamily{
+				gotwampv1.AddressFamily_ADDRESS_FAMILY_AUTO, gotwampv1.AddressFamily_ADDRESS_FAMILY_IPV4, gotwampv1.AddressFamily_ADDRESS_FAMILY_IPV6,
+			} {
+				roundTrip(t, everyField(gotwampv1.Mode_MODE_FULL, security, fill, family))
+			}
+		}
+	}
+	light := everyField(gotwampv1.Mode_MODE_LIGHT, gotwampv1.SecurityMode_SECURITY_MODE_UNAUTHENTICATED,
+		gotwampv1.PaddingFill_PADDING_FILL_AUTO, gotwampv1.AddressFamily_ADDRESS_FAMILY_AUTO)
+	light.Compat.StartTime = gotwampv1.StartTime_START_TIME_ZERO
+	light.Compat.ReflectorSequence = gotwampv1.ReflectorSequence_REFLECTOR_SEQUENCE_STATEFUL
+	roundTrip(t, light)
+}
+
+// everyField is a request with every field set, each number to a value of
+// its own.
+func everyField(mode gotwampv1.Mode, security gotwampv1.SecurityMode, fill gotwampv1.PaddingFill, family gotwampv1.AddressFamily) *gotwampv1.TestSpec {
+	return &gotwampv1.TestSpec{
+		Target: "reflector.example", Mode: mode, Ipv: family, SourceAddress: "192.0.2.1",
+		ControlPort: 8620, ReceiverPort: proto.Uint32(20001), SenderPort: proto.Uint32(50001),
+		Count: proto.Uint32(7), Interval: durationpb.New(20 * time.Millisecond), Timeout: durationpb.New(3 * time.Second),
+		Padding: proto.Uint32(128), PaddingFill: fill, Dscp: proto.Uint32(46), Ttl: 64,
+		Security: security, KeyId: "alice", ControlTimeout: durationpb.New(4 * time.Second), DscpEcnMonitoring: proto.Bool(true),
+		Extensions: []gotwampv1.Extension{
+			gotwampv1.Extension_EXTENSION_INDIVIDUAL_SESSION_CONTROL, gotwampv1.Extension_EXTENSION_REFLECT_OCTETS, gotwampv1.Extension_EXTENSION_SYMMETRICAL_SIZE,
+		},
+		OctetsToReflect: proto.Uint32(11), PaddingToReflect: proto.Uint32(12), Stamp: proto.Bool(true), Ssid: proto.Uint32(13),
+		Compat: &gotwampv1.CompatOptions{
+			ZeroAddresses: proto.Bool(true), StartTime: gotwampv1.StartTime_START_TIME_NOW,
+			AcceptAlternatePort: proto.Bool(false), TolerateZeroMultiplier: proto.Bool(false),
+			ControlDscp: proto.Uint32(48), EndDelay: durationpb.New(5 * time.Second),
+			SenderPortRange:   &gotwampv1.PortRange{First: 50000, Last: 50010},
+			ReflectorSequence: gotwampv1.ReflectorSequence_REFLECTOR_SEQUENCE_COPY_SENDER,
+		},
+	}
+}
+
+func roundTrip(t *testing.T, want *gotwampv1.TestSpec) {
+	t.Helper()
+	// A field added to TestSpec belongs into everyField.
+	for _, m := range []proto.Message{want, want.GetCompat()} {
+		r := m.ProtoReflect()
+		for i := range r.Descriptor().Fields().Len() {
+			if f := r.Descriptor().Fields().Get(i); !r.Has(f) {
+				t.Errorf("the request does not set %s", f.FullName())
+			}
+		}
+	}
+	params := config.Default().Sender.Defaults
+	if err := Overlay(&params, want); err != nil {
+		t.Fatal(err)
+	}
+	if got := SpecProto(want.GetTarget(), IPVName(want.GetIpv()), want.GetSourceAddress(), params); !proto.Equal(got, want) {
+		t.Errorf("after the round trip\n%v\nwant\n%v", got, want)
+	}
+}
+
+// TestOverlayErrors: Overlay itself refuses the values it cannot convert,
+// for callers that did not go through CheckSpec.
+func TestOverlayErrors(t *testing.T) {
+	for _, tc := range []struct {
+		spec *gotwampv1.TestSpec
+		want string
+	}{
+		{&gotwampv1.TestSpec{PaddingFill: 9}, "unknown padding fill"},
+		{&gotwampv1.TestSpec{Dscp: proto.Uint32(64)}, "dscp 64 is out of range"},
+		{&gotwampv1.TestSpec{Extensions: []gotwampv1.Extension{9}}, "unknown extension"},
+		{&gotwampv1.TestSpec{Compat: &gotwampv1.CompatOptions{ControlDscp: proto.Uint32(64)}}, "control dscp 64 is out of range"},
+		{&gotwampv1.TestSpec{Compat: &gotwampv1.CompatOptions{ReflectorSequence: 9}}, "unknown reflector sequence"},
+	} {
+		params := config.Default().Sender.Defaults
+		if err := Overlay(&params, tc.spec); err == nil || !strings.Contains(err.Error(), tc.want) {
+			t.Errorf("Overlay(%v) = %v, want an error with %q", tc.spec, err, tc.want)
+		}
+	}
+}

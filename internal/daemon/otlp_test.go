@@ -3,6 +3,7 @@ package daemon
 import (
 	"context"
 	"net"
+	"net/http"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -15,6 +16,7 @@ import (
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/metadata"
 
+	gotwampv1 "github.com/Akkanbe/gotwamp/internal/api/gen/gotwamp/v1"
 	"github.com/Akkanbe/gotwamp/internal/config"
 )
 
@@ -65,6 +67,8 @@ func (c *otlpCollector) got(session string) int {
 
 // otlpSessions gives c a periodic and a continuous session against its own
 // Light reflector.
+//
+//declscope:shared // the test of the JSON Lines status measures with them
 func otlpSessions(t *testing.T, c *config.Config) {
 	t.Helper()
 	pc, err := net.ListenPacket("udp4", "127.0.0.1:0")
@@ -84,7 +88,7 @@ func otlpSessions(t *testing.T, c *config.Config) {
 
 // TestOTLPExport: the run and window summaries of the configured sessions
 // reach an OTLP receiver, with the headers of headers_file, and the
-// exporter's counters are on /metrics.
+// exporter's counters are on /metrics and in GetStatus.
 func TestOTLPExport(t *testing.T) {
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
@@ -111,6 +115,14 @@ func TestOTLPExport(t *testing.T) {
 		!strings.Contains(s, "\ngotwamp_otlp_results_dropped_total 0\n") {
 		t.Error("/metrics lacks the OTLP exporter's counters")
 	}
+	st := daemonStatus(t, r)
+	if o := st.GetOtlp(); o.GetEndpoint() != ln.Addr().String() || o.GetProtocol() != "grpc" || o.GetResultsSent() < 3 ||
+		o.GetResultsDropped() != 0 || o.GetResultsFailed() != 0 || o.GetLastError() != "" || o.GetLastErrorAt() != nil {
+		t.Errorf("GetStatus otlp = %v", o)
+	}
+	if strings.Contains(st.String(), "hunter2") {
+		t.Error("GetStatus shows a header value")
+	}
 	r.stop(t)
 
 	col.mu.Lock()
@@ -130,6 +142,47 @@ func TestOTLPExport(t *testing.T) {
 	}
 	if strings.Contains(r.logs.String(), "hunter2") {
 		t.Error("the logs show a header value")
+	}
+}
+
+// daemonStatus returns the answer of GetStatus.
+//
+//declscope:shared // the tests of the JSON Lines status use it
+func daemonStatus(t *testing.T, r *running) *gotwampv1.GetStatusResponse {
+	t.Helper()
+	st, err := gotwampv1.NewDaemonServiceClient(r.conn).GetStatus(t.Context(), &gotwampv1.GetStatusRequest{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return st
+}
+
+// TestOTLPStatusRefused: GetStatus shows why the receiver refuses the
+// results.
+func TestOTLPStatusRefused(t *testing.T) {
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv := &http.Server{ReadHeaderTimeout: time.Second, Handler: http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusUnauthorized)
+	})}
+	go func() { _ = srv.Serve(ln) }()
+	defer func() { _ = srv.Close() }()
+	c := testConfig(t)
+	otlpSessions(t, c)
+	o := &c.Export.OTLP
+	o.Enabled, o.Protocol, o.Endpoint, o.TLS.Insecure, o.FlushInterval = true, "http", ln.Addr().String(), true, 50*time.Millisecond
+	r := start(t, c, Options{})
+	defer r.stop(t)
+	var got *gotwampv1.OTLPStatus
+	waitFor(t, "a refused result", func() bool {
+		got = daemonStatus(t, r).GetOtlp()
+		return got.GetResultsFailed() > 0
+	})
+	if got.GetProtocol() != "http" || got.GetResultsSent() != 0 || !strings.Contains(got.GetLastError(), "401") ||
+		time.Since(got.GetLastErrorAt().AsTime()).Abs() > time.Minute {
+		t.Errorf("GetStatus otlp = %v", got)
 	}
 }
 

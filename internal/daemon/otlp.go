@@ -5,8 +5,12 @@ import (
 	"log/slog"
 	"maps"
 	"os"
+	"strings"
 	"time"
 
+	"google.golang.org/protobuf/types/known/timestamppb"
+
+	gotwampv1 "github.com/Akkanbe/gotwamp/internal/api/gen/gotwamp/v1"
 	"github.com/Akkanbe/gotwamp/internal/config"
 	"github.com/Akkanbe/gotwamp/internal/export/otlp"
 	"github.com/Akkanbe/gotwamp/internal/export/prom"
@@ -74,6 +78,29 @@ func otlpStats(x *otlp.Exporter) func() prom.OTLPStats {
 		s := x.Stats()
 		return prom.OTLPStats{Sent: s.Sent, Dropped: s.Dropped, Failed: s.Failed, RejectedPoints: s.RejectedPoints}
 	}
+}
+
+// otlpStatus reports the exporter of the settings o in GetStatus; nil without
+// one.
+//
+//declscope:shared // GetStatus reports it
+func otlpStatus(x *otlp.Exporter, o config.OTLP) *gotwampv1.OTLPStatus {
+	if x == nil {
+		return nil
+	}
+	s := x.Stats()
+	st := &gotwampv1.OTLPStatus{
+		// host:port by the validation of the configuration; anything before
+		// an @ would be credentials.
+		Endpoint:    o.Endpoint[strings.LastIndexByte(o.Endpoint, '@')+1:],
+		Protocol:    o.Protocol,
+		ResultsSent: s.Sent, ResultsDropped: s.Dropped, ResultsFailed: s.Failed, PointsRejected: s.RejectedPoints,
+		QueueLength: count32(x.Queued()),
+	}
+	if text, at := x.LastError(); text != "" {
+		st.LastError, st.LastErrorAt = text, timestamppb.New(at)
+	}
+	return st
 }
 
 // stopOTLP begins the final flush of x, which may be nil, and returns a

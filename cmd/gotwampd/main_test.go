@@ -36,6 +36,9 @@ func TestVersion(t *testing.T) {
 	}
 }
 
+// writeConfig writes a configuration file in a temporary directory.
+//
+//declscope:shared // startup_linux_test.go and sigterm_linux_test.go configure their gotwampd with it
 func writeConfig(t *testing.T, body string) string {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "gotwampd.yaml")
