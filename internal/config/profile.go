@@ -151,7 +151,7 @@ func profileConflicts(p *TestParams) []Problem {
 	}
 	if p.Mode != pr.Mode {
 		// The constraints are about the other mode.
-		return []Problem{{Path: "mode", Message: fmt.Sprintf("%s conflicts with profile %s, which is for mode %s", p.Mode, pr.Name, pr.Mode)}}
+		return []Problem{{Path: "mode", Message: fmt.Sprintf("%s conflicts with profile %s, which is for mode %s; an empty profile drops one that is inherited", p.Mode, pr.Name, pr.Mode)}}
 	}
 	var list []Problem
 	for _, lost := range p.lightLoses {

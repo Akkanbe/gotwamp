@@ -202,8 +202,20 @@ func TestPingFlags(t *testing.T) {
 		t.Errorf("--max-pbkdf2-count 65536: %v", h.fake.lastSpec())
 	}
 	if _, _, _ = h.run(t.Context(), "ping", "-4", "-p", "8620", "x"); h.fake.lastSpec().GetIpv() != gotwampv1.AddressFamily_ADDRESS_FAMILY_IPV4 ||
-		h.fake.lastSpec().GetMode() != gotwampv1.Mode_MODE_FULL || h.fake.lastSpec().GetControlPort() != 8620 {
-		t.Errorf("-4 without --light: %v", h.fake.lastSpec())
+		h.fake.lastSpec().GetControlPort() != 8620 {
+		t.Errorf("-4 -p 8620: %v", h.fake.lastSpec())
+	}
+	// Without a flag that gives it, the mode is left to gotwampd.
+	for want, modes := range map[gotwampv1.Mode][][]string{
+		gotwampv1.Mode_MODE_UNSPECIFIED: {nil, {"--profile", ""}, {"--full=false"}},
+		gotwampv1.Mode_MODE_FULL:        {{"--full"}, {"--light=false"}, {"--full", "--light=false"}},
+		gotwampv1.Mode_MODE_LIGHT:       {{"--light"}, {"--light", "--full=false"}},
+	} {
+		for _, args := range modes {
+			if code, _, errs := h.run(t.Context(), append([]string{"ping", "x"}, args...)...); code != ExitOK || h.fake.lastSpec().GetMode() != want {
+				t.Errorf("%v: exit %d %s, mode %v, want %v", args, code, errs, h.fake.lastSpec().GetMode(), want)
+			}
+		}
 	}
 
 	for _, args := range [][]string{
@@ -222,8 +234,9 @@ func TestPingFlags(t *testing.T) {
 		{"ping", "--light", "--security", "encrypted", "x"},
 		{"ping", "--light", "--isc", "x"},
 		{"ping", "--light", "--reflect-octets", "4", "x"},
-		{"ping", "--stamp", "x"},
-		{"ping", "--light", "--ssid", "3", "x"},
+		{"ping", "--light", "--full", "x"},
+		{"ping", "--full", "--stamp", "x"},
+		{"ping", "--full", "--ssid", "3", "x"},
 		{"ping", "--light", "--stamp", "--ssid", "70000", "x"},
 		{"ping", "--reflect-octets", "70000", "x"},
 		{"ping", "--timestamp-format", "ptp", "x"},

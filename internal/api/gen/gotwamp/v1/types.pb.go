@@ -1157,8 +1157,10 @@ type TestSpec struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// Host name or IP address of the reflector.
 	Target string `protobuf:"bytes,1,opt,name=target,proto3" json:"target,omitempty"`
-	// Full or Light. With a peer profile, unset takes the mode of the profile;
-	// the other mode is refused.
+	// Full or Light. Unset takes the mode of the peer profile that applies,
+	// else that of sender.defaults, else Full; a request that then asks for
+	// something the mode does not have is refused. A mode other than that of
+	// the peer profile is refused.
 	Mode Mode `protobuf:"varint,2,opt,name=mode,proto3,enum=gotwamp.v1.Mode" json:"mode,omitempty"`
 	// Peer profile (gotwamp profile list): the parameters it sets come before
 	// those of sender.defaults, and the test must meet its constraints. Unset

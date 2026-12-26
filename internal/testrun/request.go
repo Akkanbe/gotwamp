@@ -3,6 +3,7 @@ package testrun
 import (
 	"errors"
 	"fmt"
+	"strings"
 
 	"google.golang.org/protobuf/reflect/protoreflect"
 	"google.golang.org/protobuf/types/known/durationpb"
@@ -98,8 +99,24 @@ func CheckSpec(s *gotwampv1.TestSpec) error {
 
 // Params returns the parameters of a request with every default resolved: what
 // the request sets, then its peer profile, then defaults, which are the
-// sender.defaults. It does not validate them.
+// sender.defaults. It does not validate them, but for what only the request
+// can tell: whether it sets a parameter of the mode that the test does not
+// have (checkOpenMode).
 func Params(defaults config.TestParams, spec *gotwampv1.TestSpec) (config.TestParams, error) {
+	p, err := resolveParams(defaults, spec)
+	if err != nil {
+		return config.TestParams{}, err
+	}
+	if err := checkOpenMode(spec, &p); err != nil {
+		return config.TestParams{}, err
+	}
+	return p, nil
+}
+
+// resolveParams is Params without the check of the mode.
+//
+//declscope:shared // Resolve (resolve.go) compares the test with the built-in defaults, which can have another mode
+func resolveParams(defaults config.TestParams, spec *gotwampv1.TestSpec) (config.TestParams, error) {
 	name := defaults.Profile
 	if spec.Profile != nil {
 		name = spec.GetProfile()
@@ -111,6 +128,65 @@ func Params(defaults config.TestParams, spec *gotwampv1.TestSpec) (config.TestPa
 	}
 	p.Resolve(start)
 	return p, nil
+}
+
+// checkOpenMode refuses a request that leaves the mode open and asks for
+// something that the mode it then gets, that of p, does not have. The sender
+// would ignore it: a control port in Light, for example, with the packets
+// going to 862. Values that ask for nothing (0, false, unauthenticated) pass.
+//
+// A request that names its mode is left to CheckSpec and the validation. It
+// may be a resolved TestSpec, which holds the parameters of both modes.
+func checkOpenMode(spec *gotwampv1.TestSpec, p *config.TestParams) error {
+	if spec.GetMode() != gotwampv1.Mode_MODE_UNSPECIFIED {
+		return nil
+	}
+	if p.Profile != "" && len(config.ProfileKeys(p.Profile)) == 0 {
+		return nil // an unknown profile, which the validation refuses
+	}
+	protected := spec.GetSecurity() > gotwampv1.SecurityMode_SECURITY_MODE_UNAUTHENTICATED
+	type parameter struct {
+		name string
+		set  bool
+	}
+	mode, other, params := "Light", "Full", []parameter{
+		{"control_port", spec.GetControlPort() != 0},
+		{"security", protected},
+		{"key_id", spec.GetKeyId() != ""},
+		{"max_pbkdf2_count", spec.GetMaxPbkdf2Count() != 0},
+		{"extensions", len(spec.GetExtensions()) > 0},
+		{"require_extensions", len(spec.GetRequireExtensions()) > 0},
+		{"octets_to_reflect", spec.GetOctetsToReflect() != 0},
+		{"padding_to_reflect", spec.GetPaddingToReflect() != 0},
+	}
+	if p.Mode == "full" {
+		mode, other, params = "Full", "Light", []parameter{
+			{"stamp", spec.GetStamp()},
+			{"ssid", spec.GetSsid() != 0},
+		}
+	}
+	var names []string
+	for _, f := range params {
+		if f.set {
+			names = append(names, f.name)
+		}
+	}
+	if len(names) == 0 {
+		return nil
+	}
+	reason := ""
+	if mode == "Light" && protected {
+		reason = ", as TWAMP Light is unauthenticated only"
+	}
+	origin, remedy := "the defaults make", fmt.Sprintf("set mode %s (--%[1]s)", strings.ToLower(other))
+	if p.Profile != "" {
+		origin, remedy = "profile "+p.Profile+" makes", fmt.Sprintf(`set mode %s and no profile (--%[1]s --profile "")`, strings.ToLower(other))
+	}
+	if mode == "Light" && spec.GetControlPort() != 0 {
+		remedy += ", or give the port of a TWAMP Light reflector as receiver_port (--port)"
+	}
+	return fmt.Errorf("%s: applies to TWAMP %s only%s; the test sets no mode, and %s it TWAMP %s: %s",
+		strings.Join(names, ", "), other, reason, origin, mode, remedy)
 }
 
 // checkRequest validates an ad hoc test request against the sender defaults

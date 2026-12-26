@@ -232,8 +232,10 @@ enum TimestampFormat {
 message TestSpec {
   // Host name or IP address of the reflector.
   string target = 1;
-  // Full or Light. With a peer profile, unset takes the mode of the profile;
-  // the other mode is refused.
+  // Full or Light. Unset takes the mode of the peer profile that applies,
+  // else that of sender.defaults, else Full; a request that then asks for
+  // something the mode does not have is refused. A mode other than that of
+  // the peer profile is refused.
   Mode mode = 2;
   // Peer profile (gotwamp profile list): the parameters it sets come before
   // those of sender.defaults, and the test must meet its constraints. Unset

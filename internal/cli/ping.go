@@ -18,13 +18,12 @@ import (
 
 	gotwampv1 "github.com/Akkanbe/gotwamp/internal/api/gen/gotwamp/v1"
 	"github.com/Akkanbe/gotwamp/internal/config"
-	"github.com/Akkanbe/gotwamp/internal/profile"
 	"github.com/Akkanbe/gotwamp/internal/twamp/wire"
 )
 
 // pingFlags are the flags of gotwamp ping (SPEC §10.3).
 type pingFlags struct {
-	light          bool
+	light, full    bool
 	profile        string
 	controlPort    uint32
 	receiverPort   uint32
@@ -105,7 +104,8 @@ func newPingCommand(g *globals) *cobra.Command {
 		Use:   "ping TARGET",
 		Short: "Run an ad-hoc measurement through gotwampd, or without it (--direct)",
 		Long: "Run an ad-hoc TWAMP measurement through gotwampd, printing each reply as it\n" +
-			"arrives and a summary at the end. Flags left unset take gotwampd's sender.defaults.\n\n" +
+			"arrives and a summary at the end. Flags left unset take gotwampd's sender.defaults,\n" +
+			"the mode included: TWAMP Full, unless a peer profile or sender.defaults says Light.\n\n" +
 			"With --direct, gotwamp measures by itself and needs no gotwampd. Flags left unset\n" +
 			"then take the built-in defaults.",
 		Args: cobra.ExactArgs(1),
@@ -148,6 +148,7 @@ func newPingCommand(g *globals) *cobra.Command {
 //declscope:shared // session add takes the same flags
 func (pf *pingFlags) register(f *pflag.FlagSet) {
 	f.BoolVar(&pf.light, "light", false, "TWAMP Light (no TWAMP-Control)")
+	f.BoolVar(&pf.full, "full", false, "TWAMP Full (with TWAMP-Control), whatever sender.defaults says; without --full and --light, the mode is that of the peer profile, else of sender.defaults, else Full")
 	f.StringVar(&pf.profile, "profile", "", "use the settings of peer profile NAME where no flag sets them, and refuse what that peer does not take (gotwamp profile list)")
 	f.Uint32VarP(&pf.controlPort, "control-port", "p", 862, "TWAMP-Control port (Full)")
 	f.Uint32VarP(&pf.receiverPort, "port", "r", 0, "reflector UDP port (Full: the Sender Port; Light: 862)")
@@ -194,26 +195,23 @@ func (pf *pingFlags) register(f *pflag.FlagSet) {
 }
 
 // spec builds the request. Only the flags given on the command line are
-// set, so that the others, the count included, take gotwampd's defaults
-// (ADR 0005).
+// set, so that the others, the count and the mode included, take gotwampd's
+// defaults (ADR 0005). A flag of one mode is refused here when --light or
+// --full gives the other. Where the mode is left open, only the resolution of
+// the test knows it, and refuses such a flag (testrun.Params).
 //
 //declscope:shared // session add builds its test the same way
 func (pf *pingFlags) spec(fs *pflag.FlagSet, target string) (*gotwampv1.TestSpec, error) {
 	set := fs.Changed
-	s := &gotwampv1.TestSpec{Target: target, Mode: gotwampv1.Mode_MODE_FULL, SourceAddress: pf.source}
+	mode, err := pf.mode(set("light"))
+	if err != nil {
+		return nil, err
+	}
+	s := &gotwampv1.TestSpec{Target: target, Mode: mode, SourceAddress: pf.source}
 	if set("profile") {
 		s.Profile = &pf.profile
-		if pf.profile != "" && !set("light") {
-			s.Mode = gotwampv1.Mode_MODE_UNSPECIFIED // that of the profile
-		}
 	}
-	light := pf.light
-	if pr, ok := profile.Find(pf.profile); ok && !set("light") {
-		light = pr.Mode == "light"
-	}
-	if pf.light {
-		s.Mode = gotwampv1.Mode_MODE_LIGHT
-	}
+	light := mode == gotwampv1.Mode_MODE_LIGHT
 	if light {
 		// TWAMP Light has no control connection: -p would be ignored and
 		// the packets would go to 862.
@@ -288,7 +286,6 @@ func (pf *pingFlags) spec(fs *pflag.FlagSet, target string) (*gotwampv1.TestSpec
 		s.DscpEcnMonitoring = &pf.dscpECN
 	}
 	if set("timestamp-format") {
-		var err error
 		if s.TimestampFormat, err = parseTimestampFormat(pf.timestampFormat); err != nil {
 			return nil, exitf(ExitUsage, "--timestamp-format: %w", err)
 		}
@@ -328,7 +325,7 @@ func (pf *pingFlags) spec(fs *pflag.FlagSet, target string) (*gotwampv1.TestSpec
 		}
 		s.MaxPbkdf2Count = pf.maxPBKDF2Count
 	}
-	if err := pf.extensions(set, light, s); err != nil {
+	if err := pf.extensions(set, s); err != nil {
 		return nil, err
 	}
 	var compat gotwampv1.CompatOptions
@@ -361,17 +358,33 @@ func (pf *pingFlags) spec(fs *pflag.FlagSet, target string) (*gotwampv1.TestSpec
 	return s, nil
 }
 
-// extensions sets the TWAMP extensions of Full and STAMP of Light, each
-// for its mode only.
-func (pf *pingFlags) extensions(set func(string) bool, light bool, s *gotwampv1.TestSpec) error {
+// mode returns the mode that --light and --full ask for, or
+// MODE_UNSPECIFIED: the test then takes that of its peer profile, else that
+// of the defaults. --light=false (lightGiven) says as much as --full.
+func (pf *pingFlags) mode(lightGiven bool) (gotwampv1.Mode, error) {
+	switch {
+	case pf.light && pf.full:
+		return 0, exitf(ExitUsage, "--light and --full exclude each other")
+	case pf.light:
+		return gotwampv1.Mode_MODE_LIGHT, nil
+	case pf.full || lightGiven:
+		return gotwampv1.Mode_MODE_FULL, nil
+	default:
+		return gotwampv1.Mode_MODE_UNSPECIFIED, nil
+	}
+}
+
+// extensions sets the TWAMP extensions of Full and STAMP of Light, and
+// refuses those of the other mode than the one s asks for.
+func (pf *pingFlags) extensions(set func(string) bool, s *gotwampv1.TestSpec) error {
 	for _, name := range []string{"isc", "symmetrical", "reflect-octets", "padding-to-reflect", "require-extension"} {
-		if light && set(name) {
+		if s.GetMode() == gotwampv1.Mode_MODE_LIGHT && set(name) {
 			return exitf(ExitUsage, "--%s applies to TWAMP Full, not --light", name)
 		}
 	}
 	for _, name := range []string{"stamp", "ssid"} {
-		if !light && set(name) {
-			return exitf(ExitUsage, "--%s applies to TWAMP Light: add --light", name)
+		if s.GetMode() == gotwampv1.Mode_MODE_FULL && set(name) {
+			return exitf(ExitUsage, "--%s applies to TWAMP Light, not --full", name)
 		}
 	}
 	if pf.isc {
@@ -400,9 +413,10 @@ func (pf *pingFlags) extensions(set func(string) bool, light bool, s *gotwampv1.
 		s.Stamp = &pf.stamp
 	}
 	if set("ssid") {
-		// A profile can turn STAMP on too; the test is then checked with it.
-		if !pf.stamp && pf.profile == "" || pf.ssid > 65535 {
-			return exitf(ExitUsage, "--ssid %d needs --stamp and 0-65535", pf.ssid)
+		// It needs STAMP, which a profile or sender.defaults can turn on
+		// too: the validation of the resolved test tells.
+		if pf.ssid > 65535 {
+			return exitf(ExitUsage, "--ssid %d is not in 0-65535", pf.ssid)
 		}
 		s.Ssid = &pf.ssid
 	}

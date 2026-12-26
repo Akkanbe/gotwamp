@@ -234,7 +234,7 @@ Files written by perfSONAR's `pfstore` use the same format.
 | Key | Default | Validation | Description | Compatibility knob |
 |------|------|------|------|-----------|
 | `profile` | (empty) | The name of a [peer profile](#peer-profiles) | Take the settings that a known implementation needs from a profile, and refuse those it does not take. Empty means none; `profile: ""` in a session drops the one of `sender.defaults` | |
-| `mode` | `full` | `full` / `light` | TWAMP Full (negotiated over TWAMP-Control) or Light. With a `profile`, the mode of the profile, and no other | |
+| `mode` | `full` | `full` / `light` | TWAMP Full (negotiated over TWAMP-Control) or Light. With a `profile`, the mode of the profile, and no other. In `sender.defaults`, also the mode of a `gotwamp ping` without `--light`, `--full` and `--profile` | |
 | `control_port` | `862` | 1–65535 | Full control port | |
 | `receiver_port` | `0` | 0–65535 | Reflector UDP port. 0 requests the same value as the Sender Port for Full, and means 862 for Light | CMP-03 |
 | `sender_port` | `0` | 0–65535 | Fixed source UDP port. 0 picks one from `sender_port_range` | CMP-14 |
@@ -287,7 +287,7 @@ sender:
 - Order: the keys of the session, then the profile, then `sender.defaults`, then the built-in defaults. `gotwamp config resolve` marks the values of a profile with a comment
 - A value that the peer does not take is an error of `gotwamp config validate`, also when the session inherits it. With `srlinux`, `security: encrypted` or `receiver_port: 5000` in `sender.defaults` is refused for this session: set the key in the session
 - A profile never lowers the security mode or drops `require_extensions`. A Light profile is refused while either is inherited, unless the session sets `mode: light` itself, or `security: unauthenticated` and `require_extensions: []`
-- A profile in `sender.defaults` applies to every session and to `gotwamp ping`. `gotwamp ping` without `--light` asks for Full, and is refused while that profile is for Light: add `--light`, or `--profile ""` to do without it. Keys written next to it that the profile sets as well have no effect, and give a warning
+- A profile in `sender.defaults` applies to every session and to `gotwamp ping`, which takes its mode too: with a profile for Light, `gotwamp ping TARGET` is a Light test, and flags that only Full has, such as `-p`, are refused. `--full` is refused as well; `--full --profile ""` measures in Full without the profile. Keys written next to it that the profile sets as well have no effect, and give a warning
 - A profile sets nothing in `reflector`. `profile show` prints what a peer that sends to gotwampd needs there
 
 

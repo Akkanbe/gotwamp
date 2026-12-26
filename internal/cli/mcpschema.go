@@ -126,7 +126,7 @@ func decodeStrict(b []byte, v any) error {
 var mcpTestFields = mcpFields{
 	"target":                {doc: "Host name or IP address of the reflector to measure against."},
 	"profile":               {doc: "Name of a peer profile, one of " + strings.Join(profile.Names(), ", ") + ": settings and limits of a known TWAMP implementation, applied below the values given here. Left out, the configured default applies; an empty string applies none."},
-	"mode":                  {doc: "MODE_FULL sets the test up over a TWAMP control connection (TCP 862); MODE_LIGHT sends test packets without one, to a reflector configured for it."},
+	"mode":                  {doc: "MODE_FULL sets the test up over a TWAMP control connection (TCP 862); MODE_LIGHT sends test packets without one, to a reflector configured for it. Left out, the mode of the peer profile applies, else the configured default, which is full unless changed; an argument of the other mode is then refused."},
 	"ipv":                   {doc: "Address family used to reach the target."},
 	"source_address":        {doc: "Source address of the packets. Left out, the route decides."},
 	"interface":             {doc: "Network interface or VRF device to bind to; an empty string binds to none."},

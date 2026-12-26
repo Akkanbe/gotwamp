@@ -74,6 +74,9 @@ on (exit status 4) when the field does not come back.
   profile.
 - `gotwamp` and gotwampd of different releases can have different versions of a profile. `profile show` prints those of the CLI; a dry run
   through gotwampd shows what gotwampd applies.
-- With a profile, a `ping` through gotwampd costs one more RPC.
+- With a profile named on the command line, a `ping` through gotwampd costs one more RPC.
+- A profile in `sender.defaults` decides the mode of a plain `gotwamp ping` too. For that the CLI must not fill in a mode: it leaves the field
+  unset unless `--light` or `--full` is given, as it does with every other parameter (ADR 0005). It then cannot know which flags the test will
+  ignore, so the resolution of the test refuses a parameter of the other mode when the request leaves the mode open (SPEC §9.5).
 - A new evidence record changes `verified` only once it is added to the profile. The tests find a record that differs, and one that is missing.
 - The names are part of the configuration format. Renaming a profile is a breaking change.

@@ -43,7 +43,7 @@ func Resolve(cfg *config.Config, keys keystore.Store, spec *gotwampv1.TestSpec) 
 func builtInSpec(spec *gotwampv1.TestSpec, profile string) (*gotwampv1.TestSpec, error) {
 	defaults := config.Default().Sender.Defaults
 	defaults.Profile = profile
-	p, err := Params(defaults, spec)
+	p, err := resolveParams(defaults, spec)
 	if err != nil {
 		return nil, err
 	}

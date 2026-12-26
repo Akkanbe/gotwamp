@@ -185,6 +185,7 @@ Changes in 0.12 (2026-12-26, the seventh update of the day. Reflects the decisio
 | §5.4 / §5.6 / §5.10 / §6.4 / §6.4.1 / §9.2 / §9.5 / §9.6 / §9.7 / §9.9 / §10.2 / §10.3 / §12.3 / Appendix A | A packet-rate limit for each Full session (`reflector.control.rate_limit_pps`, off by default; drops count as `rate_limit` with `kind="full"`). A configurable maximum Count (`max_pbkdf2_count`, `TestSpec` field 34, `ping --max-pbkdf2-count`). Stability of the JSON output from v0.1.0 on | PLAN §11 #34, #37, #38, ADR 0022 |
 | §4.3 / §9.5 / §10.2 / §10.8 (new) / §12.3 / Appendix A | `gotwamp mcp`: an MCP server over stdio with read-only tools, on its own protocol layer (`internal/mcp`) | PLAN P3 item 2, ADR 0020 |
 | §4.3 / §9.2 / §9.5 / §10.2 / §10.3 / §11.4 (new) / Appendix A | Peer profiles: `internal/profile`, the key `profile`, `TestSpec.profile = 32`, `PARAMETER_ORIGIN_PROFILE`, `ping --profile`, `gotwamp profile list` / `show` | PLAN P2, ADR 0021 |
+| §9.5 / §10.3 / §10.5 / §11.4 / Appendix A | `ping` and `session add` without `--light` and `--full` take the mode of the peer profile, else of `sender.defaults`, else Full; new flag `--full`; a request that leaves the mode open and sets a parameter of the other mode is refused | ADR 0005, ADR 0021 |
 | §11.1 / §11.2 / §11.3 | nokia/twampy 1.3.2 added as a peer; CMP-09, CMP-10, CMP-12 and CMP-17 verified against it. stamp-suite and teaparty added as peers; CMP-06, -07, -10, -15 and -24 verified against them; the open item on STAMP is narrowed to network operating systems and devices. No change of behavior | PLAN P2, cases I-12 to I-14 |
 | §6.7 | Corrections: the TLV flags are RFC 8972 §4 and the Extra Padding TLV §4.1; in TWAMP mode, offsets 41–43 of a reply to a STAMP sender hold its SSID when it has one | The STAMP interoperability runs |
 
@@ -1442,7 +1443,7 @@ service ReflectorService {
 
 message TestSpec {
   string target = 1;                 // Host name or IP
-  Mode mode = 2;                     // MODE_FULL | MODE_LIGHT. Unset: that of the profile, or of sender.defaults
+  Mode mode = 2;                     // MODE_FULL | MODE_LIGHT. Unset: that of the profile that applies, else of sender.defaults
   optional string profile = 32;      // Peer profile (§11.4). Unset: sender.defaults. Empty: none
   AddressFamily ipv = 3;             // AUTO | IPV4 | IPV6
   string source_address = 4;
@@ -1585,6 +1586,7 @@ message TestEvent {
 ```
 
 - If `count` in `RunTest` is unspecified (0), `sender.defaults.count` is used. If the resolved value is not 1–100,000, InvalidArgument (continuous is not allowed. ADR 0005). Cancelling the RPC aborts the run and sends Stop-Sessions. Concurrency is limited to `max_concurrent_tests`, and WatchResults to `max_watchers`
+- A `TestSpec` without a `mode`, in `RunTest`, `ResolveTest`, `CreateSession` and `UpdateSession`, takes that of the peer profile that applies (its own, else the one of `sender.defaults`), else `sender.defaults.mode`, which is Full unless configured. If the request then asks for something that this mode does not have, the answer is InvalidArgument with the names of the fields and where the mode comes from: the client may not have known the mode, and the value would have no effect. In Light these are `control_port`, `security` other than unauthenticated, `key_id`, `max_pbkdf2_count`, `extensions`, `require_extensions`, `octets_to_reflect` and `padding_to_reflect`, in Full `stamp` and `ssid`. Values that ask for nothing (0, false, empty) are accepted. This is not checked in a request that sets `mode`, which can be a resolved `TestSpec` with the parameters of both modes: the rules of §9.2 for a session that sets its mode apply to it
 - `ResolveTest` takes the `TestSpec` of a `RunTest` and refuses what `RunTest` refuses before it starts, with the same codes. `spec` in the response is the one that `RunStarted` would carry: `sender.defaults` and the built-in defaults filled in. `sources` lists every parameter that has not simply its built-in default, as `ParameterSource{parameter, origin}`. `parameter` is the field name (`compat.end_delay` for one in `compat`); `origin` is `REQUEST`, `DERIVED` (it follows from another parameter, as the padding from the security mode), `PROFILE` (the peer profile that `spec.profile` names, §11.4) or `SENDER_DEFAULTS`. The resolved `spec` always has `profile`, empty when none applies: a gotwampd that leaves it out does not know profiles, and would ignore one. It opens no socket, sends nothing and does not look the target up, so it does not count towards `max_concurrent_tests` and a read-only client may call it. It is an RPC of its own and not a field of `RunTestRequest`, because an older gotwampd would ignore the field and send the packets; it answers Unimplemented instead
 - `GetCapabilities` returns `Capabilities`: version, commit, Go version, platform (`os/arch`), API version (`gotwamp.v1`), and the lists below. They come from the tables that the code itself works with, and asking sends nothing
   - `roles`: `TwampRole` (`CONTROL_CLIENT`, `SERVER`, `SESSION_SENDER`, `SESSION_REFLECTOR`), its modes (Full, Light), and `enabled` by the configuration
@@ -1816,8 +1818,9 @@ Follows twping's short options and adds long names alongside them.
 
 | Flag | Default | Meaning |
 |--------|------|------|
-| `--light` | off | TWAMP Light (no control) |
-| `--profile NAME` | none | Take the settings of a peer profile where no flag sets them, and refuse what the peer does not take (§11.4). The profile chooses Full or Light; `--light` with a Full profile is refused. Through a gotwampd that does not know profiles: exit code 4, and nothing is sent |
+| `--light` | off | TWAMP Light (no control). Without `--light` and `--full`: the mode of the peer profile that applies, else `sender.defaults.mode`, else Full |
+| `--full` | off | TWAMP Full, also where `sender.defaults.mode` is `light`. Excludes `--light`. With a peer profile for Light, given or inherited, it is refused (`--profile ""` drops an inherited one) |
+| `--profile NAME` | none | Take the settings of a peer profile where no flag sets them, and refuse what the peer does not take (§11.4). The profile chooses Full or Light; `--light` with a Full profile is refused, and so is `--full` with a Light one. `--profile ""` drops the profile of `sender.defaults`. Through a gotwampd that does not know profiles: exit code 4, and nothing is sent |
 | `-p, --control-port N` | 862 | Full control port |
 | `-r, --port N` / `--receiver-port N` | 0 (Full: same as Sender Port / Light: 862) | Reflector-side UDP port |
 | `--sender-port N` | 0 (chosen from 49152–57343) | Source UDP port |
@@ -1838,15 +1841,15 @@ Follows twping's short options and adds long names alongside them.
 | `--reflector-sequence stateful\|copy_sender` | stateful | How the peer reflector assigns Sequence Numbers (§7.2) |
 | `--dscp-ecn` | off | Read the RFC 7750 S-DSCP-ECN (Full: not used if the Server does not offer it. Light: the reflector must be configured for it) |
 | `--rpc-timeout D` (common to all commands) | 30s | Timeout for RPCs to the daemon |
-| `--security unauthenticated\|auth\|encrypted\|mixed` | unauthenticated | TWAMP-Control mode (`auth` is short for `authenticated`). Full only (combining it with `--light` is an error) |
-| `--key-id ID` | (empty) | KeyID for A / E / M. The key is looked up in gotwampd's `sender.keys_file` (the CLI does not handle keys, except with `--direct`: `--keys-file`). Cannot be combined with `--light` |
+| `--security unauthenticated\|auth\|encrypted\|mixed` | unauthenticated | TWAMP-Control mode (`auth` is short for `authenticated`). Full only (an error in Light) |
+| `--key-id ID` | (empty) | KeyID for A / E / M. The key is looked up in gotwampd's `sender.keys_file` (the CLI does not handle keys, except with `--direct`: `--keys-file`). Full only (an error in Light) |
 | `--isc` | off | Request RFC 5938 Individual Session Control (Full only. Not used if the Server does not offer it) |
 | `--symmetrical` | off | Request RFC 6038 Symmetrical Size (Full only. Same as above) |
 | `--reflect-octets N` | 0 | RFC 6038 Octets to be reflected: the 2-octet value the Server returns unchanged in Accept-Session (0–65535, hexadecimal with `0x` also allowed. Full only) |
 | `--padding-to-reflect N` | 0 | RFC 6038 Length of padding to reflect: the length of padding the reflector returns unchanged (0–65535, must be smaller than `-s`. Full only). Specifying either this or `--reflect-octets` requests Reflect Octets |
 | `--require-extension NAME` | (none) | Fail if the Server does not offer the extension, which is requested too: `individual_session_control`, `reflect_octets`, `symmetrical_size`, `dscp_ecn_monitoring` or `ptpv2_timestamp`. Repeatable, or separated by commas (Full only, §5.4) |
-| `--stamp` | off | Send as STAMP (§6.7. `--light` only) |
-| `--ssid N` | 0 | STAMP SSID (0–65535. Requires `--stamp`) |
+| `--stamp` | off | Send as STAMP (§6.7. Light only) |
+| `--ssid N` | 0 | STAMP SSID (0–65535. Requires STAMP: `--stamp`, or `stamp` in the peer profile or in `sender.defaults`) |
 | `--dry-run` | off | Check the test and print its parameters with every default resolved, and where each comes from. Nothing is sent |
 | `--timestamp-format ntp\|ptpv2` | ntp | Timestamp format of the test packets (RFC 8186, §8.7). Full: requested from the Server, NTP if it does not offer it. Light: the reflector answers as it is configured |
 | `--direct` | off | Measure in the CLI's own process, without gotwampd (§10.5) |
@@ -1898,7 +1901,7 @@ When one-way delay is invalid, both the forward and reverse lines get `(unsync: 
 - **`-i` and twping**: the suffixes are those of twping, in either case. Without one, the distribution is that of `sender.defaults` (fixed unless configured), where twping takes a plain number as the mean of an exponential distribution: `twping -i 0.1` is `gotwamp ping -i 0.1e`. twping's lists of several slots (`0.1e,1f`) are refused with exit code 2
 - **`--dry-run`** resolves the test as the run would: the flags, `sender.defaults` of gotwampd (with `--direct`, the built-in defaults), and the same validation with the same exit codes. It opens no control connection and no test socket, sends no packet and **does not look the target up**, as a DNS query is traffic too; the output says so. Through gotwampd it uses `ResolveTest` (§9.5). A gotwampd that does not know the RPC makes it fail with exit code 4 and runs nothing. JSON output is the `ResolveTestResponse`
 - `--ttl` is 1–255 and `-p` is 1–65535 (0 is not allowed)
-- If a Full-only flag (`--security` other than unauthenticated, `--key-id`, `--max-pbkdf2-count`, `--isc`, `--symmetrical`, `--reflect-octets`, `--padding-to-reflect`, `--require-extension`) is used with `--light`, or a Light-only flag (`--stamp`, `--ssid`) is used with Full, the CLI rejects it with exit code 2. `--dscp-ecn` and `--timestamp-format` apply to both
+- If a Full-only flag (`--security` other than unauthenticated, `--key-id`, `--max-pbkdf2-count`, `--isc`, `--symmetrical`, `--reflect-octets`, `--padding-to-reflect`, `--require-extension`) is used in Light, or a Light-only flag (`--stamp`, `--ssid`) in Full, the test is refused with exit code 2, and nothing is sent. The same holds for `-p` in Light, which has no control connection. With `--light` or `--full` the CLI refuses the flag itself. Otherwise the CLI does not know the mode: the resolution of the test (§9.5) refuses the parameter, in gotwampd or, with `--direct`, in the CLI, and names where the mode comes from. `--dscp-ecn` and `--timestamp-format` apply to both
 - If `reflected_mismatch` is non-zero, the summary includes a `reflect octets: N replies did not return …` line
 - The CLI warns on stderr for test packets exceeding 1472 (IPv4) / 1452 (IPv6) octets. For ping, it decides based on the resolved padding received in RunStarted, the header size of the mode (Appendix B) and the peer's address family. `--symmetrical` counts as in use, although the server may not offer it
 
@@ -1957,7 +1960,7 @@ The exit codes are the same with `ping --direct`, where 3 does not occur. Those 
 
 Carries out the measurement in the CLI's own process, for ad hoc use where no gotwampd runs: in containers, on a host under investigation (ADR 0019). `TARGET`, the test flags of §10.3, the output formats, the interruption behavior and the exit codes are those of a run through gotwampd: both use `internal/testrun` and the same printer.
 
-- **Defaults**: flags left unset take the sender defaults of Appendix A, including the Sender Port range 49152–57343 and the padding of §5.9. No configuration file is read
+- **Defaults**: flags left unset take the sender defaults of Appendix A, including the mode (Full, unless `--light` or a `--profile` for Light is given), the Sender Port range 49152–57343 and the padding of §5.9. No configuration file is read
 - **Refused flags** (exit code 2): `--socket`, `--server`, `--tls-*` and `--rpc-timeout` together with `--direct`; `--keys-file` (as a flag), `--timestamping` and `--tai-offset` without it. The environment variables of the daemon's address are ignored. `--direct` has no environment variable, and `ping` never falls back to it by itself
 - **Security modes**: `--security` other than unauthenticated needs `--key-id` and `--keys-file` (or `GOTWAMP_KEYS_FILE`). A file that others than its owner may read is refused, as gotwampd does (§9.2)
 - **Timestamping and clock**: `auto` takes kernel timestamps and falls back to user space (§8.1). The clock state is read from the kernel (§8.3). Neither needs privileges
@@ -2138,7 +2141,7 @@ A peer profile holds what §11.1 and §11.2 say of one kind of peer, for the tes
 **Application.** A profile applies on request only: `ping --profile` (§10.3), the key `profile` of a session or of `sender.defaults` (§9.2), or `TestSpec.profile` (§9.5). gotwamp never chooses one from what a peer answers.
 
 - **Precedence** of each parameter: the value of the test itself (flag, session key or field of the request), then the profile, then `sender.defaults`, then the built-in default (Appendix A)
-- **Mode**: a test that sets no mode takes that of the profile. The other mode is refused
+- **Mode**: a test that sets no mode takes that of the profile, which comes before `sender.defaults.mode`. This includes `gotwamp ping` and `session add` without `--light` and `--full`: with a Light profile in `sender.defaults`, a plain `gotwamp ping TARGET` is a Light test. The other mode is refused (`--full` with a Light profile, `--light` with a Full one)
 - **Constraints** hold for the resolved parameters, whether the test sets them or inherits them from `sender.defaults`. A violation is an error before anything is sent: exit code 2 in the CLI, a problem in `config validate`, InvalidArgument in the API. gotwamp never replaces the value
 - **Receiver Port** means the port the test may ask for: `receiver_port`; if it is 0, 862 in Light, and in Full `sender_port` or, if that is 0 too, all of `sender_port_range`
 - **Security**: a profile sets neither `security`, `key_id` nor `require_extensions`. A security mode that the peer does not have is refused, never lowered. TWAMP Light ignores the security mode and the required extensions that it inherits (§9.2); where the mode comes from the profile and not from the test itself, they are an error instead
@@ -2216,6 +2219,7 @@ A peer profile holds what §11.1 and §11.2 say of one kind of peer, for the tes
 | Common | Control port | 862/tcp |
 | Common | Light reflection port | 862/udp |
 | Sender | profile | (empty = none) |
+| Sender | mode | full (with a profile: that of the profile) |
 | Sender | count / interval / timeout | 100 / 100ms / 2s |
 | Sender | interval_distribution | fixed |
 | Sender | padding / padding_fill | 27 (A / E: see below) / auto (Full: random, Light: zero) |

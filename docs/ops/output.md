@@ -589,10 +589,6 @@ In TWAMP Light nothing is negotiated. `assumed` lists what the options say of th
       "origin": "PARAMETER_ORIGIN_REQUEST"
     },
     {
-      "parameter": "mode",
-      "origin": "PARAMETER_ORIGIN_REQUEST"
-    },
-    {
       "parameter": "count",
       "origin": "PARAMETER_ORIGIN_REQUEST"
     },
