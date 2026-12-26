@@ -62,6 +62,22 @@ Work in progress toward the first release (v0.1.0).
   - Troubleshooting of the extensions, STAMP and the security modes
   - Rows for STAMP / the security modes in the amplification table
   - Alert examples (`tx_timestamp_invalid`, `reflected_mismatch`)
+- **`reflector.control.enforce_start_time`** (default false): the Full reflector drops test packets that arrive before the Start Time of their request, as `not_started` (SPEC CMP-26). A change takes a restart.
+- **Drop and discard reasons** (ADR 0016): the reflector drop reason `auth` (`DROP_REASON_AUTH`) counts HMAC mismatches of Authenticated / Encrypted test packets apart from `malformed`.
+- **Rejected hardware timestamps** (ADR 0014): `gotwamp_timestamping_hardware_rejected_total`, `GetStatusResponse.hardware_timestamps_rejected`, the timestamping line of `gotwamp status` and a rate-limited Warn log show the NIC receive timestamps rejected because the PHC is not synchronized.
+- **OTLP export** (`export.otlp`; ADR 0018, SPEC §9.11):
+  - Run and window summaries, failed and skipped runs of the monitoring sessions are sent as OTLP metrics over gRPC or HTTP to an OpenTelemetry Collector, with TLS / mTLS, headers from a file, a bounded queue and retries. A slow or unreachable collector never holds up a measurement; what is dropped is counted
+  - Metrics `gotwamp_otlp_results_{sent,dropped,failed}_total` and `gotwamp_otlp_points_rejected_total`
+  - Staging: an OpenTelemetry Collector in the `observability` profile, and the scenario `otlp.sh`
+- **`gotwamp ping --direct`** (ADR 0019, SPEC §10.5): measures from the CLI's own process, without gotwampd and without privileges, with the same output and exit statuses. `--keys-file` (`GOTWAMP_KEYS_FILE`) and `--timestamping` go with it.
+- **Release** (ADR 0017, docs/ops/release.md): pushing a `v*` tag publishes tar.gz, deb, rpm and checksums on GitHub Releases, and the container image `ghcr.io/akkanbe/gotwamp` (linux amd64 / arm64). CI installs the deb and checks the service under systemd (the `package` job).
+- **Tests and measurements**:
+  - Nightly fuzzing of every fuzz target (`fuzz.yml`, `make fuzz`)
+  - RTT accuracy measurement over veth + netem (`make accuracy`, docs/ops/accuracy.md), published by CI
+  - `make load`: a load test of the TWAMP Light reflector that accounts for every lost packet (NFR-03)
+  - The soak test measures the send-interval error (`-soak.interval-stats`, `-soak.max-interval-p99`, NFR-02)
+  - docs/ops/performance.md: how performance and endurance are measured, with results
+- **ADRs**: 0015 (default padding of the authenticated modes), 0016 (drop and discard reasons), 0017 (release and image publication), 0018 (OTLP export), 0019 (direct mode)
 
 ### Changed
 
@@ -76,6 +92,12 @@ Work in progress toward the first release (v0.1.0).
 - Filling in the build information (version / commit / Go version) moved to `internal/buildinfo`, shared by gotwampd and the CLI. ULID generation is in `internal/ulid` alone.
 - Building needs Go 1.27 (the `go` directive is 1.27.4; it was 1.26.9). The container images build with `golang:1.27`, and `make tools` no longer needs a toolchain switch to install declscope.
 - Linting: declscope v0.28.0 (it was v0.14.0). The directive `//declscope:package` is now `//declscope:shared`, and the repository carries both declscope skills (`.claude/skills/`) (#2).
+- Authenticated and encrypted tests that set no `padding` now send 64 octets of padding instead of 27, so both directions carry 112-octet packets (ADR 0015). Set `padding: 27` to keep the old size; a value in `sender.defaults` or on the test is always honoured.
+- `gotwamp_sender_replies_discarded_total{reason="malformed|auth|late|stray|foreign_source"}` replaces `gotwamp_sender_packets_stray_total` (no alias, ADR 0016). `reason` is a reserved label name in `sender.sessions[].labels`.
+- The code of a test run moved from `internal/daemon` to `internal/testrun`, shared by gotwampd and the CLI (ADR 0019). The error for an ad hoc count above 100,000 is reworded.
+- Release binaries report the version with the tag's `v` (`v0.1.0`), as `make build` does. Pre-release deb / rpm file names use `-` instead of `~`.
+- The CI component tests fail instead of skipping when a tool or a privilege is missing, and list their results.
+- The soak test judges the growth of memory, goroutines and file descriptors by their trend over the second half of the run, writes its CSV as it goes, still reports when interrupted, and caps its in-memory history at 120 results per session.
 
 ### Fixed
 
@@ -106,6 +128,9 @@ Found by the reviews from the maintenance and operations point of view (A: stati
 - Tests: the kernel receive timestamp tests waited for nothing before measuring, and could see packets without a timestamp while Linux was still enabling receive timestamps (#1).
 - SQLite result store: times read back from the database came back in the local zone of the host, and the times in summaries in the zone they were written in (the tests failed outside UTC). They are now read back in UTC.
 - JSON Lines: after a failed write, `Dropped` could already count the lost records while `Err` still returned nil. The error is now recorded before the records are counted (`TestRecoverAfterWriteError` failed now and then in CI).
+- Configuration: an empty item in `sender.sessions` (a bare `-`) crashed gotwampd at startup with an index out of range. It is now reported as an error (found by fuzzing `FuzzParse`).
+- A monitoring run whose target cannot be resolved no longer reports the SID of the previous run.
+- Tests: `TestSTAMPLoopback`, `TestShutdownStopsFullSessions` and `TestReflectorService` checked the far end before it had finished (the reflector counts a reply after sending it; the far end reads Stop-Sessions on its own goroutine), and failed now and then. They now wait for it.
 
 ### Security
 
@@ -113,9 +138,11 @@ Found by the reviews from the maintenance and operations point of view (A: stati
 - Go 1.27.4 (`go` directive): fixes GO-2026-6809 (crypto/x509) and GO-2026-6859 (net/http).
 - Go 1.27.5 (`go` directive): fixes GO-2026-7037 (net/http, mime/multipart), GO-2026-7038 (encoding/json), GO-2026-7039 (mime/multipart), GO-2026-7051 (net/http) and GO-2026-7052 (net/http/internal/http2), which govulncheck reported as called.
 - `google.golang.org/grpc` v1.85.0: carries the fix for GO-2026-6443 (the affected path was not called). govulncheck reports nothing.
+- `golang.org/x/net` v0.64.0 (with `golang.org/x/sys` v0.50.0 and `golang.org/x/text` v0.44.0): fixes GO-2026-7051, which the HTTP client of the OTLP exporter made reachable.
 
 ### TODO
 
-- OTLP export (ADR 0010; to be added as an exporter implementing `store.ResultSink`)
-- Report the NIC timestamps discarded in hardware timestamping (`HardwareRejected`, a sign of an unsynchronized PHC) in metrics or logs (ADR 0014)
 - Check interoperability of STAMP / RFC 6038 / RFC 5938 with real devices (SR Linux and others); perfSONAR does not support them
+- Verify hardware timestamping on a NIC with a PHC (ADR 0014); it has run only against a fake ioctl and on loopback
+- Run the 24-hour soak (`make soak SOAK_SESSIONS=100 SOAK_DURATION=24h`, docs/ops/performance.md)
+- Undecided: the default `daemon.limits.result_history` of 1440 against the RSS target below 200 MiB of SPEC §12.1 (100 sessions with a full history hold at least 254 MiB of heap)
