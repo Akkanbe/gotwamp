@@ -182,6 +182,9 @@ func newSessionEditCommand(g *globals, verb string, aliases []string) *cobra.Com
 			default:
 				return exitf(ExitUsage, "give -f FILE.yaml, or NAME and --target")
 			}
+			if err := g.checkProfile(cmd.Context(), spec.GetSpec()); err != nil {
+				return err
+			}
 			return g.call(cmd, func(ctx context.Context, c gotwampv1.SenderServiceClient) error {
 				var s *gotwampv1.Session
 				if verb == "add" {
@@ -257,6 +260,9 @@ func (g *globals) printSession(w io.Writer, s *gotwampv1.Session) error {
 	row := func(k, format string, args ...any) { fmt.Fprintf(&b, "%-10s %s\n", k, fmt.Sprintf(format, args...)) }
 	row("name", "%s", spec.GetName())
 	row("target", "%s (%s)", t.GetTarget(), modeName(t.GetMode()))
+	if p := t.GetProfile(); p != "" {
+		row("profile", "%s", p)
+	}
 	row("schedule", "%s", scheduleText(spec.GetSchedule()))
 	row("test", "%d packets, %s, timeout %v, padding %d, dscp %d, ttl %d",
 		t.GetCount(), intervalText(t), t.GetTimeout().AsDuration(), t.GetPadding(), t.GetDscp(), t.GetTtl())

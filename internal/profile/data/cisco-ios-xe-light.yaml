@@ -1,0 +1,22 @@
+name: cisco-ios-xe-light
+version: 1
+summary: Cisco IOS XE IP SLA TWAMP Light responder, TWAMP Light
+peer:
+  implementation: Cisco IOS XE IP SLA responder twamp-light
+  platform: ASR 900 with RSP2, ASR 920, NCS 520 and NCS 4200
+  releases: "17.5.1 and later"
+mode: light
+defaults: []
+constraints:
+  - key: sender_port
+    allow: ["1-65535"]
+    reason: "a test session of the responder names the exact remote-port: a port that gotwamp picks does not match it"
+    source: [CMP-14, "SPEC §11.1", docs/research/vendor-cisco.md]
+reflector: []
+evidence: []
+notes:
+  - "The responder has a test session for each sender: give its local-port with receiver_port (--port) and its remote-port with sender_port (--sender-port)"
+  - Replies carry DSCP 0
+not_verified:
+  - "Everything: no test with IOS XE has run"
+  - Whether the responder counts its replies or copies the Sender Sequence Number

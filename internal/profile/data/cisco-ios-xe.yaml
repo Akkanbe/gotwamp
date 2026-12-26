@@ -1,0 +1,22 @@
+name: cisco-ios-xe
+version: 1
+summary: Cisco IOS XE IP SLA TWAMP responder, TWAMP Full
+peer:
+  implementation: Cisco IOS XE IP SLA TWAMP server and responder
+  platform: ASR 900 and ASR 920
+  releases: "17.x"
+mode: full
+defaults: []
+constraints:
+  - key: security
+    allow: [unauthenticated]
+    reason: "the guides say: TWAMP-Control and TWAMP-test stream support only unauthenticated security mode"
+    source: ["SPEC §11.1", docs/research/vendor-cisco.md]
+reflector: []
+evidence: []
+notes:
+  - The guides of ASR 1000 and CSR 1000V say nothing of the security modes, so this profile does not describe them
+  - Replies carry the DSCP agreed on the control connection, not the one they answer
+not_verified:
+  - "Everything: no test with IOS XE has run"
+  - Start Time, several sessions on one connection, and a Sender Address of 0

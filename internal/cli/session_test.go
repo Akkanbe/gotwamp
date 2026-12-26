@@ -119,6 +119,7 @@ receiver_port: 862
 padding: 0
 dscp: af41
 sender_port_range: "50000-50010"
+max_pbkdf2_count: 65536
 interface: vrf-a
 start_time: now
 tolerate_zero_multiplier: false
@@ -135,7 +136,7 @@ labels: {site: osaka}
 	s, c := req.GetSpec(), req.GetSpec().GetCompat()
 	if req.GetName() != "osaka" || s.GetIpv() != gotwampv1.AddressFamily_ADDRESS_FAMILY_IPV6 || s.GetMode() != gotwampv1.Mode_MODE_LIGHT ||
 		s.GetReceiverPort() != 862 || s.Padding == nil || s.GetPadding() != 0 || s.GetDscp() != 34 || s.Count != nil || s.Interval != nil ||
-		c.GetSenderPortRange().GetFirst() != 50000 || s.GetInterface() != "vrf-a" || c.GetStartTime() != gotwampv1.StartTime_START_TIME_NOW || c.TolerateZeroMultiplier == nil ||
+		c.GetSenderPortRange().GetFirst() != 50000 || s.GetInterface() != "vrf-a" || s.GetMaxPbkdf2Count() != 65536 || c.GetStartTime() != gotwampv1.StartTime_START_TIME_NOW || c.TolerateZeroMultiplier == nil ||
 		c.GetTolerateZeroMultiplier() || c.AcceptAlternatePort != nil || req.GetSchedule().GetType() != gotwampv1.ScheduleType_SCHEDULE_TYPE_CONTINUOUS {
 		t.Errorf("CreateSession = %v", req)
 	}
@@ -171,6 +172,7 @@ func TestParseSessionFile(t *testing.T) {
 		"ptpv2":         "extensions: [ptpv2_timestamp]\n",
 		"format":        "timestamp_format: mixed\n",
 		"required":      "require_extensions: [stamp]\n",
+		"pbkdf2 count":  "max_pbkdf2_count: 0\n",
 	}
 	for name, doc := range bad {
 		if _, err := parseSessionFile([]byte(doc)); err == nil {

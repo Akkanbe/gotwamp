@@ -1,0 +1,38 @@
+name: srlinux
+version: 1
+summary: Nokia SR Linux TWAMP server, TWAMP Full
+peer:
+  implementation: Nokia SR Linux TWAMP server
+  platform: platforms with the twamp feature; whether the container image has it is not known
+  releases: "documentation of 24.7 and YANG models up to 25.3.1"
+mode: full
+defaults:
+  - key: start_time
+    value: zero
+    reason: enforce-test-session-start-time is on by default, and drops packets that arrive before the Start Time by the clock of the server
+    source: [CMP-02, docs/research/vendor-others.md]
+constraints:
+  - key: security
+    allow: [unauthenticated]
+    reason: the server has no authenticated or encrypted mode
+    source: ["SPEC §11.1", docs/research/vendor-others.md]
+  - key: receiver_port
+    allow: ["862", "49152-65535"]
+    reason: the YANG model has no other reflector port
+    source: ["SPEC §11.1", CMP-21, docs/research/vendor-others.md]
+  - key: padding
+    allow: ["27-9000"]
+    reason: the guide asks for a minimum of 27 bytes of padding for symmetry
+    source: ["SPEC §11.1", docs/research/vendor-others.md]
+  - key: require_extensions
+    allow: [individual_session_control, reflect_octets, symmetrical_size]
+    reason: these are the mode bits the guide lists
+    source: ["SPEC §11.1", docs/research/vendor-others.md]
+reflector: []
+evidence: []
+notes:
+  - The server runs in the default network-instance only, and answers the prefixes of its client-connection list only
+  - SR Linux has no Control-Client. Its STAMP sender is covered by srlinux-stamp
+not_verified:
+  - "Everything: no test with SR Linux has run (evidence record srlinux-start)"
+  - The Timeout above which the server refuses a session (timeout-too-large)

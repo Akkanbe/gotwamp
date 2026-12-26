@@ -1,0 +1,33 @@
+# Peer: twampy sender, twampy 1.3.2, commit 885b986d277bfcd7dac2954f96fc9f4d18779b11
+# Case: TestSenderToGotwampd/ipv4/dscp_ef
+# Date: 2026-12-26
+
+# datagram 1, 14 octets
+I ttl=64 tos=46
+0000  00 00 00 00 ee da 8d b1 db 7c 9b ff 3f ff
+
+# datagram 2, 41 octets
+O
+0000  00 00 00 00 ee da 8d b1 db 8d 8e ab 3f ff 00 00
+0010  ee da 8d b1 db 88 11 60 00 00 00 00 ee da 8d b1
+0020  db 7c 9b ff 3f ff 00 00 40
+
+# datagram 3, 14 octets
+I ttl=64 tos=46
+0000  00 00 00 01 ee da 8d b1 de 08 df ff 3f ff
+
+# datagram 4, 41 octets
+O
+0000  00 00 00 01 ee da 8d b1 de 17 55 87 3f ff 00 00
+0010  ee da 8d b1 de 10 e9 83 00 00 00 01 ee da 8d b1
+0020  de 08 df ff 3f ff 00 00 40
+
+# datagram 199, 14 octets
+I ttl=64 tos=46
+0000  00 00 00 63 ee da 8d b2 d8 ea 0f ff 3f ff
+
+# datagram 200, 41 octets
+O
+0000  00 00 00 63 ee da 8d b2 d8 f9 fb 84 3f ff 00 00
+0010  ee da 8d b2 d8 f0 f3 73 00 00 00 63 ee da 8d b2
+0020  d8 ea 0f ff 3f ff 00 00 40

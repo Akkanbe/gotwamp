@@ -53,7 +53,9 @@ sections:
       packets.
   - section: "5"
     review: unreviewed
-    note: "Exponential distribution of the send schedule."
+    note: >-
+      Exponential distribution of the send schedule. Implemented in internal/twamp/deviate and used by the
+      Session-Sender (SPEC §6.5); its requirements are not listed here yet.
   - section: "6.1"
     review: reviewed
     note: "Introductory."
@@ -94,7 +96,9 @@ sections:
     note: "Sample C code for the exponential deviates."
   - section: B
     review: unreviewed
-    note: "Test vectors for the exponential deviates."
+    note: >-
+      Test vectors for the exponential deviates. TestAppendixB of internal/twamp/deviate checks the generator
+      against the four of them.
 requirements:
   - id: RFC4656-2-01
     section: "2"
@@ -1132,15 +1136,20 @@ requirements:
       server:
         status: partial
         spec: ["5.10", "9.2"]
-        code: [internal/control/server/server.go#Server.admit, internal/control/server/conn.go#conn.accept]
+        code:
+          - internal/control/server/server.go#Server.admit
+          - internal/control/server/conn.go#conn.accept
+          - internal/reflector/full.go#fullSession.admit
         tests:
           - internal/control/server.TestSessionLimits
           - internal/control/server.TestMaxConnectionsPerSource
           - internal/control/server.TestConnectionRefused
+          - internal/reflector.TestFullRateLimit
+          - internal/daemon.TestFullRateLimit
         note: >-
-          Sessions, connections and connections per source are limited by default, which bounds memory. The reflector
-          sends one reply per packet it receives, but nothing limits the rate or the volume of the test packets of a
-          TWAMP Full session (SPEC 5.10).
+          Sessions, connections and connections per source are limited by default, which bounds memory. For network
+          capacity, reflector.control.rate_limit_pps limits the packets per second that each TWAMP Full session
+          reflects, but it is off by default, so that nothing limits them unless the operator sets it (SPEC 5.10).
 
   - id: RFC4656-6.5-02
     section: "6.5"
@@ -1166,7 +1175,10 @@ requirements:
         spec: ["5.10", A]
         code: [internal/control/server/server.go#Config.WithDefaults]
         tests: [internal/config.TestSpecExample]
-        note: "The limits that exist are on by default. The limit on network capacity does not exist (SPEC 5.10)."
+        note: >-
+          The limits on connections and sessions, which bound memory, are on by default. The limit on network capacity,
+          reflector.control.rate_limit_pps, is off by default: a conservatively low value would drop the packets of
+          faster measurements (SPEC 5.10).
 
   - id: RFC4656-6.5-04
     section: "6.5"

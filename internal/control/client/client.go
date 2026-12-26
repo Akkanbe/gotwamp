@@ -35,9 +35,8 @@ const (
 type Config struct {
 	// Timeout bounds every wait for a server message (control_timeout).
 	Timeout time.Duration
-	// MaxCount is the largest Server Greeting Count accepted (RFC 5357 §6).
-	//
-	//declscope:ignore overexported // RFC 5357 §6 asks for the limit to be configurable; no configuration key sets it yet
+	// MaxCount is the largest Server Greeting Count accepted (RFC 5357 §6,
+	// max_pbkdf2_count).
 	MaxCount uint32
 	// RejectAlternatePort fails a request when the server offers a Receiver
 	// Port other than the one requested (accept_alternate_port: false).

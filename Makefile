@@ -131,6 +131,30 @@ endif
 	TWAMPLIGHT_BIN='$(abspath $(TWAMPLIGHT_BIN))' TWAMPLIGHT_IMAGE='$(TWAMPLIGHT_IMAGE)' \
 		CGO_ENABLED=1 $(GO) test $(RACE) -tags interop -count=1 -v ./test/interop/twamplight/...
 
+# Image of nokia/twampy that make interop-twampy builds.
+TWAMPY_IMAGE ?= gotwamp-interop-twampy
+
+.PHONY: interop-twampy
+interop-twampy: ## Run the nokia/twampy interop tests in Docker (TWAMPY_DIR=DIR: without Docker, fetch.sh put its source into DIR)
+ifeq ($(TWAMPY_DIR),)
+	docker build -t $(TWAMPY_IMAGE) test/interop/twampy
+endif
+	TWAMPY_DIR='$(abspath $(TWAMPY_DIR))' TWAMPY_IMAGE='$(TWAMPY_IMAGE)' \
+		CGO_ENABLED=1 $(GO) test $(RACE) -tags interop -count=1 -v ./test/interop/twampy/...
+
+# Images of the STAMP peers that make interop-stamp builds.
+STAMP_SUITE_IMAGE ?= gotwamp-interop-stamp-suite
+TEAPARTY_IMAGE ?= gotwamp-interop-teaparty
+
+.PHONY: interop-stamp
+interop-stamp: ## Run the STAMP interop tests with stamp-suite and teaparty in Docker (STAMP_BIN=DIR: without Docker, their binaries are in DIR)
+ifeq ($(STAMP_BIN),)
+	docker build -t $(STAMP_SUITE_IMAGE) test/interop/stamp/stampsuite
+	docker build -t $(TEAPARTY_IMAGE) test/interop/stamp/teaparty
+endif
+	STAMP_BIN='$(abspath $(STAMP_BIN))' STAMP_SUITE_IMAGE='$(STAMP_SUITE_IMAGE)' TEAPARTY_IMAGE='$(TEAPARTY_IMAGE)' \
+		CGO_ENABLED=1 $(GO) test $(RACE) -tags interop -count=1 -v ./test/interop/stamp/...
+
 .PHONY: cover
 cover: ## Run the tests with coverage and print the per-function summary
 	CGO_ENABLED=1 $(GO) test $(RACE) -coverprofile=coverage.out ./...

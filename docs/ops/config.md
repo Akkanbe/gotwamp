@@ -141,7 +141,7 @@ A client in `read_only_names` may call the RPCs that change nothing and send no 
 
 | Allowed | Refused with `PermissionDenied` |
 |------|------|
-| `gotwamp status`, `session list`, `session show`, `stats`, `watch`, `reflector status`, `reflector sessions` | `gotwamp ping` (it makes gotwampd send packets), `session add` / `update` / `remove` / `start` / `stop`, `config reload` |
+| `gotwamp status`, `capabilities`, `session list`, `session show`, `stats`, `watch`, `mcp`, `ping --dry-run`, `reflector status`, `reflector sessions` | `gotwamp ping` (it makes gotwampd send packets), `session add` / `update` / `remove` / `start` / `stop`, `config reload` |
 
 Such a client may also use gRPC server reflection, with which tools such as `grpcurl` list and describe the API without its proto files. It tells the definition of the API only, which is public. Reflection is always on, over the UDS as well.
 
@@ -233,7 +233,8 @@ Files written by perfSONAR's `pfstore` use the same format.
 
 | Key | Default | Validation | Description | Compatibility knob |
 |------|------|------|------|-----------|
-| `mode` | `full` | `full` / `light` | TWAMP Full (negotiated over TWAMP-Control) or Light | |
+| `profile` | (empty) | The name of a [peer profile](#peer-profiles) | Take the settings that a known implementation needs from a profile, and refuse those it does not take. Empty means none; `profile: ""` in a session drops the one of `sender.defaults` | |
+| `mode` | `full` | `full` / `light` | TWAMP Full (negotiated over TWAMP-Control) or Light. With a `profile`, the mode of the profile, and no other. In `sender.defaults`, also the mode of a `gotwamp ping` without `--light`, `--full` and `--profile` | |
 | `control_port` | `862` | 1–65535 | Full control port | |
 | `receiver_port` | `0` | 0–65535 | Reflector UDP port. 0 requests the same value as the Sender Port for Full, and means 862 for Light | CMP-03 |
 | `sender_port` | `0` | 0–65535 | Fixed source UDP port. 0 picks one from `sender_port_range` | CMP-14 |
@@ -248,6 +249,7 @@ Files written by perfSONAR's `pfstore` use the same format.
 | `dscp` | `0` | DSCP | DSCP of test packets. For Full, also conveyed to the reflector as Type-P | |
 | `ttl` | `255` | 1–255 | Send TTL / Hop Limit | CMP-06 |
 | `control_timeout` | `15s` | Positive, at most 1h | Wait time for each stage of TWAMP-Control | CMP-11 |
+| `max_pbkdf2_count` | `32768` | 1024–4,194,304 | Full only (ignored for Light). Largest Count (PBKDF2 iterations) of a Server Greeting to accept (RFC 5357 §6), in every security mode. A server that sends more fails the run at the greeting (reason `greeting_count`). Raise it only for a server you trust that needs it: in the authenticated modes gotwamp computes as many iterations as the server asks for, about 1 second of CPU time at the upper bound | |
 | `control_dscp` | `0` | DSCP | DSCP of the control connection | CMP-16 |
 | `end_delay` | `0s` | 0–1h | Wait between the final packet being settled and Stop-Sessions (twping uses 1s) | CMP-18 |
 | `zero_addresses` | `false` | — | Set the Sender/Receiver Address in Request-TW-Session to 0 (NAT traversal) | CMP-01 |
@@ -267,6 +269,26 @@ Files written by perfSONAR's `pfstore` use the same format.
 | `timestamp_format` | `ntp` | `ntp` / `ptpv2` | Format of the test packet timestamps (RFC 8186). Full: `ptpv2` is requested from the server for its replies too; if the server does not offer it, the measurement runs in NTP both ways and the results list `ptpv2_timestamp` as skipped. Light, with or without `stamp`: the format of the sender's own timestamps; the reflector answers as it is configured, and the reply says in which format. Needs a known `daemon.clock.tai_offset` for valid one-way delays | CMP-24 |
 
 Full-only keys (`security`, `extensions`, `require_extensions`, `octets_to_reflect`, `padding_to_reflect`) and Light-only keys (`stamp`, `ssid`) are ignored in the other mode when inherited from `defaults`, and are an error when set on the session itself.
+
+#### Peer Profiles
+
+`profile: NAME` takes the settings that a known TWAMP implementation needs, and refuses those it does not take. `gotwamp profile list` shows the profiles and `gotwamp profile show NAME` the settings, the limits and what backs them ([SPEC §11.4](../SPEC.md#114-peer-profiles)).
+
+```yaml
+sender:
+  sessions:
+    - name: pop-osaka
+      target: 192.0.2.20
+      profile: srlinux          # sets mode: full and start_time: zero
+      padding: 100              # the session's own values come first
+      schedule: {type: periodic, frequency: 60s}
+```
+
+- Order: the keys of the session, then the profile, then `sender.defaults`, then the built-in defaults. `gotwamp config resolve` marks the values of a profile with a comment
+- A value that the peer does not take is an error of `gotwamp config validate`, also when the session inherits it. With `srlinux`, `security: encrypted` or `receiver_port: 5000` in `sender.defaults` is refused for this session: set the key in the session
+- A profile never lowers the security mode or drops `require_extensions`. A Light profile is refused while either is inherited, unless the session sets `mode: light` itself, or `security: unauthenticated` and `require_extensions: []`
+- A profile in `sender.defaults` applies to every session and to `gotwamp ping`, which takes its mode too: with a profile for Light, `gotwamp ping TARGET` is a Light test, and flags that only Full has, such as `-p`, are refused. `--full` is refused as well; `--full --profile ""` measures in Full without the profile. Keys written next to it that the profile sets as well have no effect, and give a warning
+- A profile sets nothing in `reflector`. `profile show` prints what a peer that sends to gotwampd needs there
 
 
 ### Monitoring Sessions (`sender.sessions[]`)
@@ -305,6 +327,7 @@ In addition to the test parameters, each session has the following keys. Test pa
 | `max_connections_per_source` | `0` (no limit) | 0–1,000,000 | Concurrent control connections per client address. Excess connections are rejected with Modes=0, as for `max_connections`. Set it so that one host cannot take every slot. Clients behind one NAT address share the limit | |
 | `max_sessions_per_connection` | `16` | 1–1,000,000 | Sessions per connection. Excess gets Accept=4 | |
 | `max_sessions` | `1024` | 1–1,000,000 | Sessions across the whole daemon. Excess gets Accept=5 | |
+| `rate_limit_pps` | `0` (unlimited) | 0–100,000,000 | Most test packets per second that each Full test session reflects: a token bucket per session, with a burst of 1 second. Excess packets are dropped (`rate_limit`), and the sender sees them as lost on the forward path. Set it above the rate of the fastest measurement, at least twice for low rates or `interval_distribution: exponential` ([Limiting the packet rate](troubleshooting.md#limiting-the-packet-rate)) | |
 | `setup_timeout` | `30s` | 1s–1h | Time from accepting a control connection to its complete Set-Up-Response. A shorter `servwait` still applies | |
 | `servwait` | `900s` | Positive | Time before closing a control connection that is idle outside of sessions (RFC 5357 SERVWAIT) | |
 | `refwait` | `900s` | Positive | Time before releasing a session that receives no test packets (REFWAIT). Also caps how long reflection continues after Stop-Sessions / disconnect (the client-specified Timeout) | |

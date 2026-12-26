@@ -128,7 +128,7 @@ Values of `reason`:
 | `acl` | Light | The source is not in `reflector.light.acl` |
 | `malformed` | Both | Shorter than 14 octets, or larger than `max_packet_size`. For Full Authenticated / Encrypted sessions, also includes packets shorter than 48 octets. For Symmetrical Size (RFC 6038) sessions, also includes packets shorter than 41 octets (42 with DSCP / ECN monitoring, 112 in authenticated modes) |
 | `unknown_session` | Full | The source does not match the session's Sender (`verify_sender`) |
-| `rate_limit` | Light | Exceeded the per-source `rate_limit_pps` |
+| `rate_limit` | Both | Exceeded a rate limit: `reflector.light.rate_limit_pps`, per source (`kind="light"`), or `reflector.control.rate_limit_pps`, per test session (`kind="full"`) |
 | `not_started` | Full | Arrived before Start-Sessions (or, when Start Time is enforced, before Start Time) |
 | `drained` | Full | Arrived after Stop-Sessions + Timeout |
 | `auth` | Full | Authenticated / Encrypted sessions: a valid length but an HMAC mismatch (a packet sealed with a different key, or tampered with) |

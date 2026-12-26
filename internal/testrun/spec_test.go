@@ -12,7 +12,7 @@ import (
 	"github.com/Akkanbe/gotwamp/internal/config"
 )
 
-// TestSpecRoundTrip: a request that sets every field survives Overlay and
+// TestSpecRoundTrip: a request that sets every field survives overlay and
 // SpecProto, so that no field is dropped or crossed with another on the way
 // to a run and back into its results.
 func TestSpecRoundTrip(t *testing.T) {
@@ -42,12 +42,12 @@ func TestSpecRoundTrip(t *testing.T) {
 // its own.
 func everyField(mode gotwampv1.Mode, security gotwampv1.SecurityMode, fill gotwampv1.PaddingFill, family gotwampv1.AddressFamily) *gotwampv1.TestSpec {
 	return &gotwampv1.TestSpec{
-		Target: "reflector.example", Mode: mode, Ipv: family, SourceAddress: "192.0.2.1", Interface: proto.String("vrf-a"),
+		Target: "reflector.example", Mode: mode, Profile: proto.String("perfsonar"), Ipv: family, SourceAddress: "192.0.2.1", Interface: proto.String("vrf-a"),
 		ControlPort: 8620, ReceiverPort: proto.Uint32(20001), SenderPort: proto.Uint32(50001),
 		Count: proto.Uint32(7), Interval: durationpb.New(20 * time.Millisecond),
 		IntervalDistribution: gotwampv1.IntervalDistribution_INTERVAL_DISTRIBUTION_EXPONENTIAL, Timeout: durationpb.New(3 * time.Second),
 		Padding: proto.Uint32(128), PaddingFill: fill, Dscp: proto.Uint32(46), Ttl: 64,
-		Security: security, KeyId: "alice", ControlTimeout: durationpb.New(4 * time.Second), DscpEcnMonitoring: proto.Bool(true),
+		Security: security, KeyId: "alice", ControlTimeout: durationpb.New(4 * time.Second), MaxPbkdf2Count: 65536, DscpEcnMonitoring: proto.Bool(true),
 		Extensions: []gotwampv1.Extension{
 			gotwampv1.Extension_EXTENSION_INDIVIDUAL_SESSION_CONTROL, gotwampv1.Extension_EXTENSION_REFLECT_OCTETS, gotwampv1.Extension_EXTENSION_SYMMETRICAL_SIZE,
 		},
@@ -77,8 +77,8 @@ func roundTrip(t *testing.T, want *gotwampv1.TestSpec) {
 			}
 		}
 	}
-	params := config.Default().Sender.Defaults
-	if err := Overlay(&params, want); err != nil {
+	params := config.Default().Sender.Defaults.WithProfile(want.GetProfile())
+	if err := overlay(&params, want); err != nil {
 		t.Fatal(err)
 	}
 	if got := SpecProto(want.GetTarget(), IPVName(want.GetIpv()), want.GetSourceAddress(), params); !proto.Equal(got, want) {
@@ -86,7 +86,7 @@ func roundTrip(t *testing.T, want *gotwampv1.TestSpec) {
 	}
 }
 
-// TestOverlayErrors: Overlay itself refuses the values it cannot convert,
+// TestOverlayErrors: overlay itself refuses the values it cannot convert,
 // for callers that did not go through CheckSpec.
 func TestOverlayErrors(t *testing.T) {
 	for _, tc := range []struct {
@@ -102,8 +102,8 @@ func TestOverlayErrors(t *testing.T) {
 		{&gotwampv1.TestSpec{Compat: &gotwampv1.CompatOptions{ReflectorSequence: 9}}, "unknown reflector sequence"},
 	} {
 		params := config.Default().Sender.Defaults
-		if err := Overlay(&params, tc.spec); err == nil || !strings.Contains(err.Error(), tc.want) {
-			t.Errorf("Overlay(%v) = %v, want an error with %q", tc.spec, err, tc.want)
+		if err := overlay(&params, tc.spec); err == nil || !strings.Contains(err.Error(), tc.want) {
+			t.Errorf("overlay(%v) = %v, want an error with %q", tc.spec, err, tc.want)
 		}
 	}
 }

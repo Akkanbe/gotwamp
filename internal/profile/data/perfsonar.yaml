@@ -1,0 +1,37 @@
+name: perfsonar
+version: 1
+summary: perfSONAR twampd, TWAMP Full
+peer:
+  implementation: perfSONAR twampd (twamp-server)
+  platform: Linux
+  releases: "5.x; 5.2.6 is tested"
+mode: full
+defaults:
+  - key: accept_alternate_port
+    value: true
+    reason: twampd answers with a port of its own when the requested one is outside its testports
+    source: [CMP-04, perfsonar-open-sender]
+constraints:
+  - key: require_extensions
+    allow: []
+    reason: twampd offers none of the extensions of RFC 5938, RFC 6038 and RFC 7750
+    source: ["SPEC §11.3"]
+reflector: []
+evidence:
+  - {id: perfsonar-open-sender, peer: perfSONAR twampd, version: "5.2.6", direction: gotwamp-to-peer, date: "2026-12-25", outcome: pass}
+  - {id: perfsonar-alternate-port-refused, peer: perfSONAR twampd, version: "5.2.6", direction: gotwamp-to-peer, date: "2026-12-25", outcome: pass}
+  - {id: perfsonar-authenticated-sender, peer: perfSONAR twampd, version: "5.2.6", direction: gotwamp-to-peer, date: "2026-12-25", outcome: pass}
+  - {id: perfsonar-encrypted-sender, peer: perfSONAR twampd, version: "5.2.6", direction: gotwamp-to-peer, date: "2026-12-25", outcome: pass}
+  - {id: perfsonar-mixed-sender, peer: perfSONAR twampd, version: "5.2.6", direction: gotwamp-to-peer, date: "2026-12-25", outcome: pass}
+  - {id: perfsonar-wrong-secret-sender, peer: perfSONAR twampd, version: "5.2.6", direction: gotwamp-to-peer, date: "2026-12-25", outcome: pass}
+  - {id: perfsonar-open-reflector, peer: perfSONAR twping, version: "5.2.6", direction: peer-to-gotwamp, date: "2026-12-25", outcome: pass}
+  - {id: perfsonar-authenticated-reflector, peer: perfSONAR twping, version: "5.2.6", direction: peer-to-gotwamp, date: "2026-12-25", outcome: pass}
+  - {id: perfsonar-encrypted-reflector, peer: perfSONAR twping, version: "5.2.6", direction: peer-to-gotwamp, date: "2026-12-25", outcome: pass}
+  - {id: perfsonar-mixed-reflector, peer: perfSONAR twping, version: "5.2.6", direction: peer-to-gotwamp, date: "2026-12-25", outcome: pass}
+  - {id: perfsonar-wrong-secret-reflector, peer: perfSONAR twping, version: "5.2.6", direction: peer-to-gotwamp, date: "2026-12-25", outcome: pass}
+notes:
+  - twampd has no TWAMP Light
+  - For the authenticated, encrypted and mixed modes, both ends need the same key ID and passphrase; gotwamp reads the pfs files of perfSONAR
+  - twping needs no setting of gotwampd's reflector
+not_verified:
+  - Any release other than 5.2.6

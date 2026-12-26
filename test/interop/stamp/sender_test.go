@@ -1,0 +1,379 @@
+//go:build interop
+
+package stamp_test
+
+import (
+	"bytes"
+	"context"
+	"encoding/binary"
+	"errors"
+	"net/netip"
+	"testing"
+	"time"
+
+	"github.com/Akkanbe/gotwamp/internal/sender"
+	"github.com/Akkanbe/gotwamp/internal/tstamp"
+	"github.com/Akkanbe/gotwamp/internal/twamp/wire"
+)
+
+// senderConfig is a STAMP run of count packets from the fixed port to
+// reflector.
+func senderConfig(reflector netip.AddrPort, count uint32) sender.Config {
+	cfg := sender.DefaultConfig(reflector)
+	cfg.Source = netip.AddrPortFrom(reflector.Addr(), senderPort)
+	cfg.Count = count
+	cfg.Interval = 10 * time.Millisecond
+	cfg.Timeout = time.Second
+	cfg.STAMP, cfg.Padding = true, 0
+	return cfg
+}
+
+// listenSender opens the tapped socket of a run with cfg.
+func listenSender(t *testing.T, cfg sender.Config) *tap {
+	t.Helper()
+	network := "udp4"
+	if cfg.Target.Addr().Is6() {
+		network = "udp6"
+	}
+	conn, err := listenTap(network, cfg.Source, tstamp.Options{TTL: cfg.TTL, TOS: cfg.DSCP << 2})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = conn.Close() })
+	return conn
+}
+
+// measure runs gotwamp's Session-Sender with cfg on a tapped socket until its
+// Count is reached, and returns the summary and the replies along with the
+// tap.
+func measure(t *testing.T, cfg sender.Config) (sender.Summary, []sender.PacketResult, *tap) {
+	t.Helper()
+	conn := listenSender(t, cfg)
+	defer conn.Close() // the next run needs the port
+	var results []sender.PacketResult
+	s, err := sender.New(cfg, sender.WithConn(conn), sender.WithHooks(sender.Hooks{
+		Packet: func(r sender.PacketResult) { results = append(results, r) },
+	}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	sum, err := s.Run(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	return sum, results, conn
+}
+
+// reflectorCase is a peer as a reflector in one of its modes.
+type reflectorCase struct {
+	name  string
+	peer  peer
+	start func(t *testing.T, loopback netip.Addr) netip.AddrPort
+	// stateful peers count their replies from first; the others copy the
+	// Sequence Number of the request.
+	stateful bool
+	first    uint32
+	// ttl is that of the replies.
+	ttl int
+}
+
+// reflectorCases are the reflectors gotwamp's sender runs against. RFC 8762
+// §4.3.1 has the count of a stateful reflector start with 0; teaparty's
+// starts with 1.
+func reflectorCases() []reflectorCase {
+	return []reflectorCase{
+		{name: "stamp-suite", peer: stampSuite, ttl: 255, start: func(t *testing.T, loopback netip.Addr) netip.AddrPort {
+			return startStampSuite(t, loopback)
+		}},
+		{name: "stamp-suite stateful", peer: stampSuite, stateful: true, ttl: 255, start: func(t *testing.T, loopback netip.Addr) netip.AddrPort {
+			return startStampSuite(t, loopback, "--stateful-reflector")
+		}},
+		{name: "teaparty stateless", peer: teaparty, ttl: 64, start: func(t *testing.T, loopback netip.Addr) netip.AddrPort {
+			return startTeaparty(t, loopback, true)
+		}},
+		{name: "teaparty", peer: teaparty, stateful: true, first: 1, ttl: 64, start: func(t *testing.T, loopback netip.Addr) netip.AddrPort {
+			return startTeaparty(t, loopback, false)
+		}},
+	}
+}
+
+// sequence is the Sequence Number r gives the reply to request seq of a new
+// session in which nothing is lost.
+func (r reflectorCase) sequence(seq uint32) uint32 {
+	if r.stateful {
+		return r.first + seq
+	}
+	return seq
+}
+
+// checkMeasured checks a run in which r answered every packet.
+func checkMeasured(t *testing.T, r reflectorCase, sum sender.Summary) {
+	t.Helper()
+	if sum.Received != sum.Sent || sum.Lost+sum.DupForward+sum.DupReverse+sum.Reordered != 0 || sum.Malformed+sum.ForeignSource+sum.Stray+sum.Late != 0 {
+		t.Errorf("sent %d received %d lost %d dup %d/%d reordered %d malformed %d foreign %d stray %d late %d",
+			sum.Sent, sum.Received, sum.Lost, sum.DupForward, sum.DupReverse, sum.Reordered, sum.Malformed, sum.ForeignSource, sum.Stray, sum.Late)
+	}
+	if sum.RTT.Median <= 0 || sum.RTT.Median > 20*time.Millisecond || sum.ReflectorDelay.Min < 0 {
+		t.Errorf("rtt %+v reflector delay %+v", sum.RTT, sum.ReflectorDelay)
+	}
+	// gotwamp takes 255 for the TTL a reply was sent with (RFC 5357 §4.2.1):
+	// a peer that sends another one shows as hops.
+	if sum.ForwardHops.Max != 0 || int(sum.ReverseHops.Min) != 255-r.ttl || int(sum.ReverseHops.Max) != 255-r.ttl {
+		t.Errorf("hops forward %+v reverse %+v on loopback with replies of TTL %d", sum.ForwardHops, sum.ReverseHops, r.ttl)
+	}
+}
+
+// checkReply checks the octets of the reply of r to one request, which was
+// sent with ttl, against RFC 8762 §4.3.1 and RFC 8972 §3 and §4.
+func checkReply(t *testing.T, r reflectorCase, req, rep datagram, ttl int) {
+	t.Helper()
+	q, p := req.data, rep.data
+	if len(p) != len(q) || len(p) < wire.STAMPBaseSize {
+		t.Fatalf("reply of %d octets to a request of %d", len(p), len(q))
+	}
+	for _, f := range []struct {
+		name      string
+		got, want []byte
+	}{
+		{"Sequence Number", p[0:4], binary.BigEndian.AppendUint32(nil, r.sequence(req.senderSeq(0)))},
+		// S = 0, NTP, Scale 0, Multiplier 1: the constant of both peers.
+		{"Error Estimate", p[12:14], []byte{0x00, 0x01}},
+		{"SSID", p[14:16], q[14:16]},
+		{"Session-Sender Sequence Number", p[24:28], q[0:4]},
+		{"Session-Sender Timestamp", p[28:36], q[4:12]},
+		{"Session-Sender Error Estimate", p[36:38], q[12:14]},
+		{"MBZ at 38", p[38:40], []byte{0, 0}},
+		{"Session-Sender TTL", p[40:41], []byte{byte(ttl)}},
+		{"MBZ at 41", p[41:44], []byte{0, 0, 0}},
+	} {
+		if !bytes.Equal(f.got, f.want) {
+			t.Errorf("%s = % x, want % x", f.name, f.got, f.want)
+		}
+	}
+	// Neither peer copies the DSCP: their replies are Best Effort.
+	if rep.ttl != r.ttl || rep.tos != 0 {
+		t.Errorf("reply with TTL %d TOS %d, want %d and 0", rep.ttl, rep.tos, r.ttl)
+	}
+	if len(q) == wire.STAMPBaseSize {
+		return
+	}
+	// The peers understand the Extra Padding TLV: they clear the U flag
+	// gotwamp set, and return the rest as it was.
+	if q[wire.STAMPBaseSize] != wire.TLVUnrecognized || p[wire.STAMPBaseSize] != 0 {
+		t.Errorf("TLV flags %#02x answered with %#02x", q[wire.STAMPBaseSize], p[wire.STAMPBaseSize])
+	}
+	if !bytes.Equal(p[wire.STAMPBaseSize+1:], q[wire.STAMPBaseSize+1:]) {
+		t.Errorf("the Extra Padding TLV % x came back as % x", q[wire.STAMPBaseSize:], p[wire.STAMPBaseSize:])
+	}
+}
+
+// I-13: gotwamp --light --stamp → STAMP reflector.
+func TestGotwampToReflector(t *testing.T) {
+	const count = 50
+	cases := []struct {
+		name string
+		edit func(cfg *sender.Config)
+	}{
+		{"base", func(*sender.Config) {}},
+		{"ssid", func(cfg *sender.Config) { cfg.SSID = 0x1234 }},
+		// Random octets tell padding that is returned from zeros.
+		{"ssid, extra padding 30", func(cfg *sender.Config) {
+			cfg.SSID, cfg.Padding, cfg.PaddingFill = 0xffff, 30, sender.PaddingRandom
+		}},
+		{"largest, extra padding 1428", func(cfg *sender.Config) { cfg.Padding = 1428 }},
+		{"dscp ef, ttl 64", func(cfg *sender.Config) { cfg.DSCP, cfg.TTL = 46, 64 }},
+		// The peers read the Z bit, and answer in NTP all the same.
+		{"ptpv2", func(cfg *sender.Config) { cfg.PTPv2Timestamps = true }},
+	}
+	eachFamily(t, func(t *testing.T, loopback netip.Addr) {
+		for _, r := range reflectorCases() {
+			t.Run(r.name, func(t *testing.T) {
+				for _, c := range cases {
+					t.Run(c.name, func(t *testing.T) {
+						cfg := senderConfig(r.start(t, loopback), count)
+						cfg.StatelessReflector = !r.stateful
+						c.edit(&cfg)
+						sum, results, conn := measure(t, cfg)
+						checkMeasured(t, r, sum)
+						sent := sender.TimestampNTP
+						if cfg.PTPv2Timestamps {
+							sent = sender.TimestampPTPv2
+						}
+						if f := sum.Timestamps; f.Sender != sent || f.Reflector != sender.TimestampNTP {
+							t.Errorf("timestamps sent in %v and answered in %v", f.Sender, f.Reflector)
+						}
+						requests, replies := conn.capture()
+						for _, p := range matchReplies(t, requests, replies, count) {
+							if q := p[0].data; len(q) != wire.STAMPBaseSize+cfg.Padding || wire.STAMPSSID(q) != cfg.SSID {
+								t.Fatalf("request of %d octets with SSID %#04x", len(q), wire.STAMPSSID(q))
+							}
+							checkReply(t, r, p[0], p[1], cfg.TTL)
+						}
+						for _, res := range results {
+							if res.Record.ReflectorSeq != r.sequence(res.Record.SenderSeq) || int(res.Record.SenderTTL) != cfg.TTL {
+								t.Fatalf("gotwamp read %+v", res.Record)
+							}
+						}
+						// The captures of a stateless peer differ in the
+						// Sequence Number only.
+						if r.stateful {
+							conn.save(t, r.peer)
+						}
+						t.Logf("rtt min/median/max %v/%v/%v", sum.RTT.Min, sum.RTT.Median, sum.RTT.Max)
+					})
+				}
+			})
+		}
+	})
+}
+
+// An Extra Padding TLV without a value, gotwamp's padding 4, is answered by
+// stamp-suite. teaparty takes a Length of 0 for malformed, and drops the
+// packet instead of returning it with the M flag as RFC 8972 §4 asks for.
+func TestEmptyExtraPadding(t *testing.T) {
+	const count = 10
+	eachFamily(t, func(t *testing.T, loopback netip.Addr) {
+		for _, r := range reflectorCases() {
+			t.Run(r.name, func(t *testing.T) {
+				cfg := senderConfig(r.start(t, loopback), count)
+				cfg.Padding, cfg.StatelessReflector = 4, !r.stateful
+				sum, _, conn := measure(t, cfg)
+				requests, replies := conn.capture()
+				if r.peer == teaparty {
+					if sum.Lost != count || len(replies) != 0 {
+						t.Errorf("lost %d with %d replies captured, want none answered", sum.Lost, len(replies))
+					}
+					return
+				}
+				checkMeasured(t, r, sum)
+				for _, p := range matchReplies(t, requests, replies, count) {
+					checkReply(t, r, p[0], p[1], cfg.TTL)
+				}
+			})
+		}
+	})
+}
+
+// A sender of TWAMP Light without STAMP meets a STAMP reflector. RFC 8762
+// §4.6 has it answer packets shorter than its base packet with the base
+// packet; teaparty drops them.
+func TestLightToReflector(t *testing.T) {
+	const count = 10
+	cases := []struct {
+		name    string
+		padding int
+		fill    sender.PaddingFill
+		// The octets of a reply, 0 for none.
+		stampSuite, teaparty int
+	}{
+		{"padding 0", 0, sender.PaddingZero, 44, 0},
+		{"padding 27", 27, sender.PaddingZero, 44, 0},
+		{"padding 30", 30, sender.PaddingZero, 44, 44},
+		// teaparty requires the octets a STAMP sender leaves zero to be so,
+		// though RFC 8762 §4.2.1 has the receiver ignore them.
+		{"padding 30, random", 30, sender.PaddingRandom, 44, 0},
+		// 70 octets of zeros after the base: no TLV of a STAMP sender.
+		{"padding 100", 100, sender.PaddingZero, 114, 0},
+	}
+	eachFamily(t, func(t *testing.T, loopback netip.Addr) {
+		for _, r := range reflectorCases() {
+			t.Run(r.name, func(t *testing.T) {
+				addr := r.start(t, loopback)
+				for _, c := range cases {
+					t.Run(c.name, func(t *testing.T) {
+						cfg := senderConfig(addr, count)
+						cfg.STAMP, cfg.Padding, cfg.PaddingFill = false, c.padding, c.fill
+						cfg.StatelessReflector = !r.stateful
+						sum, _, conn := measure(t, cfg)
+						want := c.stampSuite
+						if r.peer == teaparty {
+							want = c.teaparty
+						}
+						_, replies := conn.capture()
+						if want == 0 {
+							if sum.Lost != count || len(replies) != 0 {
+								t.Errorf("lost %d with %d replies captured, want none answered", sum.Lost, len(replies))
+							}
+							return
+						}
+						checkMeasured(t, r, sum)
+						for i, rep := range replies {
+							if len(rep.data) != want {
+								t.Fatalf("reply %d has %d octets, want %d", i, len(rep.data), want)
+							}
+						}
+					})
+				}
+			})
+		}
+	})
+}
+
+// A stateful reflector tells on which way a packet was lost, once a window
+// without loss gave the number it counts from. With a stateless one gotwamp
+// must not claim to know, whether it was told so or not.
+func TestLossDirections(t *testing.T) {
+	const perWindow = 20
+	eachFamily(t, func(t *testing.T, loopback netip.Addr) {
+		for _, r := range reflectorCases() {
+			for _, told := range []bool{false, true} {
+				if r.stateful && told {
+					continue
+				}
+				name := r.name
+				if told {
+					name += ", copy_sender"
+				}
+				t.Run(name, func(t *testing.T) {
+					cfg := senderConfig(r.start(t, loopback), 0)
+					cfg.Window = perWindow * cfg.Interval
+					cfg.StatelessReflector = told
+					conn := listenSender(t, cfg)
+					conn.lose = func(d datagram) bool {
+						seq := d.senderSeq(0)
+						return seq == perWindow+3 || seq == perWindow+7
+					}
+					conn.loseReply = func(d datagram) bool { return d.senderSeq(24) == perWindow+11 }
+
+					ctx, cancel := context.WithCancel(t.Context())
+					defer cancel()
+					// The window that waits for its lost packets ends after
+					// the ones that follow it.
+					windows := map[int]sender.Summary{}
+					s, err := sender.New(cfg, sender.WithConn(conn), sender.WithHooks(sender.Hooks{
+						Summary: func(sum sender.Summary) {
+							if !sum.Aborted {
+								windows[sum.Window] = sum
+							}
+							if _, ok := windows[1]; ok {
+								cancel()
+							}
+						},
+					}))
+					if err != nil {
+						t.Fatal(err)
+					}
+					defer s.Close()
+					if _, err := s.Run(ctx); err != nil && !errors.Is(err, context.Canceled) {
+						t.Fatal(err)
+					}
+					for i, lost := range []uint64{0, 3, 0} {
+						if w := windows[i]; w.Sent != perWindow || w.Lost != lost || w.Received != perWindow-lost {
+							t.Errorf("window %d: sent %d received %d lost %d, want %d lost", i, w.Sent, w.Received, w.Lost, lost)
+						}
+					}
+					w := windows[1]
+					forward, reverse := uint64(0), uint64(0)
+					if r.stateful {
+						forward, reverse = 2, 1
+					}
+					if w.LossSplitValid != r.stateful || w.LostForward != forward || w.LostReverse != reverse {
+						t.Errorf("split valid %v forward %d reverse %d, want %v %d %d",
+							w.LossSplitValid, w.LostForward, w.LostReverse, r.stateful, forward, reverse)
+					}
+				})
+			}
+		}
+	})
+}

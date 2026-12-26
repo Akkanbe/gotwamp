@@ -17,6 +17,7 @@ What the commands of `gotwamp` print with `--json` (`--output json`) and `--outp
 - [Monitoring sessions](#monitoring-sessions)
 - [gotwampd and its reflector](#gotwampd-and-its-reflector)
 - [Configuration](#configuration)
+- [Peer profiles](#peer-profiles)
 - [What an installation supports](#what-an-installation-supports)
 - [Fields that can be absent](#fields-that-can-be-absent)
 
@@ -47,7 +48,7 @@ Most documents are messages of the gRPC API in the JSON form of Protocol Buffers
 
 When `gotwamp` and gotwampd have different versions, a field that `gotwamp` does not know is left out, and an enum value that it does not know is printed as its number.
 
-`config validate`, `config resolve`, `config schema`, `capabilities` and `version` have documents of their own, described below. In them the same rules hold for names, but optional fields are left out when they are empty.
+`config validate`, `config resolve`, `config schema`, `profile list`, `profile show`, `capabilities` and `version` have documents of their own, described below. In them the same rules hold for names, but optional fields are left out when they are empty.
 
 ## Errors and exit statuses
 
@@ -67,13 +68,14 @@ When `gotwamp` and gotwampd have different versions, a field that `gotwamp` does
 
 ## Stability
 
-gotwamp is at v0.x. Breaking changes are allowed between minor versions and are listed in the [CHANGELOG](../../CHANGELOG.md). What a reader of this output can rely on:
+From v0.1.0 on, the JSON output is additive between releases of v0.x ([ADR 0022](../adr/0022-json-output-stability.md)). This holds for what the commands print with `--output json` and `jsonl`, and for the JSON Lines files of `export.jsonl`. What a reader can rely on:
 
-- New fields, new enum values and new kinds of events can be added in any version. Ignore what you do not know
+- **Things are added.** New fields, new enum values and new kinds of events and records can come in any version. Ignore what you do not know: do not fail on it, and do not use a schema that refuses it
+- **Nothing is renamed or removed without a warning.** It is announced under "Deprecated" in the [CHANGELOG](../../CHANGELOG.md) at least one minor version before it happens: what v0.N announces goes in v0.N+1 at the earliest, never in a patch release. A change of the type, the unit or the meaning of a field counts as its removal
 - Fields of the gRPC API are not renumbered or reused (`gotwamp.v1`, checked in CI)
 - A change to the shapes shown here is visible in the history of this file, because CI compares the two
 
-The text on stderr, the table output and the wording of `message` can change in any version.
+Not covered: the text on stderr, the table output and the wording of `message`, `detail` and `suggestion` can change in any version. `config resolve` and `config schema` print the configuration file and its schema, whose keys change as the configuration does: such changes are listed in the CHANGELOG. The formats of `ping -M` and `-R` are twping's.
 
 ## Commands
 
@@ -91,6 +93,7 @@ What each command prints with `--json`. Names such as `gotwamp.v1.Session` are m
 | `gotwamp session stop` | gotwamp.v1.Session |
 | `gotwamp stats` | gotwamp.v1.GetSessionStatsResponse, oldest summary first |
 | `gotwamp watch` | A gotwamp.v1.TestEvent per line, until interrupted |
+| `gotwamp mcp` | None of these: messages of the Model Context Protocol, one per line, whatever `--output` says. The results in them have the shapes described here ([mcp.md](mcp.md)) |
 | `gotwamp status` | gotwamp.v1.GetStatusResponse |
 | `gotwamp reflector status` | gotwamp.v1.GetReflectorStatusResponse |
 | `gotwamp reflector sessions` | gotwamp.v1.ListReflectorSessionsResponse. When `--limit` leaves entries out, `next_page_token` is not empty |
@@ -101,6 +104,8 @@ What each command prints with `--json`. Names such as `gotwamp.v1.Session` are m
 | `gotwamp config resolve` | [The configuration](#the-resolved-configuration), with the keys of the file |
 | `gotwamp config schema` | The JSON Schema of the configuration file, in every format |
 | `gotwamp config reload` | gotwamp.v1.ReloadConfigResponse |
+| `gotwamp profile list` | [Its own](#peer-profiles) |
+| `gotwamp profile show` | [Its own](#peer-profiles) |
 | `gotwamp version` | [Its own](#gotwampd-and-its-reflector) |
 
 ## ping
@@ -130,6 +135,7 @@ The `packet` event of the second reply is left out.
         "spec": {
           "target": "127.0.0.1",
           "mode": "MODE_FULL",
+          "profile": "",
           "ipv": "ADDRESS_FAMILY_AUTO",
           "source_address": "",
           "interface": "",
@@ -146,6 +152,7 @@ The `packet` event of the second reply is left out.
           "ttl": 255,
           "security": "SECURITY_MODE_UNAUTHENTICATED",
           "control_timeout": "15s",
+          "max_pbkdf2_count": 32768,
           "compat": {
             "zero_addresses": false,
             "start_time": "START_TIME_ZERO",
@@ -253,6 +260,7 @@ The `packet` event of the second reply is left out.
         "spec": {
           "target": "127.0.0.1",
           "mode": "MODE_FULL",
+          "profile": "",
           "ipv": "ADDRESS_FAMILY_AUTO",
           "source_address": "",
           "interface": "",
@@ -269,6 +277,7 @@ The `packet` event of the second reply is left out.
           "ttl": 255,
           "security": "SECURITY_MODE_UNAUTHENTICATED",
           "control_timeout": "15s",
+          "max_pbkdf2_count": 32768,
           "compat": {
             "zero_addresses": false,
             "start_time": "START_TIME_ZERO",
@@ -567,7 +576,7 @@ In TWAMP Light nothing is negotiated. `assumed` lists what the options say of th
 
 `--dry-run` resolves the parameters as the run would and prints them. It opens no connection to the target, sends no packet and looks up no name. Without `--direct` it asks gotwampd, whose `sender.defaults` apply; an older gotwampd that cannot tell makes it fail with exit status 4 and does not run the test either.
 
-`sources` says where each value that is not the built-in default comes from: `PARAMETER_ORIGIN_REQUEST` (the command line), `PARAMETER_ORIGIN_DERIVED` (it follows from another parameter) or `PARAMETER_ORIGIN_SENDER_DEFAULTS` (the configuration of gotwampd). `spec` is a complete `spec` as in the `started` event of the first example, and is left out here.
+`sources` says where each value that is not the built-in default comes from: `PARAMETER_ORIGIN_REQUEST` (the command line), `PARAMETER_ORIGIN_DERIVED` (it follows from another parameter), `PARAMETER_ORIGIN_PROFILE` (the [peer profile](#peer-profiles) that `spec.profile` names) or `PARAMETER_ORIGIN_SENDER_DEFAULTS` (the configuration of gotwampd). `spec` is a complete `spec` as in the `started` event of the first example, and is left out here.
 
 <!-- example: ping-dry-run -->
 `gotwamp ping --json --dry-run --require-extension symmetrical_size -c 5 192.0.2.10`, with a `ttl` in `sender.defaults`, has exit status 0:
@@ -577,10 +586,6 @@ In TWAMP Light nothing is negotiated. `assumed` lists what the options say of th
   "sources": [
     {
       "parameter": "target",
-      "origin": "PARAMETER_ORIGIN_REQUEST"
-    },
-    {
-      "parameter": "mode",
       "origin": "PARAMETER_ORIGIN_REQUEST"
     },
     {
@@ -619,6 +624,7 @@ What the peer supports cannot be known without asking it, so there is no `negoti
     "spec": {
       "target": "127.0.0.1",
       "mode": "MODE_FULL",
+      "profile": "",
       "ipv": "ADDRESS_FAMILY_AUTO",
       "source_address": "",
       "interface": "",
@@ -635,6 +641,7 @@ What the peer supports cannot be known without asking it, so there is no `negoti
       "ttl": 255,
       "security": "SECURITY_MODE_UNAUTHENTICATED",
       "control_timeout": "15s",
+      "max_pbkdf2_count": 32768,
       "compat": {
         "zero_addresses": false,
         "start_time": "START_TIME_ZERO",
@@ -973,6 +980,7 @@ The lists in the next two examples are shortened to one entry each.
     "window": "0s"
   },
   "labels": {},
+  "profile": "",
   "mode": "full",
   "control_port": 862,
   "receiver_port": 0,
@@ -988,6 +996,7 @@ The lists in the next two examples are shortened to one entry each.
   "dscp": 0,
   "ttl": 255,
   "control_timeout": "15s",
+  "max_pbkdf2_count": 32768,
   "control_dscp": 0,
   "end_delay": "0s",
   "zero_addresses": false,
@@ -1009,12 +1018,123 @@ The lists in the next two examples are shortened to one entry each.
 }
 ```
 
+## Peer profiles
+
+`profile list` and `profile show NAME` print the [peer profiles](../SPEC.md#114-peer-profiles) that are in this `gotwamp`. They need no gotwampd. An unknown name is exit status 2.
+
+- `verified` has the releases of the peer that passed a recorded test, by the role of gotwamp in that test. Two empty lists mean that the profile comes from documentation
+- `mode` and `defaults` are what the profile sets. `mode` and `constraints` are what it insists on: `allow` has values and ranges of numbers, and for a key that is a list the entries it may have
+- `reflector` is advice for the configuration of gotwampd, for tests that the peer sends. No profile applies it
+- `evidence` names records of [evidence.yaml](../conformance/evidence.yaml). An `outcome` of `fail` is a limit of the peer that a test showed
+- `value` has the type of its key: a string, a number or a boolean
+
+Every list is shortened to one entry in the examples.
+
+<!-- example: profile-list -->
+`gotwamp profile list --json` has exit status 0:
+
+```json
+{
+  "profiles": [
+    {
+      "name": "twamp-light",
+      "version": 1,
+      "summary": "getCUJO/twamp-light server, TWAMP Light",
+      "mode": "light",
+      "verified": {
+        "sender": [
+          "1.4.4"
+        ],
+        "reflector": [
+          "1.4.4"
+        ]
+      }
+    }
+  ]
+}
+```
+
+<!-- example: profile-show -->
+`gotwamp profile show --json twamp-light` has exit status 0:
+
+```json
+{
+  "name": "twamp-light",
+  "version": 1,
+  "summary": "getCUJO/twamp-light server, TWAMP Light",
+  "peer": {
+    "implementation": "getCUJO/twamp-light (twamp-light-server)",
+    "platform": "Linux",
+    "releases": "1.4.4 is tested"
+  },
+  "mode": "light",
+  "defaults": [
+    {
+      "key": "reflector_sequence",
+      "value": "copy_sender",
+      "reason": "the server copies the Sender Sequence Number, so the loss cannot be split by direction",
+      "source": [
+        "SPEC §11.1"
+      ]
+    }
+  ],
+  "constraints": [
+    {
+      "key": "padding",
+      "allow": [
+        "27-1458"
+      ],
+      "reason": "the server cuts its reply to the length of the request, and one below 41 octets is not valid; it ignores payloads above 1472 octets",
+      "source": [
+        "SPEC §11.1"
+      ]
+    }
+  ],
+  "reflector": [
+    {
+      "key": "reflector.light.sequence",
+      "value": "copy_sender",
+      "reason": "in its raw and clockcorrected formats the client pairs replies by the Reflector Sequence Number, which goes on counting when a run reuses the source port within flow_timeout",
+      "source": [
+        "CMP-10"
+      ]
+    }
+  ],
+  "evidence": [
+    {
+      "id": "twamplight-sender",
+      "peer": "getCUJO twamp-light-server",
+      "version": "1.4.4",
+      "direction": "gotwamp-to-peer",
+      "date": "2026-12-26",
+      "outcome": "pass"
+    }
+  ],
+  "notes": [
+    "The server listens on UDP port 443 unless its -P says otherwise: give that port with receiver_port (--port)"
+  ],
+  "not_verified": [
+    "Any release other than 1.4.4"
+  ],
+  "verified": {
+    "sender": [
+      "1.4.4"
+    ],
+    "reflector": [
+      "1.4.4"
+    ]
+  }
+}
+```
+
+`config resolve` marks the values that a profile sets with comments in its YAML form; its JSON form has the values only.
+
 ## What an installation supports
 
 `capabilities` sends nothing to any peer. Its parts:
 
 - `local`: what this `gotwamp` supports without gotwampd, that is, with `ping --direct`
-- `commands`, `output_formats`, `exit_statuses`: how to use it
+- `commands`, `profiles` (the [peer profiles](#peer-profiles)), `output_formats`, `exit_statuses`: how to use it
 - `daemon`: `state` is `known`, with the `capabilities` of gotwampd, or `not_known`, with the reason in `error`. That gotwampd cannot be reached is not an error of this command
 - `peers`: always `not_known`. What a peer supports is in the `negotiation` of a run against it
 
@@ -1082,6 +1202,9 @@ Every list is shortened to one entry in the examples.
       "command": "gotwamp capabilities",
       "summary": "Show what this gotwamp and gotwampd support"
     }
+  ],
+  "profiles": [
+    "cisco-ios-xe"
   ],
   "output_formats": [
     "table"

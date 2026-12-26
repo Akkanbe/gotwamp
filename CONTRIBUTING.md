@@ -109,7 +109,8 @@ Work on a branch and open the pull request against `main`. It needs:
   not run
 - SPEC and the documents in `docs/ops/` updated when behavior changes
 - an entry under "Unreleased" in [CHANGELOG.md](CHANGELOG.md) when a user would notice the change. Breaking changes are
-  allowed during v0.x, but must be stated there
+  allowed during v0.x, but must be stated there. The JSON output is the exception: it only gains fields, and a rename
+  or removal is announced under "Deprecated" one minor version earlier ([ADR 0022](docs/adr/0022-json-output-stability.md))
 - green CI
 
 Contributions are made under the [Apache License 2.0](LICENSE) (its section 5).

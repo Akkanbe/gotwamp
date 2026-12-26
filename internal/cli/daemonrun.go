@@ -11,6 +11,7 @@ import (
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
+	"google.golang.org/protobuf/proto"
 
 	gotwampv1 "github.com/Akkanbe/gotwamp/internal/api/gen/gotwamp/v1"
 	"github.com/Akkanbe/gotwamp/internal/twamp/deviate"
@@ -35,6 +36,9 @@ type daemonRun struct {
 //
 //declscope:shared // ping measures through it without --direct
 func (g *globals) runTest(ctx context.Context, spec *gotwampv1.TestSpec) (eventSource, error) {
+	if err := g.checkProfile(ctx, spec); err != nil {
+		return nil, err
+	}
 	conn, err := g.conn()
 	if err != nil {
 		return nil, err
@@ -70,12 +74,39 @@ func (g *globals) resolveTest(ctx context.Context, spec *gotwampv1.TestSpec) (*g
 	defer cancel()
 	resp, err := gotwampv1.NewSenderServiceClient(conn).ResolveTest(ctx, &gotwampv1.ResolveTestRequest{Spec: spec})
 	if status.Code(err) == codes.Unimplemented {
+		if spec.GetProfile() != "" {
+			return nil, errProfileUnknown()
+		}
 		return nil, exitf(ExitProtocol, "this gotwampd is too old for --dry-run")
 	}
 	if err != nil {
 		return nil, g.rpcError(err)
 	}
+	// One that knows the field always sets it.
+	if spec.GetProfile() != "" && resp.GetSpec().Profile == nil {
+		return nil, errProfileUnknown()
+	}
 	return resp, nil
+}
+
+// checkProfile makes sure that gotwampd applies the peer profile that spec
+// names, before a request that takes effect. A gotwampd that does not know
+// profiles would leave the field out, and measure with other settings.
+//
+//declscope:shared // session add and update check their profile with it
+func (g *globals) checkProfile(ctx context.Context, spec *gotwampv1.TestSpec) error {
+	if spec.GetProfile() == "" {
+		return nil
+	}
+	// A session may have a count that an ad hoc test may not.
+	probe := proto.CloneOf(spec)
+	probe.Count = proto.Uint32(1)
+	_, err := g.resolveTest(ctx, probe)
+	return err
+}
+
+func errProfileUnknown() error {
+	return exitf(ExitProtocol, "this gotwampd is too old for peer profiles (--profile)")
 }
 
 func (r *daemonRun) recv() (*gotwampv1.TestEvent, error) {

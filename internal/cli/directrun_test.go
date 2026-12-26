@@ -434,6 +434,22 @@ func TestDirectFlags(t *testing.T) {
 	}
 }
 
+// TestDirectMaxPBKDF2Count: --max-pbkdf2-count reaches a direct run (RFC 5357
+// §6). The peer sends a Count of 2048.
+func TestDirectMaxPBKDF2Count(t *testing.T) {
+	p := startPeer(t, nil)
+	for limit, want := range map[string]int{"1024": ExitProtocol, "2048": ExitOK} {
+		o := gotwamp(t.Context(), nil, nil, "ping", "--direct", "-c", "1", "-p", fmt.Sprint(p.control.Port()), "--max-pbkdf2-count", limit, "127.0.0.1")
+		if o.code != want || strings.Contains(o.stdout, "greeting count too large: 2048 > 1024") != (want == ExitProtocol) {
+			t.Errorf("limit %s: %+v, want exit %d", limit, o, want)
+		}
+	}
+	o := gotwamp(t.Context(), nil, nil, "ping", "--direct", "--max-pbkdf2-count", "4194305", "127.0.0.1")
+	if o.code != ExitUsage || !strings.Contains(o.stderr, "max_pbkdf2_count: 4194305 is out of range") {
+		t.Errorf("limit 4194305: %+v", o)
+	}
+}
+
 // TestDirectIgnoresDaemonEnvironment: where gotwampd is does not matter to a
 // direct run, even when the settings are incomplete.
 func TestDirectIgnoresDaemonEnvironment(t *testing.T) {

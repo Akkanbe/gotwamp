@@ -31,6 +31,36 @@ const readErrorBackoff = 10 * time.Millisecond
 // logs: the backoff alone would let it warn a hundred times a second.
 const readErrorLogEvery = time.Minute
 
+// bucketClockStep is the least step backwards of the receive times that a
+// token bucket takes for a clock that was set. A shorter one may be the
+// order in which packets were read: two listeners, each with a queue of its
+// own, hand the packets of one source over with times that go back and
+// forth. It is the time a bucket takes to fill, so that waiting for the
+// clock to catch up costs no more than that.
+const bucketClockStep = time.Second
+
+// refillBucket brings a token bucket up to date for a packet that arrived at
+// now: it holds tokens, was last brought up to date at last, gains rate
+// tokens per second and holds one second of them. It returns the tokens and
+// the time to keep.
+//
+// Receive times are wall-clock times. After a step backwards of more than
+// bucketClockStep the bucket gains nothing, but refills from the new time
+// on: waiting for the old time to come again would stop it for as long as
+// the step was. A shorter step leaves the bucket as it is, so that no span
+// of time gives tokens twice.
+//
+//declscope:shared // the buckets of the Light sources and of the Full sessions refill with it
+func refillBucket(tokens, rate float64, last, now time.Time) (float64, time.Time) {
+	switch elapsed := now.Sub(last); {
+	case elapsed > 0:
+		return min(rate, tokens+elapsed.Seconds()*rate), now
+	case elapsed < -bucketClockStep:
+		return tokens, now
+	}
+	return tokens, last
+}
+
 // readErrors handles the read errors of one read loop, which owns it: it
 // logs the first at once and later ones at most once per readErrorLogEvery,
 // with how many it left out, then backs off.

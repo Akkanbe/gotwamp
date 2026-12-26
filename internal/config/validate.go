@@ -16,6 +16,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/Akkanbe/gotwamp/internal/clock"
+	"github.com/Akkanbe/gotwamp/internal/profile"
 	"github.com/Akkanbe/gotwamp/internal/twamp/deviate"
 )
 
@@ -56,7 +57,11 @@ func (e *Error) Error() string {
 
 // Validation limits (SPEC §9.2).
 const (
-	maxCount          = 1_000_000
+	maxCount = 1_000_000
+	// maxPBKDF2Count bounds max_pbkdf2_count: a server can make the client
+	// compute that many iterations, about a second that nothing interrupts.
+	maxPBKDF2Count    = 1 << 22
+	maxRateLimit      = 100_000_000
 	maxPadding        = 9000
 	unfragmentedLimit = 1472 // largest Sender payload in one IPv4 packet on a 1500 MTU
 	maxLabels         = 8
@@ -111,6 +116,17 @@ func (k *checker) warnf(path, format string, args ...any) {
 func (k *checker) oneOf(path, value string, allowed ...string) {
 	if !slices.Contains(allowed, value) {
 		k.errorf(path, "%q is not one of %s", value, strings.Join(allowed, ", "))
+	}
+}
+
+// profile checks the parameters of a test against its peer profile.
+func (k *checker) profile(path string, p *TestParams) {
+	if p.Profile == "" {
+		return
+	}
+	k.oneOf(path+".profile", p.Profile, profile.Names()...)
+	for _, c := range profileConflicts(p) {
+		k.errorf(path+"."+c.Path, "%s", c.Message)
 	}
 }
 
@@ -335,6 +351,9 @@ func (k *checker) sender(s *Sender) {
 	k.readBuffer("sender.read_buffer", s.ReadBuffer)
 	k.params("sender.defaults", &s.Defaults, true)
 	k.security("sender.defaults", &s.Defaults, s.KeysFile)
+	applied := s.Defaults.WithProfile(s.Defaults.Profile)
+	applied.Resolve(applied)
+	k.profile("sender.defaults", &applied)
 	if s.Defaults.Mode == "light" && s.Defaults.Security != "unauthenticated" {
 		k.errorf("sender.defaults.security", "TWAMP Light is unauthenticated only")
 	}
@@ -371,6 +390,7 @@ func (k *checker) session(path string, ss *Session) {
 	k.endpoints(path, ss.Target, ss.IPV, ss.Source)
 	k.schedule(path, ss)
 	k.params(path, &ss.TestParams, ss.Schedule.Type != "continuous")
+	k.profile(path, &ss.TestParams)
 	k.labels(path+".labels", ss.Labels)
 }
 
@@ -408,6 +428,7 @@ func ValidateTest(target, ipv, source string, p *TestParams) error {
 	var k checker
 	k.endpoints("test", target, ipv, source)
 	k.params("test", p, true)
+	k.profile("test", p)
 	return k.err()
 }
 
@@ -490,6 +511,8 @@ func (k *checker) params(path string, p *TestParams, checkCount bool) {
 	k.between(path+".ttl", p.TTL, 1, 255)
 	k.positive(path+".control_timeout", p.ControlTimeout)
 	k.atMost(path+".control_timeout", p.ControlTimeout, maxTestDuration)
+	// RFC 4656 §3.1: Count is at least 1024, so a lower limit accepts no server.
+	k.between(path+".max_pbkdf2_count", p.MaxPBKDF2Count, 1024, maxPBKDF2Count)
 	k.nonNegative(path+".end_delay", p.EndDelay)
 	k.atMost(path+".end_delay", p.EndDelay, maxTestDuration)
 	k.oneOf(path+".start_time", p.StartTime, "zero", "now")
@@ -632,6 +655,7 @@ func (k *checker) reflector(r *Reflector) {
 	k.between("reflector.control.max_connections_per_source", c.MaxConnectionsPerSource, 0, 1_000_000)
 	k.between("reflector.control.max_sessions_per_connection", c.MaxSessionsPerConnection, 1, 1_000_000)
 	k.between("reflector.control.max_sessions", c.MaxSessions, 1, 1_000_000)
+	k.between("reflector.control.rate_limit_pps", c.RateLimitPPS, 0, maxRateLimit)
 	// Not tied to servwait: a configuration that lowered it below the default
 	// of setup_timeout stays valid, and the shorter of the two applies.
 	if d := c.SetupTimeout; d < minSetupTimeout || d > maxSetupTimeout {
@@ -649,7 +673,8 @@ func (k *checker) reflector(r *Reflector) {
 	// The control server takes 0 for its default, 9000: 0 cannot mean "no
 	// padding" there, so it is refused rather than silently replaced.
 	k.between("reflector.control.max_padding", c.MaxPadding, 1, maxUDPPayload)
-	// RFC 4656 §3.1: Count is at least 1024; clients refuse more than 32768.
+	// RFC 4656 §3.1: Count is at least 1024; clients refuse more than 32768
+	// by default.
 	// It must be a power of 2, which the control server checks at startup.
 	k.between("reflector.control.pbkdf2_count", c.PBKDF2Count, 1024, 32768)
 	k.controlModes(c)
@@ -668,7 +693,7 @@ func (k *checker) reflector(r *Reflector) {
 	k.oneOf("reflector.light.sequence", l.Sequence, "per_flow", "copy_sender")
 	k.positive("reflector.light.flow_timeout", l.FlowTimeout)
 	k.between("reflector.light.max_flows", l.MaxFlows, 1, 100_000_000)
-	k.between("reflector.light.rate_limit_pps", l.RateLimitPPS, 0, 100_000_000)
+	k.between("reflector.light.rate_limit_pps", l.RateLimitPPS, 0, maxRateLimit)
 	k.oneOf("reflector.light.dscp_policy", l.DSCPPolicy, "copy", "fixed")
 	k.oneOf("reflector.light.timestamp_format", l.TimestampFormat, "match_sender", "ntp", "ptpv2")
 

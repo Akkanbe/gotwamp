@@ -174,7 +174,7 @@ func TestValidateSessionAndTest(t *testing.T) {
 // TestDiffControlProtection: the control server reads its limits at startup,
 // so changing them takes a restart like every reflector key.
 func TestDiffControlProtection(t *testing.T) {
-	for _, key := range []string{"setup_timeout: 5s", "max_connections_per_source: 8", "sender_address: peer"} {
+	for _, key := range []string{"setup_timeout: 5s", "max_connections_per_source: 8", "rate_limit_pps: 100", "sender_address: peer"} {
 		next, err := Parse([]byte("reflector: {control: {" + key + "}}"))
 		if err != nil {
 			t.Fatal(err)

@@ -69,10 +69,7 @@ func (r *rateLimiter) allow(addr netip.Addr, ifname string, now time.Time) bool 
 		b = &bucket{tokens: r.rate, last: now}
 		r.buckets[src] = b
 	}
-	if elapsed := now.Sub(b.last).Seconds(); elapsed > 0 {
-		b.tokens = min(r.rate, b.tokens+elapsed*r.rate)
-		b.last = now
-	}
+	b.tokens, b.last = refillBucket(b.tokens, r.rate, b.last, now)
 	if b.tokens < 1 {
 		return false
 	}

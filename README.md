@@ -5,8 +5,9 @@ It measures round-trip and one-way delay, delay variation, loss, duplication and
 and reflects the test packets of other TWAMP implementations.
 
 > [!NOTE]
-> gotwamp is under development (v0.x). Configuration keys, the gRPC API and the output formats may still change
-> between minor versions; breaking changes are listed in [CHANGELOG.md](CHANGELOG.md).
+> gotwamp is under development (v0.x). Configuration keys and the gRPC API may still change between minor versions;
+> breaking changes are listed in [CHANGELOG.md](CHANGELOG.md). From v0.1.0 on the JSON output only gains fields, and a
+> removal is announced a minor version ahead ([ADR 0022](docs/adr/0022-json-output-stability.md)).
 > Interoperability with perfSONAR (twampd / twping 5.2.6) is checked in both directions every night. The
 > [compatibility table](docs/ops/interop.md#compatibility) says what has and has not been shown with each peer; it is
 > generated from the evidence records of the [RFC conformance inventory](docs/conformance/README.md).
@@ -31,11 +32,12 @@ and reflects the test packets of other TWAMP implementations.
   (`--interface`, `interface` keys).
 - **For scripts and agents**: JSON on every command ([docs/ops/output.md](docs/ops/output.md)), reason codes on
   errors, `gotwamp capabilities`, `gotwamp ping --dry-run`, a JSON Schema of the configuration, gRPC reflection,
-  and output in twping's `-M` / `-R` formats.
+  and output in twping's `-M` / `-R` formats. `gotwamp mcp` serves the status, the sessions and the results of a
+  gotwampd to MCP clients, read-only ([docs/ops/mcp.md](docs/ops/mcp.md)).
 - **Diagnostics**: `gotwamp selftest` and `gotwamp doctor` tell whether a host can measure and how far a test
   to a target gets; results name the negotiated features and the replies that arrived but could not be used.
 - **Interoperability knobs** for the quirks of vendor implementations (Cisco, Juniper, Nokia, perfSONAR);
-  see [docs/SPEC.md](docs/SPEC.md) §11.
+  see [docs/SPEC.md](docs/SPEC.md) §11. Peer profiles bundle them: `gotwamp profile list`, `gotwamp ping --profile NAME`.
 - **Platforms**: Linux on amd64 and arm64. Static binaries (`CGO_ENABLED=0`).
 
 ## Installation
@@ -407,8 +409,9 @@ default and its validation are in [docs/ops/config.md](docs/ops/config.md).
 - [docs/ops/staging.md](docs/ops/staging.md): the docker compose staging environment (a sender, three reflectors,
   delay / jitter / loss experiments with tc / netem)
 - [docs/ops/output.md](docs/ops/output.md): the JSON output of every command
-- [docs/ops/interop.md](docs/ops/interop.md): the compatibility table and the interoperability tests (perfSONAR and
-  getCUJO/twamp-light automated; SR Linux and vJunos-router in a containerlab lab)
+- [docs/ops/mcp.md](docs/ops/mcp.md): `gotwamp mcp`, the read-only MCP server for AI agents
+- [docs/ops/interop.md](docs/ops/interop.md): the compatibility table and the interoperability tests (perfSONAR,
+  getCUJO/twamp-light, nokia/twampy, stamp-suite and teaparty automated; SR Linux and vJunos-router in a containerlab lab)
 - [docs/conformance/README.md](docs/conformance/README.md): the RFC requirements, with what is implemented, tested
   and verified against other implementations
 - [docs/ops/release.md](docs/ops/release.md): cutting and verifying a release
@@ -437,6 +440,8 @@ make docker  # container image (deploy/docker/Dockerfile)
 make release-snapshot  # tar.gz / deb / rpm into dist/ with goreleaser (skipped without goreleaser)
 make interop # interoperability tests with perfSONAR (needs Docker, docs/ops/interop.md)
 make interop-twamplight # the same with getCUJO/twamp-light (Docker, or TWAMPLIGHT_BIN=DIR with its binaries)
+make interop-twampy     # with nokia/twampy (Docker, or TWAMPY_DIR=DIR with its source)
+make interop-stamp      # STAMP with stamp-suite and teaparty (Docker, or STAMP_BIN=DIR with their binaries)
 make soak    # soak test: sessions, exporters and a loopback reflector, checked for leaks
 make load    # load test of the reflector: 10,000 pps for 60 seconds; LOAD_RUN=TestLoadFull for TWAMP Full (docs/ops/performance.md)
 make staging-up      # docker compose staging environment (docs/ops/staging.md)
@@ -475,17 +480,19 @@ gotwamp/
 │   ├── tstamp/, clock/      # timestamping and the clock synchronization state (Linux)
 │   ├── schedule/, store/    # scheduler of the monitoring sessions, result store (memory, SQLite)
 │   ├── export/              # Prometheus / JSON Lines / OTLP
-│   ├── config/              # configuration file
+│   ├── config/, profile/    # configuration file, peer profiles
 │   ├── testrun/             # one test run, from the request to its events (for gotwampd and ping --direct)
 │   ├── daemon/              # wiring of gotwampd, gRPC server
-│   └── cli/                 # gotwamp subcommands
+│   ├── cli/                 # gotwamp subcommands
+│   └── mcp/                 # protocol layer of gotwamp mcp (standard library only)
 ├── test/
 │   ├── golden/              # fixed byte sequences taken from the RFC figures
 │   ├── component/           # loopback, netns + netem component tests (netns ones behind the integration tag)
 │   ├── soak/                # long-running leak test (build tag soak)
 │   ├── load/                # load test of the Light reflector (build tag load)
 │   ├── conformance/         # checks and generates the RFC inventory of docs/conformance
-│   └── interop/             # interoperability tests (build tag interop): perfsonar (Docker), twamplight; fixtures
+│   ├── mcp/                 # gotwamp mcp against a daemon, with read-only access
+│   └── interop/             # interoperability tests (build tag interop): perfsonar, twamplight, twampy, stamp; fixtures
 ├── deploy/
 │   ├── systemd/             # gotwampd.service
 │   ├── docker/              # Dockerfile and the container configuration
@@ -494,7 +501,7 @@ gotwamp/
 │   ├── staging/             # docker compose staging: a sender, three reflectors, netem scenarios
 │   └── containerlab/        # interoperability lab (perfSONAR / SR Linux / vJunos-router)
 ├── docs/
-│   ├── SPEC.md, PLAN.md     # specification and plan
+│   ├── SPEC.md, PLAN.md     # specification and plan (PLAN-history.md: the finished milestones)
 │   ├── research/            # research notes
 │   ├── conformance/         # RFC requirements and evidence records
 │   ├── adr/                 # Architecture Decision Records

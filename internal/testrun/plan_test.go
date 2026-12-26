@@ -66,7 +66,7 @@ func TestPlanDefaults(t *testing.T) {
 
 	// Explicit zeros in a request override non-zero defaults.
 	params := c.Sender.Defaults
-	if err := Overlay(&params, &gotwampv1.TestSpec{Padding: proto.Uint32(0), Dscp: proto.Uint32(0), SenderPort: proto.Uint32(0), Mode: gotwampv1.Mode_MODE_FULL}); err != nil {
+	if err := overlay(&params, &gotwampv1.TestSpec{Padding: proto.Uint32(0), Dscp: proto.Uint32(0), SenderPort: proto.Uint32(0), Mode: gotwampv1.Mode_MODE_FULL}); err != nil {
 		t.Fatal(err)
 	}
 	if params.Padding != 0 || params.DSCP != 0 || params.SenderPort != 0 || params.Mode != "full" {
@@ -104,7 +104,7 @@ func TestPlanFull(t *testing.T) {
 	c := config.Default()
 	p := &c.Sender.Defaults
 	p.Mode, p.Security, p.KeyID, p.PaddingFill, p.StartTime = "full", "encrypted", "alice", "zero", "now"
-	p.AcceptAlternatePort, p.SenderPort, p.ReceiverPort, p.ControlPort = false, 50001, 20001, 8620
+	p.AcceptAlternatePort, p.SenderPort, p.ReceiverPort, p.ControlPort, p.MaxPBKDF2Count = false, 50001, 20001, 8620, 65536
 	c.Daemon.Timestamping = "kernel"
 	keys := keystore.Map{"alice": []byte("secret")}
 	plan, err := NewPlan("x", "", "::ffff:192.0.2.1", *p, c.Daemon, keys)
@@ -113,7 +113,7 @@ func TestPlanFull(t *testing.T) {
 	}
 	fc := plan.fc
 	if !plan.Full || plan.ControlPort != 8620 || fc.Modes != wire.ModeEncrypted || fc.KeyID != "alice" || string(fc.Passphrase) != "secret" ||
-		!fc.StartTimeNow || !fc.RejectAlternatePort || fc.SenderPort != 50001 || fc.ReceiverPort != 20001 {
+		!fc.StartTimeNow || !fc.RejectAlternatePort || fc.SenderPort != 50001 || fc.ReceiverPort != 20001 || fc.MaxPBKDF2Count != 65536 {
 		t.Errorf("plan = %+v", plan)
 	}
 	if plan.Test.PaddingFill != sender.PaddingZero || plan.Test.Timestamping != tstamp.ModeKernel || plan.source.String() != "192.0.2.1" {

@@ -107,6 +107,7 @@ func NewPlan(target, ipv, source string, p config.TestParams, d config.Daemon, k
 		},
 		fc: sender.FullConfig{
 			ControlTimeout:      p.ControlTimeout,
+			MaxPBKDF2Count:      u32(p.MaxPBKDF2Count),
 			ControlDSCP:         int(p.ControlDSCP),
 			SenderPort:          uint16(p.SenderPort), //nolint:gosec // G115: checked above
 			SenderPorts:         sender.PortRange{Low: senderPorts.First, High: senderPorts.Last},

@@ -5,7 +5,8 @@
 #   I-06  twping -A A|E|M   -> gotwampd, with the keys of conf/twamp-server-test-only.pfs
 #   I-05  gotwamp ping --security authenticated|encrypted|mixed -> twampd
 # over IPv4 and IPv6 loopback. gotwamp ping runs twice, through gotwampd and
-# by itself (--direct). The perfSONAR container from compose.yaml must
+# by itself (--direct); I-01 runs again with the peer profile perfsonar
+# (SPEC §11.4), and I-05 only with it. The perfSONAR container from compose.yaml must
 # be running (make interop starts it). Exits non-zero on the first failure.
 #
 # Environment:
@@ -127,13 +128,17 @@ for addr in 127.0.0.1 ::1; do
 		ping_twampd
 		echo "== I-01 gotwamp ping --direct -> twampd $target:$twampd_port"
 		ping_twampd --direct
+		echo "== I-01 gotwamp ping --profile perfsonar -> twampd $target:$twampd_port"
+		ping_twampd --profile perfsonar
+		echo "== I-01 gotwamp ping --direct --profile perfsonar -> twampd $target:$twampd_port"
+		ping_twampd --direct --profile perfsonar
 	fi
 	if [[ " $cases " == *" I-05 "* ]]; then
 		for security in authenticated encrypted mixed; do
-			echo "== I-05 gotwamp ping --security $security -> twampd $target:$twampd_port"
-			ping_twampd --security "$security" --key-id "$identity"
-			echo "== I-05 gotwamp ping --direct --security $security -> twampd $target:$twampd_port"
-			ping_twampd --direct --keys-file "$work/keys.pfs" --security "$security" --key-id "$identity"
+			echo "== I-05 gotwamp ping --profile perfsonar --security $security -> twampd $target:$twampd_port"
+			ping_twampd --profile perfsonar --security "$security" --key-id "$identity"
+			echo "== I-05 gotwamp ping --direct --profile perfsonar --security $security -> twampd $target:$twampd_port"
+			ping_twampd --direct --profile perfsonar --keys-file "$work/keys.pfs" --security "$security" --key-id "$identity"
 		done
 	fi
 done

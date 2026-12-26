@@ -9,9 +9,12 @@ import (
 	"github.com/Akkanbe/gotwamp/internal/config"
 )
 
-// Overlay applies the fields a request sets onto p, which holds the
-// defaults. Unset fields keep them (ADR 0005).
-func Overlay(p *config.TestParams, s *gotwampv1.TestSpec) error {
+// overlay applies the fields a request sets onto p, which holds the
+// defaults. Unset fields keep them (ADR 0005). The profile is not one of
+// them: p holds its defaults already (Params).
+//
+//declscope:shared // Params (request.go) puts the request over the defaults
+func overlay(p *config.TestParams, s *gotwampv1.TestSpec) error {
 	switch s.GetMode() {
 	case gotwampv1.Mode_MODE_FULL:
 		p.Mode = "full"
@@ -88,6 +91,9 @@ func Overlay(p *config.TestParams, s *gotwampv1.TestSpec) error {
 	}
 	if s.ControlTimeout != nil {
 		p.ControlTimeout = s.GetControlTimeout().AsDuration()
+	}
+	if v := s.GetMaxPbkdf2Count(); v != 0 {
+		p.MaxPBKDF2Count = int(v)
 	}
 	if s.DscpEcnMonitoring != nil {
 		p.DSCPECNMonitoring = s.GetDscpEcnMonitoring()
@@ -220,6 +226,7 @@ func SpecProto(target, ipv, source string, p config.TestParams) *gotwampv1.TestS
 	spec := &gotwampv1.TestSpec{
 		Target:            target,
 		Mode:              mode,
+		Profile:           ptr(p.Profile),
 		Ipv:               fam,
 		SourceAddress:     source,
 		Interface:         ptr(p.Interface),
@@ -236,6 +243,7 @@ func SpecProto(target, ipv, source string, p config.TestParams) *gotwampv1.TestS
 		Security:          protoSecurity(p.Security),
 		KeyId:             p.KeyID,
 		ControlTimeout:    durationpb.New(p.ControlTimeout),
+		MaxPbkdf2Count:    u32(p.MaxPBKDF2Count),
 		DscpEcnMonitoring: ptr(p.DSCPECNMonitoring),
 		Extensions:        extensionsProto(FeatureModes(p.Extensions, false)),
 		RequireExtensions: extensionsProto(FeatureModes(p.RequireExtensions, false)),

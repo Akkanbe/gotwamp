@@ -57,3 +57,54 @@ func BenchmarkRateLimiterFullTable(b *testing.B) {
 		r.allow(netip.AddrFrom4([4]byte{172, byte(i >> 16), byte(i >> 8), byte(i)}), "", now)
 	}
 }
+
+// TestRateLimiterClockStep: receive times are wall-clock times. After a step
+// backwards a source gets tokens again at its rate, without waiting for the
+// clock to reach the time before the step.
+func TestRateLimiterClockStep(t *testing.T) {
+	r := newRateLimiter(1)
+	src := netip.MustParseAddr("192.0.2.1")
+	now := time.Unix(100000, 0)
+	if !r.allow(src, "", now) {
+		t.Fatal("first packet refused")
+	}
+	stepped := now.Add(-time.Hour)
+	if r.allow(src, "", stepped) {
+		t.Error("the step itself gave a token")
+	}
+	if !r.allow(src, "", stepped.Add(time.Second)) {
+		t.Error("no token a second after the step")
+	}
+}
+
+// TestRateLimiterReorderedTimes: two listeners read the packets of one source
+// with receive times that go back and forth, by as much as one of them is
+// behind. Such a step back is no clock step: it must not let the time
+// between the two give tokens again and again.
+func TestRateLimiterReorderedTimes(t *testing.T) {
+	r := newRateLimiter(100)
+	src := netip.MustParseAddr("192.0.2.1")
+	now := time.Unix(100000, 0)
+	for i := range 100 {
+		if !r.allow(src, "", now) {
+			t.Fatalf("packet %d of the burst refused", i)
+		}
+	}
+	// 2000 packets within 100 ms, every other one read 50 ms late.
+	allowed := 0
+	for i := range 1000 {
+		at := now.Add(time.Duration(i) * 100 * time.Microsecond)
+		for _, late := range []time.Duration{0, 50 * time.Millisecond} {
+			if r.allow(src, "", at.Add(-late)) {
+				allowed++
+			}
+		}
+	}
+	if allowed > 10 {
+		t.Errorf("%d packets allowed in 100 ms at 100 pps, want at most 10", allowed)
+	}
+	// The bucket goes on at its rate.
+	if !r.allow(src, "", now.Add(time.Second)) {
+		t.Error("no token a second later")
+	}
+}

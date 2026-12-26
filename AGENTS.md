@@ -12,7 +12,7 @@ This file does not repeat it; where the two differ, CLAUDE.md wins. In short:
 - `declscope` is a required lint: one file is one namespace. Before you write Go code, read
   [.claude/skills/declscope-authoring/SKILL.md](.claude/skills/declscope-authoring/SKILL.md). It is plain Markdown and
   needs no particular agent.
-- Commit and push only when the user asks for it. Do not change `go.mod` without the owner's agreement.
+- Do not change `go.mod` without the owner's agreement.
 
 [CONTRIBUTING.md](CONTRIBUTING.md) has the steps for a change of the gRPC API or the configuration, and what a pull
 request needs.
@@ -50,6 +50,8 @@ come after it.
 | A test parameter or a compatibility knob of the sender (`CMP-xx`) | §5.9 or §6.5, §9.2, §9.5, §10.3, §11.2, Appendix A | `TestParams` in `internal/config/config.go`; `TestSpec` or `CompatOptions` in `api/proto/gotwamp/v1/types.proto`; `internal/testrun/spec.go` and `plan.go`; `internal/sender/` or `internal/control/client/`; `internal/cli/ping.go` and `sessionfile.go` | `docs/ops/config.md` | `go test -race ./internal/config/ ./internal/testrun/ ./internal/sender/ ./internal/control/client/ ./internal/cli/` |
 | A compatibility knob of the reflector | §6.4 or §5.8, §9.2, §11.2, Appendix A | `internal/config/`, `internal/daemon/reflectors.go`, `internal/reflector/` or `internal/control/server/` | `docs/ops/config.md` | `go test -race ./internal/config/ ./internal/daemon/ ./internal/reflector/ ./internal/control/server/` |
 | A gRPC field or RPC | §9.5 | `api/proto/gotwamp/v1/`, `make proto`, then `internal/daemon/` (`requests.go` checks requests, `access.go` classifies every RPC as read-only or full) and `internal/cli/`; test parameters go through `internal/testrun/` | ADR 0005 for unset fields | `make lint-proto proto-breaking`, `go test -race ./internal/daemon/ ./internal/testrun/ ./internal/cli/` |
+| A peer profile | §11.4 | `internal/profile/data/*.yaml` (raise `version` when settings change) | `docs/ops/interop.md`; a profile says "verified" only through evidence records | `go test ./internal/profile ./internal/config` |
+| A tool of `gotwamp mcp` | §10.8, §9.5 (read-only RPCs only) | `internal/cli/mcptools.go`, `mcpschema.go` (a new field of `TestSpec` needs a description there); the protocol is `internal/mcp` | `docs/ops/mcp.md` | `go test ./internal/mcp ./internal/cli ./test/mcp` (`arguments()` in `test/mcp/readonly_test.go` names every tool) |
 | A packet or message format | §5.3, §5.4, §6.2, §6.3, §6.7, Appendix B | `internal/twamp/wire/` (standard library only, no I/O) | `test/golden/` and its README; the RFC notes are in `docs/research/rfc-twamp-protocol.md` | `go test -race ./internal/twamp/...`, `.github/scripts/fuzz.sh run internal/twamp/wire FuzzDecodeReflectorPacket 1m` (or another target of `fuzz.sh list`) |
 | TWAMP-Control behavior | §5.5 to §5.10 | `internal/control/client/`, `internal/control/server/`; keys files in `internal/control/keystore/` | `docs/ops/troubleshooting.md` for errors a user sees | `go test -race ./internal/control/...` |
 | Reflector behavior or limits | §5.8, §6.4, §6.6, §9.9, §12.3 | `internal/reflector/` | `docs/ops/troubleshooting.md` §1 and §5 | `go test -race ./internal/reflector/ ./internal/daemon/`, `make load` |

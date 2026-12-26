@@ -13,6 +13,7 @@ import (
 	"io"
 	"os"
 	"slices"
+	"strings"
 	"sync/atomic"
 	"time"
 
@@ -67,6 +68,8 @@ type BuildInfo = buildinfo.Info
 
 // Env is the outside world of the command.
 type Env struct {
+	// Stdin is what mcp reads its requests from; nil is empty.
+	Stdin          io.Reader
 	Stdout, Stderr io.Writer
 	// Getenv reads the environment; nil means os.Getenv.
 	Getenv func(string) string
@@ -187,6 +190,9 @@ func Main(ctx context.Context, args []string, info BuildInfo, env Env) int {
 	if env.Getenv == nil {
 		env.Getenv = os.Getenv
 	}
+	if env.Stdin == nil {
+		env.Stdin = strings.NewReader("")
+	}
 	if env.Stdout == nil {
 		env.Stdout = io.Discard
 	}
@@ -196,6 +202,7 @@ func Main(ctx context.Context, args []string, info BuildInfo, env Env) int {
 	g := &globals{env: env, info: info}
 	root := newRootCommand(g)
 	root.SetArgs(args)
+	root.SetIn(env.Stdin)
 	root.SetOut(env.Stdout)
 	root.SetErr(env.Stderr)
 	cmdCtx, cancel := context.WithCancel(ctx)
@@ -262,8 +269,8 @@ func newRootCommand(g *globals) *cobra.Command {
 	// there; --rpc-timeout reaches the same setting from every command.
 	f.DurationVar(&g.timeout, "rpc-timeout", 30*time.Second, "RPC timeout (the same as --timeout, which ping uses for the loss timeout)")
 	f.BoolVar(&g.noColor, "no-color", false, "disable colors (output is never colored yet)")
-	root.AddCommand(newVersionCommand(g), newStatusCommand(g), newCapabilitiesCommand(g), newConfigCommand(g), newPingCommand(g),
-		newSessionCommand(g), newStatsCommand(g), newWatchCommand(g), newReflectorCommand(g))
+	root.AddCommand(newVersionCommand(g), newStatusCommand(g), newCapabilitiesCommand(g), newConfigCommand(g), newProfileCommand(g), newPingCommand(g),
+		newSessionCommand(g), newStatsCommand(g), newWatchCommand(g), newMCPCommand(g), newReflectorCommand(g))
 	root.AddCommand(newSelftestCommand(g), newDoctorCommand(g))
 	return root
 }

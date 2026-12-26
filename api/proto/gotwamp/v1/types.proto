@@ -232,8 +232,15 @@ enum TimestampFormat {
 message TestSpec {
   // Host name or IP address of the reflector.
   string target = 1;
-  // Full or Light.
+  // Full or Light. Unset takes the mode of the peer profile that applies,
+  // else that of sender.defaults, else Full; a request that then asks for
+  // something the mode does not have is refused. A mode other than that of
+  // the peer profile is refused.
   Mode mode = 2;
+  // Peer profile (gotwamp profile list): the parameters it sets come before
+  // those of sender.defaults, and the test must meet its constraints. Unset
+  // takes that of sender.defaults, empty is none.
+  optional string profile = 32;
   // Address family used to reach the target.
   AddressFamily ipv = 3;
   // Source address. Empty selects it from the route.
@@ -270,6 +277,9 @@ message TestSpec {
   SecurityMode security = 15;
   // Read timeout of each TWAMP-Control exchange.
   google.protobuf.Duration control_timeout = 16;
+  // Largest Count (PBKDF2 iterations) of a Server Greeting that a Full test
+  // accepts, 1024-4194304 (RFC 5357 §6). Zero means the default, 32768.
+  uint32 max_pbkdf2_count = 34;
   // Interoperability knobs.
   CompatOptions compat = 17;
   // Read the DSCP and ECN the reflector received from its replies (RFC

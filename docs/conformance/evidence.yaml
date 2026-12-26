@@ -15,6 +15,21 @@ settings:
   wrong-secret: "The two sides have different passphrases."
   routed-path: "At least one hop decrements the TTL between the two hosts."
   packets-dropped: "2 of 20 test packets were lost on the way to the reflector."
+  replies-dropped: "1 of 20 replies was lost on the way back."
+  packets-dropped-both-ways: >-
+    2 of 20 test packets were lost on the way to the reflector, and the reply to another one on the way back.
+  stamp: "STAMP base packets of RFC 8762, 44 octets, on both sides: light.stamp or --stamp on gotwamp's."
+  stamp-ssid: "STAMP packets with an SSID (RFC 8972 Section 3)."
+  stamp-extra-padding: "STAMP packets with an Extra Padding TLV that has a value (RFC 8972 Section 4.1)."
+  stamp-extra-padding-empty: "STAMP packets with an Extra Padding TLV of Length 0."
+  stamp-other-tlvs: "STAMP packets with TLVs that gotwamp does not implement."
+  stamp-tlv-malformed: "A TLV that breaks RFC 8972 Section 4: its Length runs past the packet, or the U flag is clear."
+  stamp-authenticated: "The peer uses the authenticated mode of STAMP, which gotwamp does not have."
+  stamp-stateful: "The peer's reflector counts its replies itself."
+  stamp-stateless: "The peer's reflector copies the Sequence Number of the request."
+  stamp-sender-to-light: "A STAMP sender, and gotwampd's Light reflector without light.stamp."
+  light-sender-to-stamp: "gotwamp's TWAMP Light sender without --stamp, and a STAMP reflector."
+  timestamps-ptpv2: "The sender writes its timestamps in the PTPv2 format."
   light-dscp-fixed: "light.dscp_policy fixed: the Light reflector answers with a configured DSCP instead of the one received."
   light-copy-sender: "light.sequence copy_sender: the Light reflector copies the Sequence Number of the request."
   light-same-port: "Two runs of the client from one source port within light.flow_timeout."
@@ -23,6 +38,15 @@ settings:
   tos-at-octet-41: >-
     dscp_ecn_monitoring on gotwamp's side, and a peer that has the received TOS at octet 41 as an extension of its own.
     The octet is where RFC 7750 puts S-DSCP-ECN, but the peer does not implement that RFC.
+  peer-padding: >-
+    twampy responder with a --padding of 3 or more, which makes its replies as long as the header of RFC 5357 or longer.
+  peer-padding-short: >-
+    twampy responder with --padding 0, its default, or 2: replies of 38 or 40 octets.
+  requested-port: "The client asked for a Receiver Port outside test_port_range, and honor_requested_port gave it."
+  alternate-port-ignored: "The Server answered with another port, and the client sent to the one it had asked for."
+  other-address: "The test packets came from another local address than the control connection, and the request named none."
+  verify-sender-none: "control.verify_sender none: the Full reflector takes the first source that sends to the session."
+  family-mismatch: "The request has another IPVN than the address family of the control connection."
 records:
   - id: perfsonar-open-sender
     case: I-01, I-03
@@ -655,6 +679,304 @@ records:
       - RFC5357-4.2.1-18
       - RFC5357-4.2.1-21
 
+  - id: twampy-responder-short-replies
+    case: I-14
+    level: independent-software
+    outcome: fail
+    date: "2026-12-26"
+    commit: "eb52f48"
+    peer: &twampy-responder
+      name: "nokia twampy responder"
+      version: "1.3.2"
+      platform: "linux/amd64, development container, loopback, run from source with Python 3.13.18, not CI"
+      digest: "commit 885b986d277bfcd7dac2954f96fc9f4d18779b11"
+    direction: gotwamp-to-peer
+    profile: light
+    families: [ipv4]
+    security: [unauthenticated]
+    settings: [padding, padding-none, padding-1000, peer-padding-short]
+    tests: [test/interop/twampy.TestResponderShortReplies, test/interop/twampy.TestBinaries]
+    links: [docs/ops/interop.md, test/interop/fixtures/README.md]
+    observed: >-
+      The defaults of both sides: a defect of the peer. Its reply ends after the Sender Error Estimate, at 38 octets,
+      where RFC 5357 Section 4.2.1 needs 41, whatever the length of the request. gotwamp discarded every reply as
+      malformed and reported 100% loss. With --padding 2 on the responder the replies have 40 octets, with the same
+      result.
+    unrecorded: &twampy-commit >-
+      The exact source of gotwamp: the commit given is the base, and the working tree had uncommitted changes. IPv6,
+      the Docker image of the peer and CI were not run.
+
+  - id: twampy-responder
+    case: I-14
+    level: independent-software
+    outcome: pass
+    date: "2026-12-26"
+    commit: "eb52f48"
+    peer: *twampy-responder
+    direction: gotwamp-to-peer
+    profile: light
+    families: [ipv4]
+    security: [unauthenticated]
+    settings: [padding, padding-none, padding-1000, dscp-46, peer-padding, packets-dropped, replies-dropped]
+    tests:
+      - test/interop/twampy.TestGotwampToResponder
+      - test/interop/twampy.TestResponderMixedPadding
+      - test/interop/twampy.TestResponderLossHasNoDirection
+      - test/interop/twampy.TestBinaries
+    links: [docs/ops/interop.md, test/interop/fixtures/README.md]
+    observed: >-
+      The responder with --padding 3, 1000 and -1 (a mix), paddings 0, 27 and 1000 of gotwamp, 100 packets each: 100
+      replies of 41 to 1496 octets, used whether shorter or longer than the request. The log of the peer has every
+      packet as gotwamp sent it, 41 octets with the default padding. The replies numbered from 0, and copied the
+      Sequence Number, Timestamp and Error Estimate of the request. They have zeros where the Sender TTL belongs, TTL
+      64, S = 0, one time for both timestamps, and the DSCP of the responder's own option. Of 20 packets with 3 lost,
+      gotwamp counted 3 and gave no split of the loss.
+    unrecorded: *twampy-commit
+    verifies:
+      - RFC4656-4.1.2-02
+      - RFC5357-3.5-06
+      - RFC5357-4.1.2-02
+      - RFC5357-4.2.1-21
+
+  - id: twampy-sender
+    case: I-14
+    level: independent-software
+    outcome: pass
+    date: "2026-12-26"
+    commit: "eb52f48"
+    peer: &twampy-sender
+      name: "nokia twampy sender"
+      version: "1.3.2"
+      platform: "linux/amd64, development container, loopback, run from source with Python 3.13.18, not CI"
+      digest: "commit 885b986d277bfcd7dac2954f96fc9f4d18779b11"
+    direction: peer-to-gotwamp
+    profile: light
+    families: [ipv4]
+    security: [unauthenticated]
+    settings: [padding-none, padding, padding-1000, packets-dropped, replies-dropped]
+    tests:
+      - test/interop/twampy.TestSenderToGotwampd
+      - test/interop/twampy.TestSenderLossDirection
+      - test/interop/twampy.TestBinaries
+    links: [docs/ops/interop.md, test/interop/fixtures/README.md]
+    observed: >-
+      Its defaults, paddings 27 and 1000 and its mix of 8 to 1458, 100 packets each: twampy reported 0.0% loss on each
+      way. Its log has replies of 41 octets to its packets of 14 octets, and otherwise as long as the request, with
+      its own Sequence Numbers in the Sender field and the Reflector's from 0. Of 20 packets, 2 were lost on the way
+      to gotwampd and 1 reply on the way back: the Reflector's numbers went on by one, and twampy reported 10.0%
+      outbound, 5.0% inbound and 15.0% round trip. twampy does not look at the TTL, the DSCP or the port of a reply.
+    unrecorded: *twampy-commit
+    verifies:
+      - RFC4656-4.1.2-02
+      - RFC5357-4.2-03
+      - RFC5357-4.2-07
+      - RFC5357-4.2.1-01
+      - RFC5357-4.2.1-04
+      - RFC5357-4.2.1-06
+      - RFC5357-4.2.1-17
+      - RFC5357-4.2.1-18
+      - RFC5357-4.2.1-21
+
+  - id: twampy-sender-copy-sender
+    case: I-14
+    level: independent-software
+    outcome: pass
+    date: "2026-12-26"
+    commit: "eb52f48"
+    peer: *twampy-sender
+    direction: peer-to-gotwamp
+    profile: light
+    families: [ipv4]
+    security: [unauthenticated]
+    settings: [padding-none, light-copy-sender, light-same-port, packets-dropped, replies-dropped]
+    tests:
+      - test/interop/twampy.TestSenderSamePort
+      - test/interop/twampy.TestSenderLossDirection
+      - test/interop/twampy.TestSenderToGotwampd
+    links: [docs/ops/interop.md, test/interop/fixtures/README.md]
+    observed: >-
+      The log of twampy has its own Sequence Number twice in each reply, also after lost packets. Two runs of 10
+      packets from one source port both reported 0.0% loss on each way. With 2 of 20 packets lost on the way there and
+      1 on the way back, twampy put all 3 on the way back, because it takes the direction from the Reflector's number.
+    unrecorded: *twampy-commit
+    verifies:
+      - RFC5357-I-01
+
+  - id: twampy-sender-same-port
+    case: I-14
+    level: independent-software
+    outcome: fail
+    date: "2026-12-26"
+    commit: "eb52f48"
+    peer: *twampy-sender
+    direction: peer-to-gotwamp
+    profile: light
+    families: [ipv4]
+    security: [unauthenticated]
+    settings: [padding-none, light-same-port]
+    tests: [test/interop/twampy.TestSenderSamePort]
+    links: [docs/ops/interop.md, test/interop/fixtures/README.md]
+    observed: >-
+      The second run from one source port, which is what twampy does by default: it reported -100.0% loss outbound and
+      100.0% inbound, although gotwampd answered every packet. The round trip was right, 0.0%. With light.sequence
+      per_flow, the default, gotwampd goes on counting within the flow, and twampy expects numbers from 0.
+      light.sequence copy_sender avoids it.
+    unrecorded: *twampy-commit
+
+  - id: twampy-controller
+    case: I-14
+    level: independent-software
+    outcome: pass
+    date: "2026-12-26"
+    commit: "eb52f48"
+    peer: &twampy-controller
+      name: "nokia twampy controller"
+      version: "1.3.2"
+      platform: "linux/amd64, development container, loopback, run from source with Python 3.13.18, not CI"
+      digest: "commit 885b986d277bfcd7dac2954f96fc9f4d18779b11"
+    direction: peer-to-gotwamp
+    profile: full
+    families: [ipv4]
+    security: [unauthenticated]
+    settings: [padding-none, padding, padding-1000, zero-addresses, requested-port, packets-dropped, replies-dropped]
+    tests:
+      - test/interop/twampy.TestControllerToGotwampd
+      - test/interop/twampy.TestControllerLossDirection
+      - test/interop/twampy.TestBinaries
+    links: [docs/ops/interop.md]
+    observed: >-
+      Control connection to port 862, which twampy cannot change, one session, then 100 packets with paddings 0, 27 and
+      1000: twampy read Accept 0 and reported 0.0% loss on each way. Its log has replies of 41 octets to its packets
+      of 14 octets, and otherwise as long as the request, with the Reflector's Sequence Number from 0. With 2 packets lost on the way
+      there and 1 on the way back it reported 10.0%, 5.0% and 15.0%. Its Stop-Sessions names 0 sessions
+      instead of 1, for which gotwampd closed the connection as RFC 5357 Section 3.8 asks; the measurement was over.
+    unrecorded: *twampy-commit
+    verifies:
+      - RFC4656-2-01
+      - RFC4656-3.5-01
+      - RFC4656-3.7-01
+      - RFC4656-4.1.2-02
+      - RFC5357-3.5-01
+      - RFC5357-3.5-09
+      - RFC5357-3.5-14
+      - RFC5357-4.2-03
+      - RFC5357-4.2-07
+      - RFC5357-4.2.1-01
+      - RFC5357-4.2.1-04
+      - RFC5357-4.2.1-06
+      - RFC5357-4.2.1-17
+      - RFC5357-4.2.1-18
+      - RFC5357-4.2.1-21
+
+  - id: twampy-controller-verify-none
+    case: I-14
+    level: independent-software
+    outcome: pass
+    date: "2026-12-26"
+    commit: "eb52f48"
+    peer: *twampy-controller
+    direction: peer-to-gotwamp
+    profile: full
+    families: [ipv4]
+    security: [unauthenticated]
+    settings: [padding-none, zero-addresses, other-address, verify-sender-none]
+    tests: [test/interop/twampy.TestControllerSourceAddress]
+    links: [docs/ops/interop.md]
+    observed: >-
+      Control connection from 127.0.0.1 and test packets from 127.0.0.2: 10 of 10 answered, and twampy reported 0.0%
+      loss.
+    unrecorded: *twampy-commit
+
+  - id: twampy-controller-other-address
+    case: I-14
+    level: independent-software
+    outcome: fail
+    date: "2026-12-26"
+    commit: "eb52f48"
+    peer: *twampy-controller
+    direction: peer-to-gotwamp
+    profile: full
+    families: [ipv4]
+    security: [unauthenticated]
+    settings: [padding-none, zero-addresses, other-address]
+    tests: [test/interop/twampy.TestControllerSourceAddress]
+    links: [docs/ops/interop.md]
+    observed: >-
+      Test packets from another local address than the control connection: a defect of the peer, which names no Sender
+      Address in its request. gotwampd takes the address of the control connection, as RFC 5357 Section 3.5 asks, and
+      with control.verify_sender address, the default, dropped all 10 packets as unknown_session. twampy reported 100%
+      loss. verify_sender none avoids it.
+    unrecorded: *twampy-commit
+
+  - id: twampy-controller-alternate-port
+    case: I-14
+    level: independent-software
+    outcome: fail
+    date: "2026-12-26"
+    commit: "eb52f48"
+    peer: *twampy-controller
+    direction: peer-to-gotwamp
+    profile: full
+    families: [ipv4]
+    security: [unauthenticated]
+    settings: [padding-none, zero-addresses, alternate-port-ignored]
+    tests: [test/interop/twampy.TestControllerIgnoresAlternatePort, test/interop/twampy.TestControllerBackToBack]
+    links: [docs/ops/interop.md]
+    observed: >-
+      gotwampd answered with another Receiver Port than the one requested: a defect of the peer, which does not read
+      the Port field and sent to the port it had asked for. It reported 100% loss. In a second run right after the first
+      the packets reached the session of the first run, which gotwampd still reflects for the Timeout of 3 s, and
+      twampy reported -100.0% outbound, 100.0% inbound and 0.0% round trip.
+    unrecorded: *twampy-commit
+
+  - id: twampy-controlclient
+    case: I-14
+    level: independent-software
+    outcome: pass
+    date: "2026-12-26"
+    commit: "eb52f48"
+    peer: &twampy-controlclient
+      name: "nokia twampy controlclient with sender"
+      version: "1.3.2"
+      platform: "linux/amd64, development container, loopback, run from source with Python 3.13.18, not CI"
+      digest: "commit 885b986d277bfcd7dac2954f96fc9f4d18779b11"
+    direction: peer-to-gotwamp
+    profile: full
+    families: [ipv4]
+    security: [unauthenticated]
+    settings: [padding-none]
+    tests: [test/interop/twampy.TestControlClientToGotwampd]
+    links: [docs/ops/interop.md]
+    observed: >-
+      controlclient requested and started a session for the address and port of a twampy sender, which then sent 100
+      packets to it and reported 0.0% loss on each way. controlclient never sends Stop-Sessions; it ran until it was
+      killed.
+    unrecorded: *twampy-commit
+    verifies:
+      - RFC4656-3.5-01
+      - RFC5357-3.5-01
+      - RFC5357-3.5-14
+      - RFC5357-4.2-07
+
+  - id: twampy-controlclient-family
+    case: I-14
+    level: independent-software
+    outcome: pass
+    date: "2026-12-26"
+    commit: "eb52f48"
+    peer: *twampy-controlclient
+    direction: peer-to-gotwamp
+    profile: full
+    families: [ipv4]
+    security: [unauthenticated]
+    settings: [zero-addresses, family-mismatch]
+    tests: [test/interop/twampy.TestControlClientFamilyMismatch]
+    links: [docs/ops/interop.md]
+    observed: >-
+      A request with IPVN 6 on a control connection over IPv4: gotwampd refused it, and twampy logged "ERROR CODE 3 in
+      <<Session Accept>>" and ended.
+    unrecorded: *twampy-commit
+
   - id: srlinux-start
     level: virtual-nos
     outcome: no-peer
@@ -672,6 +994,472 @@ records:
     observed: >-
       SR Linux did not start: the container cannot grant CAP_SYS_RESOURCE, which sr_app_mgr requires. Nothing was
       measured.
+
+  - id: stampsuite-sender
+    case: I-13
+    level: independent-software
+    outcome: pass
+    date: "2026-12-26"
+    commit: "eb52f48"
+    peer: &stamp-suite-reflector
+      name: "stamp-suite reflector"
+      version: "1.1.0"
+      platform: "linux/amd64, development container, loopback, native build (Ubuntu 24.04, rustc 1.100.1), not CI"
+      digest: "commit b609e5b2853cdc4b11d4f92bb942fd19d0d15a24"
+    direction: gotwamp-to-peer
+    profile: light
+    families: [ipv4]
+    security: [unauthenticated]
+    settings:
+      - stamp
+      - stamp-ssid
+      - stamp-extra-padding
+      - stamp-extra-padding-empty
+      - stamp-stateful
+      - stamp-stateless
+      - timestamps-ptpv2
+      - dscp-46
+    tests:
+      - test/interop/stamp.TestGotwampToReflector
+      - test/interop/stamp.TestEmptyExtraPadding
+      - test/interop/stamp.TestBinaries
+    links: [docs/ops/interop.md, test/interop/fixtures/README.md]
+    observed: >-
+      Base packets, SSIDs 0x1234 and 0xffff, Extra Padding TLVs of 30 and 1428 octets and PTPv2 timestamps, 50 packets
+      each, with the reflector stateless and stateful: 50 replies, each as long as its request, with its SSID and its
+      padding, and an RTT. The peer cleared the U flag of the Extra Padding TLV, which says that it understood it. It
+      read a TTL of 255, and of 64 when gotwamp sent with 64. It answers in NTP whatever the format of the request, and
+      with DSCP 0 whatever that of the request. An Extra Padding TLV without a value is answered too.
+    unrecorded: &stamp-commit >-
+      The exact source of gotwamp: the commit given is the base, and the working tree had uncommitted changes. IPv6, the
+      Docker images of the peers and CI were not run.
+
+  - id: stampsuite-sender-loss
+    case: I-13
+    level: independent-software
+    outcome: pass
+    date: "2026-12-26"
+    commit: "eb52f48"
+    peer: *stamp-suite-reflector
+    direction: gotwamp-to-peer
+    profile: light
+    families: [ipv4]
+    security: [unauthenticated]
+    settings: [stamp, stamp-stateful, stamp-stateless, packets-dropped-both-ways]
+    tests: [test/interop/stamp.TestLossDirections]
+    links: [docs/ops/interop.md, test/interop/fixtures/README.md]
+    observed: >-
+      A continuous session with windows of 20 packets. With the reflector stateful, gotwamp reported 2 packets lost
+      forward and 1 in reverse, as they had been dropped, in the window after one without loss. With the reflector
+      stateless it reported 3 lost and gave no split.
+    unrecorded: *stamp-commit
+
+  - id: stampsuite-sender-light
+    level: independent-software
+    outcome: pass
+    date: "2026-12-26"
+    commit: "eb52f48"
+    peer: *stamp-suite-reflector
+    direction: gotwamp-to-peer
+    profile: light
+    families: [ipv4]
+    security: [unauthenticated]
+    settings: [light-sender-to-stamp, padding, padding-none]
+    tests: [test/interop/stamp.TestLightToReflector]
+    links: [docs/ops/interop.md, test/interop/fixtures/README.md]
+    observed: >-
+      gotwamp ping --light without --stamp, paddings 0, 27, 30 and 100: all answered. The replies to paddings 0 and 27
+      have 44 octets, the base packet RFC 8762 Section 4.6 asks for, and those to 30 and 100 the length of the request.
+    unrecorded: *stamp-commit
+    verifies:
+      - RFC4656-4.1.2-01
+      - RFC4656-4.1.2-02
+      - RFC5357-3.5-06
+      - RFC5357-4.1.2-01
+      - RFC5357-4.2.1-04
+      - RFC5357-4.2.1-21
+
+  - id: stampsuite-sender-routed
+    level: independent-software
+    outcome: pass
+    date: "2026-12-26"
+    commit: "eb52f48"
+    peer:
+      <<: *stamp-suite-reflector
+      platform: "linux/amd64, development container, network namespaces, native build (Ubuntu 24.04, rustc 1.100.1), not CI"
+    direction: gotwamp-to-peer
+    profile: light
+    families: [ipv4]
+    security: [unauthenticated]
+    settings: [stamp, stamp-ssid, stamp-extra-padding, stamp-stateful, routed-path]
+    links: [docs/ops/interop.md]
+    observed: >-
+      Run by hand between network namespaces with one router, gotwamp ping --direct --light --stamp --ssid 4660 -s 30:
+      100 of 100 answered. gotwamp read a Sender TTL of 254 and a TTL of 254 on the replies, and reported 1 hop each
+      way. The peer listed one session with SSID 4660 and 100 packets.
+    unrecorded: *stamp-commit
+
+  - id: stampsuite-reflector
+    case: I-12
+    level: independent-software
+    outcome: pass
+    date: "2026-12-26"
+    commit: "eb52f48"
+    peer: &stamp-suite-sender
+      name: "stamp-suite sender"
+      version: "1.1.0"
+      platform: "linux/amd64, development container, loopback, native build (Ubuntu 24.04, rustc 1.100.1), not CI"
+      digest: "commit b609e5b2853cdc4b11d4f92bb942fd19d0d15a24"
+    direction: peer-to-gotwamp
+    profile: light
+    families: [ipv4]
+    security: [unauthenticated]
+    settings: [stamp, stamp-ssid, stamp-extra-padding, stamp-other-tlvs, timestamps-ptpv2, light-copy-sender]
+    tests:
+      - test/interop/stamp.TestStampSuiteToGotwampd
+      - test/interop/stamp.TestStampSuiteTLVs
+      - test/interop/stamp.TestBinaries
+    links: [docs/ops/interop.md, test/interop/fixtures/README.md]
+    observed: >-
+      gotwampd with light.stamp: base packets, SSID 4660, PTPv2 timestamps and Extra Padding TLVs of 68 and 1428 octets,
+      50 packets each. The peer reported 50 of 50 received, an RTT, a TTL of 255, no mismatch with the timestamps it had
+      sent, the format and the values of gotwampd's Error Estimate, and no complaint about the SSID. gotwampd answered
+      PTPv2 timestamps in PTPv2. It returned the TLVs Extra Padding, Location, Timestamp Information, Class of Service,
+      Direct Measurement and Follow-Up Telemetry with the U flag set, which the peer counted as unrecognized while it
+      measured on.
+    unrecorded: *stamp-commit
+
+  - id: stampsuite-reflector-tlv-malformed
+    level: independent-software
+    outcome: pass
+    date: "2026-12-26"
+    commit: "eb52f48"
+    peer: *stamp-suite-sender
+    direction: peer-to-gotwamp
+    profile: light
+    families: [ipv4]
+    security: [unauthenticated]
+    settings: [stamp, stamp-tlv-malformed]
+    tests: [test/interop/stamp.TestStampSuiteTLVs]
+    links: [docs/ops/interop.md, test/interop/fixtures/README.md]
+    observed: >-
+      A TLV whose Length runs past the packet (--malformed bad-length): gotwampd answered all 10 packets with the U and
+      M flags set, and the peer counted 10 malformed TLVs and an RTT for each packet.
+    unrecorded: *stamp-commit
+
+  - id: stampsuite-reflector-light
+    case: I-12
+    level: independent-software
+    outcome: pass
+    date: "2026-12-26"
+    commit: "eb52f48"
+    peer: *stamp-suite-sender
+    direction: peer-to-gotwamp
+    profile: light
+    families: [ipv4]
+    security: [unauthenticated]
+    settings: [stamp-sender-to-light, stamp-ssid, timestamps-ptpv2]
+    tests: [test/interop/stamp.TestStampSuiteToGotwampd]
+    links: [docs/ops/interop.md, test/interop/fixtures/README.md]
+    observed: >-
+      gotwampd without light.stamp: 50 of 50 received with an RTT, and no mismatch with the timestamps the peer had
+      sent. It read the Error Estimate as gotwampd had written it, in NTP and in PTPv2. With an SSID the peer warned
+      that the reflector returned zero for it, and went on, which is its default.
+    unrecorded: *stamp-commit
+    verifies:
+      - RFC4656-4.1.2-02
+      - RFC5357-3.5-07
+      - RFC5357-4.2-03
+      - RFC5357-4.2-07
+      - RFC5357-4.2.1-01
+      - RFC5357-4.2.1-04
+      - RFC5357-4.2.1-07
+      - RFC5357-4.2.1-08
+      - RFC5357-4.2.1-21
+
+  - id: stampsuite-reflector-authenticated
+    level: independent-software
+    outcome: fail
+    date: "2026-12-26"
+    commit: "eb52f48"
+    peer: *stamp-suite-sender
+    direction: peer-to-gotwamp
+    profile: light
+    families: [ipv4]
+    security: [authenticated]
+    settings: [stamp-authenticated]
+    tests: [test/interop/stamp.TestAuthenticatedSenders]
+    links: [docs/ops/interop.md, test/interop/fixtures/README.md]
+    observed: >-
+      gotwamp has no authenticated mode of STAMP. gotwampd took the packets of 112 octets for unauthenticated ones and
+      answered them, with light.stamp and without it. The peer discarded every reply because the HMAC failed, and
+      reported 100% loss.
+    unrecorded: *stamp-commit
+
+  - id: stampsuite-reflector-routed
+    level: independent-software
+    outcome: pass
+    date: "2026-12-26"
+    commit: "eb52f48"
+    peer:
+      <<: *stamp-suite-sender
+      platform: "linux/amd64, development container, network namespaces, native build (Ubuntu 24.04, rustc 1.100.1), not CI"
+    direction: peer-to-gotwamp
+    profile: light
+    families: [ipv4]
+    security: [unauthenticated]
+    settings: [stamp, stamp-ssid, routed-path, light-same-port]
+    links: [docs/ops/interop.md]
+    observed: >-
+      Run by hand between network namespaces with one router, two runs of 100 packets from one source port to gotwampd
+      with light.stamp: all answered, with an RTT. The peer printed a TTL of 254 for every reply, and 99 and then 199 as
+      the last Sequence Number of the reflector.
+    unrecorded: *stamp-commit
+
+  - id: teaparty-sender
+    case: I-13
+    level: independent-software
+    outcome: pass
+    date: "2026-12-26"
+    commit: "eb52f48"
+    peer: &teaparty-reflector
+      name: "teaparty reflector"
+      version: "0.1.0"
+      platform: "linux/amd64, development container, loopback, native build (Ubuntu 24.04, rustc 1.100.1), not CI"
+      digest: "commit 7fb2bdea48d42875e3237b97718f3c2149995b40"
+    direction: gotwamp-to-peer
+    profile: light
+    families: [ipv4]
+    security: [unauthenticated]
+    settings: [stamp, stamp-ssid, stamp-extra-padding, stamp-stateful, stamp-stateless, timestamps-ptpv2, dscp-46]
+    tests: [test/interop/stamp.TestGotwampToReflector, test/interop/stamp.TestBinaries]
+    links: [docs/ops/interop.md, test/interop/fixtures/README.md]
+    observed: >-
+      Base packets, SSIDs 0x1234 and 0xffff, Extra Padding TLVs of 30 and 1428 octets and PTPv2 timestamps, 50 packets
+      each, with the reflector stateful and stateless: 50 replies, each as long as its request, with its SSID and its
+      padding, the U flag cleared, and an RTT. Stateful, the peer numbers its replies from 1, where RFC 8762 Section
+      4.3.1 says zero. It sends them with TTL 64, which gotwamp reports as 191 hops, with DSCP 0, and in NTP whatever
+      the format of the request.
+    unrecorded: *stamp-commit
+
+  - id: teaparty-sender-loss
+    case: I-13
+    level: independent-software
+    outcome: pass
+    date: "2026-12-26"
+    commit: "eb52f48"
+    peer: *teaparty-reflector
+    direction: gotwamp-to-peer
+    profile: light
+    families: [ipv4]
+    security: [unauthenticated]
+    settings: [stamp, stamp-stateful, stamp-stateless, packets-dropped-both-ways]
+    tests: [test/interop/stamp.TestLossDirections]
+    links: [docs/ops/interop.md, test/interop/fixtures/README.md]
+    observed: >-
+      A continuous session with windows of 20 packets. With the reflector stateful, gotwamp reported 2 packets lost
+      forward and 1 in reverse, as they had been dropped, in the window after one without loss; that the count starts
+      with 1 makes no difference. With the reflector stateless it reported 3 lost and gave no split.
+    unrecorded: *stamp-commit
+
+  - id: teaparty-sender-light
+    level: independent-software
+    outcome: pass
+    date: "2026-12-26"
+    commit: "eb52f48"
+    peer: *teaparty-reflector
+    direction: gotwamp-to-peer
+    profile: light
+    families: [ipv4]
+    security: [unauthenticated]
+    settings: [light-sender-to-stamp, padding]
+    tests: [test/interop/stamp.TestLightToReflector]
+    links: [docs/ops/interop.md, test/interop/fixtures/README.md]
+    observed: >-
+      gotwamp ping --light without --stamp and with a padding of exactly 30 zeros, which makes the packet a STAMP base
+      packet: all answered. The peer refuses an Error Estimate with a Multiplier of 0, checked by hand.
+    unrecorded: *stamp-commit
+    verifies:
+      - RFC4656-4.1.2-02
+      - RFC4656-4.1.2-07
+      - RFC5357-3.5-06
+      - RFC5357-4.1.2-01
+      - RFC5357-4.2.1-04
+      - RFC5357-4.2.1-21
+
+  - id: teaparty-sender-refused
+    level: independent-software
+    outcome: fail
+    date: "2026-12-26"
+    commit: "eb52f48"
+    peer: *teaparty-reflector
+    direction: gotwamp-to-peer
+    profile: light
+    families: [ipv4]
+    security: [unauthenticated]
+    settings: [light-sender-to-stamp, stamp-extra-padding-empty, padding, padding-none]
+    tests: [test/interop/stamp.TestEmptyExtraPadding, test/interop/stamp.TestLightToReflector]
+    links: [docs/ops/interop.md, test/interop/fixtures/README.md]
+    observed: >-
+      A defect of the peer: it answers none of these packets, and gotwamp reports 100% loss. An Extra Padding TLV of
+      Length 0 (gotwamp's padding 4), which RFC 8972 Section 4 would have it return with the M flag if it takes it for
+      malformed. Without --stamp: paddings 0 and 27, shorter than the base packet, which RFC 8762 Section 4.6 has the
+      reflector answer; 30 random octets, where RFC 8762 Section 4.2.1 has it ignore what is in the MBZ field; and 100
+      zeros.
+    unrecorded: *stamp-commit
+
+  - id: teaparty-sender-routed
+    level: independent-software
+    outcome: pass
+    date: "2026-12-26"
+    commit: "eb52f48"
+    peer:
+      <<: *teaparty-reflector
+      platform: "linux/amd64, development container, network namespaces, native build (Ubuntu 24.04, rustc 1.100.1), not CI"
+    direction: gotwamp-to-peer
+    profile: light
+    families: [ipv4]
+    security: [unauthenticated]
+    settings: [stamp, stamp-ssid, stamp-extra-padding, stamp-stateful, routed-path]
+    links: [docs/ops/interop.md]
+    observed: >-
+      Run by hand between network namespaces with one router, gotwamp ping --direct --light --stamp --ssid 4660 -s 30:
+      100 of 100 answered. gotwamp read a Sender TTL of 254. The replies arrived with TTL 63, which it reports as 192
+      hops.
+    unrecorded: *stamp-commit
+
+  - id: teaparty-reflector
+    case: I-12
+    level: independent-software
+    outcome: pass
+    date: "2026-12-26"
+    commit: "eb52f48"
+    peer: &teaparty-sender
+      name: "teaparty sender"
+      version: "0.1.0"
+      platform: "linux/amd64, development container, loopback, native build (Ubuntu 24.04, rustc 1.100.1), not CI"
+      digest: "commit 7fb2bdea48d42875e3237b97718f3c2149995b40"
+    direction: peer-to-gotwamp
+    profile: light
+    families: [ipv4]
+    security: [unauthenticated]
+    settings: [stamp, stamp-ssid, stamp-extra-padding, stamp-other-tlvs, light-copy-sender, dscp-46]
+    tests: [test/interop/stamp.TestTeapartyToGotwampd, test/interop/stamp.TestBinaries]
+    links: [docs/ops/interop.md, test/interop/fixtures/README.md]
+    observed: >-
+      gotwampd with light.stamp: base packets, SSID 0x1234, an Extra Padding TLV of 64 octets and a Class of Service
+      TLV. The peer accepted every reply: it compares the Sequence Number, the Timestamp and the Error Estimate of its
+      packet with those reflected. It printed the SSID it had sent, a Sender TTL of 64 or 255 as sent, and the U flag on
+      the TLVs. The peer sends one packet for each process and computes no RTT, so this does not show that the sender
+      obtains one.
+    unrecorded: *stamp-commit
+
+  - id: teaparty-reflector-light
+    case: I-12
+    level: independent-software
+    outcome: pass
+    date: "2026-12-26"
+    commit: "eb52f48"
+    peer: *teaparty-sender
+    direction: peer-to-gotwamp
+    profile: light
+    families: [ipv4]
+    security: [unauthenticated]
+    settings: [stamp-sender-to-light, stamp-other-tlvs, dscp-46]
+    tests: [test/interop/stamp.TestTeapartyToGotwampd]
+    links: [docs/ops/interop.md, test/interop/fixtures/README.md]
+    observed: >-
+      gotwampd without light.stamp, packets without an SSID: the peer accepted every reply, each as long as its request,
+      also with 8 octets after the base packet, and compared the Sequence Number, the Timestamp and the Error Estimate
+      it had sent. It refuses an Error Estimate with a Multiplier of 0. The peer computes no RTT.
+    unrecorded: *stamp-commit
+    verifies:
+      - RFC4656-4.1.2-02
+      - RFC4656-4.1.2-07
+      - RFC5357-3.5-07
+      - RFC5357-4.2-03
+      - RFC5357-4.2-07
+      - RFC5357-4.2.1-01
+      - RFC5357-4.2.1-04
+      - RFC5357-4.2.1-08
+      - RFC5357-4.2.1-18
+      - RFC5357-4.2.1-21
+
+  - id: teaparty-reflector-light-ssid
+    case: I-12
+    level: independent-software
+    outcome: fail
+    date: "2026-12-26"
+    commit: "eb52f48"
+    peer: *teaparty-sender
+    direction: peer-to-gotwamp
+    profile: light
+    families: [ipv4]
+    security: [unauthenticated]
+    settings: [stamp-sender-to-light, stamp-ssid]
+    tests: [test/interop/stamp.TestTeapartyToGotwampd]
+    links: [docs/ops/interop.md, test/interop/fixtures/README.md]
+    observed: >-
+      gotwampd without light.stamp, packets with an SSID: the peer refused every reply. In the format of TWAMP Light the
+      octets after the header, at 41 to 43, are the first of the request after its Error Estimate, so the SSID is among
+      them. The peer requires zeros there, although RFC 8762 has it ignore an MBZ field. light.stamp avoids it.
+    unrecorded: *stamp-commit
+
+  - id: teaparty-reflector-tlv-no-u-flag
+    level: independent-software
+    outcome: fail
+    date: "2026-12-26"
+    commit: "eb52f48"
+    peer: *teaparty-sender
+    direction: peer-to-gotwamp
+    profile: light
+    families: [ipv4]
+    security: [unauthenticated]
+    settings: [stamp, stamp-tlv-malformed]
+    tests: [test/interop/stamp.TestTLVWithoutUFlag]
+    links: [docs/ops/interop.md, test/interop/fixtures/README.md]
+    observed: >-
+      A TLV sent without the U flag (--malformed bad-flags), which RFC 8972 Section 4 forbids: gotwampd returned it
+      without the flag, as if it had understood the TLV, where the RFC has the reflector set it. gotwampd takes octets
+      for TLVs only when the first one has the flags of a sender (SPEC 6.7). The peer accepted the reply.
+    unrecorded: *stamp-commit
+
+  - id: teaparty-reflector-authenticated
+    level: independent-software
+    outcome: fail
+    date: "2026-12-26"
+    commit: "eb52f48"
+    peer: *teaparty-sender
+    direction: peer-to-gotwamp
+    profile: light
+    families: [ipv4]
+    security: [authenticated]
+    settings: [stamp-authenticated]
+    tests: [test/interop/stamp.TestAuthenticatedSenders]
+    links: [docs/ops/interop.md, test/interop/fixtures/README.md]
+    observed: >-
+      gotwamp has no authenticated mode of STAMP. gotwampd took the packet of 112 octets for an unauthenticated one and
+      answered it, with light.stamp and without it. The peer could not read the reply.
+    unrecorded: *stamp-commit
+
+  - id: teaparty-reflector-routed
+    level: independent-software
+    outcome: pass
+    date: "2026-12-26"
+    commit: "eb52f48"
+    peer:
+      <<: *teaparty-sender
+      platform: "linux/amd64, development container, network namespaces, native build (Ubuntu 24.04, rustc 1.100.1), not CI"
+    direction: peer-to-gotwamp
+    profile: light
+    families: [ipv4]
+    security: [unauthenticated]
+    settings: [stamp, stamp-ssid, routed-path]
+    links: [docs/ops/interop.md]
+    observed: >-
+      Run by hand between network namespaces with one router, one packet sent with TTL 255 to gotwampd with light.stamp:
+      the peer accepted the reply, and printed a Sender TTL of 254 and its SSID.
+    unrecorded: *stamp-commit
 
   - id: loopback-extensions
     level: loopback

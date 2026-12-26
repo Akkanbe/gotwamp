@@ -52,6 +52,7 @@ sender:
     dscp: 0
     ttl: 255
     control_timeout: 15s
+    max_pbkdf2_count: 32768
     control_dscp: 0
     end_delay: 0s
     zero_addresses: false
@@ -95,6 +96,7 @@ reflector:
     max_connections_per_source: 0
     max_sessions_per_connection: 16
     max_sessions: 1024
+    rate_limit_pps: 0
     setup_timeout: 30s
     servwait: 900s
     refwait: 900s
@@ -159,6 +161,7 @@ func TestSpecExample(t *testing.T) {
 	d := Default()
 	c.Sender.Enabled, c.Sender.Sessions = false, nil
 	c.Reflector.Control.ACL, c.Reflector.Light.ACL, c.warnings = nil, nil, nil // "[]" in the example
+	c.fromProfile = nil                                                        // one entry for each session
 	if !reflect.DeepEqual(c, d) {
 		t.Errorf("SPEC example differs from Default:\n got %+v\nwant %+v", c, d)
 	}

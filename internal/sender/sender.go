@@ -142,7 +142,7 @@ type Config struct {
 	DSCPECNMonitoring bool
 	// STAMP sends STAMP Session-Sender packets (RFC 8762 §4.2.1, TWAMP Light
 	// only): the 44-octet base with SSID, and the Padding, when not zero,
-	// as one Extra Padding TLV (RFC 8972 §4.2), which needs at least its
+	// as one Extra Padding TLV (RFC 8972 §4.1), which needs at least its
 	// 4-octet header. Replies are read as TWAMP replies, which they are on
 	// the wire; one carrying another non-zero SSID counts as foreign.
 	STAMP bool

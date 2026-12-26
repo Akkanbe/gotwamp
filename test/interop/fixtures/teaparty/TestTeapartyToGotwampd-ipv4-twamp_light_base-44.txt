@@ -1,0 +1,39 @@
+# Peer: teaparty, commit 7fb2bdea48d42875e3237b97718f3c2149995b40
+# Case: TestTeapartyToGotwampd/ipv4/twamp_light,_base
+# Date: 2026-12-26
+
+# datagram 1, 44 octets
+I ttl=64 tos=0
+0000  00 00 00 22 ee da 8d 27 e6 58 dc bf 00 01 00 00
+0010  00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+0020  00 00 00 00 00 00 00 00 00 00 00 00
+
+# datagram 2, 44 octets
+O
+0000  00 00 00 00 ee da 8d 27 e6 5e b0 76 3f ff 00 00
+0010  ee da 8d 27 e6 59 77 c5 00 00 00 22 ee da 8d 27
+0020  e6 58 dc bf 00 01 00 00 40 00 00 00
+
+# datagram 3, 44 octets
+I ttl=64 tos=0
+0000  00 00 00 22 ee da 8d 27 e7 0a 67 eb 00 01 00 00
+0010  00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+0020  00 00 00 00 00 00 00 00 00 00 00 00
+
+# datagram 4, 44 octets
+O
+0000  00 00 00 01 ee da 8d 27 e7 0d 23 14 3f ff 00 00
+0010  ee da 8d 27 e7 0a f8 97 00 00 00 22 ee da 8d 27
+0020  e7 0a 67 eb 00 01 00 00 40 00 00 00
+
+# datagram 5, 44 octets
+I ttl=64 tos=0
+0000  00 00 00 22 ee da 8d 27 e7 af 25 7e 00 01 00 00
+0010  00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+0020  00 00 00 00 00 00 00 00 00 00 00 00
+
+# datagram 6, 44 octets
+O
+0000  00 00 00 02 ee da 8d 27 e7 b1 cf 41 3f ff 00 00
+0010  ee da 8d 27 e7 af b2 4a 00 00 00 22 ee da 8d 27
+0020  e7 af 25 7e 00 01 00 00 40 00 00 00

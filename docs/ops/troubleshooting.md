@@ -25,6 +25,7 @@ A reflector sends a reply to every packet it accepts. Understand the design limi
 | `reflector.light.acl` | Allow only the prefixes of the measuring hosts | The default allows all. Stops reflection attacks and unrelated traffic (dropped as `acl`) |
 | `reflector.light.rate_limit_pps` | A few times the expected measurement rate (e.g. 500 for a 100pps measurement) | Token bucket per source address. Excess is dropped as `rate_limit` |
 | `reflector.control.acl` | Allow only the prefixes of the Control-Clients | Connections that do not match get a Greeting with Modes=0 and are closed |
+| `reflector.control.rate_limit_pps` | A few times the fastest expected measurement rate | Token bucket per Full test session. Off by default. See [Limiting the packet rate](#limiting-the-packet-rate) |
 | `reflector.light.listeners` | Listen only on the addresses you need | Default is `0.0.0.0:862` and `[::]:862` |
 | `reflector.enabled` | `false` on sender-only hosts | Note that without a config file, the default enables only the reflector |
 | Firewall | Restrict 862/tcp (control), 862/udp (Light), and `test_port_range` (default 20000-29999/udp, the Full reflection ports) to the measuring hosts | Defense in depth |
@@ -52,7 +53,22 @@ TWAMP Full can loop in the same way. A Request-TW-Session names the Sender Addre
 - With `reflector.control.sender_address: peer`, a client can only name its own address (or 0, which means the same); anything else gets Accept=3. Keep `verify_sender` at `address` or `address_port`: `none` accepts the first source, whatever it is, and `gotwamp config validate` warns of that combination.
 - `peer` breaks clients whose test packets come from another address than their control connection: control and sender on different hosts, multihomed senders, and clients behind NAT that send their private address (with gotwamp as the client, set `zero_addresses: true`). The reflector logs `control server: request refused` with `sender_address: peer` in `err`.
 - Authenticated and encrypted sessions cannot loop, because each reflector rejects the other's replies (`auth`). Offer only those with `modes: [authenticated, encrypted]`. Mixed mode does not help: its test packets are unauthenticated.
-- A loop ends when one of the two sessions does: when the client that set it up disconnects (after the Timeout of the session, at most REFWAIT), or when you restart one of the two daemons. `gotwamp_reflector_*` counters that rise far faster than the measurement rate are the sign of a loop.
+- `reflector.control.rate_limit_pps` caps the rate of a loop. A loop that is faster than the limit ends, because the packet is dropped once the session has used up its burst.
+- Without that limit, a loop ends when one of the two sessions does: when the client that set it up disconnects (after the Timeout of the session, at most REFWAIT), or when you restart one of the two daemons. `gotwamp_reflector_*` counters that rise far faster than the measurement rate are the sign of a loop.
+
+### Limiting the packet rate
+
+By default the reflector answers every packet of an accepted Full session, however many arrive, and of an allowed Light source. Two settings limit that, both off (0) by default:
+
+| Setting | Limits | Dropped packets |
+|------|------|------|
+| `reflector.control.rate_limit_pps` | Each Full test session | `rate_limit` with `kind="full"` |
+| `reflector.light.rate_limit_pps` | Each source address of the Light listeners | `rate_limit` with `kind="light"` |
+
+- Both are token buckets that hold one second of the rate: with 500, a session can send 500 packets at once, and 500 per second after that.
+- **Dropped packets look like loss of the network to the sender**, in Full on the forward path. Before you set a limit, find the fastest measurement (1 / `interval`), and leave room: twice the rate for low rates and for `interval_distribution: exponential`, whose packets bunch. After setting it, `gotwamp_reflector_packets_dropped_total{reason="rate_limit"}` has to stay at 0 for your own measurements.
+- The Full limit is per session. The most that all of them can use is `max_sessions` × `rate_limit_pps` packets per second of at most `max_packet_size` octets, in each direction.
+- TWAMP has no way to tell a client the limit: Accept-Session does not mention it.
 
 ### Resource limits (defaults)
 
@@ -62,6 +78,7 @@ TWAMP Full can loop in the same way. A Request-TW-Session names the Sender Addre
 | `reflector.control.max_connections_per_source` | 0 (no limit) | Rejected in the same way; the log line `control server: connection refused` has `reason=max_connections_per_source`. Set it (for example to 8) when one host must not be able to take every slot of `max_connections` |
 | `reflector.control.max_sessions_per_connection` | 16 | Accept=4 (permanent resource limitation) in Accept-Session |
 | `reflector.control.max_sessions` | 1024 | Accept=5 (temporary resource limitation) |
+| `reflector.control.rate_limit_pps` | 0 (no limit) | Test packets of a Full session are dropped (`rate_limit`) |
 | `reflector.control.test_port_range` | 20000-29999 | Accept=5 if no port is free. A requested Receiver Port below 1024 (except 862 and ports inside this range) is not honored; a port is chosen from this range instead (because the daemon holds CAP_NET_BIND_SERVICE) |
 | `reflector.control.max_padding` | 9000 | Accept=3 (not supported) |
 | `reflector.light.max_flows` | 65536 | New flows are reflected statelessly (the Sender Sequence Number is copied). `gotwamp_reflector_light_flows_overflow_total` increases |
@@ -255,8 +272,10 @@ When `gotwamp ping` exits with code 4 (or `gotwamp_sender_run_errors_total{stage
 | `greeting: no common mode` | The peer does not offer the mode set in `security` (e.g. unauthenticated against a peer that requires authentication, or authenticated against a peer that offers none) | Set `security` to a mode the peer offers (and `sender.keys_file` and `key_id`). Authentication failures (unknown KeyID, wrong passphrase) fail at the `setup` stage, because the peer returns Server-Start with Accept 1 |
 | `setup: rejected by server: server-start accept=1 (failure)` (`security` other than unauthenticated) | The peer rejected authentication: the KeyID is not in the peer's keys file, the passphrase is wrong, or the Client-IV was reused | Compare the identity and passphrase in the keys files on both ends. If the peer is gotwampd, the `reason` of `control server: set-up refused` in its log is one of `unknown key id` / `token does not hold the challenge: wrong passphrase` / `client-iv used before` |
 | `greeting: greeting count too small` | The peer offered a PBKDF2 Count below 1024 (a violation of RFC 4656). Rejected in authenticated modes | Set the peer's setting (`pbkdf2_count` in twampd, for example) to 1024 or more |
+| `greeting: greeting count too large` | The peer's PBKDF2 Count is above `max_pbkdf2_count` (default 32768, RFC 5357 §6). Refused in every security mode | Lower the peer's setting (`pbkdf2_count` in twampd), or, if you trust the peer, raise `max_pbkdf2_count` (`--max-pbkdf2-count` of `gotwamp ping`) |
 | `... control message hmac mismatch` | A control message HMAC did not match (wrong key, modification in transit), so the connection was closed (RFC 4656 §6.10) | Check the keys. Suspect a middlebox rewriting TCP. gotwampd logs Warn `message failed its integrity check` |
 | `request: rejected by server: accept-session accept=3` (with `octets_to_reflect` / `padding_to_reflect` set) | For Reflect Octets (RFC 6038), the padding is too short for the length to be reflected (`padding` must be longer than `padding_to_reflect`, and without Symmetrical Size at least 27 + `padding_to_reflect`, or 64 + in authenticated modes; with both Symmetrical Size and `dscp_ecn_monitoring` in unauthenticated and mixed mode at least 2 +). gotwampd also answers this when the octets to be reflected would make a reply longer than `max_packet_size` | Increase `padding`. gotwamp also checks the padding before sending. On gotwampd, `dscp_ecn_monitoring` does not raise the 27 +, but other servers may ask for 30 + with it |
+| `request: padding N is too short for reflect octets ...` | gotwamp refused the test itself: with Reflect Octets in use, `padding` is below the minimum of RFC 6038 §4.2, 27 octets (64 in authenticated modes) more than `padding_to_reflect`. This applies also when nothing is to be reflected, as with `extensions: [reflect_octets]` alone | Leave `padding` unset (the default is long enough without `padding_to_reflect`), or raise it to the minimum in the message |
 | `request: server did not reflect the octets to be reflected` | The peer did not return Octets to be reflected in Accept-Session. It claims RFC 6038 but does not implement it | Check the peer's implementation. Removing `octets_to_reflect` lets the measurement run |
 | `request: rejected by server: accept-session accept=3` | Part of the request is not acceptable (padding too large, Receiver Port restrictions, and so on) | Review `padding` and `receiver_port`. SR Linux / Junos Evolved accept only 862 or 49152-65535 as the Receiver Port |
 | `request: rejected by server: accept-session accept=3` against a gotwampd behind published container ports or destination NAT | The Receiver Address in the request is the address the client connected to, which is not local to the reflector, so it cannot bind it (its log says `cannot assign requested address`) | Send zero addresses: `gotwamp ping -Z` or `zero_addresses: true`, `twping -Z`. The negotiated UDP port must be reachable too: see "TWAMP Full behind published ports" in the [README](../../README.md#twamp-full-behind-published-ports) |
@@ -295,7 +314,7 @@ Check `gotwamp_reflector_packets_dropped_total{reason}`.
 | reason | Meaning | Fix |
 |--------|------|------|
 | `acl` | Rejected by the Light ACL | Add the source to `reflector.light.acl` |
-| `rate_limit` | Per-source rate exceeded | Raise `rate_limit_pps`. Check the measurement rate |
+| `rate_limit` | A rate limit exceeded: per source for Light (`kind="light"`), per test session for Full (`kind="full"`) | Raise `reflector.light.rate_limit_pps` or `reflector.control.rate_limit_pps`. Check the measurement rate ([Limiting the packet rate](#limiting-the-packet-rate)) |
 | `malformed` | Under 14 octets, or over `max_packet_size` (under 48 octets for Full Authenticated / Encrypted) | Check the sender's padding |
 | `unknown_session` | Full: the source does not match the session's Sender | Behind NAT / PAT use `verify_sender: none`; if only the source port changes, use `address` (default) |
 | `not_started` | Full: arrived before Start-Sessions (and, when Start Time is enforced, before the Start Time) | The sender is sending without waiting for Start-Ack. If Start Time is enforced, the first packets are dropped when the sender's clock is ahead (during an NTP adjustment, for example), so stop enforcing it (default) |

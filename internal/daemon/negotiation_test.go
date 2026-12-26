@@ -247,3 +247,24 @@ func TestLegacyResults(t *testing.T) {
 		t.Errorf("error %v, want an unspecified reason", e)
 	}
 }
+
+// TestMaxPBKDF2Count: the limit on the Count of a Server Greeting comes from
+// sender.defaults, or from the request, and ends a run at the greeting (RFC
+// 5357 §6). The daemon's own server sends 2048.
+func TestMaxPBKDF2Count(t *testing.T) {
+	c := testConfig(t)
+	c.Sender.Defaults.MaxPBKDF2Count = 1024
+	r := start(t, c, Options{})
+	defer r.stop(t)
+	spec := &gotwampv1.TestSpec{Target: "127.0.0.1", Mode: gotwampv1.Mode_MODE_FULL, ControlPort: uint32(r.d.ControlAddrs()[0].Port()), Count: proto.Uint32(1)}
+	evs := adHoc(t, r, spec)
+	if len(evs) != 1 || evs[0].GetError().GetStage() != gotwampv1.RunStage_RUN_STAGE_GREETING ||
+		evs[0].GetError().GetReason() != gotwampv1.RunErrorReason_RUN_ERROR_REASON_GREETING_COUNT {
+		t.Errorf("events = %v; want a greeting error for the count", evs)
+	}
+	spec.MaxPbkdf2Count = 2048
+	evs = adHoc(t, r, spec)
+	if sum := evs[len(evs)-1].GetSummary(); sum.GetReceived() != 1 || evs[0].GetStarted().GetSpec().GetMaxPbkdf2Count() != 2048 {
+		t.Errorf("events = %v; want a run with the limit of the request", evs)
+	}
+}

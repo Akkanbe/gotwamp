@@ -1,0 +1,39 @@
+# Peer: twampy responder, twampy 1.3.2, commit 885b986d277bfcd7dac2954f96fc9f4d18779b11
+# Case: TestResponderShortReplies/ipv4/responder_padding_0/padding_27
+# Date: 2026-12-26
+
+# datagram 1, 41 octets
+O
+0000  00 00 00 00 ee da 8d a2 65 0e ae 44 3f ff 00 00
+0010  00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+0020  00 00 00 00 00 00 00 00 00
+
+# datagram 2, 38 octets
+I ttl=64 tos=136
+0000  00 00 00 00 ee da 8d a2 65 1c 8f ff 00 01 00 00
+0010  ee da 8d a2 65 1c 8f ff 00 00 00 00 ee da 8d a2
+0020  65 0e ae 44 3f ff
+
+# datagram 3, 41 octets
+O
+0000  00 00 00 01 ee da 8d a2 67 c3 d5 dd 3f ff 00 00
+0010  00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+0020  00 00 00 00 00 00 00 00 00
+
+# datagram 4, 38 octets
+I ttl=64 tos=136
+0000  00 00 00 01 ee da 8d a2 67 d2 c7 ff 00 01 00 00
+0010  ee da 8d a2 67 d2 c7 ff 00 00 00 01 ee da 8d a2
+0020  67 c3 d5 dd 3f ff
+
+# datagram 19, 41 octets
+O
+0000  00 00 00 09 ee da 8d a2 7c 34 19 5a 3f ff 00 00
+0010  00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+0020  00 00 00 00 00 00 00 00 00
+
+# datagram 20, 38 octets
+I ttl=64 tos=136
+0000  00 00 00 09 ee da 8d a2 7c 3f 87 ff 00 01 00 00
+0010  ee da 8d a2 7c 3f 87 ff 00 00 00 09 ee da 8d a2
+0020  7c 34 19 5a 3f ff

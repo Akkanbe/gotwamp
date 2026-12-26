@@ -1,0 +1,22 @@
+name: cisco-nx-os
+version: 1
+summary: Cisco NX-OS IP SLA TWAMP responder, TWAMP Full
+peer:
+  implementation: Cisco NX-OS IP SLA TWAMP server and responder
+  platform: Nexus 9000
+  releases: "guides of 9.3(x), 10.1(x), 10.4(x) and 10.5(x)"
+mode: full
+defaults:
+  - key: tolerate_zero_multiplier
+    value: true
+    reason: "replies of 9.3(8), 10.1(1) and 10.2(2) have an Error Estimate Multiplier of 0 (CSCwa79808, fixed in 9.3(10) and 10.2(3))"
+    source: [CMP-05, docs/research/vendor-cisco.md]
+constraints: []
+reflector: []
+evidence: []
+notes:
+  - The responder takes at most ten control sessions, and has no TWAMP Light
+  - Configure ip sla responder before ip sla responder twamp (CSCwk45686)
+not_verified:
+  - "Everything: no test with NX-OS has run"
+  - The authenticated and encrypted modes, and the DSCP and TTL of the replies

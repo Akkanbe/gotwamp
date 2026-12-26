@@ -38,6 +38,11 @@ type Config struct {
 	//
 	//declscope:shared // Validate (validate.go) records them
 	warnings []Problem
+	// fromProfile lists, for each of Sender.Sessions that Parse read, the
+	// keys that a peer profile set.
+	//
+	//declscope:shared // resolve.go tells where the values come from
+	fromProfile [][]string
 }
 
 // Daemon holds the process-wide settings.
@@ -156,6 +161,9 @@ type Sender struct {
 // TestParams are the per-session test parameters; sender.defaults supplies
 // the values a session leaves out.
 type TestParams struct {
+	// Profile names the peer profile whose defaults a test takes and whose
+	// constraints it must meet (internal/profile, SPEC §11.4); empty: none.
+	Profile                string        `yaml:"profile"`
 	Mode                   string        `yaml:"mode"` // full | light
 	ControlPort            int           `yaml:"control_port"`
 	ReceiverPort           int           `yaml:"receiver_port"`
@@ -171,6 +179,7 @@ type TestParams struct {
 	DSCP                   DSCP          `yaml:"dscp"`
 	TTL                    int           `yaml:"ttl"`
 	ControlTimeout         time.Duration `yaml:"control_timeout"`
+	MaxPBKDF2Count         int           `yaml:"max_pbkdf2_count"` // the largest Count of a Server Greeting to accept (RFC 5357 §6)
 	ControlDSCP            DSCP          `yaml:"control_dscp"`
 	EndDelay               time.Duration `yaml:"end_delay"`
 	ZeroAddresses          bool          `yaml:"zero_addresses"`
@@ -218,6 +227,13 @@ type TestParams struct {
 	// (RFC 8186). ptpv2 in a Full test asks the server for it, and falls
 	// back to ntp both ways where it is not offered.
 	TimestampFormat string `yaml:"timestamp_format"` // ntp | ptpv2
+
+	// lightLoses has the inherited or requested values that the mode of a
+	// Light profile would silently make void, each as its key and its text.
+	// No valid test has any.
+	//
+	//declscope:shared // Resolve finds them, and profile.go refuses them
+	lightLoses [][2]string
 }
 
 // Session is a monitoring session (sender.sessions[]).
@@ -261,6 +277,7 @@ type ControlServer struct {
 	MaxConnectionsPerSource  int           `yaml:"max_connections_per_source"` // 0 = no limit
 	MaxSessionsPerConnection int           `yaml:"max_sessions_per_connection"`
 	MaxSessions              int           `yaml:"max_sessions"`
+	RateLimitPPS             int           `yaml:"rate_limit_pps"` // test packets of each session; 0 = unlimited
 	SetupTimeout             time.Duration `yaml:"setup_timeout"`
 	ServWait                 time.Duration `yaml:"servwait"`
 	RefWait                  time.Duration `yaml:"refwait"`
@@ -445,6 +462,7 @@ func Default() *Config {
 				PaddingFill:            "auto",
 				TTL:                    255,
 				ControlTimeout:         15 * time.Second,
+				MaxPBKDF2Count:         32768,
 				StartTime:              "zero",
 				AcceptAlternatePort:    true,
 				TolerateZeroMultiplier: true,
@@ -534,8 +552,9 @@ func Load(path string) (*Config, error) {
 //
 // The document is decoded twice: strictly into Default, which reports
 // unknown keys with their lines, and then each session again on top of a
-// copy of sender.defaults, so that the keys a session leaves out inherit;
-// Resolve then settles what depends on the session's mode.
+// copy of sender.defaults, so that the keys a session leaves out inherit. A
+// peer profile comes between the two (WithProfile). Resolve then settles what
+// depends on the session's mode.
 func Parse(b []byte) (*Config, error) {
 	c := Default()
 	dec := yaml.NewDecoder(bytes.NewReader(b))
@@ -545,6 +564,7 @@ func Parse(b []byte) (*Config, error) {
 	}
 	var raw struct {
 		Sender struct {
+			Defaults yaml.Node   `yaml:"defaults"`
 			Sessions []yaml.Node `yaml:"sessions"`
 		} `yaml:"sender"`
 	}
@@ -557,16 +577,27 @@ func Parse(b []byte) (*Config, error) {
 		if n := &raw.Sender.Sessions[i]; n.IsZero() || n.ShortTag() == "!!null" {
 			return nil, fmt.Errorf("yaml: sender.sessions[%d]: empty session", i)
 		}
-		s := Session{TestParams: c.Sender.Defaults}
+		// The strict decoding has read the name of the profile, if any.
+		written := writtenKeys(&raw.Sender.Sessions[i])
+		name := c.Sender.Defaults.Profile
+		if slices.Contains(written, "profile") {
+			name = c.Sender.Sessions[i].Profile
+		}
+		start := c.Sender.Defaults.WithProfile(name)
+		s := Session{TestParams: start}
 		if err := raw.Sender.Sessions[i].Decode(&s); err != nil {
 			return nil, fmt.Errorf("yaml: sender.sessions[%d]: %w", i, err)
 		}
-		s.Resolve(c.Sender.Defaults)
+		s.Resolve(start)
 		c.Sender.Sessions[i] = s
+		c.fromProfile = append(c.fromProfile, slices.DeleteFunc(ProfileKeys(name), func(key string) bool {
+			return slices.Contains(written, key)
+		}))
 	}
 	if err := c.Validate(); err != nil {
 		return nil, err
 	}
+	c.warnings = append(c.warnings, profileOverrides(c.Sender.Defaults.Profile, writtenKeys(&raw.Sender.Defaults))...)
 	return c, nil
 }
 
@@ -592,6 +623,8 @@ const (
 // test goes through it: the sessions of the file, those of the API, and
 // ad-hoc tests.
 //
+// It gives a test that sets no mode the one of its profile (WithProfile).
+//
 // It clears the values p inherited that do not apply to its mode: the Full
 // extensions of a Light test, and STAMP of a Full one. So a Light session
 // may inherit sender.defaults written for Full tests; a value the session
@@ -599,6 +632,9 @@ const (
 // padding the default of its security mode. And a Full test asks for the
 // extensions it requires.
 func (p *TestParams) Resolve(defaults TestParams) {
+	if p.Mode == "" {
+		p.takeProfileMode()
+	}
 	if p.Padding == paddingUnset {
 		p.Padding = defaultPadding
 		// Light ignores the security mode it inherits. The test packets of

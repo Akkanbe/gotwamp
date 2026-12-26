@@ -11,8 +11,10 @@ This directory holds the design and operations documents of gotwamp. Start with 
   TWAMP-Test, STAMP), how it measures, and the daemon, API, CLI and defaults (Appendix A). The reference
   for any behaviour question; it follows the RFCs and records where it deliberately deviates.
 - [PLAN.md](PLAN.md): the implementation plan. Goals, design decisions from the initial interview,
-  repository layout, milestones M0–M7 and the phases after them (N1–N7, P1–P5), test strategy, the interoperability test plan
+  repository layout, the value phase (P1–P5) with its status, test strategy, the interoperability test plan
   and quality criteria.
+- [PLAN-history.md](PLAN-history.md): the finished milestones M0–M7 and the phase after them (N1–N7), with their tasks,
+  DoD and results.
 
 ### Research notes ([research/](research/))
 
@@ -54,6 +56,9 @@ New records start from [0000-template.md](adr/0000-template.md).
 | [0017](adr/0017-release-and-image-publication.md) | Releases are published from a tag; the container image is on ghcr.io |
 | [0018](adr/0018-otlp-export.md) | Run and window summaries are exported as OTLP metrics, with the protocol's own Go package |
 | [0019](adr/0019-direct-mode.md) | `gotwamp ping --direct` measures without gotwampd, on the daemon's own run code |
+| [0020](adr/0020-mcp-server.md) | `gotwamp mcp` serves read-only tools to AI agents, on a protocol layer of our own |
+| [0021](adr/0021-peer-profiles.md) | Peer profiles are embedded data, applied to the sender on request, and never lower what is asked for |
+| [0022](adr/0022-json-output-stability.md) | The JSON output is additive between releases of v0.x; renames and removals are announced a minor version ahead |
 
 ### Operations ([ops/](ops/))
 
@@ -61,6 +66,8 @@ New records start from [0000-template.md](adr/0000-template.md).
   validation, keys files and certificates.
 - [output.md](ops/output.md): the JSON output of every command, errors and exit statuses, for scripts and AI
   agents.
+- [mcp.md](ops/mcp.md): connecting an AI agent to gotwampd with `gotwamp mcp`: client configuration, the tools, and
+  what the agent can and cannot do.
 - [metrics.md](ops/metrics.md): the Prometheus metrics and example alerts; an example Grafana dashboard is
   [grafana-dashboard.json](ops/grafana-dashboard.json).
 - [troubleshooting.md](ops/troubleshooting.md): exposing a reflector safely, privileges, timestamping and

@@ -47,6 +47,10 @@ func TestCheckSessionRequest(t *testing.T) {
 		}), "window"},
 		{"labels", mod(func(s *gotwampv1.SessionSpec) { s.Labels = map[string]string{"session": "x"} }), "reserved"},
 		{"label value", mod(func(s *gotwampv1.SessionSpec) { s.Labels = map[string]string{"site": "\xff"} }), "UTF-8"},
+		{"profile", mod(func(s *gotwampv1.SessionSpec) { s.Spec.Profile = proto.String("nobody") }), "profile"},
+		{"profile port", mod(func(s *gotwampv1.SessionSpec) {
+			s.Spec.Profile, s.Spec.ReceiverPort = proto.String("srlinux-stamp"), proto.Uint32(5000)
+		}), "receiver_port: 5000 conflicts with profile srlinux-stamp"},
 		{"test field", mod(func(s *gotwampv1.SessionSpec) { s.Spec.Ttl = 300 }), "ttl"},
 	}
 	for _, tc := range cases {
@@ -57,6 +61,10 @@ func TestCheckSessionRequest(t *testing.T) {
 	}
 	if _, err := checkSessionRequest(cfg, nil, ok()); err != nil {
 		t.Errorf("valid request: %v", err)
+	}
+	s, err := checkSessionRequest(cfg, nil, mod(func(s *gotwampv1.SessionSpec) { s.Spec.Profile = proto.String("srlinux-stamp") }))
+	if def, _ := s.Info.Definition.(config.Session); err != nil || def.Profile != "srlinux-stamp" || !def.STAMP {
+		t.Errorf("session with a profile: %+v, %v", def, err)
 	}
 }
 

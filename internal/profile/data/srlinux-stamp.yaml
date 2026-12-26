@@ -1,0 +1,33 @@
+name: srlinux-stamp
+version: 1
+summary: Nokia SR Linux STAMP session-reflector, TWAMP Light with STAMP packets
+peer:
+  implementation: Nokia SR Linux STAMP session-reflector
+  platform: platforms with the stamp feature; whether the container image has it is not known
+  releases: "23.7.1 and later"
+mode: light
+defaults:
+  - key: stamp
+    value: true
+    reason: the reflector is a STAMP one, and otherwise has to tell the packets apart by their padding
+    source: ["SPEC §11.1", docs/research/vendor-others.md]
+  - key: reflector_sequence
+    value: stateful
+    reason: the guide calls the reflector stateful
+    source: [docs/research/vendor-others.md]
+constraints:
+  - key: receiver_port
+    allow: ["862", "64364-64373"]
+    reason: the YANG model has no other reflector port
+    source: ["SPEC §11.1", docs/research/vendor-others.md]
+reflector:
+  - key: reflector.light.stamp
+    value: true
+    reason: the STAMP sender of SR Linux (OAM-PM IP, 24.7 and later) expects the SSID back and STAMP replies
+    source: [CMP-15, docs/research/vendor-others.md]
+evidence: []
+notes:
+  - The reflector answers the prefixes of its prefix list only
+not_verified:
+  - "Everything: no test with SR Linux has run (evidence record srlinux-start)"
+  - DSCP and TTL of the replies

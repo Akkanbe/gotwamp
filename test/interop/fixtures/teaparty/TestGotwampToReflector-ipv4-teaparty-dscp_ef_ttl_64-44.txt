@@ -1,0 +1,39 @@
+# Peer: teaparty, commit 7fb2bdea48d42875e3237b97718f3c2149995b40
+# Case: TestGotwampToReflector/ipv4/teaparty/dscp_ef,_ttl_64
+# Date: 2026-12-26
+
+# datagram 1, 44 octets
+O
+0000  00 00 00 00 ee da 8d 33 fa 34 c8 a8 3f ff 00 00
+0010  00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+0020  00 00 00 00 00 00 00 00 00 00 00 00
+
+# datagram 2, 44 octets
+I ttl=64 tos=0
+0000  00 00 00 01 ee da 8d 33 fa 3f 93 28 00 01 00 00
+0010  ee da 8d 33 fa 3b 6b 99 00 00 00 00 ee da 8d 33
+0020  fa 34 c8 a8 3f ff 00 00 40 00 00 00
+
+# datagram 3, 44 octets
+O
+0000  00 00 00 01 ee da 8d 33 fc e5 64 78 3f ff 00 00
+0010  00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+0020  00 00 00 00 00 00 00 00 00 00 00 00
+
+# datagram 4, 44 octets
+I ttl=64 tos=0
+0000  00 00 00 02 ee da 8d 33 fc f2 15 1b 00 01 00 00
+0010  ee da 8d 33 fc ea 8c 95 00 00 00 01 ee da 8d 33
+0020  fc e5 64 78 3f ff 00 00 40 00 00 00
+
+# datagram 99, 44 octets
+O
+0000  00 00 00 31 ee da 8d 34 77 a1 19 d2 3f ff 00 00
+0010  00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+0020  00 00 00 00 00 00 00 00 00 00 00 00
+
+# datagram 100, 44 octets
+I ttl=64 tos=0
+0000  00 00 00 32 ee da 8d 34 77 af 66 38 00 01 00 00
+0010  ee da 8d 34 77 a8 cb b3 00 00 00 31 ee da 8d 34
+0020  77 a1 19 d2 3f ff 00 00 40 00 00 00

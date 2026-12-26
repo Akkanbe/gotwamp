@@ -1,0 +1,39 @@
+# Peer: stamp-suite, commit b609e5b2853cdc4b11d4f92bb942fd19d0d15a24
+# Case: TestGotwampToReflector/ipv4/stamp-suite_stateful/base
+# Date: 2026-12-26
+
+# datagram 1, 44 octets
+O
+0000  00 00 00 00 ee da 8d 2b 44 b6 fa 75 3f ff 00 00
+0010  00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+0020  00 00 00 00 00 00 00 00 00 00 00 00
+
+# datagram 2, 44 octets
+I ttl=255 tos=0
+0000  00 00 00 00 ee da 8d 2b 44 bf c7 2a 00 01 00 00
+0010  ee da 8d 2b 44 bf 91 43 00 00 00 00 ee da 8d 2b
+0020  44 b6 fa 75 3f ff 00 00 ff 00 00 00
+
+# datagram 3, 44 octets
+O
+0000  00 00 00 01 ee da 8d 2b 47 65 2a a3 3f ff 00 00
+0010  00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+0020  00 00 00 00 00 00 00 00 00 00 00 00
+
+# datagram 4, 44 octets
+I ttl=255 tos=0
+0000  00 00 00 01 ee da 8d 2b 47 6f 09 3c 00 01 00 00
+0010  ee da 8d 2b 47 6e a3 c4 00 00 00 01 ee da 8d 2b
+0020  47 65 2a a3 3f ff 00 00 ff 00 00 00
+
+# datagram 99, 44 octets
+O
+0000  00 00 00 31 ee da 8d 2b c2 22 8f 19 3f ff 00 00
+0010  00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+0020  00 00 00 00 00 00 00 00 00 00 00 00
+
+# datagram 100, 44 octets
+I ttl=255 tos=0
+0000  00 00 00 31 ee da 8d 2b c2 29 07 57 00 01 00 00
+0010  ee da 8d 2b c2 28 84 d9 00 00 00 31 ee da 8d 2b
+0020  c2 22 8f 19 3f ff 00 00 ff 00 00 00

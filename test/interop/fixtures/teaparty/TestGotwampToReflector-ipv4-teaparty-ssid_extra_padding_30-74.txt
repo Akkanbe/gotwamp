@@ -1,0 +1,51 @@
+# Peer: teaparty, commit 7fb2bdea48d42875e3237b97718f3c2149995b40
+# Case: TestGotwampToReflector/ipv4/teaparty/ssid,_extra_padding_30
+# Date: 2026-12-26
+
+# datagram 1, 74 octets
+O
+0000  00 00 00 00 ee da 8d 32 e3 65 30 82 3f ff ff ff
+0010  00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+0020  00 00 00 00 00 00 00 00 00 00 00 00 80 01 00 1a
+0030  64 59 4b 32 b0 40 60 89 16 cc a4 f9 05 bc 57 45
+0040  61 d5 d0 42 da 68 29 fb db 14
+
+# datagram 2, 74 octets
+I ttl=64 tos=0
+0000  00 00 00 01 ee da 8d 32 e3 6f f8 98 00 01 ff ff
+0010  ee da 8d 32 e3 6b 8b 83 00 00 00 00 ee da 8d 32
+0020  e3 65 30 82 3f ff 00 00 ff 00 00 00 00 01 00 1a
+0030  64 59 4b 32 b0 40 60 89 16 cc a4 f9 05 bc 57 45
+0040  61 d5 d0 42 da 68 29 fb db 14
+
+# datagram 3, 74 octets
+O
+0000  00 00 00 01 ee da 8d 32 e6 12 ec 52 3f ff ff ff
+0010  00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+0020  00 00 00 00 00 00 00 00 00 00 00 00 80 01 00 1a
+0030  64 59 4b 32 b0 40 60 89 16 cc a4 f9 05 bc 57 45
+0040  61 d5 d0 42 da 68 29 fb db 14
+
+# datagram 4, 74 octets
+I ttl=64 tos=0
+0000  00 00 00 02 ee da 8d 32 e6 22 f4 ee 00 01 ff ff
+0010  ee da 8d 32 e6 1c c7 8b 00 00 00 01 ee da 8d 32
+0020  e6 12 ec 52 3f ff 00 00 ff 00 00 00 00 01 00 1a
+0030  64 59 4b 32 b0 40 60 89 16 cc a4 f9 05 bc 57 45
+0040  61 d5 d0 42 da 68 29 fb db 14
+
+# datagram 99, 74 octets
+O
+0000  00 00 00 31 ee da 8d 33 60 d0 11 88 3f ff ff ff
+0010  00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+0020  00 00 00 00 00 00 00 00 00 00 00 00 80 01 00 1a
+0030  64 59 4b 32 b0 40 60 89 16 cc a4 f9 05 bc 57 45
+0040  61 d5 d0 42 da 68 29 fb db 14
+
+# datagram 100, 74 octets
+I ttl=64 tos=0
+0000  00 00 00 32 ee da 8d 33 60 db 38 ba 00 01 ff ff
+0010  ee da 8d 33 60 d4 09 fa 00 00 00 31 ee da 8d 33
+0020  60 d0 11 88 3f ff 00 00 ff 00 00 00 00 01 00 1a
+0030  64 59 4b 32 b0 40 60 89 16 cc a4 f9 05 bc 57 45
+0040  61 d5 d0 42 da 68 29 fb db 14
