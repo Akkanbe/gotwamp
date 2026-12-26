@@ -6,7 +6,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"net"
 	"net/netip"
 	"os"
 	"runtime"
@@ -102,7 +101,7 @@ func newRun(cfg Config, conn tstamp.Conn, packet []byte, clock func() (bool, tim
 			r.methodError = cmp.Or(cfg.UserspaceError, defaultUserspaceError)
 		}
 	}
-	r.local = localAddr(conn, cfg.Target)
+	r.local = localAddr(conn, cfg.Target, cfg.Interface)
 	wait := cmp.Or(cfg.TxTimestampWait, defaultTxTimestampWait)
 	r.tx = newTxTracker(conn, max(wait, 0), maxInFlight(cfg))
 	return r
@@ -225,20 +224,16 @@ func (r *run) execute(ctx context.Context) (Summary, error) {
 // localAddr returns the address and port conn sends to target from. A
 // socket bound to the wildcard address takes its source address from the
 // route, which a UDP socket connected to target reveals without sending
-// anything (SPEC §7.5: the actual addresses).
-func localAddr(conn tstamp.Conn, target netip.AddrPort) netip.AddrPort {
+// anything (SPEC §7.5: the actual addresses). bind is the interface conn is
+// bound to, or empty: the route of a bound socket is that of its interface.
+func localAddr(conn tstamp.Conn, target netip.AddrPort, bind string) netip.AddrPort {
 	la := conn.LocalAddr()
 	if !la.Addr().IsUnspecified() || !target.IsValid() {
 		return la
 	}
-	c, err := net.DialUDP("udp", nil, net.UDPAddrFromAddrPort(target))
+	src, err := tstamp.RouteSource(target.Addr(), bind)
 	if err != nil {
 		return la
-	}
-	defer c.Close()
-	src := c.LocalAddr().(*net.UDPAddr).AddrPort().Addr()
-	if la.Addr().Is4() {
-		src = src.Unmap()
 	}
 	return netip.AddrPortFrom(src, la.Port())
 }

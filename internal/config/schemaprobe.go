@@ -236,6 +236,11 @@ func (r *schemaRules) probeString(path string) {
 		}
 	}
 	if len(empty) == 0 {
+		// The problem of the odd value names the values that are set: the
+		// empty string, which stands for none of them, is valid too.
+		if len(r.enum) > 0 {
+			r.enum = append(r.enum, "")
+		}
 		for i, n := range r.notes {
 			r.notes[i] = strings.TrimSuffix(n, ".") + ", or empty."
 		}

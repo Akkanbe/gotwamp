@@ -923,12 +923,17 @@ func (wildcardConn) LocalAddr() netip.AddrPort { return netip.MustParseAddrPort(
 
 func TestLocalAddr(t *testing.T) {
 	c := wildcardConn{newLink()}
-	got := localAddr(c, netip.MustParseAddrPort("127.0.0.1:9"))
+	got := localAddr(c, netip.MustParseAddrPort("127.0.0.1:9"), "")
 	if got != netip.MustParseAddrPort("127.0.0.1:5000") {
 		t.Errorf("localAddr = %v", got)
 	}
-	if got := localAddr(newLink(), netip.MustParseAddrPort("127.0.0.1:9")); got != senderAddr {
+	if got := localAddr(newLink(), netip.MustParseAddrPort("127.0.0.1:9"), ""); got != senderAddr {
 		t.Errorf("bound address replaced: %v", got)
+	}
+	// The route is that of the interface the socket is bound to: without one
+	// to ask, the address stays as it is, and is not that of another route.
+	if got := localAddr(c, netip.MustParseAddrPort("127.0.0.1:9"), "nosuchif0"); got != c.LocalAddr() {
+		t.Errorf("localAddr on an interface that does not exist = %v, want %v", got, c.LocalAddr())
 	}
 }
 

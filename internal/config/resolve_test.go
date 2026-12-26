@@ -59,6 +59,9 @@ sender:
 			t.Fatalf("%s: %v", name, err)
 		}
 		text := resolvedText(t, c)
+		if bad := schemaViolations(t, text); len(bad) > 0 {
+			t.Errorf("%s: the schema refuses the resolved form:\n%s", name, strings.Join(bad, "\n"))
+		}
 		back, err := Parse([]byte(text))
 		if err != nil {
 			t.Errorf("%s: %v\n%s", name, err, text)

@@ -1392,6 +1392,7 @@
                   "auto",
                   "4",
                   "6",
+                  "",
                   4,
                   6
                 ]
@@ -1513,7 +1514,8 @@
                     "type": "string",
                     "enum": [
                       "periodic",
-                      "continuous"
+                      "continuous",
+                      ""
                     ]
                   },
                   "window": {

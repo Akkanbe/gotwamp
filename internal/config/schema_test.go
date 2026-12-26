@@ -66,7 +66,7 @@ func TestSchemaRules(t *testing.T) {
 		{"sender.defaults.key_id", "maxLength", `80`},
 		{"sender.sessions[]", "required", `["name","target","schedule"]`},
 		{"sender.sessions[].name", "pattern", `"^[a-z0-9][a-z0-9_-]{0,62}$"`},
-		{"sender.sessions[].ipv", "enum", `["auto","4","6",4,6]`},
+		{"sender.sessions[].ipv", "enum", `["auto","4","6","",4,6]`}, // empty is auto
 		{"sender.sessions[].labels", "maxProperties", `8`},
 		{"sender.sessions[].labels", "propertyNames", `{"pattern":"^[a-zA-Z_][a-zA-Z0-9_]*$"}`},
 		{"sender.sessions[].interval", "default", `null`}, // inherited
