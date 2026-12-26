@@ -90,6 +90,8 @@ Work in progress toward the first release (v0.1.0).
 - `daemon.limits.max_sessions` (default 5000, 1–100,000) caps the monitoring sessions, configured and API-created together. `CreateSession` beyond it gets `ResourceExhausted`, and a configuration or reload beyond it is refused. The default stays below the about 6,500 sessions at which `ListSessions`, which is not paged, exceeds gRPC's 4MiB message limit.
 - Tests: `TestReflectLoop` shows on loopback, without spoofing, that with `sender_address: any` one packet between two TWAMP Full reflectors that name each other gives more than 1,000 reflections, until a session ends; `TestReflectLoopPeer` shows that `peer` refuses the request with Accept 3 and that the reflector does not answer the other host.
 
+- The configuration check warns when `reflector.control.sender_address: peer` is set with `verify_sender: none`, which gives no protection.
+
 ### Changed
 
 - JSON Lines: `tx_timestamps` moved to `clock.tx_timestamps`, as SPEC §9.7 says.
@@ -194,4 +196,3 @@ Found by a review of those fixes:
 - Run the 24-hour soak (`make soak SOAK_SESSIONS=100 SOAK_DURATION=24h`, docs/ops/performance.md)
 - Check the RFC 7750 packet layouts against another implementation (docs/PLAN.md §11 #18, #19). They agree with the RFC Editor's text, which has no errata; accepting a padding of 27 + L with Reflect Octets and answering with a longer reply is our interpretation, since neither RFC defines the combination
 - Page `ListSessions`: its response exceeds the gRPC message limit at about 6,500 sessions, which is why `daemon.limits.max_sessions` defaults to 5000 (docs/PLAN.md §11 #24)
-- Warn when `reflector.control.sender_address: peer` is set with `verify_sender: none`, which gives no protection
