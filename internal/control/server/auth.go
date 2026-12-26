@@ -36,23 +36,33 @@ var (
 	errIVReused       = errors.New("client-iv used before")
 )
 
+// unknownKeyPassphrase stands in for the secret of an unknown KeyID.
+var unknownKeyPassphrase = []byte("unknown key id")
+
 // authenticate checks the Set-Up-Response of a client choosing mode, which
 // is not unauthenticated, against the greeting g: the KeyID must name a
 // known secret, the Token must decrypt to the Challenge under it, and the
 // Client-IV must be new (RFC 4656 §3.1, §6.10). It returns the session keys.
+//
+// An unknown KeyID does the same work under unknownKeyPassphrase before it
+// fails, so that the response time does not tell which identities exist.
 func (s *Server) authenticate(g *wire.ServerGreeting, setup *wire.SetUpResponse) (wire.SessionKeys, error) {
 	id := wire.KeyIDString(setup.KeyID)
 	pass, ok := s.cfg.Keys.Passphrase(id)
 	if !ok {
-		return wire.SessionKeys{}, errUnknownKeyID
+		pass = unknownKeyPassphrase
 	}
-	key, err := wire.DeriveKey(pass, g.Salt, g.Count)
+	key, err := s.deriveKey(pass, g.Salt, g.Count)
 	if err != nil {
 		return wire.SessionKeys{}, err
 	}
 	challenge, keys := wire.DecryptToken(key, setup.Token)
 	// In constant time: how much of the Challenge matched must not show.
-	if subtle.ConstantTimeCompare(challenge[:], g.Challenge[:]) != 1 {
+	match := subtle.ConstantTimeCompare(challenge[:], g.Challenge[:]) == 1
+	switch {
+	case !ok: // even with a match: the stand-in passphrase is no secret
+		return wire.SessionKeys{}, errUnknownKeyID
+	case !match:
 		return wire.SessionKeys{}, errBadToken
 	}
 	// A replayed Set-Up-Response already fails on the Challenge, which is

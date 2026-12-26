@@ -2,6 +2,7 @@ package otlp
 
 import (
 	"math"
+	"strings"
 	"testing"
 	"time"
 
@@ -91,8 +92,9 @@ func TestCumulativeCounters(t *testing.T) {
 	sent := "gotwamp.sender.packets.sent{" + alphaAttrs + "}"
 	intPoint(t, ps, sent, 0, 100, t0, e1)
 	intPoint(t, ps, sent, 1, 200, t0, e2)
-	if len(ps[sent]) != 2 {
-		t.Errorf("%d points of packets.sent", len(ps[sent]))
+	intPoint(t, ps, sent, 2, 200, t0, e2.Add(time.Minute)) // with the failure
+	if len(ps[sent]) != 3 {
+		t.Errorf("%d points of packets.sent, want none with the skipped run", len(ps[sent]))
 	}
 	intPoint(t, ps, "gotwamp.sender.packets.duplicate{direction=reverse,"+alphaAttrs+"}", 1, 4, t0, e2)
 	intPoint(t, ps, "gotwamp.sender.replies.discarded{link=a,mode=light,reason=late,session=alpha,site=tokyo,target=192.0.2.10}", 1, 8, t0, e2)
@@ -122,7 +124,51 @@ func TestDeltaCounters(t *testing.T) {
 	sent := "gotwamp.sender.packets.sent{" + alphaAttrs + "}"
 	intPoint(t, ps, sent, 0, 100, t0, e1)
 	intPoint(t, ps, sent, 1, 100, e1, e2)
-	intPoint(t, ps, "gotwamp.sender.runs{link=a,mode=light,result=error,session=alpha,site=tokyo,target=192.0.2.10}", 2, 1, at.Add(-1), at)
+	intPoint(t, ps, "gotwamp.sender.runs{link=a,mode=light,result=error,session=alpha,site=tokyo,target=192.0.2.10}", 0, 1, at.Add(-1), at)
+}
+
+// TestDeltaRangesDoNotOverlap: a run that fails or is skipped during or
+// between the time ranges of others has points in its own series only.
+func TestDeltaRangesDoNotOverlap(t *testing.T) {
+	at := func(s int) time.Time { return t0.Add(time.Duration(s) * time.Second) }
+	skipped := store.Event{Kind: store.EventRunSkipped, Time: at(15), Session: alpha}
+	aborted := summaryEvent(store.EventRunSummary, alpha, at(29))
+	aborted.Summary.Aborted = true
+	ps := points(convert(true,
+		errorEvent(alpha, at(12), "connect"),
+		skipped, // while the run of 10-20 s is in progress
+		summaryEvent(store.EventRunSummary, alpha, at(20)),
+		aborted, // began at 19 s
+		errorEvent(alpha, at(30), "test"),
+		summaryEvent(store.EventRunSummary, alpha, at(38)), // began at 28 s
+	))
+	totals := map[string]int64{}
+	for key, p := range ps {
+		if strings.HasPrefix(key, "gotwamp.sender.last_run.") {
+			continue
+		}
+		for i := range p {
+			totals[key] += p[i].GetAsInt()
+			if p[i].GetStartTimeUnixNano() >= p[i].GetTimeUnixNano() {
+				t.Errorf("%s[%d]: empty time range", key, i)
+			}
+			if i > 0 && p[i].GetStartTimeUnixNano() < p[i-1].GetTimeUnixNano() {
+				t.Errorf("%s[%d] starts %d ns before the end of the point before it", key, i, p[i-1].GetTimeUnixNano()-p[i].GetStartTimeUnixNano())
+			}
+		}
+	}
+	for key, want := range map[string]int64{
+		"gotwamp.sender.packets.sent{" + alphaAttrs + "}":                                                       300,
+		"gotwamp.sender.runs{link=a,mode=light,result=success,session=alpha,site=tokyo,target=192.0.2.10}":      2,
+		"gotwamp.sender.runs{link=a,mode=light,result=error,session=alpha,site=tokyo,target=192.0.2.10}":        2,
+		"gotwamp.sender.runs{link=a,mode=light,result=skipped,session=alpha,site=tokyo,target=192.0.2.10}":      1,
+		"gotwamp.sender.run_errors{link=a,mode=light,session=alpha,site=tokyo,stage=connect,target=192.0.2.10}": 1,
+		"gotwamp.sender.run_errors{link=a,mode=light,session=alpha,site=tokyo,stage=test,target=192.0.2.10}":    1,
+	} {
+		if totals[key] != want {
+			t.Errorf("%s adds up to %d, want %d", key, totals[key], want)
+		}
+	}
 }
 
 // TestUntrustedSummary: the counters of an aborted or invalid run count, its

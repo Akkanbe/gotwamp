@@ -157,6 +157,13 @@ func (f *Full) Open(spec server.SessionSpec) (server.Session, error) {
 		return nil, fmt.Errorf("full reflector: padding %d makes %d-octet packets, above max_packet_size %d: %w",
 			spec.PaddingLength, size, f.cfg.MaxPacketSize, server.ErrUnsupportedRequest)
 	}
+	// With DSCP and ECN Monitoring a reply may be longer than its request, to
+	// hold all the octets to be reflected. It must not pass max_packet_size
+	// either, for any packet up to that length, which the buffer relies on.
+	if size := spec.Layout.ReplySize(mode, f.cfg.MaxPacketSize); spec.Layout.ReflectLength > 0 && size > f.cfg.MaxPacketSize {
+		return nil, fmt.Errorf("full reflector: reflecting %d octets makes %d-octet replies, above max_packet_size %d: %w",
+			spec.Layout.ReflectLength, size, f.cfg.MaxPacketSize, server.ErrUnsupportedRequest)
+	}
 	local := netip.AddrPortFrom(spec.Local.Addr().Unmap(), spec.Local.Port())
 	network := "udp6"
 	if local.Addr().Is4() {
@@ -174,7 +181,9 @@ func (f *Full) Open(spec server.SessionSpec) (server.Session, error) {
 	}
 	s := &fullSession{
 		f: f, spec: spec, conn: conn, done: make(chan struct{}), header: header, sealer: sealer,
-		format: replyFormat{dscpecn: spec.DSCPECNMonitoring, symmetric: spec.Layout.SymmetricalSize},
+		format: replyFormat{
+			dscpecn: spec.DSCPECNMonitoring, symmetric: spec.Layout.SymmetricalSize, reflect: spec.Layout.ReflectLength,
+		},
 	}
 	go s.serve()
 	return s, nil
@@ -275,8 +284,8 @@ func (s *fullSession) serve() {
 		}
 		s.received.Add(1)
 		s.last.Store(rx.At.UnixNano())
-		// The reply cannot fail: the length was checked and buf holds the
-		// reply header.
+		// The reply cannot fail: the length was checked, and buf holds the
+		// reply header and, by the checks of Open, the octets to be reflected.
 		var m int
 		if s.sealer != nil {
 			m, _ = buildAuthReply(buf, n, seq, est.estimate(rx.At), rx, s.format)

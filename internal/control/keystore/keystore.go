@@ -52,8 +52,9 @@ func LoadPFS(path string) (Map, error) {
 	return m, nil
 }
 
-// parsePFS reads the pfs format. Every problem is reported with its line;
-// a passphrase never appears in an error.
+// parsePFS reads the pfs format. Every problem is reported with its line
+// number and its kind only. Neither column is quoted: when the operator
+// swapped them, the first one is the passphrase.
 func parsePFS(r io.Reader) (Map, error) {
 	m := Map{}
 	var errs []error
@@ -79,14 +80,14 @@ func parsePFS(r io.Reader) (Map, error) {
 		pass, err := hex.DecodeString(fields[1])
 		switch {
 		case err != nil:
-			errs = append(errs, fmt.Errorf("line %d: passphrase of %q is not hexadecimal", line, id))
+			errs = append(errs, fmt.Errorf("line %d: the passphrase (second column) is not hexadecimal", line))
 			continue
 		case len(pass) == 0:
-			errs = append(errs, fmt.Errorf("line %d: passphrase of %q is empty", line, id))
+			errs = append(errs, fmt.Errorf("line %d: the passphrase (second column) is empty", line))
 			continue
 		}
 		if _, dup := m[id]; dup {
-			errs = append(errs, fmt.Errorf("line %d: identity %q appears twice", line, id))
+			errs = append(errs, fmt.Errorf("line %d: the identity (first column) appears on an earlier line too", line))
 			continue
 		}
 		m[id] = pass

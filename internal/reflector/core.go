@@ -116,6 +116,10 @@ type replyFormat struct {
 	// reply is as long as the request. With dscpecn it moves by two octets
 	// (RFC 7750 §2.2.2).
 	symmetric bool
+	// reflect is the length of padding to reflect (RFC 6038 Reflect Octets):
+	// with dscpecn and without symmetric, the reply grows rather than lose
+	// one of these octets.
+	reflect uint16
 	// stamp answers in the STAMP format (RFC 8762 §4.3.1): the SSID copied,
 	// a 44-octet base, the octets after it copied back with any TLVs marked
 	// as not understood (RFC 8972 §4, wire.MarkSTAMPTLVs).
@@ -124,8 +128,9 @@ type replyFormat struct {
 
 // buildReply turns the Session-Sender packet in b[:n] into the reply in place
 // (SPEC §6.4 steps 4–6) in format f and returns the reply length, max(n, 41)
-// (44 with dscpecn or stamp). The caller has checked n against the length
-// limits; b must hold at least 44 octets.
+// (44 with dscpecn or stamp; with dscpecn, 44 and the octets to be reflected).
+// The caller has checked n against the length limits; b must hold the reply,
+// at least 44 octets.
 //
 //declscope:shared // shared by the Light and Full reflectors
 func buildReply(b []byte, n int, seq uint32, ee errest.Estimate, rx tstamp.RxMeta, f replyFormat) (int, error) {
@@ -136,6 +141,7 @@ func buildReply(b []byte, n int, seq uint32, ee errest.Estimate, rx tstamp.RxMet
 		SenderTTL:        senderTTL(rx),
 		HasDSCPECN:       f.dscpecn,
 		SymmetricalSize:  f.symmetric,
+		ReflectLength:    f.reflect,
 	}
 	if f.stamp {
 		m, err := p.ReflectSTAMP(b, n)

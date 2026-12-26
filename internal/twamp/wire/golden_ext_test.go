@@ -102,6 +102,29 @@ func TestGoldenSymmetricalSize(t *testing.T) {
 	}
 }
 
+// TestGoldenReflectOctetsDSCPECN: with DSCP and ECN Monitoring the least
+// padding of RFC 6038, 27 octets past those to be reflected, makes a reply
+// three octets longer than the request, which holds them all.
+func TestGoldenReflectOctetsDSCPECN(t *testing.T) {
+	sender := readGolden(t, "sender-packet-reflect-octets.hex")
+	buf := bytes.Repeat([]byte{0xee}, 2048) // stale octets
+	n := copy(buf, sender)
+	layout := wire.PaddingLayout{DSCPECN: true, ReflectLength: 4}
+	if err := layout.Validate(wire.SecurityUnauthenticated, uint32(n-wire.SenderHeaderSize)); err != nil {
+		t.Error(err)
+	}
+	p := goldenReplyFields()
+	p.HasDSCPECN, p.DSCPECN, p.ReflectLength = true, wire.NewDSCPECN(10, 1), layout.ReflectLength
+	m, err := p.Reflect(buf, n)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = wire.PutTimestamp(buf[:m], goldenT3)
+	if want := readGolden(t, "reflector-packet-reflect-octets-dscpecn.hex"); !bytes.Equal(buf[:m], want) || m != n+3 {
+		t.Errorf("reflected\n got  %x\n want %x", buf[:m], want)
+	}
+}
+
 // TestGoldenSymmetricalSizeDSCPECN: with DSCP and ECN Monitoring too, the
 // sender header has 28 MBZ octets and the reply header 44 octets (RFC 7750
 // §2.2.2), so the padding moves by two octets.

@@ -45,9 +45,9 @@ func TestLoadPFSErrors(t *testing.T) {
 	for _, c := range []struct{ name, in, want string }{
 		{"one field", "alice\n", "line 1: want an identity"},
 		{"three fields", "alice 00 11\n", "line 1: want an identity"},
-		{"not hex", "alice zz\n", `line 1: passphrase of "alice" is not hexadecimal`},
+		{"not hex", "alice zz\n", "line 1: the passphrase (second column) is not hexadecimal"},
 		{"odd hex", "alice 123\n", "not hexadecimal"},
-		{"duplicate", "alice 01\nalice 02\n", `line 2: identity "alice" appears twice`},
+		{"duplicate", "alice 01\nalice 02\n", "line 2: the identity (first column) appears on an earlier line too"},
 		{"long identity", long + " 01\n", "line 1: identity"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
@@ -57,9 +57,30 @@ func TestLoadPFSErrors(t *testing.T) {
 			}
 		})
 	}
-	// The secret never shows in an error.
-	_, _, err := load(t, "alice 01\nalice 7365637265740z\n")
-	if err == nil || strings.Contains(err.Error(), "7365637265740z") {
-		t.Errorf("err = %v", err)
+}
+
+// TestLoadPFSErrorsHideSecrets: no column shows in an error, whichever one
+// holds the passphrase.
+func TestLoadPFSErrorsHideSecrets(t *testing.T) {
+	const secret = "73656372657470617373"
+	for name, in := range map[string]string{
+		"not hex":              "alice " + secret + "z\n",
+		"swapped columns":      secret + " alice\n",
+		"swapped, both hex":    secret + " 01\n" + secret + " 02\n",
+		"swapped, too long":    strings.Repeat(secret, 5) + " alice\n",
+		"one field":            secret + "\n",
+		"three fields":         "alice " + secret + " x\n",
+		"swapped, second line": "alice 01\n" + secret + " alice\n",
+	} {
+		t.Run(name, func(t *testing.T) {
+			_, _, err := load(t, in)
+			if err == nil || !strings.Contains(err.Error(), "line ") {
+				t.Fatalf("err = %v, want one with the line number", err)
+			}
+			// The path holds the test name, never a column.
+			if msg := err.Error(); strings.Contains(msg, secret) || strings.Contains(msg, "alice") {
+				t.Errorf("a column shows in %q", msg)
+			}
+		})
 	}
 }

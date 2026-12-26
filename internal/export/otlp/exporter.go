@@ -13,6 +13,7 @@ import (
 	"fmt"
 	"log/slog"
 	"math/rand/v2"
+	"regexp"
 	"slices"
 	"strings"
 	"sync"
@@ -106,6 +107,8 @@ type Exporter struct {
 	resource  *resourcepb.Resource
 	transport transport
 	log       *slog.Logger
+	// secrets match the header values that clean blanks.
+	secrets []*regexp.Regexp
 
 	mu     sync.Mutex // guards counts, closed and sending on ch
 	counts *counts
@@ -172,6 +175,7 @@ func start(cfg Config, t transport) *Exporter {
 		resource:  newResource(cfg.Resource),
 		transport: t,
 		log:       cfg.Logger,
+		secrets:   secretPatterns(cfg.Headers),
 		counts:    newCounts(cfg.Delta, time.Now()),
 		ch:        make(chan result, cfg.QueueSize),
 		closing:   make(chan struct{}),
@@ -384,21 +388,38 @@ func (x *Exporter) stopping() bool {
 // maxErrorText bounds the error texts, which may come from the receiver.
 const maxErrorText = 512
 
-// clean makes a text that may come from the receiver fit to show: valid
-// UTF-8 of bounded length, without the header values, which a receiver may
-// repeat when it refuses them. Words of a value under 4 octets stay: they are
-// no secrets, and removing them would garble the text.
-func (x *Exporter) clean(text string) string {
+// secretPatterns returns patterns that match the words of the header values,
+// as they are or escaped: a receiver may repeat a value in quotes (Go's %q) or
+// in JSON, where some characters follow a backslash or become \u00XX, or both
+// one inside the other. Words under 4 octets are left out: they are no
+// secrets, and removing them would garble the text.
+func secretPatterns(headers map[string]string) []*regexp.Regexp {
 	var words []string
-	for _, v := range x.cfg.Headers {
+	for _, v := range headers {
 		words = append(words, strings.Fields(v)...) // "Bearer TOKEN" may come back as TOKEN alone
 	}
 	// The longest first: a word may be part of another one.
 	slices.SortFunc(words, func(a, b string) int { return len(b) - len(a) })
+	var out []*regexp.Regexp
 	for _, w := range words {
-		if len(w) >= 4 {
-			text = strings.ReplaceAll(text, w, "***")
+		if len(w) < 4 {
+			continue
 		}
+		var p strings.Builder
+		for _, c := range w {
+			fmt.Fprintf(&p, `\\*(?:%s|\\(?i:u%04x|x%02x))`, regexp.QuoteMeta(string(c)), c, c)
+		}
+		out = append(out, regexp.MustCompile(p.String()))
+	}
+	return out
+}
+
+// clean makes a text that may come from the receiver fit to show: valid
+// UTF-8 of bounded length, without the header values, which a receiver may
+// repeat when it refuses them.
+func (x *Exporter) clean(text string) string {
+	for _, p := range x.secrets {
+		text = p.ReplaceAllLiteralString(text, "***")
 	}
 	if len(text) > maxErrorText {
 		text = text[:maxErrorText] + "..."

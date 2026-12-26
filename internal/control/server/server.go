@@ -33,6 +33,7 @@ const (
 	defaultMaxConnections           = 64
 	defaultMaxSessionsPerConnection = 16
 	defaultMaxSessions              = 1024
+	defaultSetupTimeout             = 30 * time.Second
 	defaultServWait                 = 900 * time.Second
 	defaultRefWait                  = 900 * time.Second
 	defaultPartialMessageTimeout    = 60 * time.Second
@@ -46,10 +47,17 @@ type Config struct {
 	ACL []netip.Prefix
 	// MaxConnections caps concurrent control connections.
 	MaxConnections int
+	// MaxConnectionsPerSource caps the concurrent control connections of one
+	// client address; 0 means no limit but MaxConnections.
+	MaxConnectionsPerSource int
 	// MaxSessionsPerConnection caps the sessions of one connection (Accept 4).
 	MaxSessionsPerConnection int
 	// MaxSessions caps the sessions of the server (Accept 5).
 	MaxSessions int
+	// SetupTimeout closes a connection whose complete Set-Up-Response has
+	// not arrived this long after it was accepted. A shorter ServWait still
+	// applies.
+	SetupTimeout time.Duration
 	// ServWait closes a connection idle this long outside test sessions.
 	ServWait time.Duration
 	// RefWait releases a started session that receives nothing this long.
@@ -62,6 +70,10 @@ type Config struct {
 	// IgnoreRequestedPort always picks from TestPorts
 	// (honor_requested_port: false).
 	IgnoreRequestedPort bool
+	// RequirePeerSender refuses a request whose Sender Address is neither
+	// zero nor the address of the control connection's peer (Accept 3)
+	// (sender_address: peer).
+	RequirePeerSender bool
 	// MaxPadding is the largest Padding Length accepted (Accept 3 above it).
 	MaxPadding uint32
 	// Count is the PBKDF2 count of the Server Greeting.
@@ -97,6 +109,9 @@ func (c Config) WithDefaults() Config {
 	}
 	if c.MaxSessions == 0 {
 		c.MaxSessions = defaultMaxSessions
+	}
+	if c.SetupTimeout == 0 {
+		c.SetupTimeout = defaultSetupTimeout
 	}
 	if c.ServWait == 0 {
 		c.ServWait = defaultServWait
@@ -136,11 +151,11 @@ func (c Config) Validate() error {
 			errs = append(errs, fmt.Errorf("acl entry %v is not a prefix", p))
 		}
 	}
-	if c.MaxConnections < 0 || c.MaxSessionsPerConnection < 0 || c.MaxSessions < 0 {
+	if c.MaxConnections < 0 || c.MaxConnectionsPerSource < 0 || c.MaxSessionsPerConnection < 0 || c.MaxSessions < 0 {
 		errs = append(errs, errors.New("connection and session limits must not be negative"))
 	}
-	if c.ServWait < 0 || c.RefWait < 0 || c.PartialMessageTimeout < 0 {
-		errs = append(errs, errors.New("servwait, refwait and partial message timeout must not be negative"))
+	if c.SetupTimeout < 0 || c.ServWait < 0 || c.RefWait < 0 || c.PartialMessageTimeout < 0 {
+		errs = append(errs, errors.New("setup timeout, servwait, refwait and partial message timeout must not be negative"))
 	}
 	if c.TestPorts.Low == 0 || c.TestPorts.Low > c.TestPorts.High {
 		errs = append(errs, fmt.Errorf("test port range %d-%d is empty or starts at 0", c.TestPorts.Low, c.TestPorts.High))
@@ -161,7 +176,7 @@ type Status struct {
 	ConnectionsActive int
 	// ConnectionsAccepted counts connections that got a usable greeting.
 	ConnectionsAccepted uint64
-	// ConnectionsRejected counts connections refused by the ACL or the limit.
+	// ConnectionsRejected counts connections refused by the ACL or a limit.
 	ConnectionsRejected uint64
 	// SessionsActive is the number of test sessions not yet released.
 	SessionsActive int
@@ -174,9 +189,12 @@ type Server struct {
 	log       *slog.Logger
 	acl       []netip.Prefix
 	startTime ntptime.Timestamp
+	// deriveKey is wire.DeriveKey; tests count its calls.
+	deriveKey func(passphrase []byte, salt [16]byte, count uint32) ([16]byte, error)
 
 	mu       sync.Mutex
 	conns    map[*conn]struct{}
+	sources  map[netip.Addr]int // conns by client address
 	sessions map[wire.SID]*session
 	accepted uint64
 	rejected uint64
@@ -209,7 +227,9 @@ func New(cfg Config, handler SessionHandler, logger *slog.Logger) (*Server, erro
 		handler:   handler,
 		log:       logger,
 		startTime: ntptime.FromTime(start),
+		deriveKey: wire.DeriveKey,
 		conns:     make(map[*conn]struct{}),
+		sources:   make(map[netip.Addr]int),
 		sessions:  make(map[wire.SID]*session),
 	}
 	for _, p := range cfg.ACL {
@@ -437,14 +457,15 @@ func (s *Server) setState(ss *session, st SessionState) {
 	s.mu.Unlock()
 }
 
-// admit registers a new connection unless the ACL or the connection limit
-// refuses it.
 // The reasons admit refuses a connection, for the log (SPEC §9.8).
 const (
-	refusedACL   = "acl"
-	refusedLimit = "max_connections"
+	refusedACL         = "acl"
+	refusedLimit       = "max_connections"
+	refusedSourceLimit = "max_connections_per_source"
 )
 
+// admit registers a new connection unless the ACL or a connection limit
+// refuses it.
 func (s *Server) admit(c *conn) (refused string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -453,8 +474,11 @@ func (s *Server) admit(c *conn) (refused string) {
 		refused = refusedACL
 	case len(s.conns) >= s.cfg.MaxConnections:
 		refused = refusedLimit
+	case s.cfg.MaxConnectionsPerSource > 0 && s.sources[c.peer.Addr()] >= s.cfg.MaxConnectionsPerSource:
+		refused = refusedSourceLimit
 	default:
 		s.conns[c] = struct{}{}
+		s.sources[c.peer.Addr()]++
 		s.accepted++
 		return ""
 	}
@@ -474,10 +498,15 @@ func (s *Server) allowed(a netip.Addr) bool {
 	return false
 }
 
-// leave forgets a connection.
+// leave forgets a connection that admit registered.
 func (s *Server) leave(c *conn) {
 	s.mu.Lock()
 	delete(s.conns, c)
+	if a := c.peer.Addr(); s.sources[a] > 1 {
+		s.sources[a]--
+	} else {
+		delete(s.sources, a)
+	}
 	s.mu.Unlock()
 }
 

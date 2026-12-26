@@ -142,7 +142,9 @@ func (fc FullConfig) validate() error {
 // accept (RFC 6038 §4.2): set without asking for Reflect Octets, or with a
 // padding too short in every security mode fc.Modes allows. The mode and
 // features the server negotiates are checked again in the session request:
-// DSCP and ECN Monitoring, which needs more padding, may not be among them.
+// Symmetrical Size, without which the padding must be longer, may not be
+// among them. DSCP and ECN Monitoring needs more padding only together with
+// Symmetrical Size (2 octets instead of 1 past those to be reflected).
 func (fc FullConfig) checkReflection(padding int) error {
 	if fc.OctetsToReflect == 0 && fc.PaddingToReflect == 0 {
 		return nil

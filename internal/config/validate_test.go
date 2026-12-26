@@ -486,3 +486,67 @@ sender:
 		t.Errorf("JSON round trip: %v\n got %+v\nwant %+v", err, back, c.Sender.Sessions[0])
 	}
 }
+
+// TestControlProtectionKeys: setup_timeout, max_connections_per_source and
+// sender_address have ranges, and defaults that keep earlier files valid.
+func TestControlProtectionKeys(t *testing.T) {
+	parse := func(control string) (*Config, error) {
+		return Parse([]byte("reflector: {control: {" + control + "}}"))
+	}
+	c, err := parse("servwait: 10s") // below the default setup_timeout
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s := c.Reflector.Control; s.SetupTimeout != 30*time.Second || s.MaxConnectionsPerSource != 0 || s.SenderAddress != "any" {
+		t.Errorf("defaults = %+v", s)
+	}
+	c, err = parse("setup_timeout: 1s, max_connections_per_source: 8, sender_address: peer")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s := c.Reflector.Control; s.SetupTimeout != time.Second || s.MaxConnectionsPerSource != 8 || s.SenderAddress != "peer" {
+		t.Errorf("values = %+v", s)
+	}
+	for in, want := range map[string]string{
+		"setup_timeout: 0s":              "reflector.control.setup_timeout: 0s is out of range 1s-1h0m0s",
+		"setup_timeout: 999ms":           "reflector.control.setup_timeout: 999ms is out of range",
+		"setup_timeout: 61m":             "reflector.control.setup_timeout: 1h1m0s is out of range",
+		"max_connections_per_source: -1": "reflector.control.max_connections_per_source: -1 is out of range",
+		"sender_address: self":           `reflector.control.sender_address: "self" is not one of any, peer`,
+	} {
+		if _, err := parse(in); err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%s: err = %v, want %q", in, err, want)
+		}
+	}
+}
+
+// TestFragmentationWarning checks that the warning counts the header of the
+// session's mode before the padding.
+func TestFragmentationWarning(t *testing.T) {
+	for _, tc := range []struct {
+		params string
+		warns  bool
+	}{
+		{"padding: 1458", false},
+		{"padding: 1459", true},
+		{"padding: 1424, security: encrypted, key_id: k", false},
+		{"padding: 1425, security: encrypted, key_id: k", true},
+		{"padding: 1425, security: authenticated, key_id: k", true},
+		{"padding: 1425, security: mixed, key_id: k", false},
+		{"padding: 1428, mode: light, stamp: true", false},
+		{"padding: 1429, mode: light, stamp: true", true},
+	} {
+		c, err := Parse([]byte("version: 1\nsender:\n  enabled: true\n  keys_file: /etc/gotwamp/keys.pfs\n  sessions:\n    - {name: s, target: 192.0.2.1, schedule: {type: continuous, window: 10s}, " + tc.params + "}\n"))
+		if err != nil {
+			t.Errorf("%s: %v", tc.params, err)
+			continue
+		}
+		warned := false
+		for _, w := range c.Warnings() {
+			warned = warned || strings.Contains(w.String(), "fragments on a 1500-octet")
+		}
+		if warned != tc.warns {
+			t.Errorf("%s: warned = %v, want %v (%v)", tc.params, warned, tc.warns, c.Warnings())
+		}
+	}
+}

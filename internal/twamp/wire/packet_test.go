@@ -199,6 +199,76 @@ func TestReflectLengths(t *testing.T) {
 	}
 }
 
+// TestReflectOctetsWithDSCPECN: with DSCP and ECN Monitoring the reflector
+// accepts the padding RFC 6038 asks for, 27 octets past those to be reflected,
+// and returns every one of them, in a reply that is longer than the request
+// where the 44-octet header leaves no room.
+func TestReflectOctetsWithDSCPECN(t *testing.T) {
+	for _, l := range []int{1, 2, 8, 100, 1400} {
+		layout := wire.PaddingLayout{DSCPECN: true, ReflectLength: uint16(l)}
+		for over := 25; over <= 32; over++ {
+			pad := l + over
+			for _, mode := range []wire.SecurityMode{wire.SecurityUnauthenticated, wire.SecurityMixed} {
+				if err := layout.Validate(mode, uint32(pad)); (err == nil) != (over >= 27) {
+					t.Errorf("%v: L=%d P=L+%d: Validate = %v", mode, l, over, err)
+				}
+			}
+			if over < 27 {
+				continue
+			}
+			n := wire.SenderHeaderSize + pad
+			request := senderBytes(n)
+			want := max(n, 44+l)
+			buf := bytes.Repeat([]byte{0xee}, want) // stale octets, and room for the reply only
+			copy(buf, request)
+			p := wire.ReflectorPacket{HasDSCPECN: true, ReflectLength: uint16(l)}
+			m, err := p.Reflect(buf, n)
+			if err != nil || m != want || m != layout.ReplySize(wire.SecurityUnauthenticated, n) {
+				t.Errorf("L=%d P=L+%d: reply of %d octets, %v; want %d", l, over, m, err, want)
+				continue
+			}
+			if sent := request[wire.SenderHeaderSize:]; !bytes.Equal(buf[44:44+l], sent[:l]) || !bytes.HasPrefix(sent, p.Padding) {
+				t.Errorf("L=%d P=L+%d: reply padding %x, sent %x", l, over, p.Padding, sent)
+			}
+			if want > n {
+				if _, err := p.Reflect(make([]byte, want-1), n); !errors.Is(err, wire.ErrShortBuffer) {
+					t.Errorf("L=%d P=L+%d: buffer one octet short: %v", l, over, err)
+				}
+			}
+		}
+	}
+	// A packet with less padding than was negotiated returns what it carries,
+	// never the stale octets of the buffer behind it.
+	for _, pad := range []int{0, 3, 8, 20} {
+		n := wire.SenderHeaderSize + pad
+		buf := bytes.Repeat([]byte{0xee}, 2048)
+		request := senderBytes(n)
+		copy(buf, request)
+		p := wire.ReflectorPacket{HasDSCPECN: true, ReflectLength: 8}
+		if m, err := p.Reflect(buf, n); err != nil || m != 44+min(pad, 8) || !bytes.HasPrefix(request[wire.SenderHeaderSize:], p.Padding) {
+			t.Errorf("padding %d: reply of %d octets, %v, padding %x", pad, m, err, p.Padding)
+		}
+	}
+	// The other layouts keep the length of the request, or their header.
+	for _, tt := range []struct {
+		layout wire.PaddingLayout
+		mode   wire.SecurityMode
+		n      int
+		want   int
+	}{
+		{wire.PaddingLayout{ReflectLength: 8}, wire.SecurityUnauthenticated, 30, 41},
+		{wire.PaddingLayout{ReflectLength: 8}, wire.SecurityUnauthenticated, 49, 49},
+		{wire.PaddingLayout{DSCPECN: true, SymmetricalSize: true, ReflectLength: 8}, wire.SecurityUnauthenticated, 43, 44},
+		{wire.PaddingLayout{DSCPECN: true, SymmetricalSize: true, ReflectLength: 8}, wire.SecurityUnauthenticated, 52, 52},
+		{wire.PaddingLayout{DSCPECN: true, ReflectLength: 8}, wire.SecurityAuthenticated, 100, 112},
+		{wire.PaddingLayout{DSCPECN: true, ReflectLength: 8}, wire.SecurityEncrypted, 120, 120},
+	} {
+		if got := tt.layout.ReplySize(tt.mode, tt.n); got != tt.want {
+			t.Errorf("%+v %v: ReplySize(%d) = %d, want %d", tt.layout, tt.mode, tt.n, got, tt.want)
+		}
+	}
+}
+
 func TestReflectShortBuffers(t *testing.T) {
 	var p wire.ReflectorPacket
 	tests := []struct {

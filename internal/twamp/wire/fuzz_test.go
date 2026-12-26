@@ -117,14 +117,16 @@ func FuzzDecodeReflectorPacket(f *testing.F) {
 // successful reply has the documented length and decodes back to the sender
 // fields.
 func FuzzReflect(f *testing.F) {
-	f.Add(make([]byte, 41), 41, 2048, false, false)
-	f.Add(make([]byte, 14), 14, 41, false, false)
-	f.Add(make([]byte, 44), 44, 44, true, false)
-	f.Add(bytes.Repeat([]byte{0xff}, 200), 200, 200, false, false)
-	f.Add(bytes.Repeat([]byte{0xff}, 200), 200, 200, false, true)
-	f.Add(bytes.Repeat([]byte{0xff}, 200), 200, 200, true, true)
-	f.Add(make([]byte, 41), 41, 44, true, true)
-	f.Fuzz(func(t *testing.T, pkt []byte, n, bufLen int, dscpecn, symmetrical bool) {
+	f.Add(make([]byte, 41), 41, 2048, false, false, uint16(0))
+	f.Add(make([]byte, 14), 14, 41, false, false, uint16(0))
+	f.Add(make([]byte, 44), 44, 44, true, false, uint16(0))
+	f.Add(bytes.Repeat([]byte{0xff}, 200), 200, 200, false, false, uint16(0))
+	f.Add(bytes.Repeat([]byte{0xff}, 200), 200, 200, false, true, uint16(0))
+	f.Add(bytes.Repeat([]byte{0xff}, 200), 200, 200, true, true, uint16(0))
+	f.Add(make([]byte, 41), 41, 44, true, true, uint16(0))
+	f.Add(bytes.Repeat([]byte{0xff}, 49), 49, 52, true, false, uint16(8)) // the reply grows by 3 octets
+	f.Add(bytes.Repeat([]byte{0xff}, 20), 20, 200, true, false, uint16(65535))
+	f.Fuzz(func(t *testing.T, pkt []byte, n, bufLen int, dscpecn, symmetrical bool, reflect uint16) {
 		if bufLen < 0 || bufLen > 1<<16 {
 			return
 		}
@@ -137,7 +139,7 @@ func FuzzReflect(f *testing.F) {
 
 		orig := bytes.Clone(buf)
 
-		p := wire.ReflectorPacket{HasDSCPECN: dscpecn, SymmetricalSize: symmetrical, Seq: 77, SenderTTL: 9}
+		p := wire.ReflectorPacket{HasDSCPECN: dscpecn, SymmetricalSize: symmetrical, ReflectLength: reflect, Seq: 77, SenderTTL: 9}
 		m, err := p.Reflect(buf, n)
 		if !bytes.Equal(buf[bufLen:bufLen+8], canary) {
 			t.Fatal("Reflect wrote past len(b)")
@@ -149,8 +151,12 @@ func FuzzReflect(f *testing.F) {
 		if dscpecn {
 			hdr = wire.ReflectorDSCPECNHeaderSize
 		}
-		if m != max(n, hdr) {
-			t.Fatalf("reply length %d for n=%d", m, n)
+		want := max(n, hdr)
+		if dscpecn && !symmetrical { // no octet to be reflected is dropped
+			want = max(n, hdr+min(int(reflect), n-wire.SenderHeaderSize))
+		}
+		if m != want {
+			t.Fatalf("reply length %d for n=%d, want %d", m, n, want)
 		}
 		if senderErr != nil {
 			t.Fatalf("Reflect accepted a packet Decode rejects: %v", senderErr)

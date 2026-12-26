@@ -547,6 +547,41 @@ func TestUpdateClashChangesNothing(t *testing.T) {
 	})
 }
 
+// TestUpdateWith: commit runs before the first session stops or starts, and
+// not at all when the update is refused.
+func TestUpdateWith(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		var mu sync.Mutex
+		var steps []string
+		step := func(s string) {
+			mu.Lock()
+			defer mu.Unlock()
+			steps = append(steps, s)
+		}
+		s := New(Config{Runner: newFakeRunner(func(ctx context.Context, spec *SessionSpec, _ sender.Hooks, _ int) (sender.Summary, error) {
+			step("start " + spec.Name)
+			<-ctx.Done()
+			step("stop " + spec.Name)
+			return sender.Summary{}, ctx.Err()
+		}), Logger: slog.New(slog.DiscardHandler)})
+		commit := func() { step("commit") }
+		for _, name := range []string{"a", "b"} {
+			if _, err := s.UpdateWith([]SessionSpec{periodic(name, time.Hour)}, commit); err != nil {
+				t.Fatal(err)
+			}
+			synctest.Wait()
+		}
+		s.Close()
+		if _, err := s.UpdateWith(nil, commit); !errors.Is(err, ErrClosed) {
+			t.Errorf("UpdateWith after Close = %v", err)
+		}
+		want := []string{"commit", "start a", "commit", "stop a", "start b", "stop b"}
+		if !slices.Equal(steps, want) {
+			t.Errorf("steps = %q, want %q", steps, want)
+		}
+	})
+}
+
 // TestFailureAfterSummary: a run whose runner fails after reporting its
 // summary counts once, as failed, and its summary is marked invalid.
 func TestFailureAfterSummary(t *testing.T) {

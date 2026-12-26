@@ -137,13 +137,16 @@ func controlConfig(c config.ControlServer, keys keystore.Store) (server.Config, 
 	}
 	out := server.Config{
 		MaxConnections:           c.MaxConnections,
+		MaxConnectionsPerSource:  c.MaxConnectionsPerSource,
 		MaxSessionsPerConnection: c.MaxSessionsPerConnection,
 		MaxSessions:              c.MaxSessions,
+		SetupTimeout:             c.SetupTimeout,
 		ServWait:                 c.ServWait,
 		RefWait:                  c.RefWait,
 		PartialMessageTimeout:    c.PartialMessageTimeout,
 		TestPorts:                server.PortRange{Low: ports.First, High: ports.Last},
 		IgnoreRequestedPort:      !c.HonorRequestedPort,
+		RequirePeerSender:        c.SenderAddress == "peer",
 		MaxPadding:               uint32(max(c.MaxPadding, 0)),  //nolint:gosec // G115: validated to 0-65507
 		Count:                    uint32(max(c.PBKDF2Count, 0)), //nolint:gosec // G115: validated to 1024-32768
 		Modes:                    offeredModes(c) | testrun.FeatureModes(c.Extensions, false),

@@ -1,0 +1,9 @@
+# Session-Sender packet, unauthenticated, Reflect Octets (RFC 6038 §5.1): the
+# 14-octet header, the 4 octets to be reflected, then 27 octets of additional
+# padding, the least RFC 6038 §4.2 allows
+00 00 00 07                                         # 0  Sequence Number = 7
+ee 6c 15 80 80 00 00 00                             # 4  Timestamp (T1)
+8a d2                                               # 12 Error Estimate
+be ef 01 02                                         # 14 Packet Padding (to be reflected) (4)
+10 11 12 13 14 15 16 17 18 19 1a 1b 1c 1d           # 18 Additional Packet Padding (27)
+1e 1f 20 21 22 23 24 25 26 27 28 29 2a              # 32 (continued)

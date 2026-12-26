@@ -254,6 +254,39 @@ func TestReflectOctetsAndSymmetricalSize(t *testing.T) {
 			<-done
 		})
 	})
+	// DSCP and ECN Monitoring does not raise the RFC 6038 bound, except with
+	// Symmetrical Size, where the bound is 2 octets past those to be reflected.
+	for _, tt := range []struct {
+		name  string
+		modes wire.Modes
+		least uint32
+	}{
+		{"with dscp ecn", wire.ModeReflectOctets | wire.ModeDSCPECNMonitoring, 27 + 8},
+		{"with dscp ecn and symmetrical size", wire.ModeReflectOctets | wire.ModeDSCPECNMonitoring | wire.ModeSymmetricalSize, 2 + 8},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				hs := extHarness(t)
+				conn, done := hs.dial(clientAddr)
+				r := raw{t, conn}
+				r.recv(wire.ServerGreetingSize)
+				r.send((&wire.SetUpResponse{Mode: wire.ModeUnauthenticated | tt.modes}).Append(nil))
+				r.recv(wire.ServerStartSize)
+				req := validRequest()
+				req.PaddingToReflect = 8
+				req.PaddingLength = tt.least - 1
+				if as := r.request(req); as.Accept != wire.AcceptNotSupported {
+					t.Errorf("padding %d: accept-session %+v, want Accept 3", req.PaddingLength, as)
+				}
+				req.PaddingLength = tt.least
+				if as := r.request(req); as.Accept != wire.AcceptOK {
+					t.Errorf("padding %d: accept-session %+v, want Accept 0", req.PaddingLength, as)
+				}
+				_ = conn.Close()
+				<-done
+			})
+		})
+	}
 	t.Run("not offered", func(t *testing.T) {
 		synctest.Test(t, func(t *testing.T) {
 			hs := newHarness(t, server.Config{})
@@ -317,27 +350,6 @@ func TestDSCPECNMonitoring(t *testing.T) {
 			var ss wire.ServerStart
 			if err := ss.Decode(r.recv(wire.ServerStartSize)); err != nil || ss.Accept != wire.AcceptFailure {
 				t.Errorf("server-start %+v, %v; want Accept 1", ss, err)
-			}
-			_ = conn.Close()
-			<-done
-		})
-	})
-	t.Run("padding to reflect", func(t *testing.T) {
-		synctest.Test(t, func(t *testing.T) {
-			hs := extHarness(t)
-			conn, done := hs.dial(clientAddr)
-			r := raw{t, conn}
-			r.recv(wire.ServerGreetingSize)
-			r.send((&wire.SetUpResponse{Mode: wire.ModeUnauthenticated | mode | wire.ModeReflectOctets}).Append(nil))
-			r.recv(wire.ServerStartSize)
-			req := validRequest()
-			req.PaddingLength, req.PaddingToReflect = 37, 8 // below 30 + 8
-			if as := r.request(req); as.Accept != wire.AcceptNotSupported {
-				t.Errorf("accept-session %+v, want Accept 3", as)
-			}
-			req.PaddingLength = 38
-			if as := r.request(req); as.Accept != wire.AcceptOK {
-				t.Errorf("accept-session %+v", as)
 			}
 			_ = conn.Close()
 			<-done

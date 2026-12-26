@@ -25,6 +25,7 @@ const (
 )
 
 var (
+	errSetupTimeout   = errors.New("setup_timeout expired without a complete set-up-response")
 	errServWait       = errors.New("servwait expired")
 	errProtocol       = errors.New("protocol violation")
 	errUnknownCommand = errors.New("unknown command")
@@ -77,7 +78,8 @@ func (s *Server) ServeConn(ctx context.Context, nc net.Conn) {
 		s.log.Warn("control server: message failed its integrity check", "peer", c.peer, "mode", c.mode, "err", err)
 	default:
 		// One line per connection, with why it ended: the client hanging up
-		// (EOF), SERVWAIT, a partial message timeout or a protocol violation.
+		// (EOF), the set-up timeout, SERVWAIT, a partial message timeout or
+		// a protocol violation.
 		s.log.Info("control server: connection closed", "peer", c.peer, "reason", err)
 	}
 }
@@ -100,6 +102,9 @@ func (c *conn) run() error {
 		return err
 	}
 	b, err := c.readMessage(func([]byte) int { return wire.SetUpResponseSize }, false)
+	if errors.Is(err, os.ErrDeadlineExceeded) && !c.s.cfg.Now().Before(c.setupDeadline()) {
+		return errSetupTimeout
+	}
 	if err != nil {
 		return err
 	}
@@ -256,8 +261,12 @@ func (c *conn) accept(r *wire.RequestTWSession) (wire.Accept, uint16, wire.SID, 
 		local = c.local.Addr()
 	}
 	sender := requestAddr(r.IPVN, r.SenderAddress)
-	if !sender.IsValid() {
+	switch {
+	case !sender.IsValid():
 		sender = c.peer.Addr()
+	case c.s.cfg.RequirePeerSender && sender != c.peer.Addr().WithZone(""):
+		// The field cannot carry the zone of a link-local peer.
+		return wire.AcceptNotSupported, 0, wire.SID{}, fmt.Errorf("sender address %v is not that of the control connection (sender_address: peer)", sender)
 	}
 	sid, err := c.s.newSID(sidAddr(local), now)
 	if err != nil {
@@ -403,9 +412,15 @@ func (ss *session) lastActive() time.Time {
 	return ss.startedAt
 }
 
+// setupDeadline returns when the complete Set-Up-Response must have arrived.
+// Before it, lastActivity is the time the connection was accepted.
+func (c *conn) setupDeadline() time.Time {
+	return c.lastActivity.Add(c.s.cfg.SetupTimeout)
+}
+
 // nextTimer returns when the connection next has something to do while idle:
-// SERVWAIT outside sessions, REFWAIT of started sessions, and the release of
-// draining ones.
+// the end of the set-up, SERVWAIT outside sessions, REFWAIT of started
+// sessions, and the release of draining ones.
 func (c *conn) nextTimer() time.Time {
 	var next time.Time
 	earliest := func(t time.Time) {
@@ -415,6 +430,9 @@ func (c *conn) nextTimer() time.Time {
 	}
 	if c.state != stateActive {
 		earliest(c.lastActivity.Add(c.s.cfg.ServWait))
+	}
+	if c.state == stateSetup {
+		earliest(c.setupDeadline())
 	}
 	for _, ss := range c.live() {
 		switch ss.info.State {
@@ -428,7 +446,7 @@ func (c *conn) nextTimer() time.Time {
 }
 
 // onTimer releases drained sessions and those past REFWAIT, and reports
-// SERVWAIT expiry.
+// the expiry of the set-up timeout and SERVWAIT.
 func (c *conn) onTimer(now time.Time) error {
 	active := 0
 	for _, ss := range c.live() {
@@ -450,6 +468,9 @@ func (c *conn) onTimer(now time.Time) error {
 		// Every session timed out: resume as if Stop-Sessions had come.
 		c.state = stateRequestWait
 		c.lastActivity = now
+	}
+	if c.state == stateSetup && !now.Before(c.setupDeadline()) {
+		return errSetupTimeout
 	}
 	if c.state != stateActive && now.Sub(c.lastActivity) >= c.s.cfg.ServWait {
 		return errServWait
@@ -484,7 +505,8 @@ func (c *conn) abandon() {
 // readMessage reads one message into c.buf. sizeOf returns the length from
 // the first ControlHeaderSize octets, or 0 for an unknown command. Waiting
 // for the first octet runs the idle timers; once a message has begun, the
-// rest must arrive within the partial message timeout. With open, the
+// rest must arrive within the partial message timeout, and a
+// Set-Up-Response by setupDeadline in any case. With open, the
 // message goes through the ControlSecurity: the header is opened before its
 // length is read from it, and the HMAC is checked at the end.
 func (c *conn) readMessage(sizeOf func(header []byte) int, open bool) ([]byte, error) {
@@ -503,7 +525,13 @@ func (c *conn) readMessage(sizeOf func(header []byte) int, open bool) ([]byte, e
 			return nil, err
 		}
 	}
-	if err := c.nc.SetReadDeadline(time.Now().Add(c.s.cfg.PartialMessageTimeout)); err != nil {
+	deadline := time.Now().Add(c.s.cfg.PartialMessageTimeout)
+	if c.state == stateSetup {
+		if d := c.wallClock(c.setupDeadline()); d.Before(deadline) {
+			deadline = d
+		}
+	}
+	if err := c.nc.SetReadDeadline(deadline); err != nil {
 		return nil, err
 	}
 	if _, err := io.ReadFull(c.nc, c.buf[1:wire.ControlHeaderSize]); err != nil {

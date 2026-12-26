@@ -66,9 +66,9 @@ var runResults = [...]string{runOK: "success", runFailed: "error", runSkipped: "
 type tally struct {
 	packets [len(counters)]uint64
 	runs    [len(runResults)]uint64
-	// stage counts the failed runs of the stage at which the event's run
-	// failed.
-	stage uint64
+	// stages counts the failed runs by the stage that failed. The results in
+	// the queue share the map with the totals: it is replaced, never changed.
+	stages map[string]uint64
 }
 
 // result is an event as it waits in the queue, with the counter values that
@@ -108,10 +108,11 @@ type counts struct {
 type sessionCounts struct {
 	info  *store.SessionInfo
 	since time.Time
-	// last is the end of the latest summary.
-	last   time.Time
-	total  tally
-	stages map[string]uint64
+	// last are the ends of the latest summary (runOK, whether the run was a
+	// success or not), failure and skipped run. Each of the three advances
+	// series of its own.
+	last  [len(runResults)]time.Time
+	total tally
 }
 
 // newCounts returns counters that start at now. With delta, each result
@@ -137,14 +138,20 @@ func (c *counts) add(e store.Event) result {
 	}
 	t := c.session(e.Session, r.start)
 
-	var stage string
+	kind := runOK
 	switch e.Kind {
 	case store.EventRunError:
+		kind = runFailed
 		r.tally.runs[runFailed] = 1
-		r.tally.stage = 1
-		stage = e.Error.Stage
-		t.stages[stage]++
+		r.tally.stages = map[string]uint64{e.Error.Stage: 1}
+		stages := maps.Clone(t.total.stages)
+		if stages == nil {
+			stages = map[string]uint64{}
+		}
+		stages[e.Error.Stage]++
+		t.total.stages = stages
 	case store.EventRunSkipped:
+		kind = runSkipped
 		r.tally.runs[runSkipped] = 1
 	default:
 		for i := range counters {
@@ -164,18 +171,16 @@ func (c *counts) add(e store.Event) result {
 	r.since = r.start
 	if c.delta {
 		// The windows of a continuous session overlap by the time the last
-		// replies take; the time ranges of a delta counter must not.
-		if e.Summary != nil {
-			if t.last.After(r.since) && t.last.Before(r.end) {
-				r.since = t.last
-			}
-			t.last = r.end
+		// replies take; the time ranges of a delta counter must not. An end
+		// before the last one means that the clock was stepped back.
+		if last := t.last[kind]; last.After(r.since) && last.Before(r.end) {
+			r.since = last
 		}
+		t.last[kind] = r.end
 		return r
 	}
 	r.since = t.since
 	r.tally = t.total
-	r.tally.stage = t.stages[stage]
 	return r
 }
 
@@ -190,10 +195,10 @@ func (c *counts) session(info *store.SessionInfo, start time.Time) *sessionCount
 		if start.Before(since) {
 			since = start
 		}
-		t = &sessionCounts{since: since, stages: map[string]uint64{}}
+		t = &sessionCounts{since: since}
 		c.sessions[info.Name] = t
 	case t.info != info && (t.info.Target != info.Target || t.info.Mode != info.Mode || !maps.Equal(t.info.Labels, info.Labels)):
-		t = &sessionCounts{since: start, stages: map[string]uint64{}}
+		t = &sessionCounts{since: start}
 		c.sessions[info.Name] = t
 	}
 	t.info = info

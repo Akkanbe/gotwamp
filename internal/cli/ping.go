@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"net/netip"
+	"slices"
 	"strconv"
 	"sync/atomic"
 	"time"
@@ -16,6 +17,7 @@ import (
 
 	gotwampv1 "github.com/Akkanbe/gotwamp/internal/api/gen/gotwamp/v1"
 	"github.com/Akkanbe/gotwamp/internal/config"
+	"github.com/Akkanbe/gotwamp/internal/twamp/wire"
 )
 
 // pingFlags are the flags of gotwamp ping (SPEC §10.3).
@@ -336,17 +338,46 @@ func (pf *pingFlags) extensions(set func(string) bool, s *gotwampv1.TestSpec) er
 }
 
 // fragmentWarning warns of test packets too large for one packet on a
-// 1500-octet path (SPEC §9.2): the resolved padding is known only now.
+// 1500-octet path (SPEC §9.2): the resolved padding is known only now. It
+// need not look at the replies: those longer than the test packets are at
+// most the bare Session-Reflector header, of 112 octets.
 func fragmentWarning(s *gotwampv1.RunStarted) string {
-	const header = 14 // unauthenticated Session-Sender packet
-	limit := 1472     // IPv4: 1500 - 20 - 8
+	limit := 1472 // IPv4: 1500 - 20 - 8
 	if a, err := netip.ParseAddr(s.GetRemote().GetAddress()); err == nil && a.Is6() && !a.Is4In6() {
 		limit = 1452 // IPv6: 1500 - 40 - 8
 	}
+	header, exact := senderHeaderSize(s.GetSpec())
 	if size := header + int(s.GetSpec().GetPadding()); size > limit {
-		return fmt.Sprintf("test packets of %d octets exceed %d, the largest UDP payload unfragmented on a 1500-octet path", size, limit)
+		upTo := ""
+		if !exact {
+			upTo = "up to "
+		}
+		return fmt.Sprintf("test packets of %s%d octets exceed %d, the largest UDP payload unfragmented on a 1500-octet path", upTo, size, limit)
 	}
 	return ""
+}
+
+// senderHeaderSize returns the octets of a test packet of spec before its
+// padding (SPEC Appendix B). It is not exact but the most possible with
+// Symmetrical Size, which is used only where the server offers it.
+func senderHeaderSize(spec *gotwampv1.TestSpec) (size int, exact bool) {
+	if spec.GetStamp() {
+		return wire.STAMPBaseSize, true
+	}
+	mode := wire.SecurityUnauthenticated
+	switch spec.GetSecurity() {
+	case gotwampv1.SecurityMode_SECURITY_MODE_AUTHENTICATED:
+		mode = wire.SecurityAuthenticated
+	case gotwampv1.SecurityMode_SECURITY_MODE_ENCRYPTED:
+		mode = wire.SecurityEncrypted
+	case gotwampv1.SecurityMode_SECURITY_MODE_MIXED:
+		mode = wire.SecurityMixed
+	}
+	l := wire.PaddingLayout{
+		SymmetricalSize: slices.Contains(spec.GetExtensions(), gotwampv1.Extension_EXTENSION_SYMMETRICAL_SIZE),
+		DSCPECN:         spec.GetDscpEcnMonitoring(),
+	}
+	return l.SenderHeaderSize(mode), !l.SymmetricalSize
 }
 
 // runPing carries out one run and prints its events in the chosen output

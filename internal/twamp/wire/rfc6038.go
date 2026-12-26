@@ -16,7 +16,10 @@ import "fmt"
 // padding (RFC 5357 §4.2.1, RFC 6038 §5.2.1, EID 6410).
 //
 // DSCP and ECN Monitoring makes the unauthenticated reflector header 44
-// octets, so there the reflector drops 30 octets. Under Symmetrical Size
+// octets, so there the reflector drops 30 octets, but never one of the
+// octets to be reflected: the padding only has to leave the 27 octets of
+// RFC 6038, and a reply to one that leaves 27 to 29 is up to three octets
+// longer than the packet it answers (see ReplySize). Under Symmetrical Size
 // the MBZ octets are the 28 of RFC 7750 Figure 4, two short of that header:
 // the reflector moves the padding by two octets and drops its last two, and
 // the lengths match from a Padding Length of 2. The authenticated header
@@ -46,14 +49,44 @@ func (l PaddingLayout) SenderHeaderSize(mode SecurityMode) int {
 	}
 }
 
-// truncation returns how many octets of the padding the reflector drops to
-// make its packet as long as the Session-Sender's.
-func (l PaddingLayout) truncation(mode SecurityMode) int {
+// growsReply reports whether a reply in mode may be longer than its request
+// to hold all the octets to be reflected: only with the 44-octet header of
+// DSCP and ECN Monitoring, for which RFC 6038 does not reserve padding.
+func (l PaddingLayout) growsReply(mode SecurityMode) bool {
+	return l.DSCPECN && !l.SymmetricalSize && mode.TestMode() == SecurityUnauthenticated
+}
+
+// ReplySize returns the length of the Session-Reflector packet that answers a
+// Session-Sender packet of n octets in mode: n, or the reflector header where
+// that is longer. With DSCP and ECN Monitoring but not Symmetrical Size, an
+// unauthenticated reply also holds every octet to be reflected that the
+// request carries, max(n, 44 + ReflectLength) for a valid Padding Length.
+func (l PaddingLayout) ReplySize(mode SecurityMode, n int) int {
+	if l.growsReply(mode) {
+		carried := max(0, min(int(l.ReflectLength), n-SenderHeaderSize))
+		return max(n, ReflectorDSCPECNHeaderSize+carried)
+	}
 	header := mode.ReflectorHeaderSize()
 	if l.DSCPECN && mode.TestMode() == SecurityUnauthenticated {
 		header = ReflectorDSCPECNHeaderSize
 	}
-	return header - l.SenderHeaderSize(mode)
+	return max(n, header)
+}
+
+// reserved returns how many octets of padding a request must have after the
+// octets to be reflected, for the reflector to drop: 27 or 64 (RFC 6038 §4.2,
+// EID 6409), with DSCP and ECN Monitoring too. RFC 7750 §2.2.2 asks for no
+// more than a SHOULD of 28 octets in all, so the reply grows instead. Under
+// Symmetrical Size it is 0, or the 2 that DSCP and ECN Monitoring drops.
+func (l PaddingLayout) reserved(mode SecurityMode) int {
+	switch {
+	case !l.SymmetricalSize:
+		return mode.PaddingTruncation()
+	case l.DSCPECN && mode.TestMode() == SecurityUnauthenticated:
+		return ReflectorDSCPECNHeaderSize - symmetricalDSCPECNHeaderSize
+	default:
+		return 0
+	}
 }
 
 // Sender splits the Packet Padding of a Session-Sender packet, the octets
@@ -73,13 +106,14 @@ func (l PaddingLayout) Reflector(padding []byte) (reflected, additional []byte) 
 
 // Validate checks a Padding Length against the layout in mode (RFC 6038
 // §4.2, EID 6409): with Reflect Octets it must exceed the length to reflect
-// and, where the reflector truncates, also leave the truncated octets. An
-// error means Accept 3.
+// and, where the reflector truncates, also leave 27 octets, or 64 when
+// authenticated (2 under both Symmetrical Size and unauthenticated DSCP and
+// ECN Monitoring). An error means Accept 3.
 func (l PaddingLayout) Validate(mode SecurityMode, paddingLength uint32) error {
 	if l.ReflectLength == 0 {
 		return nil
 	}
-	least := uint32(l.ReflectLength) + uint32(max(1, l.truncation(mode))) //nolint:gosec // G115: at most 64
+	least := uint32(l.ReflectLength) + uint32(max(1, l.reserved(mode))) //nolint:gosec // G115: at most 64
 	if paddingLength < least {
 		return fmt.Errorf("padding %d is too short to reflect %d octets (at least %d)", paddingLength, l.ReflectLength, least)
 	}

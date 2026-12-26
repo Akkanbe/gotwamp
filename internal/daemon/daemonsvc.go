@@ -109,7 +109,9 @@ func (r *reloader) apply() (*gotwampv1.ReloadConfigResponse, error) {
 		if err != nil {
 			return nil, err
 		}
-		ch, err := r.sched.Update(specs)
+		// The sessions it starts open their sockets at once, with the
+		// sender.read_buffer in effect.
+		ch, err := r.sched.UpdateWith(specs, func() { r.cfg.p.Store(&eff) })
 		if err != nil {
 			return nil, err
 		}
@@ -120,8 +122,11 @@ func (r *reloader) apply() (*gotwampv1.ReloadConfigResponse, error) {
 		}
 		resp.SessionsAdded, resp.SessionsRemoved, resp.SessionsUpdated = ch.Added, ch.Removed, ch.Changed
 		resp.SessionsUnchanged = count32(len(ch.Unchanged))
-	} else if len(next.Sender.Sessions) > 0 {
-		resp.Warnings = append(resp.Warnings, "the sender role is off; sessions start after it is enabled and gotwampd restarts")
+	} else {
+		r.cfg.p.Store(&eff)
+		if len(next.Sender.Sessions) > 0 {
+			resp.Warnings = append(resp.Warnings, "the sender role is off; sessions start after it is enabled and gotwampd restarts")
+		}
 	}
 	switch {
 	case r.level != nil:
@@ -132,7 +137,6 @@ func (r *reloader) apply() (*gotwampv1.ReloadConfigResponse, error) {
 	case next.Daemon.Log.Level != cur.Daemon.Log.Level:
 		resp.Warnings = append(resp.Warnings, "daemon.log.level is not applied: the log level is fixed by gotwampd --log-level")
 	}
-	r.cfg.p.Store(&eff)
 	if r.sched != nil && next.Sender.ReadBuffer != cur.Sender.ReadBuffer {
 		if w := readBufferWarning("sender.read_buffer", next.Sender.ReadBuffer, probeReadBuffer); w != "" {
 			resp.Warnings = append(resp.Warnings, w)

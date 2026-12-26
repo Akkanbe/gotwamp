@@ -235,14 +235,17 @@ type ControlServer struct {
 	Listen                   []string      `yaml:"listen"`
 	ACL                      []string      `yaml:"acl"`
 	MaxConnections           int           `yaml:"max_connections"`
+	MaxConnectionsPerSource  int           `yaml:"max_connections_per_source"` // 0 = no limit
 	MaxSessionsPerConnection int           `yaml:"max_sessions_per_connection"`
 	MaxSessions              int           `yaml:"max_sessions"`
+	SetupTimeout             time.Duration `yaml:"setup_timeout"`
 	ServWait                 time.Duration `yaml:"servwait"`
 	RefWait                  time.Duration `yaml:"refwait"`
 	PartialMessageTimeout    time.Duration `yaml:"partial_message_timeout"`
 	TestPortRange            string        `yaml:"test_port_range"`
 	HonorRequestedPort       bool          `yaml:"honor_requested_port"`
-	VerifySender             string        `yaml:"verify_sender"` // address | address_port | none
+	VerifySender             string        `yaml:"verify_sender"`  // address | address_port | none
+	SenderAddress            string        `yaml:"sender_address"` // any | peer
 	MaxPadding               int           `yaml:"max_padding"`
 	PBKDF2Count              int           `yaml:"pbkdf2_count"`
 	// KeysFile holds the shared secrets clients authenticate with, by
@@ -426,12 +429,14 @@ func Default() *Config {
 				MaxConnections:           64,
 				MaxSessionsPerConnection: 16,
 				MaxSessions:              1024,
+				SetupTimeout:             30 * time.Second,
 				ServWait:                 900 * time.Second,
 				RefWait:                  900 * time.Second,
 				PartialMessageTimeout:    60 * time.Second,
 				TestPortRange:            "20000-29999",
 				HonorRequestedPort:       true,
 				VerifySender:             "address",
+				SenderAddress:            "any",
 				MaxPadding:               9000,
 				PBKDF2Count:              2048,
 				Extensions:               slices.Clone(offeredExtensions),
