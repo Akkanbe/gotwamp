@@ -71,6 +71,7 @@ const (
 	maxHostName         = 253
 	maxLabelValue       = 256
 	maxConcurrency      = 1024
+	maxSessions         = 100_000
 	maxKeyID            = 80 // RFC 4656 §3.1
 	maxOTLPQueue        = 1_000_000
 	maxOTLPBatch        = 1000
@@ -177,6 +178,9 @@ func (c *Config) Validate() error {
 	}
 	k.daemon(&c.Daemon)
 	k.sender(&c.Sender)
+	if n, limit := len(c.Sender.Sessions), c.Daemon.Limits.MaxSessions; limit > 0 && n > limit {
+		k.errorf("sender.sessions", "%d sessions exceed daemon.limits.max_sessions (%d)", n, limit)
+	}
 	if c.Reflector.Enabled {
 		k.reflector(&c.Reflector)
 	}
@@ -240,6 +244,7 @@ func (k *checker) daemon(d *Daemon) {
 	k.between("daemon.limits.result_history", d.Limits.ResultHistory, 1, 1_000_000)
 	k.between("daemon.limits.max_concurrent_tests", d.Limits.MaxConcurrentTests, 1, maxConcurrency)
 	k.between("daemon.limits.max_watchers", d.Limits.MaxWatchers, 1, maxConcurrency)
+	k.between("daemon.limits.max_sessions", d.Limits.MaxSessions, 1, maxSessions)
 }
 
 // apiTCP checks the API over TCP, which is never served without mutual TLS
@@ -424,7 +429,13 @@ func (k *checker) params(path string, p *TestParams, checkCount bool) {
 	case p.Security == "authenticated" || p.Security == "encrypted":
 		header = 48
 	}
-	if p.Padding > unfragmentedLimit-header {
+	size := header + p.Padding
+	// With DSCP and ECN Monitoring the reply holds every octet to reflect
+	// after its 44-octet header, and can be longer than the test packet.
+	if p.Mode == "full" && p.DSCPECNMonitoring && !p.STAMP && header == 14 && !slices.Contains(p.Extensions, "symmetrical_size") {
+		size = max(size, 44+p.PaddingToReflect)
+	}
+	if size > unfragmentedLimit {
 		k.warnf(path+".padding", "%d makes the packet larger than %d octets, which fragments on a 1500-octet IPv4 path", p.Padding, unfragmentedLimit)
 	}
 	k.oneOf(path+".padding_fill", p.PaddingFill, "auto", "random", "zero")

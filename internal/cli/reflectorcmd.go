@@ -29,6 +29,29 @@ func newReflectorCommand(g *globals) *cobra.Command {
 			return f(ctx, gotwampv1.NewReflectorServiceClient(conn), cmd.OutOrStdout())
 		}
 	}
+	var limit uint32
+	sessions := &cobra.Command{
+		Use:   "sessions",
+		Short: "Full test sessions and Light flows, oldest first",
+		Args:  cobra.NoArgs,
+		RunE: run(func(ctx context.Context, c gotwampv1.ReflectorServiceClient, w io.Writer) error {
+			resp, err := listReflectorSessions(ctx, c, limit)
+			if err != nil {
+				return g.rpcError(err)
+			}
+			if g.output != "table" {
+				if err := g.printProto(resp); err != nil {
+					return err
+				}
+				if resp.GetNextPageToken() != "" {
+					g.warn(reflectorSessionsCut(resp))
+				}
+				return nil
+			}
+			return printReflectorSessions(w, resp)
+		}),
+	}
+	sessions.Flags().Uint32Var(&limit, "limit", 1000, "number of sessions and flows to show, Full sessions first (0: all)")
 	cmd.AddCommand(
 		&cobra.Command{
 			Use:   "status",
@@ -45,23 +68,40 @@ func newReflectorCommand(g *globals) *cobra.Command {
 				return printReflectorStatus(w, resp)
 			}),
 		},
-		&cobra.Command{
-			Use:   "sessions",
-			Short: "Full test sessions and Light flows",
-			Args:  cobra.NoArgs,
-			RunE: run(func(ctx context.Context, c gotwampv1.ReflectorServiceClient, w io.Writer) error {
-				resp, err := c.ListReflectorSessions(ctx, &gotwampv1.ListReflectorSessionsRequest{})
-				if err != nil {
-					return g.rpcError(err)
-				}
-				if g.output != "table" {
-					return g.printProto(resp)
-				}
-				return printReflectorSessions(w, resp)
-			}),
-		},
+		sessions,
 	)
 	return cmd
+}
+
+// listReflectorSessions returns the first limit sessions and flows, all of them
+// when limit is 0, as one response. gotwampd answers in pages; the totals and
+// the next_page_token are those of the last one.
+func listReflectorSessions(ctx context.Context, c gotwampv1.ReflectorServiceClient, limit uint32) (*gotwampv1.ListReflectorSessionsResponse, error) {
+	req := &gotwampv1.ListReflectorSessionsRequest{Limit: limit}
+	var full []*gotwampv1.FullReflectorSession
+	var light []*gotwampv1.LightFlow
+	for {
+		resp, err := c.ListReflectorSessions(ctx, req)
+		if err != nil {
+			return nil, err
+		}
+		full, light = append(full, resp.GetFullSessions()...), append(light, resp.GetLightFlows()...)
+		shown := uint64(len(full) + len(light))
+		if resp.GetNextPageToken() == "" || limit > 0 && shown >= uint64(limit) {
+			resp.FullSessions, resp.LightFlows = full, light
+			return resp, nil
+		}
+		req.PageToken = resp.GetNextPageToken()
+		if limit > 0 {
+			req.Limit = uint32(uint64(limit) - shown) //nolint:gosec // G115: shown is below limit
+		}
+	}
+}
+
+// reflectorSessionsCut says how much of the listing s holds.
+func reflectorSessionsCut(s *gotwampv1.ListReflectorSessionsResponse) string {
+	return fmt.Sprintf("%d of %d Full sessions and %d of %d Light flows shown; --limit N shows more, --limit 0 all",
+		len(s.GetFullSessions()), s.GetFullSessionsTotal(), len(s.GetLightFlows()), s.GetLightFlowsTotal())
 }
 
 func printReflectorStatus(w io.Writer, s *gotwampv1.GetReflectorStatusResponse) error {
@@ -120,7 +160,14 @@ func printReflectorSessions(w io.Writer, s *gotwampv1.ListReflectorSessionsRespo
 		tw.row(endpoint(f.GetSource()), endpoint(f.GetDestination()), fmt.Sprint(f.GetNextSeq()),
 			fmt.Sprint(f.GetPacketsReceived()), fmt.Sprint(f.GetPacketsReflected()), f.GetLastReceivedAt().AsTime().Local().Format("15:04:05"))
 	}
-	return tw.flush()
+	if err := tw.flush(); err != nil {
+		return err
+	}
+	if s.GetNextPageToken() == "" {
+		return nil
+	}
+	_, err := fmt.Fprintf(w, "\n%s\n", reflectorSessionsCut(s))
+	return err
 }
 
 // securityName names a security mode as the configuration does; "-" when

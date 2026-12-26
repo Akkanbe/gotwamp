@@ -1,9 +1,12 @@
-//declscope:namespace sendersvc // tests of the RunTest and WatchResults limits
+//declscope:namespace sendersvc // tests of the limits of daemon.limits
 
 package daemon
 
 import (
 	"context"
+	"fmt"
+	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -13,6 +16,7 @@ import (
 	"google.golang.org/protobuf/types/known/durationpb"
 
 	gotwampv1 "github.com/Akkanbe/gotwamp/internal/api/gen/gotwamp/v1"
+	"github.com/Akkanbe/gotwamp/internal/config"
 )
 
 // TestConcurrencyLimits: daemon.limits.max_concurrent_tests and
@@ -99,4 +103,100 @@ func mustRunTest(t *testing.T, client gotwampv1.SenderServiceClient, spec *gotwa
 		t.Fatal(err)
 	}
 	return s
+}
+
+// TestMaxSessions: daemon.limits.max_sessions covers the configured and the
+// API sessions together. CreateSession beyond it gets ResourceExhausted; a
+// reload beyond it is refused and changes nothing, whether the file breaks its
+// own limit or the sessions of the API are too many.
+func TestMaxSessions(t *testing.T) {
+	socket := testConfig(t).Daemon.API.Socket
+	path := filepath.Join(t.TempDir(), "gotwampd.yaml")
+	write := func(limit int, padding int, names ...string) {
+		body := fmt.Sprintf(`daemon:
+  api: {socket: %s}
+  metrics: {listen: ""}
+  limits: {max_sessions: %d}
+reflector: {enabled: false}
+sender:
+  enabled: true
+  defaults: {mode: light, padding: %d}
+  sessions:
+`, socket, limit, padding)
+		for _, n := range names {
+			body += "    - {name: " + n + ", target: 192.0.2.1, schedule: {frequency: 24h, jitter: 24h}}\n"
+		}
+		writeFile(t, path, body)
+	}
+	write(2, 30, "a")
+	cfg, err := config.Load(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := start(t, cfg, Options{ConfigPath: path})
+	defer r.stop(t)
+	client := gotwampv1.NewSenderServiceClient(r.conn)
+	create := func(name string) error {
+		_, err := client.CreateSession(t.Context(), &gotwampv1.CreateSessionRequest{Spec: &gotwampv1.SessionSpec{
+			Name: name, Spec: &gotwampv1.TestSpec{Target: "192.0.2.1", Mode: gotwampv1.Mode_MODE_LIGHT},
+			Schedule: &gotwampv1.Schedule{Frequency: durationpb.New(24 * time.Hour), Jitter: durationpb.New(24 * time.Hour)},
+		}})
+		return err
+	}
+	// sessions lists the sessions as name and padding.
+	sessions := func() string {
+		l, err := client.ListSessions(t.Context(), &gotwampv1.ListSessionsRequest{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		var out []string
+		for _, s := range l.GetSessions() {
+			out = append(out, fmt.Sprintf("%s:%d", s.GetSpec().GetName(), s.GetSpec().GetSpec().GetPadding()))
+		}
+		return strings.Join(out, " ")
+	}
+
+	if err := create("api"); err != nil {
+		t.Fatal(err)
+	}
+	if err := create("more"); status.Code(err) != codes.ResourceExhausted || !strings.Contains(err.Error(), "daemon.limits.max_sessions") {
+		t.Errorf("CreateSession beyond the limit = %v, want ResourceExhausted naming the key", err)
+	}
+	if err := create("api"); status.Code(err) != codes.AlreadyExists {
+		t.Errorf("CreateSession of an existing name at the limit = %v, want AlreadyExists", err)
+	}
+
+	before := sessions()
+	for _, tc := range []struct {
+		name  string
+		limit int
+		names []string
+		want  string
+	}{
+		{"the file exceeds its own limit", 2, []string{"a", "b", "c"}, "sender.sessions: 3 sessions exceed daemon.limits.max_sessions (2)"},
+		{"the API sessions count", 2, []string{"a", "b"}, "2 configured and 1 created through the API exceed the limit of 2"},
+		{"a higher limit takes a restart", 5, []string{"a", "b"}, "a new value takes a restart"},
+	} {
+		// The new default padding would change every session it applied to.
+		write(tc.limit, 60, tc.names...)
+		_, err := gotwampv1.NewDaemonServiceClient(r.conn).ReloadConfig(t.Context(), &gotwampv1.ReloadConfigRequest{})
+		if status.Code(err) != codes.InvalidArgument || !strings.Contains(err.Error(), tc.want) {
+			t.Errorf("%s: reload = %v, want %q", tc.name, err, tc.want)
+		}
+		if after := sessions(); after != before {
+			t.Errorf("%s: sessions %q, were %q", tc.name, after, before)
+		}
+	}
+
+	// Without the API session the reload fits.
+	if _, err := client.DeleteSession(t.Context(), &gotwampv1.DeleteSessionRequest{Name: "api"}); err != nil {
+		t.Fatal(err)
+	}
+	write(2, 60, "a", "b")
+	if _, err := gotwampv1.NewDaemonServiceClient(r.conn).ReloadConfig(t.Context(), &gotwampv1.ReloadConfigRequest{}); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := sessions(), "a:60 b:60"; got != want {
+		t.Errorf("sessions after the reload = %q, want %q", got, want)
+	}
 }

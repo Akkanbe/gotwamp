@@ -207,6 +207,8 @@ func schedError(name string, err error) error {
 	switch {
 	case errors.Is(err, schedule.ErrNotFound):
 		return status.Errorf(codes.NotFound, "no session %q", name)
+	case errors.Is(err, schedule.ErrTooMany):
+		return status.Errorf(codes.ResourceExhausted, "cannot create session %q: %v (daemon.limits.max_sessions)", name, err)
 	case errors.Is(err, schedule.ErrClosed):
 		// Not Unavailable: the CLI reads that as "cannot connect" (exit 3),
 		// but the daemon answered (B5).

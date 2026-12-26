@@ -567,7 +567,14 @@ func (x *GetReflectorStatusResponse) GetCounters() []*ReflectorCounters {
 type ListReflectorSessionsRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// Restrict the listing to one kind. Unspecified lists both.
-	Kind          ReflectorKind `protobuf:"varint,1,opt,name=kind,proto3,enum=gotwamp.v1.ReflectorKind" json:"kind,omitempty"`
+	Kind ReflectorKind `protobuf:"varint,1,opt,name=kind,proto3,enum=gotwamp.v1.ReflectorKind" json:"kind,omitempty"`
+	// Maximum number of entries to return, sessions and flows together. Zero and
+	// values above 10,000 mean 10,000, which keeps the response below the 4 MiB
+	// that gRPC clients accept by default.
+	Limit uint32 `protobuf:"varint,2,opt,name=limit,proto3" json:"limit,omitempty"`
+	// Continue after the page whose next_page_token this is, with the same kind.
+	// Empty starts from the beginning.
+	PageToken     string `protobuf:"bytes,3,opt,name=page_token,json=pageToken,proto3" json:"page_token,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -607,6 +614,20 @@ func (x *ListReflectorSessionsRequest) GetKind() ReflectorKind {
 		return x.Kind
 	}
 	return ReflectorKind_REFLECTOR_KIND_UNSPECIFIED
+}
+
+func (x *ListReflectorSessionsRequest) GetLimit() uint32 {
+	if x != nil {
+		return x.Limit
+	}
+	return 0
+}
+
+func (x *ListReflectorSessionsRequest) GetPageToken() string {
+	if x != nil {
+		return x.PageToken
+	}
+	return ""
 }
 
 // FullReflectorSession is a test session negotiated through TWAMP-Control.
@@ -866,10 +887,21 @@ func (x *LightFlow) GetLastReceivedAt() *timestamppb.Timestamp {
 // ListReflectorSessionsResponse is the response of ListReflectorSessions.
 type ListReflectorSessionsResponse struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// Full test sessions.
+	// Full test sessions, ordered by accepted_at, then sid.
 	FullSessions []*FullReflectorSession `protobuf:"bytes,1,rep,name=full_sessions,json=fullSessions,proto3" json:"full_sessions,omitempty"`
-	// Light flows.
-	LightFlows    []*LightFlow `protobuf:"bytes,2,rep,name=light_flows,json=lightFlows,proto3" json:"light_flows,omitempty"`
+	// Light flows, ordered by first_received_at, then source and destination.
+	// They follow the last Full session.
+	LightFlows []*LightFlow `protobuf:"bytes,2,rep,name=light_flows,json=lightFlows,proto3" json:"light_flows,omitempty"`
+	// Number of Full test sessions at the time of the request, on this page or
+	// not. Zero when the request is for Light flows only.
+	FullSessionsTotal uint32 `protobuf:"varint,3,opt,name=full_sessions_total,json=fullSessionsTotal,proto3" json:"full_sessions_total,omitempty"`
+	// Number of Light flows at the time of the request, on this page or not. Zero
+	// when the request is for Full sessions only.
+	LightFlowsTotal uint32 `protobuf:"varint,4,opt,name=light_flows_total,json=lightFlowsTotal,proto3" json:"light_flows_total,omitempty"`
+	// The page_token of the next page. Empty when this page is the last. The
+	// pages are not one snapshot: a session or flow that exists all along is
+	// listed once, one that starts or ends in between may be missing.
+	NextPageToken string `protobuf:"bytes,5,opt,name=next_page_token,json=nextPageToken,proto3" json:"next_page_token,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -918,6 +950,27 @@ func (x *ListReflectorSessionsResponse) GetLightFlows() []*LightFlow {
 	return nil
 }
 
+func (x *ListReflectorSessionsResponse) GetFullSessionsTotal() uint32 {
+	if x != nil {
+		return x.FullSessionsTotal
+	}
+	return 0
+}
+
+func (x *ListReflectorSessionsResponse) GetLightFlowsTotal() uint32 {
+	if x != nil {
+		return x.LightFlowsTotal
+	}
+	return 0
+}
+
+func (x *ListReflectorSessionsResponse) GetNextPageToken() string {
+	if x != nil {
+		return x.NextPageToken
+	}
+	return ""
+}
+
 var File_gotwamp_v1_reflector_proto protoreflect.FileDescriptor
 
 const file_gotwamp_v1_reflector_proto_rawDesc = "" +
@@ -947,9 +1000,12 @@ const file_gotwamp_v1_reflector_proto_rawDesc = "" +
 	"\x14full_sessions_active\x18\x06 \x01(\rR\x12fullSessionsActive\x12,\n" +
 	"\x12light_flows_active\x18\a \x01(\rR\x10lightFlowsActive\x120\n" +
 	"\x14light_flows_overflow\x18\b \x01(\x04R\x12lightFlowsOverflow\x129\n" +
-	"\bcounters\x18\t \x03(\v2\x1d.gotwamp.v1.ReflectorCountersR\bcounters\"M\n" +
+	"\bcounters\x18\t \x03(\v2\x1d.gotwamp.v1.ReflectorCountersR\bcounters\"\x82\x01\n" +
 	"\x1cListReflectorSessionsRequest\x12-\n" +
-	"\x04kind\x18\x01 \x01(\x0e2\x19.gotwamp.v1.ReflectorKindR\x04kind\"\xeb\x04\n" +
+	"\x04kind\x18\x01 \x01(\x0e2\x19.gotwamp.v1.ReflectorKindR\x04kind\x12\x14\n" +
+	"\x05limit\x18\x02 \x01(\rR\x05limit\x12\x1d\n" +
+	"\n" +
+	"page_token\x18\x03 \x01(\tR\tpageToken\"\xeb\x04\n" +
 	"\x14FullReflectorSession\x12\x10\n" +
 	"\x03sid\x18\x01 \x01(\fR\x03sid\x127\n" +
 	"\fcontrol_peer\x18\x02 \x01(\v2\x14.gotwamp.v1.EndpointR\vcontrolPeer\x12,\n" +
@@ -973,11 +1029,14 @@ const file_gotwamp_v1_reflector_proto_rawDesc = "" +
 	"\x10packets_received\x18\x04 \x01(\x04R\x0fpacketsReceived\x12+\n" +
 	"\x11packets_reflected\x18\x05 \x01(\x04R\x10packetsReflected\x12F\n" +
 	"\x11first_received_at\x18\x06 \x01(\v2\x1a.google.protobuf.TimestampR\x0ffirstReceivedAt\x12D\n" +
-	"\x10last_received_at\x18\a \x01(\v2\x1a.google.protobuf.TimestampR\x0elastReceivedAt\"\x9e\x01\n" +
+	"\x10last_received_at\x18\a \x01(\v2\x1a.google.protobuf.TimestampR\x0elastReceivedAt\"\xa2\x02\n" +
 	"\x1dListReflectorSessionsResponse\x12E\n" +
 	"\rfull_sessions\x18\x01 \x03(\v2 .gotwamp.v1.FullReflectorSessionR\ffullSessions\x126\n" +
 	"\vlight_flows\x18\x02 \x03(\v2\x15.gotwamp.v1.LightFlowR\n" +
-	"lightFlows*b\n" +
+	"lightFlows\x12.\n" +
+	"\x13full_sessions_total\x18\x03 \x01(\rR\x11fullSessionsTotal\x12*\n" +
+	"\x11light_flows_total\x18\x04 \x01(\rR\x0flightFlowsTotal\x12&\n" +
+	"\x0fnext_page_token\x18\x05 \x01(\tR\rnextPageToken*b\n" +
 	"\rReflectorKind\x12\x1e\n" +
 	"\x1aREFLECTOR_KIND_UNSPECIFIED\x10\x00\x12\x17\n" +
 	"\x13REFLECTOR_KIND_FULL\x10\x01\x12\x18\n" +

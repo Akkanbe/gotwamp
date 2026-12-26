@@ -547,6 +547,58 @@ func TestUpdateClashChangesNothing(t *testing.T) {
 	})
 }
 
+// TestMaxSessions: the configured and the API sessions share Config.MaxSessions.
+// An update beyond it changes nothing, and neither a replacement nor an update
+// that keeps the number counts against it.
+func TestMaxSessions(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		s := New(Config{Runner: newFakeRunner(lasting(time.Second)), MaxSessions: 3})
+		defer s.Close()
+		specs := func(names ...string) []SessionSpec {
+			var out []SessionSpec
+			for _, n := range names {
+				out = append(out, periodic(n, 10*time.Second))
+			}
+			return out
+		}
+		if _, err := s.Update(specs("a", "b")); err != nil {
+			t.Fatal(err)
+		}
+		if err := s.Add(periodic("api", 10*time.Second)); err != nil {
+			t.Fatal(err)
+		}
+		if err := s.Add(periodic("more", 10*time.Second)); !errors.Is(err, ErrTooMany) {
+			t.Errorf("Add beyond the limit = %v, want ErrTooMany", err)
+		}
+		if err := s.Add(periodic("api", 10*time.Second)); err == nil || errors.Is(err, ErrTooMany) {
+			t.Errorf("Add of an existing name at the limit = %v, want that it exists", err)
+		}
+		committed := false
+		if _, err := s.UpdateWith(specs("a", "c", "d"), func() { committed = true }); !errors.Is(err, ErrTooMany) || committed {
+			t.Errorf("update beyond the limit = %v, committed %v", err, committed)
+		}
+		var names []string
+		for _, st := range s.List() {
+			names = append(names, st.Spec.Name)
+		}
+		if want := []string{"a", "api", "b"}; !slices.Equal(names, want) {
+			t.Errorf("sessions = %q, want %q", names, want)
+		}
+		if err := s.Replace(periodic("api", 20*time.Second)); err != nil {
+			t.Errorf("Replace at the limit = %v", err)
+		}
+		if _, err := s.Update(specs("a", "c")); err != nil {
+			t.Errorf("update to as many sessions at the limit = %v", err)
+		}
+		if err := s.Remove("api"); err != nil {
+			t.Fatal(err)
+		}
+		if err := s.Add(periodic("more", 10*time.Second)); err != nil {
+			t.Errorf("Add after Remove = %v", err)
+		}
+	})
+}
+
 // TestUpdateWith: commit runs before the first session stops or starts, and
 // not at all when the update is refused.
 func TestUpdateWith(t *testing.T) {

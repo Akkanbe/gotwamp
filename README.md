@@ -159,7 +159,7 @@ gotwamp status                                    # state of the daemon
 gotwamp session list | show NAME | add | update | remove | start | stop
 gotwamp stats NAME --last 10                      # summaries of the latest runs or windows
 gotwamp watch [NAME ...] [--packets]              # stream of results
-gotwamp reflector status | sessions
+gotwamp reflector status | sessions [--limit N]
 gotwamp config reload                             # the same as SIGHUP
 
 gotwamp --server 192.0.2.20:9443 --tls-ca ca.pem --tls-cert me.pem --tls-key me-key.pem status   # remote daemon

@@ -116,7 +116,8 @@ type Realtime struct {
 	LockOSThread bool `yaml:"lock_os_thread"`
 }
 
-// Limits bound the memory of the result store.
+// Limits bound the memory of the result store and the work the API can ask
+// for.
 type Limits struct {
 	MaxSamplesPerRun int `yaml:"max_samples_per_run"`
 	ResultHistory    int `yaml:"result_history"`
@@ -124,6 +125,9 @@ type Limits struct {
 	MaxConcurrentTests int `yaml:"max_concurrent_tests"`
 	// MaxWatchers caps the WatchResults subscriptions open at once.
 	MaxWatchers int `yaml:"max_watchers"`
+	// MaxSessions caps the monitoring sessions, those of Sender.Sessions and
+	// those created through the API together.
+	MaxSessions int `yaml:"max_sessions"`
 }
 
 // Sender configures the sender role.
@@ -400,7 +404,7 @@ func Default() *Config {
 				Sync: "auto", UserspaceError: 50 * time.Microsecond, KernelError: 5 * time.Microsecond,
 				HardwareError: time.Microsecond,
 			},
-			Limits: Limits{MaxSamplesPerRun: 100_000, ResultHistory: 1440, MaxConcurrentTests: 16, MaxWatchers: 32},
+			Limits: Limits{MaxSamplesPerRun: 100_000, ResultHistory: 1440, MaxConcurrentTests: 16, MaxWatchers: 32, MaxSessions: 5000},
 		},
 		Sender: Sender{
 			Defaults: TestParams{

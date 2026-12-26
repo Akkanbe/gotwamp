@@ -192,7 +192,9 @@ func Start(ctx context.Context, cfg *config.Config, opts Options) (_ *Daemon, er
 	}
 	run := newRunner(d.clock.Status, withReadBuffer(live, open.listenTo), sids, controlSetup)
 	if cfg.Sender.Enabled {
-		d.sched = schedule.New(schedule.Config{Runner: run, Sink: sids, Logger: d.log.With("component", "schedule")})
+		d.sched = schedule.New(schedule.Config{
+			Runner: run, Sink: sids, MaxSessions: cfg.Daemon.Limits.MaxSessions, Logger: d.log.With("component", "schedule"),
+		})
 		specs, err := configSessions(cfg, keys.sender)
 		if err != nil {
 			return nil, err

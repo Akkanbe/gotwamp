@@ -179,6 +179,9 @@ type Config struct {
 	Runner Runner
 	// Sink receives every event. Nil discards them.
 	Sink store.ResultSink
+	// MaxSessions caps the sessions, whatever their source. Zero means no
+	// limit.
+	MaxSessions int
 	// rand supplies the start jitter and run IDs. Nil means crypto/rand.
 	rand io.Reader
 	// Logger receives run starts, ends and failures. Nil means
@@ -193,6 +196,7 @@ type Config struct {
 // concurrent use.
 type Scheduler struct {
 	deps   deps
+	max    int             // Config.MaxSessions
 	ctx    context.Context //nolint:containedctx // the parent of every session, canceled by Close
 	cancel context.CancelFunc
 
@@ -229,7 +233,7 @@ func New(cfg Config) *Scheduler {
 		d.retryDelay = defaultRetryDelay
 	}
 	ctx, cancel := context.WithCancel(context.Background())
-	return &Scheduler{deps: d, ctx: ctx, cancel: cancel, sessions: make(map[string]*entry)}
+	return &Scheduler{deps: d, max: cfg.MaxSessions, ctx: ctx, cancel: cancel, sessions: make(map[string]*entry)}
 }
 
 // ErrClosed is returned by operations on a closed Scheduler.
@@ -237,6 +241,9 @@ var ErrClosed = errors.New("schedule: scheduler closed")
 
 // ErrNotFound is returned for an unknown session name.
 var ErrNotFound = errors.New("schedule: no such session")
+
+// ErrTooMany is returned for a change that would exceed Config.MaxSessions.
+var ErrTooMany = errors.New("schedule: too many sessions")
 
 func validate(spec *SessionSpec) error {
 	if spec.Name == "" {
@@ -258,8 +265,9 @@ func validate(spec *SessionSpec) error {
 // Update makes the configuration-defined sessions match specs (SPEC §9.3
 // reload): sessions no longer listed stop and go, changed ones are stopped
 // and recreated in their previous state, new ones start running, and
-// unchanged ones are not touched. API-defined sessions are left alone; a
-// name that collides with one is an error, and nothing changes.
+// unchanged ones are not touched. API-defined sessions are left alone. A
+// name that collides with one is an error, and so are more sessions than
+// Config.MaxSessions, the API's included; nothing changes then.
 func (s *Scheduler) Update(specs []SessionSpec) (Changes, error) {
 	return s.UpdateWith(specs, func() {})
 }
@@ -288,13 +296,23 @@ func (s *Scheduler) UpdateWith(specs []SessionSpec, commit func()) (Changes, err
 		s.mu.Unlock()
 		return Changes{}, ErrClosed
 	}
-	// Check every name before changing anything, so that a failed Update
+	// Check everything before changing anything, so that a failed Update
 	// leaves the sessions as they were.
 	for name := range want {
 		if e, ok := s.sessions[name]; ok && e.s.spec.Source != SourceConfig {
 			s.mu.Unlock()
 			return Changes{}, fmt.Errorf("schedule: session %q is defined through the API", name)
 		}
+	}
+	api := 0
+	for _, e := range s.sessions {
+		if e.s.spec.Source != SourceConfig {
+			api++
+		}
+	}
+	if s.max > 0 && len(want)+api > s.max {
+		s.mu.Unlock()
+		return Changes{}, fmt.Errorf("%w: %d configured and %d created through the API exceed the limit of %d", ErrTooMany, len(want), api, s.max)
 	}
 	var ch Changes
 	var stop []*entry
@@ -355,7 +373,8 @@ func (s *Scheduler) launch(spec SessionSpec, state State) *entry {
 	return e
 }
 
-// Add creates and starts a session defined through the API.
+// Add creates and starts a session defined through the API. It fails with
+// ErrTooMany when Config.MaxSessions sessions exist.
 func (s *Scheduler) Add(spec SessionSpec) error {
 	spec.Source = SourceAPI
 	if err := validate(&spec); err != nil {
@@ -370,6 +389,9 @@ func (s *Scheduler) Add(spec SessionSpec) error {
 	}
 	if _, ok := s.sessions[spec.Name]; ok {
 		return fmt.Errorf("schedule: session %q exists", spec.Name)
+	}
+	if s.max > 0 && len(s.sessions) >= s.max {
+		return fmt.Errorf("%w: the limit is %d", ErrTooMany, s.max)
 	}
 	s.sessions[spec.Name] = s.launch(spec, StateRunning)
 	return nil
