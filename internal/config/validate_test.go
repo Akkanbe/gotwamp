@@ -358,6 +358,23 @@ sender:
 	if err == nil || strings.Contains(err.Error(), "sender.sessions[0]") || !strings.Contains(err.Error(), "sender.sessions[1].security: TWAMP Light is unauthenticated only") {
 		t.Errorf("light with security: %v", err)
 	}
+	// The Light session that inherits a mode reports what it runs with; the
+	// Full one next to it keeps what it inherits.
+	c, err = Parse([]byte(`
+sender:
+  enabled: true
+  keys_file: /etc/gotwamp/keys.pfs
+  defaults: {security: authenticated, key_id: alice}
+  sessions:
+    - {name: a, target: x, mode: light, schedule: {frequency: 1m}}
+    - {name: b, target: x, schedule: {frequency: 1m}}
+`))
+	if err != nil {
+		t.Fatalf("light inheriting security: %v", err)
+	}
+	if a, b := c.Sender.Sessions[0], c.Sender.Sessions[1]; a.Security != "unauthenticated" || a.KeyID != "" || b.Security != "authenticated" || b.KeyID != "alice" {
+		t.Errorf("security %q key %q (Light), %q key %q (Full)", a.Security, a.KeyID, b.Security, b.KeyID)
+	}
 	if _, err := Parse([]byte("sender: {keys_file: /k, defaults: {mode: light, security: mixed, key_id: a}}\n")); err == nil ||
 		!strings.Contains(err.Error(), "sender.defaults.security: TWAMP Light") {
 		t.Errorf("light defaults with security: %v", err)

@@ -199,8 +199,8 @@ type TestParams struct {
 	DSCPECNMonitoring bool `yaml:"dscp_ecn_monitoring"`
 	// Security is the TWAMP-Control mode to ask for; the modes other than
 	// unauthenticated need KeyID and sender.keys_file. TWAMP Light is
-	// unauthenticated only: a Light session ignores the mode it inherits
-	// from sender.defaults.
+	// unauthenticated only: Resolve gives a Light session that inherits
+	// another mode from sender.defaults unauthenticated, and no KeyID.
 	Security string `yaml:"security"` // unauthenticated | authenticated | encrypted | mixed
 	// KeyID names the shared secret in sender.keys_file (RFC 4656: up to 80
 	// octets of UTF-8).
@@ -625,10 +625,11 @@ const (
 //
 // It gives a test that sets no mode the one of its profile (WithProfile).
 //
-// It clears the values p inherited that do not apply to its mode: the Full
-// extensions of a Light test, and STAMP of a Full one. So a Light session
-// may inherit sender.defaults written for Full tests; a value the session
-// sets itself stays, and Validate refuses it. It gives a test without a
+// It clears the values p inherited that do not apply to its mode: the
+// security mode, the key and the Full extensions of a Light test, and STAMP
+// of a Full one. So a Light session may inherit sender.defaults written for
+// Full tests, and what it reports is what it runs with: unauthenticated. A
+// value the session sets itself stays, and Validate refuses it. It gives a test without a
 // padding the default of its security mode. And a Full test asks for the
 // extensions it requires.
 func (p *TestParams) Resolve(defaults TestParams) {
@@ -645,6 +646,12 @@ func (p *TestParams) Resolve(defaults TestParams) {
 	}
 	switch p.Mode {
 	case "light":
+		// TWAMP Light is unauthenticated only (RFC 5357 Appendix I): the
+		// test must not report a protection it runs without. A mode that
+		// a profile would have to lower was noted by takeProfileMode.
+		if p.Security == defaults.Security && p.KeyID == defaults.KeyID {
+			p.Security, p.KeyID = "unauthenticated", ""
+		}
 		if slices.Equal(p.Extensions, defaults.Extensions) {
 			p.Extensions = nil
 		}

@@ -252,3 +252,38 @@ func TestResolveProfile(t *testing.T) {
 		}
 	}
 }
+
+// TestResolveLightSecurity: a TWAMP Light test runs unauthenticated, so the
+// security mode and the key it would inherit from sender.defaults are not
+// those it reports, and it needs no sender.keys_file.
+func TestResolveLightSecurity(t *testing.T) {
+	cfg := config.Default()
+	cfg.Sender.Defaults.Security, cfg.Sender.Defaults.KeyID = "encrypted", "alice"
+	spec := &gotwampv1.TestSpec{Target: "reflector.invalid", Mode: gotwampv1.Mode_MODE_LIGHT}
+	resp, err := Resolve(cfg, nil, spec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := resp.GetSpec()
+	if s.GetSecurity() != gotwampv1.SecurityMode_SECURITY_MODE_UNAUTHENTICATED || s.GetKeyId() != "" {
+		t.Errorf("Light: security %v, key_id %q", s.GetSecurity(), s.GetKeyId())
+	}
+	if got := sourcesText(resp); strings.Contains(got, "security") || strings.Contains(got, "key_id") {
+		t.Errorf("sources %q name the security of a Light test", got)
+	}
+	run, err := NewAdHoc(cfg, nil, spec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !proto.Equal(run.spec, s) {
+		t.Errorf("resolved %v\nthe run has %v", s, run.spec)
+	}
+	// A Full test of the same defaults keeps them.
+	spec = &gotwampv1.TestSpec{Target: "reflector.invalid", Mode: gotwampv1.Mode_MODE_FULL}
+	if resp, err = Resolve(cfg, keystore.Map{"alice": []byte("secret")}, spec); err != nil {
+		t.Fatal(err)
+	}
+	if s := resp.GetSpec(); s.GetSecurity() != gotwampv1.SecurityMode_SECURITY_MODE_ENCRYPTED || s.GetKeyId() != "alice" {
+		t.Errorf("Full: security %v, key_id %q", s.GetSecurity(), s.GetKeyId())
+	}
+}
