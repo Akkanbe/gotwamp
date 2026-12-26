@@ -1,0 +1,25 @@
+name: cisco-ios-xr
+version: 1
+summary: Cisco IOS XR IPSLA TWAMP responder, TWAMP Full
+peer:
+  implementation: Cisco IOS XR IPSLA TWAMP server and responder
+  platform: NCS 540 and NCS 560
+  releases: "guides of 7.5.x (NCS 540) and 24.x (NCS 560)"
+mode: full
+defaults: []
+constraints:
+  - key: control_port
+    allow: ["1-57343"]
+    reason: "the guides say that above 57343 the control session is not created, without telling which port they mean"
+    source: [docs/research/vendor-cisco.md]
+  - key: receiver_port
+    allow: ["1-57343"]
+    reason: "the guides say that above 57343 the control session is not created, without telling which port they mean"
+    source: [CMP-21, docs/research/vendor-cisco.md]
+reflector: []
+evidence: []
+notes:
+  - The outputs in the guides show unauthenticated sessions only. No text excludes the other modes, so the profile does not either
+not_verified:
+  - "Everything: no test with IOS XR has run"
+  - Which port the limit of 57343 is about, and the authenticated and encrypted modes

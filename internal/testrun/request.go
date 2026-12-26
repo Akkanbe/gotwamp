@@ -96,16 +96,20 @@ func CheckSpec(s *gotwampv1.TestSpec) error {
 	return nil
 }
 
-// requestParams returns the parameters of a request with every default
-// resolved. It does not validate them.
-//
-//declscope:shared // resolve.go compares the defaults of gotwampd with the built-in ones
-func requestParams(defaults config.TestParams, spec *gotwampv1.TestSpec) (config.TestParams, error) {
-	p := defaults
-	if err := Overlay(&p, spec); err != nil {
+// Params returns the parameters of a request with every default resolved: what
+// the request sets, then its peer profile, then defaults, which are the
+// sender.defaults. It does not validate them.
+func Params(defaults config.TestParams, spec *gotwampv1.TestSpec) (config.TestParams, error) {
+	name := defaults.Profile
+	if spec.Profile != nil {
+		name = spec.GetProfile()
+	}
+	start := defaults.WithProfile(name)
+	p := start
+	if err := overlay(&p, spec); err != nil {
 		return config.TestParams{}, err
 	}
-	p.Resolve(defaults)
+	p.Resolve(start)
 	return p, nil
 }
 
@@ -121,7 +125,7 @@ func checkRequest(cfg *config.Config, keys keystore.Store, spec *gotwampv1.TestS
 	if err := CheckSpec(spec); err != nil {
 		return Plan{}, config.TestParams{}, err
 	}
-	params, err := requestParams(cfg.Sender.Defaults, spec)
+	params, err := Params(cfg.Sender.Defaults, spec)
 	if err != nil {
 		return Plan{}, config.TestParams{}, err
 	}

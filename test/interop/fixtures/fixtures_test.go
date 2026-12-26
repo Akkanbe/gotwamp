@@ -2,6 +2,7 @@ package fixtures
 
 import (
 	"bytes"
+	"cmp"
 	"encoding/hex"
 	"errors"
 	"fmt"
@@ -14,6 +15,8 @@ import (
 )
 
 // datagram is one captured UDP payload.
+//
+//declscope:shared // the test of each kind of peer checks the datagrams of its captures
 type datagram struct {
 	received bool // by gotwamp, which otherwise sent it
 	ttl, tos int  // of the IP header, when received
@@ -23,6 +26,8 @@ type datagram struct {
 // parse reads a capture: for each datagram a line "O" (sent by gotwamp) or
 // "I ttl=N tos=N" (received), then lines of an offset and up to 16 octets.
 // "#" starts a comment line.
+//
+//declscope:shared // the test of each kind of peer reads its captures with it
 func parse(text string) ([]datagram, error) {
 	var ds []datagram
 	for i, line := range strings.Split(text, "\n") {
@@ -82,6 +87,7 @@ type capture struct {
 	dscpECN bool  // gotwamp's dscp_ecn_monitoring was on
 	octet41 wire.DSCPECN
 	tos     int // of the datagrams gotwamp received
+	ipTTL   int // of the same ones; 0 stands for 255
 }
 
 // twamplight describes the captures of the runs with getCUJO/twamp-light. The
@@ -111,17 +117,22 @@ var twamplight = map[string]capture{
 }
 
 // TestTwamplight decodes each capture and checks what it shows.
-func TestTwamplight(t *testing.T) {
-	files, err := filepath.Glob(filepath.Join("twamplight", "*"))
+func TestTwamplight(t *testing.T) { checkCaptures(t, "twamplight", twamplight) }
+
+// checkCaptures decodes each capture in dir and checks that it shows what
+// captures says about it.
+func checkCaptures(t *testing.T, dir string, captures map[string]capture) {
+	t.Helper()
+	files, err := filepath.Glob(filepath.Join(dir, "*"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(files) != len(twamplight) {
-		t.Errorf("%d files, %d described: %q", len(files), len(twamplight), files)
+	if len(files) != len(captures) {
+		t.Errorf("%d files, %d described: %q", len(files), len(captures), files)
 	}
-	for name, want := range twamplight {
+	for name, want := range captures {
 		t.Run(name, func(t *testing.T) {
-			text, err := os.ReadFile(filepath.Join("twamplight", name+".txt"))
+			text, err := os.ReadFile(filepath.Join(dir, name+".txt"))
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -149,8 +160,8 @@ func checkExchange(t *testing.T, req, rep datagram, want capture, i int) {
 	if req.received {
 		in = req
 	}
-	if in.ttl != 255 || in.tos != want.tos {
-		t.Errorf("exchange %d: received with TTL %d, TOS %d, want 255 and %d", i, in.ttl, in.tos, want.tos)
+	if ttl := cmp.Or(want.ipTTL, 255); in.ttl != ttl || in.tos != want.tos {
+		t.Errorf("exchange %d: received with TTL %d, TOS %d, want %d and %d", i, in.ttl, in.tos, ttl, want.tos)
 	}
 
 	var q wire.SenderPacket

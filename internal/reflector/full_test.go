@@ -265,7 +265,7 @@ func TestFullOpen(t *testing.T) {
 
 func TestFullConfig(t *testing.T) {
 	for _, c := range []reflector.FullConfig{
-		{VerifySender: 3}, {TTL: 300}, {MaxPacketSize: 13}, {KernelError: -1},
+		{VerifySender: 3}, {TTL: 300}, {MaxPacketSize: 13}, {RateLimitPPS: -1}, {KernelError: -1},
 	} {
 		if _, err := reflector.NewFull(c, reflector.Deps{}); err == nil {
 			t.Errorf("NewFull(%+v) succeeded", c)

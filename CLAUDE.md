@@ -20,11 +20,13 @@ and Light, built as two binaries, the daemon `gotwampd` and the CLI `gotwamp`. M
 
 ```
 cmd → internal/{daemon,cli} → internal/testrun → internal/{schedule,store,export,config}
-    → internal/{control,sender,reflector} → internal/{tstamp,clock,stats} → internal/twamp/{wire,ntptime,errest}
+    → internal/{control,sender,reflector} → internal/{tstamp,clock,stats} → internal/twamp/{wire,ntptime,ptptime,errest,deviate}
 ```
 
 - `internal/daemon` and `internal/cli` do not import each other. What both need to run a measurement is in
   `internal/testrun` (ADR 0019).
+- `internal/config` imports `internal/profile` (peer profiles, embedded data), which imports nothing of gotwamp.
+  `internal/mcp` (the protocol of `gotwamp mcp`) uses the standard library only, and only `internal/cli` imports it.
 
 - `internal/twamp/*` and `internal/stats` use the **standard library only**. They do not depend on `net`,
   `time.Now` or randomness (randomness is injected as an `io.Reader`).
@@ -48,7 +50,7 @@ cmd → internal/{daemon,cli} → internal/testrun → internal/{schedule,store,
   70% or more overall. Time-dependent logic uses `testing/synctest`. Decoders have fuzz tests. Golden byte
   sequences taken from the RFC figures go in `test/golden/`.
 - Exported identifiers have doc comments. Errors are wrapped with `fmt.Errorf("...: %w", err)`.
-- Commits: Conventional Commits, in English. **Commit and push only when the user explicitly asks.**
+- Commits: Conventional Commits, in English.
 
 ## Working with multiple agents
 

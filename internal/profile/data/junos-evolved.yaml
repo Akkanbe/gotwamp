@@ -1,0 +1,29 @@
+name: junos-evolved
+version: 1
+summary: Juniper Junos OS Evolved managed server, TWAMP Full
+peer:
+  implementation: Juniper Junos OS Evolved TWAMP managed server ([edit services monitoring twamp server managed])
+  platform: PTX, ACX and QFX platforms that run Junos OS Evolved
+  releases: "20.3R1 and later"
+mode: full
+defaults: []
+constraints:
+  - key: security
+    allow: [unauthenticated]
+    reason: the documentation says unauthenticated mode only
+    source: ["SPEC §11.1", docs/research/vendor-juniper.md]
+  - key: control_port
+    allow: ["862", "49152-65535"]
+    reason: the server takes no other port
+    source: [docs/research/vendor-juniper.md]
+  - key: receiver_port
+    allow: ["862", "49152-65535"]
+    reason: the server takes no other port
+    source: [CMP-21, docs/research/vendor-juniper.md]
+reflector: []
+evidence: []
+notes:
+  - client-list is optional, unlike on Junos OS
+not_verified:
+  - "Everything: no test with Junos OS Evolved has run"
+  - "Authentication: a Juniper feature list names it for some platforms, against the text of the documentation"

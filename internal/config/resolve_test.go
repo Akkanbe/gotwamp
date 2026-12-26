@@ -39,6 +39,7 @@ sender:
   defaults: {security: authenticated, key_id: alice, extensions: [symmetrical_size], octets_to_reflect: 7, dscp: ef, tx_timestamp_wait: 0s}
   sessions:
     - {name: full, target: 192.0.2.1, schedule: {type: periodic, frequency: 60s}, require_extensions: [dscp_ecn_monitoring, reflect_octets]}
+    - {name: profile, target: 192.0.2.3, profile: perfsonar, schedule: {type: periodic, frequency: 60s}, start_time: now}
     - {name: light, target: 192.0.2.2, mode: light, stamp: true, ssid: 9, padding: 0, schedule: {type: continuous, window: 60s}, labels: {site: "010"}}
 `}
 	for _, f := range files {
@@ -71,10 +72,41 @@ sender:
 			t.Errorf("%s: modes %v, want those offered: %v", name, got, want)
 		}
 		back.Reflector.Control.Modes, back.warnings = c.Reflector.Control.Modes, c.warnings
+		back.fromProfile = c.fromProfile // the resolved form states every value
 		normalizeEmpty(reflect.ValueOf(back).Elem())
 		normalizeEmpty(reflect.ValueOf(c).Elem())
 		if !reflect.DeepEqual(back, c) {
 			t.Errorf("%s: read back as\n%+v\nwant\n%+v", name, back, c)
+		}
+	}
+}
+
+// TestResolvedProfile: the resolved form marks the values of the profile, not
+// those of the session.
+func TestResolvedProfile(t *testing.T) {
+	c, err := Parse([]byte(`
+sender:
+  enabled: true
+  defaults: {profile: junos}
+  sessions:
+    - {name: a, target: 192.0.2.1, schedule: {type: periodic, frequency: 60s}, profile: srlinux-stamp, reflector_sequence: copy_sender}
+`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := resolvedText(t, c)
+	for line, want := range map[string]int{
+		"profile: junos # a test takes these from the profile: mode, control_timeout\n": 1,
+		"      profile: srlinux-stamp\n":                                                1,
+		" mode: light # profile srlinux-stamp\n":                                        1,
+		" stamp: true # profile srlinux-stamp\n":                                        1,
+		" reflector_sequence: copy_sender\n":                                            1,
+		"control_timeout: 15s # profile":                                                0,
+		"# profile srlinux-stamp":                                                       2,
+		"# padding is not set: a test then takes 27,":                                   1,
+	} {
+		if n := strings.Count(text, line); n != want {
+			t.Errorf("%q occurs %d times, want %d:\n%s", line, n, want, text)
 		}
 	}
 }

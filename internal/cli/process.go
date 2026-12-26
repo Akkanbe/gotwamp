@@ -34,5 +34,5 @@ func Run(args []string, info BuildInfo) int {
 		}
 	}()
 	return Main(context.Background(), args, buildinfo.Complete(info, debug.ReadBuildInfo),
-		Env{Stdout: os.Stdout, Stderr: os.Stderr, Interrupt: interrupts})
+		Env{Stdin: os.Stdin, Stdout: os.Stdout, Stderr: os.Stderr, Interrupt: interrupts})
 }

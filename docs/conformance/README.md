@@ -30,27 +30,27 @@ the security modes the requirement applies to.
 
 | Profile, role | Applicable | Implemented | Partial | Not implemented | Unreviewed | Tested | Verified | NOS | Hardware | Not applicable |
 |---|--:|--:|--:|--:|--:|--:|--:|--:|--:|--:|
-| full, Control-Client | 92 | 84 | 4 | 4 | 0 | 78 | 15 | 0 | 0 | 0 |
-| full, Server | 107 | 95 | 6 | 6 | 0 | 94 | 16 | 0 | 0 | 1 |
+| full, Control-Client | 92 | 86 | 3 | 3 | 0 | 80 | 15 | 0 | 0 | 0 |
+| full, Server | 107 | 95 | 6 | 6 | 0 | 94 | 17 | 0 | 0 | 1 |
 | full, Session-Sender | 57 | 54 | 3 | 0 | 0 | 44 | 18 | 0 | 0 | 0 |
-| full, Session-Reflector | 92 | 87 | 4 | 1 | 0 | 76 | 19 | 0 | 0 | 2 |
-| **All of full** | 348 | 320 | 17 | 11 | 0 | 292 | 68 | 0 | 0 | 3 |
-| light, Session-Sender | 21 | 19 | 2 | 0 | 0 | 17 | 7 | 0 | 0 | 0 |
-| light, Session-Reflector | 44 | 43 | 0 | 1 | 0 | 38 | 14 | 0 | 0 | 5 |
-| **All of light** | 65 | 62 | 2 | 1 | 0 | 55 | 21 | 0 | 0 | 5 |
+| full, Session-Reflector | 92 | 87 | 4 | 1 | 0 | 76 | 23 | 0 | 0 | 2 |
+| **All of full** | 348 | 322 | 16 | 10 | 0 | 294 | 73 | 0 | 0 | 3 |
+| light, Session-Sender | 21 | 19 | 2 | 0 | 0 | 17 | 8 | 0 | 0 | 0 |
+| light, Session-Reflector | 44 | 43 | 0 | 1 | 0 | 38 | 18 | 0 | 0 | 5 |
+| **All of light** | 65 | 62 | 2 | 1 | 0 | 55 | 26 | 0 | 0 | 5 |
 
 ## TWAMP Full: totals by RFC and role
 
 | RFC, role | Applicable | Implemented | Partial | Not implemented | Unreviewed | Tested | Verified | NOS | Hardware | Not applicable |
 |---|--:|--:|--:|--:|--:|--:|--:|--:|--:|--:|
 | 4656, Control-Client | 29 | 28 | 1 | 0 | 0 | 28 | 6 | 0 | 0 | 0 |
-| 4656, Server | 45 | 39 | 3 | 3 | 0 | 39 | 7 | 0 | 0 | 0 |
+| 4656, Server | 45 | 39 | 3 | 3 | 0 | 39 | 8 | 0 | 0 | 0 |
 | 4656, Session-Sender | 13 | 12 | 1 | 0 | 0 | 10 | 3 | 0 | 0 | 0 |
 | 4656, Session-Reflector | 11 | 9 | 1 | 1 | 0 | 8 | 2 | 0 | 0 | 0 |
-| 5357, Control-Client | 23 | 18 | 2 | 3 | 0 | 17 | 6 | 0 | 0 | 0 |
+| 5357, Control-Client | 23 | 20 | 1 | 2 | 0 | 19 | 6 | 0 | 0 | 0 |
 | 5357, Server | 24 | 20 | 1 | 3 | 0 | 20 | 7 | 0 | 0 | 0 |
 | 5357, Session-Sender | 21 | 21 | 0 | 0 | 0 | 19 | 12 | 0 | 0 | 0 |
-| 5357, Session-Reflector | 46 | 45 | 1 | 0 | 0 | 41 | 15 | 0 | 0 | 0 |
+| 5357, Session-Reflector | 46 | 45 | 1 | 0 | 0 | 41 | 19 | 0 | 0 | 0 |
 | 5618, Control-Client | 5 | 5 | 0 | 0 | 0 | 5 | 3 | 0 | 0 | 0 |
 | 5618, Server | 3 | 3 | 0 | 0 | 0 | 3 | 2 | 0 | 0 | 0 |
 | 5618, Session-Sender | 3 | 3 | 0 | 0 | 0 | 0 | 3 | 0 | 0 | 0 |
@@ -72,10 +72,10 @@ the security modes the requirement applies to.
 
 | RFC, role | Applicable | Implemented | Partial | Not implemented | Unreviewed | Tested | Verified | NOS | Hardware | Not applicable |
 |---|--:|--:|--:|--:|--:|--:|--:|--:|--:|--:|
-| 4656, Session-Sender | 9 | 8 | 1 | 0 | 0 | 7 | 2 | 0 | 0 | 0 |
-| 4656, Session-Reflector | 7 | 6 | 0 | 1 | 0 | 5 | 1 | 0 | 0 | 0 |
+| 4656, Session-Sender | 9 | 8 | 1 | 0 | 0 | 7 | 3 | 0 | 0 | 0 |
+| 4656, Session-Reflector | 7 | 6 | 0 | 1 | 0 | 5 | 2 | 0 | 0 | 0 |
 | 5357, Session-Sender | 11 | 10 | 1 | 0 | 0 | 9 | 5 | 0 | 0 | 0 |
-| 5357, Session-Reflector | 29 | 29 | 0 | 0 | 0 | 25 | 13 | 0 | 0 | 4 |
+| 5357, Session-Reflector | 29 | 29 | 0 | 0 | 0 | 25 | 16 | 0 | 0 | 4 |
 | 7750, Session-Sender | 1 | 1 | 0 | 0 | 0 | 1 | 0 | 0 | 0 | 0 |
 | 7750, Session-Reflector | 8 | 8 | 0 | 0 | 0 | 8 | 0 | 0 | 0 | 1 |
 
@@ -85,16 +85,16 @@ the security modes the requirement applies to.
 |---|--:|--:|--:|--:|--:|--:|--:|--:|--:|--:|
 | full, MUST | 188 | 177 | 9 | 2 | 0 | 157 | 23 | 0 | 0 | 3 |
 | full, MUST NOT | 21 | 17 | 4 | 0 | 0 | 17 | 6 | 0 | 0 | 0 |
-| full, SHOULD | 47 | 38 | 4 | 5 | 0 | 35 | 2 | 0 | 0 | 0 |
+| full, SHOULD | 47 | 39 | 3 | 5 | 0 | 36 | 4 | 0 | 0 | 0 |
 | full, SHOULD NOT | 5 | 3 | 0 | 2 | 0 | 3 | 0 | 0 | 0 | 0 |
-| full, MAY | 26 | 24 | 0 | 2 | 0 | 22 | 1 | 0 | 0 | 0 |
-| full, STATED | 61 | 61 | 0 | 0 | 0 | 58 | 36 | 0 | 0 | 0 |
+| full, MAY | 26 | 25 | 0 | 1 | 0 | 23 | 1 | 0 | 0 | 0 |
+| full, STATED | 61 | 61 | 0 | 0 | 0 | 58 | 39 | 0 | 0 | 0 |
 | light, MUST | 22 | 22 | 0 | 0 | 0 | 19 | 3 | 0 | 0 | 2 |
-| light, MUST NOT | 4 | 4 | 0 | 0 | 0 | 4 | 2 | 0 | 0 | 0 |
+| light, MUST NOT | 4 | 4 | 0 | 0 | 0 | 4 | 4 | 0 | 0 | 0 |
 | light, SHOULD | 13 | 10 | 2 | 1 | 0 | 8 | 4 | 0 | 0 | 3 |
 | light, SHOULD NOT | 2 | 2 | 0 | 0 | 0 | 2 | 0 | 0 | 0 | 0 |
 | light, MAY | 7 | 7 | 0 | 0 | 0 | 7 | 1 | 0 | 0 | 0 |
-| light, STATED | 17 | 17 | 0 | 0 | 0 | 15 | 11 | 0 | 0 | 0 |
+| light, STATED | 17 | 17 | 0 | 0 | 0 | 15 | 14 | 0 | 0 | 0 |
 
 ## Open requirements
 
@@ -110,16 +110,15 @@ What gotwamp does not do, or not in full. A MAY that is not used is not a deviat
 | RFC4656-4.1.2-08 | SHOULD | light, Session-Sender | partial | If Multiplier is zero, the packet SHOULD be considered corrupt and discarded. | By default the packet is counted and used, because some implementations send a zero Multiplier (CMP-05). tolerate_zero_multiplier false discards it. |
 | RFC4656-4.1.2-08 | SHOULD | light, Session-Reflector | not-implemented | If Multiplier is zero, the packet SHOULD be considered corrupt and discarded. | The reflector answers the packet and does not look at the Multiplier (CMP-05). |
 | RFC4656-6.2-01 | SHOULD | full, Server | not-implemented | In unauthenticated mode, servers SHOULD limit receivers to hosts they control or to the OWAMP-Control client. | By default any Sender Address is accepted. reflector.control.sender_address peer limits it to the control client. SPEC 6.4.1 gives the reasons. |
-| RFC4656-6.5-01 | MUST | full, Server | partial | Any implementation of OWAMP server MUST include technical mechanisms to limit the use of network capacity and memory. | Sessions, connections and connections per source are limited by default, which bounds memory. The reflector sends one reply per packet it receives, but nothing limits the rate or the volume of the test packets of a TWAMP Full session (SPEC 5.10). |
+| RFC4656-6.5-01 | MUST | full, Server | partial | Any implementation of OWAMP server MUST include technical mechanisms to limit the use of network capacity and memory. | Sessions, connections and connections per source are limited by default, which bounds memory. For network capacity, reflector.control.rate_limit_pps limits the packets per second that each TWAMP Full session reflects, but it is off by default, so that nothing limits them unless the operator sets it (SPEC 5.10). |
 | RFC4656-6.5-02 | SHOULD | full, Server | not-implemented | Mechanisms for managing the resources consumed by unauthenticated users and users authenticated with a KeyID and passphrase SHOULD be separate. | One set of limits applies to all control connections. SPEC 5.10 says so. |
-| RFC4656-6.5-03 | MUST | full, Server | partial | The default configuration of an implementation MUST enable these mechanisms and set the resource use limits to conservatively low values. | The limits that exist are on by default. The limit on network capacity does not exist (SPEC 5.10). |
+| RFC4656-6.5-03 | MUST | full, Server | partial | The default configuration of an implementation MUST enable these mechanisms and set the resource use limits to conservatively low values. | The limits on connections and sessions, which bound memory, are on by default. The limit on network capacity, reflector.control.rate_limit_pps, is off by default: a conservatively low value would drop the packets of faster measurements (SPEC 5.10). |
 | RFC5357-3.1-03 | SHOULD | full, Server | not-implemented | The Server SHOULD use the DSCP of the Control-Client's TCP SYN in ALL subsequent packets on that connection (avoiding any ambiguity in case of re-marking). | gotwampd answers with DSCP 0. SPEC 5.1 says so, names the sysctl that makes the kernel do it (net.ipv4.tcp_reflect_tos), and reserves reflector.control.dscp. |
 | RFC5357-3.1-10 | MUST | full, Control-Client; full, Server | not-implemented | the passphrase character set MUST be encoded using Appendix B of [RFC5198] (the ASCII Network Virtual Terminal Definition). | The keys file holds the passphrase as hexadecimal octets, and octets outside ASCII are accepted without a report, as in perfSONAR. SPEC 5.4 gives the reasons. |
 | RFC5357-3.1-11 | MUST NOT | full, Control-Client; full, Server | partial | It MUST not contain newlines (any combination of Carriage-Return (CR) and/or Line-Feed (LF) characters) | A passphrase that is printable text but for a CR or LF is refused when the keys file is loaded. A key of other octets, such as a random one, is accepted with a CR or LF in it, as in perfSONAR (SPEC 5.4). |
 | RFC5357-3.1-12 | SHOULD NOT | full, Control-Client; full, Server | not-implemented | control characters SHOULD be avoided. | The keys file holds the passphrase as hexadecimal octets, and control characters other than a CR or LF in a text are accepted without a report, as in perfSONAR. SPEC 5.4 gives the reasons. |
 | RFC5357-3.5-11 | MUST | full, Session-Reflector | partial | In TWAMP, Timeout is the interval that the Session-Reflector MUST wait after receiving a Stop-Sessions message. In case there are test packets still in transit, the Session-Reflector MUST reflect them if they arrive within the Timeout interval following the reception of the Stop-Sessions message. | A Timeout longer than REFWAIT (900 s by default) is cut to REFWAIT, so that a client cannot hold a session for ever. SPEC 5.7 records the deviation. |
 | RFC5357-4.2.1-13 | SHOULD | light, Session-Sender | partial | Packet Padding in TWAMP-Test SHOULD be pseudo-random | Light pads with zeros by default (padding_fill auto), because a STAMP reflector may read random octets as TLVs. padding_fill random gives pseudo-random octets. SPEC 6.2 records the choice. |
-| RFC5357-6-01 | SHOULD | full, Control-Client | partial | TWAMP-compliant systems SHOULD have a configuration control to limit the maximum Count value. | The limit exists as client.Config.MaxCount, but no configuration key, API field or CLI flag sets it: it is always 32768. SPEC 5.4 gives the reasons. |
 | RFC6038-3-01 | MUST | full, Server | partial | When the Server and Control-Client have agreed to use the Reflect Octets mode during control connection setup, then the Control-Client, the Server, the Session-Sender, and the Session-Reflector MUST all conform to the requirements of that mode, as identified below. | See RFC6038-4.3-06 for the difference. |
 | RFC6038-4.3-06 | MUST | full, Server | partial | if calculations on the Padding lengths reveal that there are insufficient octets supplied to produce equal-length Session-Sender and Session-Reflector test packets, then the Accept field MUST be set to 3 to indicate that some aspect of the request is not supported. | Refused with Accept 3, with one exception: with DSCP and ECN Monitoring in unauthenticated mode a padding that leaves 27 to 29 octets is accepted although the reply is up to 3 octets longer. RFC 7750 recommends 28 octets there and did not update this rule (SPEC 5.5). |
 | RFC6038-5.1.3-02 | MUST | full, Session-Sender | partial | When using the truncation process in TWAMP alone, see Section 4.2.1 of [RFC5357], the Session-Sender MUST append sufficient Packet Padding octets to allow the same IP packet payload lengths to be used in each direction of transmission (this is usually desirable). | The defaults satisfy it, and with Reflect Octets a shorter padding is refused. Otherwise a padding the user sets lower is sent as it is, and the reply is then longer (SPEC 6.2). With Symmetrical Size nothing is truncated and no minimum applies. |
@@ -130,7 +129,6 @@ What gotwamp does not do, or not in full. A MAY that is not used is not a deviat
 
 | Requirement | Level | Profile, role | Status | Text | What is missing |
 |---|---|---|---|---|---|
-| RFC5357-6-03 | MAY | full, Control-Client | not-implemented | As suggested in OWAMP, this value MAY be increased when greater computing power becomes common. | Follows from the missing configuration key. |
 | RFC5938-3.2-07 | MAY | full, Control-Client | not-implemented | multiple Start-N-Sessions commands MAY be sent without waiting for acknowledgement, and the Start-N-sessions commands MAY arrive in any order. | The client waits for the acknowledgement of each command. |
 
 ## Implemented without a test that counts
@@ -204,12 +202,12 @@ Why a section is not reviewed, or only in part:
 - RFC 4656 Section 3.9 (unreviewed): Fetch-Session, not used in TWAMP (RFC 5357 Section 3.9).
 - RFC 4656 Section 4.1.1 (partial): RFC 5357 has no send schedule; the timestamp rule is RFC5357-4.1.1-01.
 - RFC 4656 Section 4.2 (partial): The receiver of the one-way session. Recorded where the Session-Sender does the same with the reflected packets.
-- RFC 4656 Section 5 (unreviewed): Exponential distribution of the send schedule.
+- RFC 4656 Section 5 (unreviewed): Exponential distribution of the send schedule. Implemented in internal/twamp/deviate and used by the Session-Sender (SPEC §6.5); its requirements are not listed here yet.
 - RFC 4656 Section 7 (unreviewed): Acknowledgements.
 - RFC 4656 Section 8 (unreviewed): IANA considerations.
 - RFC 4656 Section 9 (unreviewed): Internationalization considerations, which RFC 5357 Section 9 refers to.
 - RFC 4656 Section A (unreviewed): Sample C code for the exponential deviates.
-- RFC 4656 Section B (unreviewed): Test vectors for the exponential deviates.
+- RFC 4656 Section B (unreviewed): Test vectors for the exponential deviates. TestAppendixB of internal/twamp/deviate checks the generator against the four of them.
 - RFC 5618 Section 6 (partial): IANA considerations. Only the assignment of bit 3 was checked.
 - RFC 7717: Not implemented. Not read beyond a keyword scan.
 - RFC 8186: Implemented (SPEC section 8.7, CMP-24); its requirements are not extracted.
@@ -245,7 +243,38 @@ Why a section is not reviewed, or only in part:
 | twamplight-reflector-same-port | independent-software | getCUJO twamp-light-client 1.4.4 | peer-to-gotwamp | light | unauthenticated | – | ipv4 | 2026-12-26 | fail | 0 |
 | twamplight-reflector-tos-octet | independent-software | getCUJO twamp-light-client 1.4.4 | peer-to-gotwamp | light | unauthenticated | – | ipv4 | 2026-12-26 | pass | 0 |
 | twamplight-reflector-routed | independent-software | getCUJO twamp-light-client 1.4.4 | peer-to-gotwamp | light | unauthenticated | – | ipv4 | 2026-12-26 | pass | 13 |
+| twampy-responder-short-replies | independent-software | nokia twampy responder 1.3.2 | gotwamp-to-peer | light | unauthenticated | – | ipv4 | 2026-12-26 | fail | 0 |
+| twampy-responder | independent-software | nokia twampy responder 1.3.2 | gotwamp-to-peer | light | unauthenticated | – | ipv4 | 2026-12-26 | pass | 4 |
+| twampy-sender | independent-software | nokia twampy sender 1.3.2 | peer-to-gotwamp | light | unauthenticated | – | ipv4 | 2026-12-26 | pass | 9 |
+| twampy-sender-copy-sender | independent-software | nokia twampy sender 1.3.2 | peer-to-gotwamp | light | unauthenticated | – | ipv4 | 2026-12-26 | pass | 1 |
+| twampy-sender-same-port | independent-software | nokia twampy sender 1.3.2 | peer-to-gotwamp | light | unauthenticated | – | ipv4 | 2026-12-26 | fail | 0 |
+| twampy-controller | independent-software | nokia twampy controller 1.3.2 | peer-to-gotwamp | full | unauthenticated | – | ipv4 | 2026-12-26 | pass | 15 |
+| twampy-controller-verify-none | independent-software | nokia twampy controller 1.3.2 | peer-to-gotwamp | full | unauthenticated | – | ipv4 | 2026-12-26 | pass | 0 |
+| twampy-controller-other-address | independent-software | nokia twampy controller 1.3.2 | peer-to-gotwamp | full | unauthenticated | – | ipv4 | 2026-12-26 | fail | 0 |
+| twampy-controller-alternate-port | independent-software | nokia twampy controller 1.3.2 | peer-to-gotwamp | full | unauthenticated | – | ipv4 | 2026-12-26 | fail | 0 |
+| twampy-controlclient | independent-software | nokia twampy controlclient with sender 1.3.2 | peer-to-gotwamp | full | unauthenticated | – | ipv4 | 2026-12-26 | pass | 4 |
+| twampy-controlclient-family | independent-software | nokia twampy controlclient with sender 1.3.2 | peer-to-gotwamp | full | unauthenticated | – | ipv4 | 2026-12-26 | pass | 0 |
 | srlinux-start | virtual-nos | Nokia SR Linux 26.7.2-519 | gotwamp-to-peer | full | unauthenticated | – | ipv4 | 2026-12-26 | no-peer | 0 |
+| stampsuite-sender | independent-software | stamp-suite reflector 1.1.0 | gotwamp-to-peer | light | unauthenticated | – | ipv4 | 2026-12-26 | pass | 0 |
+| stampsuite-sender-loss | independent-software | stamp-suite reflector 1.1.0 | gotwamp-to-peer | light | unauthenticated | – | ipv4 | 2026-12-26 | pass | 0 |
+| stampsuite-sender-light | independent-software | stamp-suite reflector 1.1.0 | gotwamp-to-peer | light | unauthenticated | – | ipv4 | 2026-12-26 | pass | 6 |
+| stampsuite-sender-routed | independent-software | stamp-suite reflector 1.1.0 | gotwamp-to-peer | light | unauthenticated | – | ipv4 | 2026-12-26 | pass | 0 |
+| stampsuite-reflector | independent-software | stamp-suite sender 1.1.0 | peer-to-gotwamp | light | unauthenticated | – | ipv4 | 2026-12-26 | pass | 0 |
+| stampsuite-reflector-tlv-malformed | independent-software | stamp-suite sender 1.1.0 | peer-to-gotwamp | light | unauthenticated | – | ipv4 | 2026-12-26 | pass | 0 |
+| stampsuite-reflector-light | independent-software | stamp-suite sender 1.1.0 | peer-to-gotwamp | light | unauthenticated | – | ipv4 | 2026-12-26 | pass | 9 |
+| stampsuite-reflector-authenticated | independent-software | stamp-suite sender 1.1.0 | peer-to-gotwamp | light | authenticated | – | ipv4 | 2026-12-26 | fail | 0 |
+| stampsuite-reflector-routed | independent-software | stamp-suite sender 1.1.0 | peer-to-gotwamp | light | unauthenticated | – | ipv4 | 2026-12-26 | pass | 0 |
+| teaparty-sender | independent-software | teaparty reflector 0.1.0 | gotwamp-to-peer | light | unauthenticated | – | ipv4 | 2026-12-26 | pass | 0 |
+| teaparty-sender-loss | independent-software | teaparty reflector 0.1.0 | gotwamp-to-peer | light | unauthenticated | – | ipv4 | 2026-12-26 | pass | 0 |
+| teaparty-sender-light | independent-software | teaparty reflector 0.1.0 | gotwamp-to-peer | light | unauthenticated | – | ipv4 | 2026-12-26 | pass | 6 |
+| teaparty-sender-refused | independent-software | teaparty reflector 0.1.0 | gotwamp-to-peer | light | unauthenticated | – | ipv4 | 2026-12-26 | fail | 0 |
+| teaparty-sender-routed | independent-software | teaparty reflector 0.1.0 | gotwamp-to-peer | light | unauthenticated | – | ipv4 | 2026-12-26 | pass | 0 |
+| teaparty-reflector | independent-software | teaparty sender 0.1.0 | peer-to-gotwamp | light | unauthenticated | – | ipv4 | 2026-12-26 | pass | 0 |
+| teaparty-reflector-light | independent-software | teaparty sender 0.1.0 | peer-to-gotwamp | light | unauthenticated | – | ipv4 | 2026-12-26 | pass | 10 |
+| teaparty-reflector-light-ssid | independent-software | teaparty sender 0.1.0 | peer-to-gotwamp | light | unauthenticated | – | ipv4 | 2026-12-26 | fail | 0 |
+| teaparty-reflector-tlv-no-u-flag | independent-software | teaparty sender 0.1.0 | peer-to-gotwamp | light | unauthenticated | – | ipv4 | 2026-12-26 | fail | 0 |
+| teaparty-reflector-authenticated | independent-software | teaparty sender 0.1.0 | peer-to-gotwamp | light | authenticated | – | ipv4 | 2026-12-26 | fail | 0 |
+| teaparty-reflector-routed | independent-software | teaparty sender 0.1.0 | peer-to-gotwamp | light | unauthenticated | – | ipv4 | 2026-12-26 | pass | 0 |
 | loopback-extensions | loopback | gotwamp | both | full | unauthenticated, authenticated, encrypted | individual-session-control, reflect-octets, symmetrical-size, dscp-ecn-monitoring | ipv4 | 2026-12-26 | pass | 0 |
 | loopback-dscp-ecn-reflect-octets | loopback | gotwamp | both | full | unauthenticated, mixed | reflect-octets, dscp-ecn-monitoring | ipv4 | 2026-12-26 | pass | 0 |
 | loopback-security | loopback | gotwamp | both | full | authenticated, encrypted, mixed | – | ipv4 | 2026-12-26 | pass | 0 |

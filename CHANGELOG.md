@@ -2,7 +2,8 @@
 
 This file records the notable changes of the project. Its format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
-Breaking changes are allowed during v0.x; when one happens, it is stated here.
+Breaking changes are allowed during v0.x; when one happens, it is stated here. From v0.1.0 on, a rename or removal in
+the JSON output is announced under "Deprecated" at least one minor version earlier ([ADR 0022](docs/adr/0022-json-output-stability.md)).
 
 ## [Unreleased]
 
@@ -121,9 +122,16 @@ Work in progress toward the first release (v0.1.0).
 - **RFC conformance inventory** in `docs/conformance`: the normative requirements of RFC 5357, 5938, 6038 and 7750, and those of RFC 4656 and 5618 that TWAMP uses, for each role with their implementation status, SPEC section, code and tests, and separate evidence records for each peer. `go test ./test/conformance` checks the references and generates the totals; only a passed run against other software counts as independent verification
 - **Compatibility table** in `docs/ops/interop.md`, generated from the evidence records: peers, versions, directions, outcomes, and the RFCs without independent evidence. Evidence records for getCUJO/twamp-light 1.4.4 in both directions (TWAMP Light, IPv4), with captured exchanges in `test/interop/fixtures` that a plain `go test` decodes. SPEC §11.2 names, for each compatibility knob, the peers it was verified against
 - Tests: interoperability tests with getCUJO/twamp-light 1.4.4, an independent TWAMP Light implementation, in both directions (`make interop-twamplight`, nightly job). The perfSONAR image of `make interop`, of the staging environment and of the containerlab topology is pinned by digest
+- Tests: interoperability tests with nokia/twampy 1.3.2 (`make interop-twampy`, and a nightly job): TWAMP Light in both directions, and twampy's TWAMP-Control client with gotwampd. twampy's responder sends replies of 38 octets by default, which gotwamp discards; start it with `--padding 3` or more.
+- Tests: interoperability tests for STAMP with stamp-suite 1.1.0 and teaparty, in both directions (`make interop-stamp`, and a nightly job). Shown over IPv4: the base packet, the SSID, the Extra Padding TLV, PTPv2 replies in kind and the loss split with a stateful reflector.
+- Peer profiles: settings and limits of known TWAMP implementations (perfSONAR, getCUJO/twamp-light, Nokia SR Linux, Juniper Junos, Cisco IOS XE / IOS XR / NX-OS), with their sources. `gotwamp ping --profile NAME`, the key `profile` of a session and of `sender.defaults`, and `TestSpec.profile` apply one on request. Explicit values come first, a value the peer does not take is refused, and a profile never lowers the security mode. `gotwamp profile list` and `gotwamp profile show` print them without a gotwampd. Only `perfsonar` (5.2.6) and `twamp-light` (1.4.4) are backed by test runs; the others come from documentation (ADR 0021).
+- `gotwamp mcp`: a server of the Model Context Protocol over stdio, with which AI agents read the status, monitoring sessions, results and reflector of a gotwampd. Its tools only read: none sends a packet or changes anything. See docs/ops/mcp.md.
+- `reflector.control.rate_limit_pps` limits the test packets per second that each TWAMP Full session reflects (RFC 4656 §6.5). Off by default. Excess packets are dropped and counted as `rate_limit` with `kind="full"`.
+- `max_pbkdf2_count` (`sender.defaults`, sessions, session files, `TestSpec`, `gotwamp ping --max-pbkdf2-count`) sets the largest Count of a Server Greeting to accept (RFC 5357 §6). The default stays 32768.
 
 ### Changed
 
+- From v0.1.0 on, the JSON and JSON Lines output is additive between releases of v0.x. Renames and removals are announced under "Deprecated" at least one minor version ahead (ADR 0022).
 - The text of run errors ends in the reason in brackets, for example `[extension_not_offered]`.
 - Changes that follow the RFC conformance inventory (SPEC §5, §6; each can change what a peer or a configuration that worked before gets):
   - The Server ignores Mode bits of the Set-Up-Response that are unassigned or belong to extensions it did not offer, instead of refusing the connection (RFC 4656 §3.1). Security modes that were not offered are refused as before
@@ -164,6 +172,7 @@ Work in progress toward the first release (v0.1.0).
 - Listing the sessions no longer copies the whole result history of each session, unless its latest result is an error.
 - The API over TCP no longer resumes TLS sessions, so every connection is checked against the CA in use.
 - The error texts of an OTLP receiver are searched for header values in their first 8KiB only, cut at a space; a longer text without a space is not shown.
+- The sender does less work for each packet when many packets are in flight, and for each summary; `ping -M` sorts its histogram once. Results do not change.
 
 ### Removed
 
@@ -234,6 +243,10 @@ In the result store (#13):
 - Duration flags given in seconds refuse NaN and values out of range.
 - The sender places the octets a Server asks for at the start of the padding whatever the length to reflect (RFC 6038 §4.3).
 - A client that counts sessions ended by REFWAIT in Stop-Sessions is no longer disconnected (RFC 5357 §3.8).
+- TWAMP Light rate limit (`reflector.light.rate_limit_pps`): after the clock was stepped back by more than a second, a source got no new tokens until the clock reached the time before the step.
+- Loss was split wrongly between the forward and the reverse direction when a duplicate of a test packet supplied the first or the last sequence number the reflector reported, and at the border of two windows that closed at the same moment, where the second window did not take over the reflector's sequence number of the first.
+- A reply with a reflected padding that does not match was counted in the window in which it arrived, not in the window of its test packet.
+- When a test packet that could not be sent expired, the record of a later packet sent with the same sequence number was dropped with it, and the reply to that packet counted as stray.
 - Documentation: `docs/ops/config.md` now lists the `store` section at the top level, says that a duration of zero needs a unit (`0s`), gives the upper bounds the validation enforces (1h for `interval`, `timeout`, `control_timeout` and `end_delay`, 1s for `tx_timestamp_wait`, 24h for the `schedule` durations, 15 octets for `hardware_interface`, 256 octets for `resource_attributes` values), and names `store` and `daemon.hardware_interface` among the keys that need a restart. `docs/ops/troubleshooting.md` explains Accept=3 from a gotwampd behind published container ports or destination NAT.
 - Tests: the hardware-timestamping fallback test of a wildcard socket is skipped on a kernel without IPv6; it failed there.
 

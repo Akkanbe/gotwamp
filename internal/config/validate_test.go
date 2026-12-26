@@ -617,8 +617,8 @@ sender:
 	}
 }
 
-// TestControlProtectionKeys: setup_timeout, max_connections_per_source and
-// sender_address have ranges, and defaults that keep earlier files valid.
+// TestControlProtectionKeys: setup_timeout, max_connections_per_source,
+// rate_limit_pps and sender_address have ranges, and defaults that keep earlier files valid.
 func TestControlProtectionKeys(t *testing.T) {
 	parse := func(control string) (*Config, error) {
 		return Parse([]byte("reflector: {control: {" + control + "}}"))
@@ -627,14 +627,14 @@ func TestControlProtectionKeys(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if s := c.Reflector.Control; s.SetupTimeout != 30*time.Second || s.MaxConnectionsPerSource != 0 || s.SenderAddress != "any" {
+	if s := c.Reflector.Control; s.SetupTimeout != 30*time.Second || s.MaxConnectionsPerSource != 0 || s.RateLimitPPS != 0 || s.SenderAddress != "any" {
 		t.Errorf("defaults = %+v", s)
 	}
-	c, err = parse("setup_timeout: 1s, max_connections_per_source: 8, sender_address: peer")
+	c, err = parse("setup_timeout: 1s, max_connections_per_source: 8, rate_limit_pps: 500, sender_address: peer")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if s := c.Reflector.Control; s.SetupTimeout != time.Second || s.MaxConnectionsPerSource != 8 || s.SenderAddress != "peer" {
+	if s := c.Reflector.Control; s.SetupTimeout != time.Second || s.MaxConnectionsPerSource != 8 || s.RateLimitPPS != 500 || s.SenderAddress != "peer" {
 		t.Errorf("values = %+v", s)
 	}
 	for in, want := range map[string]string{
@@ -642,10 +642,42 @@ func TestControlProtectionKeys(t *testing.T) {
 		"setup_timeout: 999ms":           "reflector.control.setup_timeout: 999ms is out of range",
 		"setup_timeout: 61m":             "reflector.control.setup_timeout: 1h1m0s is out of range",
 		"max_connections_per_source: -1": "reflector.control.max_connections_per_source: -1 is out of range",
+		"rate_limit_pps: -1":             "reflector.control.rate_limit_pps: -1 is out of range 0-100000000",
+		"rate_limit_pps: 100000001":      "reflector.control.rate_limit_pps: 100000001 is out of range",
 		"sender_address: self":           `reflector.control.sender_address: "self" is not one of any, peer`,
 	} {
 		if _, err := parse(in); err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("%s: err = %v, want %q", in, err, want)
+		}
+	}
+}
+
+// TestMaxPBKDF2Count: sessions inherit max_pbkdf2_count from sender.defaults,
+// and it is bounded on both sides.
+func TestMaxPBKDF2Count(t *testing.T) {
+	parse := func(defaults, session string) (*Config, error) {
+		return Parse([]byte("sender: {enabled: true, defaults: {" + defaults + "}, sessions: [{name: a, target: x, schedule: {frequency: 60s}" + session + "}]}"))
+	}
+	for _, tc := range []struct {
+		defaults, session string
+		want              int
+	}{
+		{"", "", 32768},
+		{"max_pbkdf2_count: 65536", "", 65536},
+		{"max_pbkdf2_count: 65536", ", max_pbkdf2_count: 1024", 1024},
+		{"", ", max_pbkdf2_count: 4194304", 4194304},
+	} {
+		c, err := parse(tc.defaults, tc.session)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := c.Sender.Sessions[0].MaxPBKDF2Count; got != tc.want {
+			t.Errorf("defaults {%s}, session {%s}: %d, want %d", tc.defaults, tc.session, got, tc.want)
+		}
+	}
+	for _, v := range []string{"0", "1023", "4194305"} {
+		if _, err := parse("max_pbkdf2_count: "+v, ""); err == nil || !strings.Contains(err.Error(), "sender.defaults.max_pbkdf2_count: "+v+" is out of range 1024-4194304") {
+			t.Errorf("max_pbkdf2_count %s: %v", v, err)
 		}
 	}
 }

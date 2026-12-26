@@ -104,10 +104,13 @@ func TestCapabilitiesLists(t *testing.T) {
 			t.Errorf("%s --help: exit %d", c.Command, o.code)
 		}
 	}
-	for _, want := range []string{"gotwamp ping", "gotwamp session list", "gotwamp capabilities", "gotwamp config resolve"} {
+	for _, want := range []string{"gotwamp ping", "gotwamp session list", "gotwamp capabilities", "gotwamp config resolve", "gotwamp profile list", "gotwamp profile show"} {
 		if !slices.Contains(commands, want) {
 			t.Errorf("no %q among %q", want, commands)
 		}
+	}
+	if !slices.Contains(r.Profiles, "perfsonar") {
+		t.Errorf("profiles %v", r.Profiles)
 	}
 	for _, f := range r.OutputFormats {
 		if o := gotwamp(t.Context(), nil, nil, "version", "--output", f); o.code != ExitOK {

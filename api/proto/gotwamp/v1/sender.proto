@@ -169,6 +169,8 @@ enum ParameterOrigin {
   PARAMETER_ORIGIN_DERIVED = 2;
   // sender.defaults of gotwampd's configuration.
   PARAMETER_ORIGIN_SENDER_DEFAULTS = 3;
+  // The peer profile that TestSpec.profile names.
+  PARAMETER_ORIGIN_PROFILE = 4;
 }
 
 // ListSessionsRequest is the request of ListSessions.

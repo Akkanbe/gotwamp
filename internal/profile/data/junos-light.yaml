@@ -1,0 +1,25 @@
+name: junos-light
+version: 1
+summary: Juniper Junos OS and Junos OS Evolved light server, TWAMP Light
+peer:
+  implementation: Juniper Junos OS and Junos OS Evolved TWAMP light server
+  platform: MX, PTX, EX4100, EX4400, EX4650 and the platforms of Junos OS Evolved, as listed by Juniper; not SRX
+  releases: "Junos OS 21.1R1 and later (EX: 24.2R1), Junos OS Evolved 20.3R1 and later"
+mode: light
+defaults:
+  - key: reflector_sequence
+    value: copy_sender
+    reason: "the documentation calls the light servers stateless; a server that keeps no state copies the Sender Sequence Number (RFC 5357 Appendix I)"
+    source: [docs/research/vendor-juniper.md]
+constraints:
+  - key: receiver_port
+    allow: ["862-65535"]
+    reason: the light server takes no other port
+    source: [docs/research/vendor-juniper.md]
+reflector: []
+evidence: []
+notes:
+  - "Junos OS Evolved 23.4R1 and later can count by itself (stateful-sequence): then set reflector_sequence to stateful"
+not_verified:
+  - "Everything: no test with Junos OS or Junos OS Evolved has run"
+  - How the light server pads or cuts its replies, and their DSCP and TTL

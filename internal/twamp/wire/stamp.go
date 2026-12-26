@@ -18,7 +18,7 @@ import (
 // Session-Reflector alike. Octets after it are TLVs (RFC 8972 §4).
 const STAMPBaseSize = 44
 
-// Flags of a STAMP TLV (RFC 8972 §4.1).
+// Flags of a STAMP TLV (RFC 8972 §4).
 const (
 	// TLVUnrecognized (U) is set by the Session-Sender on every TLV and by
 	// the Session-Reflector on the TLVs it did not understand.
@@ -29,7 +29,7 @@ const (
 	TLVMalformed = 0x40
 )
 
-// tlvExtraPadding is the type of the Extra Padding TLV (RFC 8972 §4.2).
+// tlvExtraPadding is the type of the Extra Padding TLV (RFC 8972 §4.1).
 const tlvExtraPadding = 1
 
 // tlvHeaderSize is the Flags, Type and Length of a TLV.
@@ -64,7 +64,7 @@ func (p *STAMPSenderPacket) PutHeader(b []byte) error {
 }
 
 // PutExtraPadding writes an Extra Padding TLV filling b, whose value is left
-// as it is (RFC 8972 §4.2): the Session-Sender sets the U flag. b must hold
+// as it is (RFC 8972 §4.1): the Session-Sender sets the U flag. b must hold
 // at least the 4-octet TLV header and at most 65535 octets of value.
 func PutExtraPadding(b []byte) error {
 	if len(b) < tlvHeaderSize || len(b)-tlvHeaderSize > 0xffff {
@@ -112,7 +112,7 @@ func (p *ReflectorPacket) ReflectSTAMP(b []byte, n int) (int, error) {
 }
 
 // tlvSenderFlags masks the flags a Session-Sender sets on every TLV: U set,
-// M and I clear (RFC 8972 §4.1).
+// M and I clear (RFC 8972 §4).
 const (
 	tlvSenderMask  = 0xe0
 	tlvSenderFlags = TLVUnrecognized

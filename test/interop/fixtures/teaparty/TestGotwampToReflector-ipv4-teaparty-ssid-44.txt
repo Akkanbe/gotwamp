@@ -1,0 +1,39 @@
+# Peer: teaparty, commit 7fb2bdea48d42875e3237b97718f3c2149995b40
+# Case: TestGotwampToReflector/ipv4/teaparty/ssid
+# Date: 2026-12-26
+
+# datagram 1, 44 octets
+O
+0000  00 00 00 00 ee da 8d 32 57 ed 88 c5 3f ff 12 34
+0010  00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+0020  00 00 00 00 00 00 00 00 00 00 00 00
+
+# datagram 2, 44 octets
+I ttl=64 tos=0
+0000  00 00 00 01 ee da 8d 32 57 fa 71 d4 00 01 12 34
+0010  ee da 8d 32 57 f5 85 30 00 00 00 00 ee da 8d 32
+0020  57 ed 88 c5 3f ff 00 00 ff 00 00 00
+
+# datagram 3, 44 octets
+O
+0000  00 00 00 01 ee da 8d 32 5a 9d c4 3a 3f ff 12 34
+0010  00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+0020  00 00 00 00 00 00 00 00 00 00 00 00
+
+# datagram 4, 44 octets
+I ttl=64 tos=0
+0000  00 00 00 02 ee da 8d 32 5a a8 da a5 00 01 12 34
+0010  ee da 8d 32 5a a1 f9 e5 00 00 00 01 ee da 8d 32
+0020  5a 9d c4 3a 3f ff 00 00 ff 00 00 00
+
+# datagram 99, 44 octets
+O
+0000  00 00 00 31 ee da 8d 32 d5 89 9a 19 3f ff 12 34
+0010  00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+0020  00 00 00 00 00 00 00 00 00 00 00 00
+
+# datagram 100, 44 octets
+I ttl=64 tos=0
+0000  00 00 00 32 ee da 8d 32 d5 96 00 69 00 01 12 34
+0010  ee da 8d 32 d5 90 35 05 00 00 00 31 ee da 8d 32
+0020  d5 89 9a 19 3f ff 00 00 ff 00 00 00

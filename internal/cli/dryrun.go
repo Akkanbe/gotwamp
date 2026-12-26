@@ -39,7 +39,7 @@ func printDryRun(ctx context.Context, g *globals, w io.Writer, resolve resolveTe
 	}
 	origins := map[string]string{}
 	for _, s := range resp.GetSources() {
-		origins[s.GetParameter()] = originText(s.GetOrigin())
+		origins[s.GetParameter()] = originText(s.GetOrigin(), resp.GetSpec().GetProfile())
 	}
 	tw := newTable(w, "PARAMETER", "VALUE", "FROM")
 	for _, p := range parameterList("", resp.GetSpec().ProtoReflect()) {
@@ -56,7 +56,7 @@ func printDryRun(ctx context.Context, g *globals, w io.Writer, resolve resolveTe
 	return err
 }
 
-func originText(o gotwampv1.ParameterOrigin) string {
+func originText(o gotwampv1.ParameterOrigin, profile string) string {
 	switch o {
 	case gotwampv1.ParameterOrigin_PARAMETER_ORIGIN_REQUEST:
 		return "command line"
@@ -64,6 +64,8 @@ func originText(o gotwampv1.ParameterOrigin) string {
 		return "follows from the command line"
 	case gotwampv1.ParameterOrigin_PARAMETER_ORIGIN_SENDER_DEFAULTS:
 		return "sender.defaults of gotwampd"
+	case gotwampv1.ParameterOrigin_PARAMETER_ORIGIN_PROFILE:
+		return "profile " + profile
 	default:
 		return "unknown"
 	}

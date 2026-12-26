@@ -1,6 +1,8 @@
 package testrun
 
 import (
+	"slices"
+
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/reflect/protoreflect"
 
@@ -20,40 +22,47 @@ func Resolve(cfg *config.Config, keys keystore.Store, spec *gotwampv1.TestSpec) 
 	}
 	// What the request gives over the built-in defaults, and what a request
 	// for the same target and mode without any parameter does.
-	requested, err := builtInSpec(spec)
+	requested, err := builtInSpec(spec, test.Params.Profile)
 	if err != nil {
 		return nil, err
 	}
-	bare, err := builtInSpec(&gotwampv1.TestSpec{Target: spec.GetTarget(), Mode: spec.GetMode()})
+	bare, err := builtInSpec(&gotwampv1.TestSpec{Target: spec.GetTarget(), Mode: spec.GetMode()}, test.Params.Profile)
 	if err != nil {
 		return nil, err
 	}
 	return &gotwampv1.ResolveTestResponse{
-		Spec:    test.spec,
-		Sources: parameterSources("", spec.ProtoReflect(), test.spec.ProtoReflect(), requested.ProtoReflect(), bare.ProtoReflect()),
+		Spec: test.spec,
+		Sources: parameterSources("", config.ProfileKeys(test.Params.Profile),
+			spec.ProtoReflect(), test.spec.ProtoReflect(), requested.ProtoReflect(), bare.ProtoReflect()),
 	}, nil
 }
 
-// builtInSpec resolves a request over the built-in defaults.
-func builtInSpec(spec *gotwampv1.TestSpec) (*gotwampv1.TestSpec, error) {
-	p, err := requestParams(config.Default().Sender.Defaults, spec)
+// builtInSpec resolves a request over the built-in defaults and the peer
+// profile that applies to it. The spec it returns names the profile only when
+// the request does: otherwise the name comes from sender.defaults.
+func builtInSpec(spec *gotwampv1.TestSpec, profile string) (*gotwampv1.TestSpec, error) {
+	defaults := config.Default().Sender.Defaults
+	defaults.Profile = profile
+	p, err := Params(defaults, spec)
 	if err != nil {
 		return nil, err
 	}
+	p.Profile = spec.GetProfile()
 	return SpecProto(spec.GetTarget(), IPVName(spec.GetIpv()), spec.GetSourceAddress(), p), nil
 }
 
 // parameterSources lists where the fields of the test resolved come from:
-// from the request, or by comparison with the request resolved over the
-// built-in defaults (requested) and with these defaults alone (bare). It looks
-// into the compat options, whose names it prefixes.
-func parameterSources(prefix string, request, resolved, requested, bare protoreflect.Message) []*gotwampv1.ParameterSource {
+// from the request, from the peer profile, which sets profileKeys, or by
+// comparison with the request resolved over the built-in defaults (requested)
+// and with these defaults alone (bare). It looks into the compat options,
+// whose names it prefixes.
+func parameterSources(prefix string, profileKeys []string, request, resolved, requested, bare protoreflect.Message) []*gotwampv1.ParameterSource {
 	var sources []*gotwampv1.ParameterSource
 	fields := resolved.Descriptor().Fields()
 	for i := range fields.Len() {
 		f := fields.Get(i)
 		if f.Message() != nil && f.Message().FullName() == (&gotwampv1.CompatOptions{}).ProtoReflect().Descriptor().FullName() {
-			sources = append(sources, parameterSources(prefix+string(f.Name())+".",
+			sources = append(sources, parameterSources(prefix+string(f.Name())+".", profileKeys,
 				request.Get(f).Message(), resolved.Get(f).Message(), requested.Get(f).Message(), bare.Get(f).Message())...)
 			continue
 		}
@@ -61,6 +70,9 @@ func parameterSources(prefix string, request, resolved, requested, bare protoref
 		switch {
 		case request.Has(f) && sameField(f, request, resolved):
 			origin = gotwampv1.ParameterOrigin_PARAMETER_ORIGIN_REQUEST
+		case !request.Has(f) && slices.Contains(profileKeys, string(f.Name())):
+			// The fields have the names of the keys.
+			origin = gotwampv1.ParameterOrigin_PARAMETER_ORIGIN_PROFILE
 		case !sameField(f, resolved, requested):
 			origin = gotwampv1.ParameterOrigin_PARAMETER_ORIGIN_SENDER_DEFAULTS
 		case !sameField(f, resolved, bare):

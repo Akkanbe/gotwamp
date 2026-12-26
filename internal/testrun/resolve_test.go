@@ -62,6 +62,30 @@ func TestResolveSources(t *testing.T) {
 			&gotwampv1.TestSpec{Interval: durationpb.New(time.Second)},
 			"interval=request padding=sender_defaults ttl=sender_defaults security=sender_defaults compat.end_delay=sender_defaults key_id=sender_defaults extensions=sender_defaults", 64,
 		},
+		{
+			"profile",
+			func(p *config.TestParams) { p.ControlTimeout, p.TTL = 5*time.Second, 64 },
+			&gotwampv1.TestSpec{Profile: proto.String("junos")},
+			"profile=request ttl=sender_defaults control_timeout=profile", 27,
+		},
+		{
+			"request over profile",
+			func(p *config.TestParams) { p.ControlTimeout = 5 * time.Second },
+			&gotwampv1.TestSpec{Profile: proto.String("junos"), ControlTimeout: durationpb.New(3 * time.Second)},
+			"profile=request control_timeout=request", 27,
+		},
+		{
+			"profile of sender.defaults",
+			func(p *config.TestParams) { p.Profile, p.TolerateZeroMultiplier = "cisco-nx-os", false },
+			&gotwampv1.TestSpec{},
+			"profile=sender_defaults compat.tolerate_zero_multiplier=profile", 27,
+		},
+		{
+			"no profile",
+			func(p *config.TestParams) { p.Profile, p.ControlTimeout = "junos", 5*time.Second },
+			&gotwampv1.TestSpec{Profile: proto.String("")},
+			"profile=request control_timeout=sender_defaults", 27,
+		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			cfg := config.Default()
@@ -104,6 +128,57 @@ func TestResolveRefuses(t *testing.T) {
 		_, want := NewAdHoc(config.Default(), nil, spec)
 		if _, err := Resolve(config.Default(), nil, spec); err == nil || fmt.Sprint(err) != fmt.Sprint(want) {
 			t.Errorf("%v: %v, want %v", spec, err, want)
+		}
+	}
+}
+
+// TestResolveProfile: a request without a mode takes that of its profile, and
+// one that conflicts with the profile is refused before a run exists.
+func TestResolveProfile(t *testing.T) {
+	keys := keystore.Map{"alice": []byte("secret")}
+	light, encrypted := gotwampv1.Mode_MODE_LIGHT, gotwampv1.SecurityMode_SECURITY_MODE_ENCRYPTED
+	protected := func(p *config.TestParams) { p.Security, p.KeyID = "encrypted", "alice" }
+	for _, tc := range []struct {
+		name     string
+		defaults func(*config.TestParams)
+		spec     *gotwampv1.TestSpec
+		profile  string
+		want     string // want empty: the test runs in Light
+	}{
+		{"mode", nil, &gotwampv1.TestSpec{}, "twamp-light", ""},
+		{"Light asked for", protected, &gotwampv1.TestSpec{Mode: light}, "twamp-light", ""},
+		{"unknown", nil, &gotwampv1.TestSpec{}, "nobody", `profile: "nobody" is not one of`},
+		{"other mode", nil, &gotwampv1.TestSpec{Mode: light}, "srlinux", "mode: light conflicts with profile srlinux"},
+		{"port", nil, &gotwampv1.TestSpec{ReceiverPort: proto.Uint32(5000)}, "srlinux", "receiver_port: 5000 conflicts"},
+		{"inherited port", func(p *config.TestParams) { p.ReceiverPort = 5000 }, &gotwampv1.TestSpec{}, "srlinux", "receiver_port: 5000 conflicts"},
+		{"security", nil, &gotwampv1.TestSpec{Security: encrypted, KeyId: "alice"}, "srlinux", "security: encrypted conflicts with profile srlinux"},
+		{"inherited security", protected, &gotwampv1.TestSpec{}, "srlinux", "security: encrypted conflicts with profile srlinux"},
+		{"inherited security and Light", protected, &gotwampv1.TestSpec{}, "twamp-light", "security: encrypted does not exist in TWAMP Light"},
+		{
+			"required extension", nil,
+			&gotwampv1.TestSpec{RequireExtensions: []gotwampv1.Extension{gotwampv1.Extension_EXTENSION_SYMMETRICAL_SIZE}},
+			"perfsonar", "require_extensions: symmetrical_size conflicts",
+		},
+	} {
+		cfg := config.Default()
+		if tc.defaults != nil {
+			tc.defaults(&cfg.Sender.Defaults)
+		}
+		tc.spec.Target, tc.spec.Profile = "h", &tc.profile
+		resp, err := Resolve(cfg, keys, tc.spec)
+		_, runErr := NewAdHoc(cfg, keys, tc.spec)
+		if fmt.Sprint(err) != fmt.Sprint(runErr) {
+			t.Errorf("%s: %v, and the run %v", tc.name, err, runErr)
+		}
+		switch {
+		case tc.want != "":
+			if err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Errorf("%s: %v, want an error with %q", tc.name, err, tc.want)
+			}
+		case err != nil:
+			t.Errorf("%s: %v", tc.name, err)
+		case resp.GetSpec().GetMode() != light || resp.GetSpec().GetProfile() != tc.profile:
+			t.Errorf("%s: %v", tc.name, resp.GetSpec())
 		}
 	}
 }

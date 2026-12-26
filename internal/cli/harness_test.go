@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"fmt"
+	"io"
 	"net"
 	"strconv"
 	"sync"
@@ -40,6 +41,9 @@ type fakeDaemon struct {
 	// RunTest returns; ignoreStop makes StopTest succeed without effect.
 	stopEvents []*gotwampv1.TestEvent
 	ignoreStop bool
+	// resolve, when set, answers ResolveTest; without it, the fake is a
+	// gotwampd that does not have this RPC yet.
+	resolve func(*gotwampv1.TestSpec) *gotwampv1.ResolveTestResponse
 	// watch are the events WatchResults streams before it returns.
 	watch []*gotwampv1.TestEvent
 	// stop is signaled by StopTest.
@@ -117,6 +121,13 @@ func (f *fakeDaemon) RunTest(req *gotwampv1.RunTestRequest, stream gotwampv1.Sen
 		<-stream.Context().Done()
 	}
 	return nil
+}
+
+func (f *fakeDaemon) ResolveTest(ctx context.Context, req *gotwampv1.ResolveTestRequest) (*gotwampv1.ResolveTestResponse, error) {
+	if f.resolve == nil {
+		return f.UnimplementedSenderServiceServer.ResolveTest(ctx, req)
+	}
+	return f.resolve(req.GetSpec()), nil
 }
 
 func (f *fakeDaemon) record(name string, req proto.Message) {
@@ -332,6 +343,17 @@ func newHarness(t *testing.T) *harness {
 //declscope:shared // the fixture of every cli test file
 func (h *harness) run(ctx context.Context, args ...string) (code int, stdout, stderr string) {
 	return h.runInterrupted(ctx, nil, args...)
+}
+
+// runInput runs gotwamp with args and input on the standard input.
+//
+//declscope:shared // mcp reads its requests from there
+func (h *harness) runInput(ctx context.Context, input io.Reader, args ...string) (code int, stdout, stderr string) {
+	var out, errb bytes.Buffer
+	code = Main(ctx, args, BuildInfo{Version: "v0.2.0", Commit: "abc1234"}, Env{
+		Stdin: input, Stdout: &out, Stderr: &errb, Getenv: func(string) string { return "" }, Dial: h.dial,
+	})
+	return code, out.String(), errb.String()
 }
 
 // runInterrupted runs gotwamp with args and interrupts as Env.Interrupt.

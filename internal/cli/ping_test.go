@@ -198,6 +198,9 @@ func TestPingFlags(t *testing.T) {
 		h.fake.lastSpec().GetKeyId() != "alice" {
 		t.Errorf("--security auth --key-id alice: %v", h.fake.lastSpec())
 	}
+	if _, _, _ = h.run(t.Context(), "ping", "--max-pbkdf2-count", "65536", "x"); h.fake.lastSpec().GetMaxPbkdf2Count() != 65536 {
+		t.Errorf("--max-pbkdf2-count 65536: %v", h.fake.lastSpec())
+	}
 	if _, _, _ = h.run(t.Context(), "ping", "-4", "-p", "8620", "x"); h.fake.lastSpec().GetIpv() != gotwampv1.AddressFamily_ADDRESS_FAMILY_IPV4 ||
 		h.fake.lastSpec().GetMode() != gotwampv1.Mode_MODE_FULL || h.fake.lastSpec().GetControlPort() != 8620 {
 		t.Errorf("-4 without --light: %v", h.fake.lastSpec())
@@ -224,6 +227,8 @@ func TestPingFlags(t *testing.T) {
 		{"ping", "--light", "--stamp", "--ssid", "70000", "x"},
 		{"ping", "--reflect-octets", "70000", "x"},
 		{"ping", "--timestamp-format", "ptp", "x"},
+		{"ping", "--max-pbkdf2-count", "0", "x"},
+		{"ping", "--light", "--max-pbkdf2-count", "65536", "x"},
 	} {
 		if code, _, _ := h.run(t.Context(), args...); code != ExitUsage {
 			t.Errorf("%v: exit %d, want %d", args, code, ExitUsage)

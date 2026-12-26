@@ -2,6 +2,7 @@ package config
 
 import (
 	"fmt"
+	"strings"
 
 	"gopkg.in/yaml.v3"
 )
@@ -12,7 +13,8 @@ const redacted = "(redacted)"
 // Resolved returns the configuration as gotwampd uses it, as a YAML document
 // in the schema of the file: every default is filled in, and every session
 // has the test parameters it inherits. Parse reads it back as the same
-// configuration, but for the secrets.
+// configuration, but for the secrets. Comments mark the values that come from
+// a peer profile.
 //
 // The values of export.otlp.headers are the only secrets that the file itself
 // can hold, and are redacted. The files with keys and secrets are named, not
@@ -28,9 +30,19 @@ func (c *Config) Resolved() (*yaml.Node, error) {
 	if err := doc.Encode(&r); err != nil {
 		return nil, fmt.Errorf("config: %w", err)
 	}
+	defaults := resolvedValue(resolvedValue(&doc, "sender"), "defaults")
+	if keys := ProfileKeys(r.Sender.Defaults.Profile); len(keys) > 0 {
+		resolvedValue(defaults, "profile").LineComment = "a test takes these from the profile: " + strings.Join(keys, ", ")
+	}
+	for i, s := range resolvedValue(resolvedValue(&doc, "sender"), "sessions").Content {
+		if i < len(c.fromProfile) {
+			for _, key := range c.fromProfile[i] {
+				resolvedValue(s, key).LineComment = "profile " + r.Sender.Sessions[i].Profile
+			}
+		}
+	}
 	if r.Sender.Defaults.Padding == paddingUnset {
 		// It has no single value: Resolve picks one for each test.
-		defaults := resolvedValue(resolvedValue(&doc, "sender"), "defaults")
 		for i := 0; i < len(defaults.Content); i += 2 {
 			if defaults.Content[i].Value == "padding" {
 				defaults.Content = append(defaults.Content[:i], defaults.Content[i+2:]...)

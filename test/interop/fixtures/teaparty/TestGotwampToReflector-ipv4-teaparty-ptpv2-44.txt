@@ -1,0 +1,39 @@
+# Peer: teaparty, commit 7fb2bdea48d42875e3237b97718f3c2149995b40
+# Case: TestGotwampToReflector/ipv4/teaparty/ptpv2
+# Date: 2026-12-26
+
+# datagram 1, 44 octets
+O
+0000  00 00 00 00 6b 30 0e b4 1f 16 49 94 7f ff 00 00
+0010  00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+0020  00 00 00 00 00 00 00 00 00 00 00 00
+
+# datagram 2, 44 octets
+I ttl=64 tos=0
+0000  00 00 00 01 ee da 8d 34 85 91 ed 82 00 01 00 00
+0010  ee da 8d 34 85 8b c6 ee 00 00 00 00 6b 30 0e b4
+0020  1f 16 49 94 7f ff 00 00 ff 00 00 00
+
+# datagram 3, 44 octets
+O
+0000  00 00 00 01 6b 30 0e b4 1f b6 ed df 7f ff 00 00
+0010  00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+0020  00 00 00 00 00 00 00 00 00 00 00 00
+
+# datagram 4, 44 octets
+I ttl=64 tos=0
+0000  00 00 00 02 ee da 8d 34 88 46 93 c9 00 01 00 00
+0010  ee da 8d 34 88 3c d7 90 00 00 00 01 6b 30 0e b4
+0020  1f b6 ed df 7f ff 00 00 ff 00 00 00
+
+# datagram 99, 44 octets
+O
+0000  00 00 00 31 6b 30 0e b5 00 af 37 e8 7f ff 00 00
+0010  00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+0020  00 00 00 00 00 00 00 00 00 00 00 00
+
+# datagram 100, 44 octets
+I ttl=64 tos=0
+0000  00 00 00 32 ee da 8d 35 02 fe 31 c1 00 01 00 00
+0010  ee da 8d 35 02 f6 0d e8 00 00 00 31 6b 30 0e b5
+0020  00 af 37 e8 7f ff 00 00 ff 00 00 00

@@ -39,6 +39,10 @@ type FullConfig struct {
 	TTL int
 	// MaxPacketSize drops longer UDP payloads.
 	MaxPacketSize int
+	// RateLimitPPS is the most packets per second each session reflects, with
+	// a burst of one second (reflector.control.rate_limit_pps, SPEC §5.10); 0
+	// means unlimited.
+	RateLimitPPS int
 	// Timestamping selects how receive timestamps are taken.
 	Timestamping tstamp.Mode
 	// ReadBuffer is SO_RCVBUF; 0 leaves the tstamp default.
@@ -89,6 +93,9 @@ func (c FullConfig) Validate() error {
 	}
 	if c.MaxPacketSize < wire.SenderHeaderSize || c.MaxPacketSize > maxUDPPayload {
 		errs = append(errs, fmt.Errorf("max packet size %d is out of range 14-%d", c.MaxPacketSize, maxUDPPayload))
+	}
+	if c.RateLimitPPS < 0 {
+		errs = append(errs, fmt.Errorf("rate limit %d pps is negative", c.RateLimitPPS))
 	}
 	if c.UserspaceError < 0 || c.KernelError < 0 {
 		errs = append(errs, errors.New("timestamping error is negative"))
@@ -188,6 +195,7 @@ func (f *Full) Open(spec server.SessionSpec) (server.Session, error) {
 		format: replyFormat{
 			dscpecn: spec.DSCPECNMonitoring, symmetric: spec.Layout.SymmetricalSize, reflect: spec.Layout.ReflectLength,
 		},
+		limiter: newSessionLimiter(f.cfg.RateLimitPPS),
 	}
 	go s.serve()
 	return s, nil
@@ -212,6 +220,7 @@ type fullSession struct {
 	startAt time.Time      // zero until Start
 	stopAt  time.Time      // zero until Stop
 	locked  netip.AddrPort // the source VerifyNone fixed on
+	limiter sessionLimiter
 
 	received  atomic.Uint64
 	reflected atomic.Uint64
@@ -324,8 +333,9 @@ func (s *fullSession) authenticate(b []byte) (DropReason, bool) {
 }
 
 // admit counts a datagram and decides whether to reflect it: the source must
-// match (SPEC §6.4.1), the session must have started and not drained, and the
-// length must be valid.
+// match (SPEC §6.4.1), the session must have started and not drained, the
+// length must be valid, and the session must be within its rate limit. The
+// limit comes last, so that only packets that would be reflected count.
 func (s *fullSession) admit(n int, from netip.AddrPort, at time.Time) (DropReason, bool) {
 	s.f.counters.received.Add(1)
 	from = netip.AddrPortFrom(from.Addr().Unmap(), from.Port())
@@ -352,6 +362,8 @@ func (s *fullSession) admit(n int, from netip.AddrPort, at time.Time) (DropReaso
 		return DropDrained, false
 	case n < s.header || n > s.f.cfg.MaxPacketSize:
 		return DropMalformed, false
+	case !s.limiter.allow(at):
+		return DropRateLimit, false
 	}
 	if s.f.cfg.VerifySender == VerifyNone && !s.locked.IsValid() {
 		s.locked = from

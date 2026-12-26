@@ -52,6 +52,9 @@ type FullConfig struct {
 	Server netip.AddrPort
 	// ControlTimeout bounds connecting and every control exchange.
 	ControlTimeout time.Duration
+	// MaxPBKDF2Count is the largest Count of a Server Greeting accepted (RFC
+	// 5357 §6); 0 means 32768.
+	MaxPBKDF2Count uint32
 	// ControlDSCP is the DSCP of the control connection, 0–63 (CMP-16).
 	ControlDSCP int
 	// SenderPort fixes the Sender Port (CMP-14); 0 picks a free one from
@@ -224,7 +227,7 @@ func RunFull(ctx context.Context, cfg Config, fc FullConfig, opts ...Option) (Su
 		return Summary{}, &client.Error{Stage: client.StageConnect, Err: err}
 	}
 	c, err := client.Handshake(ctx, tcp, client.Config{
-		Timeout: fc.ControlTimeout, RejectAlternatePort: fc.RejectAlternatePort,
+		Timeout: fc.ControlTimeout, MaxCount: fc.MaxPBKDF2Count, RejectAlternatePort: fc.RejectAlternatePort,
 		Modes: fc.Modes, KeyID: fc.KeyID, Passphrase: fc.Passphrase, Features: fc.Features, Required: fc.Required,
 	})
 	if err != nil {

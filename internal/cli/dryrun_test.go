@@ -19,11 +19,14 @@ import (
 
 // tripwire is a port of 127.0.0.1 over TCP and UDP that counts every
 // connection and datagram that arrives.
+//
+//declscope:shared // profilecmd_test.go shows that a refused test sends nothing
 type tripwire struct {
 	port    int
 	touched atomic.Int64
 }
 
+//declscope:shared // as tripwire
 func newTripwire(t *testing.T) *tripwire {
 	t.Helper()
 	l, err := net.Listen("tcp4", "127.0.0.1:0")

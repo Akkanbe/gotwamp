@@ -275,7 +275,7 @@ type schemaField struct {
 // schemaFieldNamed returns the field of the section v that holds the key
 // name.
 //
-//declscope:shared // schemaprobe.go finds the fields to probe with it
+//declscope:shared // schemaprobe.go finds the fields to probe with it, profile.go those of a profile
 func schemaFieldNamed(v reflect.Value, name string) reflect.Value {
 	fields := schemaFields(v.Type())
 	i := slices.IndexFunc(fields, func(f schemaField) bool { return f.name == name })

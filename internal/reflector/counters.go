@@ -12,7 +12,7 @@ const (
 	DropACL            DropReason = iota // source not allowed by the ACL (Light)
 	DropMalformed                        // too short or too long
 	DropUnknownSession                   // source does not match the Full session
-	DropRateLimit                        // per-source rate limit exceeded (Light)
+	DropRateLimit                        // rate limit exceeded: per source (Light), per session (Full)
 	DropNotStarted                       // Full session not started yet
 	DropDrained                          // after Stop-Sessions plus Timeout (Full)
 	DropAuth                             // failed its HMAC: another key, or changed on the way (Full)

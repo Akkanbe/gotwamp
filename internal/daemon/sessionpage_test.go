@@ -17,6 +17,7 @@ import (
 
 	gotwampv1 "github.com/Akkanbe/gotwamp/internal/api/gen/gotwamp/v1"
 	"github.com/Akkanbe/gotwamp/internal/config"
+	"github.com/Akkanbe/gotwamp/internal/profile"
 	"github.com/Akkanbe/gotwamp/internal/schedule"
 )
 
@@ -45,6 +46,7 @@ var sessionPageStrings = map[protoreflect.Name]string{
 	"target":         strings.Repeat(strings.Repeat("t", 49)+".", 5) + "ttt",
 	"source_address": "1111:1111:1111:1111:1111:1111:255.255.255.255",
 	"address":        pageAddr(0).Addr().String(),
+	"profile":        slices.MaxFunc(profile.Names(), func(a, b string) int { return len(a) - len(b) }),
 	"interface":      strings.Repeat("i", 15),
 	"key_id":         strings.Repeat("k", 80),
 	"run_id":         strings.Repeat("R", 26),

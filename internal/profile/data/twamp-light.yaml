@@ -1,0 +1,46 @@
+name: twamp-light
+version: 1
+summary: getCUJO/twamp-light server, TWAMP Light
+peer:
+  implementation: getCUJO/twamp-light (twamp-light-server)
+  platform: Linux
+  releases: "1.4.4 is tested"
+mode: light
+defaults:
+  - key: reflector_sequence
+    value: copy_sender
+    reason: the server copies the Sender Sequence Number, so the loss cannot be split by direction
+    source: ["SPEC §11.1", twamplight-sender]
+constraints:
+  - key: padding
+    allow: ["27-1458"]
+    reason: the server cuts its reply to the length of the request, and one below 41 octets is not valid; it ignores payloads above 1472 octets
+    source: ["SPEC §11.1", CMP-12, twamplight-sender-short-padding]
+  - key: stamp
+    allow: ["false"]
+    reason: the server does not support STAMP
+    source: ["SPEC §11.3"]
+reflector:
+  - key: reflector.light.sequence
+    value: copy_sender
+    reason: >-
+      in its raw and clockcorrected formats the client pairs replies by the Reflector Sequence Number, which goes on
+      counting when a run reuses the source port within flow_timeout
+    source: [CMP-10, twamplight-reflector-copy-sender, twamplight-reflector-same-port]
+evidence:
+  - {id: twamplight-sender, peer: getCUJO twamp-light-server, version: "1.4.4", direction: gotwamp-to-peer, date: "2026-12-26", outcome: pass}
+  - {id: twamplight-sender-short-padding, peer: getCUJO twamp-light-server, version: "1.4.4", direction: gotwamp-to-peer, date: "2026-12-26", outcome: fail}
+  - {id: twamplight-sender-tos-octet, peer: getCUJO twamp-light-server, version: "1.4.4", direction: gotwamp-to-peer, date: "2026-12-26", outcome: pass}
+  - {id: twamplight-sender-routed, peer: getCUJO twamp-light-server, version: "1.4.4", direction: gotwamp-to-peer, date: "2026-12-26", outcome: pass}
+  - {id: twamplight-reflector, peer: getCUJO twamp-light-client, version: "1.4.4", direction: peer-to-gotwamp, date: "2026-12-26", outcome: pass}
+  - {id: twamplight-reflector-copy-sender, peer: getCUJO twamp-light-client, version: "1.4.4", direction: peer-to-gotwamp, date: "2026-12-26", outcome: pass}
+  - {id: twamplight-reflector-same-port, peer: getCUJO twamp-light-client, version: "1.4.4", direction: peer-to-gotwamp, date: "2026-12-26", outcome: fail}
+  - {id: twamplight-reflector-tos-octet, peer: getCUJO twamp-light-client, version: "1.4.4", direction: peer-to-gotwamp, date: "2026-12-26", outcome: pass}
+  - {id: twamplight-reflector-routed, peer: getCUJO twamp-light-client, version: "1.4.4", direction: peer-to-gotwamp, date: "2026-12-26", outcome: pass}
+notes:
+  - "The server listens on UDP port 443 unless its -P says otherwise: give that port with receiver_port (--port)"
+  - "dscp_ecn_monitoring reads the TOS octet of its replies from a padding of 30 on. The server does not claim RFC 7750"
+  - Replies carry the DSCP of the server's -T option, not the one they answer
+not_verified:
+  - Any release other than 1.4.4
+  - IPv6

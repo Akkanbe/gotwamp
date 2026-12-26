@@ -199,6 +199,8 @@ const (
 	ParameterOrigin_PARAMETER_ORIGIN_DERIVED ParameterOrigin = 2
 	// sender.defaults of gotwampd's configuration.
 	ParameterOrigin_PARAMETER_ORIGIN_SENDER_DEFAULTS ParameterOrigin = 3
+	// The peer profile that TestSpec.profile names.
+	ParameterOrigin_PARAMETER_ORIGIN_PROFILE ParameterOrigin = 4
 )
 
 // Enum value maps for ParameterOrigin.
@@ -208,12 +210,14 @@ var (
 		1: "PARAMETER_ORIGIN_REQUEST",
 		2: "PARAMETER_ORIGIN_DERIVED",
 		3: "PARAMETER_ORIGIN_SENDER_DEFAULTS",
+		4: "PARAMETER_ORIGIN_PROFILE",
 	}
 	ParameterOrigin_value = map[string]int32{
 		"PARAMETER_ORIGIN_UNSPECIFIED":     0,
 		"PARAMETER_ORIGIN_REQUEST":         1,
 		"PARAMETER_ORIGIN_DERIVED":         2,
 		"PARAMETER_ORIGIN_SENDER_DEFAULTS": 3,
+		"PARAMETER_ORIGIN_PROFILE":         4,
 	}
 )
 
@@ -1737,12 +1741,13 @@ const file_gotwamp_v1_sender_proto_rawDesc = "" +
 	"\rSessionSource\x12\x1e\n" +
 	"\x1aSESSION_SOURCE_UNSPECIFIED\x10\x00\x12\x19\n" +
 	"\x15SESSION_SOURCE_CONFIG\x10\x01\x12\x16\n" +
-	"\x12SESSION_SOURCE_API\x10\x02*\x95\x01\n" +
+	"\x12SESSION_SOURCE_API\x10\x02*\xb3\x01\n" +
 	"\x0fParameterOrigin\x12 \n" +
 	"\x1cPARAMETER_ORIGIN_UNSPECIFIED\x10\x00\x12\x1c\n" +
 	"\x18PARAMETER_ORIGIN_REQUEST\x10\x01\x12\x1c\n" +
 	"\x18PARAMETER_ORIGIN_DERIVED\x10\x02\x12$\n" +
-	" PARAMETER_ORIGIN_SENDER_DEFAULTS\x10\x032\xd1\a\n" +
+	" PARAMETER_ORIGIN_SENDER_DEFAULTS\x10\x03\x12\x1c\n" +
+	"\x18PARAMETER_ORIGIN_PROFILE\x10\x042\xd1\a\n" +
 	"\rSenderService\x12>\n" +
 	"\aRunTest\x12\x1a.gotwamp.v1.RunTestRequest\x1a\x15.gotwamp.v1.TestEvent0\x01\x12E\n" +
 	"\bStopTest\x12\x1b.gotwamp.v1.StopTestRequest\x1a\x1c.gotwamp.v1.StopTestResponse\x12N\n" +

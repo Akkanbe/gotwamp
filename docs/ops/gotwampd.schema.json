@@ -656,6 +656,12 @@
               "minimum": 1024,
               "maximum": 32768
             },
+            "rate_limit_pps": {
+              "type": "integer",
+              "default": 0,
+              "minimum": 0,
+              "maximum": 100000000
+            },
             "refwait": {
               "description": "A duration such as 100ms, 2s or 15m. Must be positive.",
               "type": "string",
@@ -1058,6 +1064,12 @@
               "default": "",
               "maxLength": 80
             },
+            "max_pbkdf2_count": {
+              "type": "integer",
+              "default": 32768,
+              "minimum": 1024,
+              "maximum": 4194304
+            },
             "mode": {
               "type": "string",
               "enum": [
@@ -1091,6 +1103,24 @@
               "default": 0,
               "minimum": 0,
               "maximum": 65535
+            },
+            "profile": {
+              "type": "string",
+              "enum": [
+                "cisco-ios-xe",
+                "cisco-ios-xe-light",
+                "cisco-ios-xr",
+                "cisco-nx-os",
+                "junos",
+                "junos-evolved",
+                "junos-light",
+                "perfsonar",
+                "srlinux",
+                "srlinux-stamp",
+                "twamp-light",
+                ""
+              ],
+              "default": ""
             },
             "receiver_port": {
               "type": "integer",
@@ -1423,6 +1453,12 @@
                 },
                 "maxProperties": 8
               },
+              "max_pbkdf2_count": {
+                "description": "Inherited from sender.defaults when left out.",
+                "type": "integer",
+                "minimum": 1024,
+                "maximum": 4194304
+              },
               "mode": {
                 "description": "Inherited from sender.defaults when left out.",
                 "type": "string",
@@ -1461,6 +1497,24 @@
                 "type": "integer",
                 "minimum": 0,
                 "maximum": 65535
+              },
+              "profile": {
+                "description": "Inherited from sender.defaults when left out.",
+                "type": "string",
+                "enum": [
+                  "cisco-ios-xe",
+                  "cisco-ios-xe-light",
+                  "cisco-ios-xr",
+                  "cisco-nx-os",
+                  "junos",
+                  "junos-evolved",
+                  "junos-light",
+                  "perfsonar",
+                  "srlinux",
+                  "srlinux-stamp",
+                  "twamp-light",
+                  ""
+                ]
               },
               "receiver_port": {
                 "description": "Inherited from sender.defaults when left out.",

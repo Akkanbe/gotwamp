@@ -81,18 +81,18 @@ func configSessions(cfg *config.Config, keys keystore.Store) ([]schedule.Session
 //
 //declscope:shared // the session RPCs read requests with it
 func sessionFromProto(defaults config.TestParams, ps *gotwampv1.SessionSpec) (config.Session, error) {
+	params, err := testrun.Params(defaults, ps.GetSpec())
+	if err != nil {
+		return config.Session{}, err
+	}
 	s := config.Session{
 		Name:       ps.GetName(),
 		Target:     ps.GetSpec().GetTarget(),
 		IPV:        testrun.IPVName(ps.GetSpec().GetIpv()),
 		Source:     ps.GetSpec().GetSourceAddress(),
 		Labels:     maps.Clone(ps.GetLabels()),
-		TestParams: defaults,
+		TestParams: params,
 	}
-	if err := testrun.Overlay(&s.TestParams, ps.GetSpec()); err != nil {
-		return config.Session{}, err
-	}
-	s.Resolve(defaults)
 	sc := ps.GetSchedule()
 	switch sc.GetType() {
 	case gotwampv1.ScheduleType_SCHEDULE_TYPE_UNSPECIFIED, gotwampv1.ScheduleType_SCHEDULE_TYPE_PERIODIC:

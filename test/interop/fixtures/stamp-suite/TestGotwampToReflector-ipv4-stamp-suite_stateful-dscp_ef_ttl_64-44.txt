@@ -1,0 +1,39 @@
+# Peer: stamp-suite, commit b609e5b2853cdc4b11d4f92bb942fd19d0d15a24
+# Case: TestGotwampToReflector/ipv4/stamp-suite_stateful/dscp_ef,_ttl_64
+# Date: 2026-12-26
+
+# datagram 1, 44 octets
+O
+0000  00 00 00 00 ee da 8d 2d 71 8b 1a b7 3f ff 00 00
+0010  00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+0020  00 00 00 00 00 00 00 00 00 00 00 00
+
+# datagram 2, 44 octets
+I ttl=255 tos=0
+0000  00 00 00 00 ee da 8d 2d 71 90 63 fb 00 01 00 00
+0010  ee da 8d 2d 71 90 3f 5b 00 00 00 00 ee da 8d 2d
+0020  71 8b 1a b7 3f ff 00 00 40 00 00 00
+
+# datagram 3, 44 octets
+O
+0000  00 00 00 01 ee da 8d 2d 74 31 8d 85 3f ff 00 00
+0010  00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+0020  00 00 00 00 00 00 00 00 00 00 00 00
+
+# datagram 4, 44 octets
+I ttl=255 tos=0
+0000  00 00 00 01 ee da 8d 2d 74 36 97 df 00 01 00 00
+0010  ee da 8d 2d 74 36 28 1e 00 00 00 01 ee da 8d 2d
+0020  74 31 8d 85 3f ff 00 00 40 00 00 00
+
+# datagram 99, 44 octets
+O
+0000  00 00 00 31 ee da 8d 2d ef 00 05 78 3f ff 00 00
+0010  00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+0020  00 00 00 00 00 00 00 00 00 00 00 00
+
+# datagram 100, 44 octets
+I ttl=255 tos=0
+0000  00 00 00 31 ee da 8d 2d ef 07 44 0e 00 01 00 00
+0010  ee da 8d 2d ef 06 df 8f 00 00 00 31 ee da 8d 2d
+0020  ef 00 05 78 3f ff 00 00 40 00 00 00

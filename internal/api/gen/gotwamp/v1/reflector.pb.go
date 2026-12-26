@@ -88,7 +88,7 @@ const (
 	DropReason_DROP_REASON_MALFORMED DropReason = 2
 	// No Full session matches the packet.
 	DropReason_DROP_REASON_UNKNOWN_SESSION DropReason = 3
-	// Per-source rate limit exceeded.
+	// Rate limit exceeded: that of the source (Light) or of the session (Full).
 	DropReason_DROP_REASON_RATE_LIMIT DropReason = 4
 	// Arrived before Start-Sessions.
 	DropReason_DROP_REASON_NOT_STARTED DropReason = 5

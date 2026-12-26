@@ -18,12 +18,14 @@ import (
 
 	gotwampv1 "github.com/Akkanbe/gotwamp/internal/api/gen/gotwamp/v1"
 	"github.com/Akkanbe/gotwamp/internal/config"
+	"github.com/Akkanbe/gotwamp/internal/profile"
 	"github.com/Akkanbe/gotwamp/internal/twamp/wire"
 )
 
 // pingFlags are the flags of gotwamp ping (SPEC §10.3).
 type pingFlags struct {
 	light          bool
+	profile        string
 	controlPort    uint32
 	receiverPort   uint32
 	senderPort     uint32
@@ -40,6 +42,7 @@ type pingFlags struct {
 	zeroAddresses  bool
 	startTime      string
 	controlTimeout seconds
+	maxPBKDF2Count uint32
 	reflectorSeq   string
 	dscpECN        bool
 	security       string
@@ -145,6 +148,7 @@ func newPingCommand(g *globals) *cobra.Command {
 //declscope:shared // session add takes the same flags
 func (pf *pingFlags) register(f *pflag.FlagSet) {
 	f.BoolVar(&pf.light, "light", false, "TWAMP Light (no TWAMP-Control)")
+	f.StringVar(&pf.profile, "profile", "", "use the settings of peer profile NAME where no flag sets them, and refuse what that peer does not take (gotwamp profile list)")
 	f.Uint32VarP(&pf.controlPort, "control-port", "p", 862, "TWAMP-Control port (Full)")
 	f.Uint32VarP(&pf.receiverPort, "port", "r", 0, "reflector UDP port (Full: the Sender Port; Light: 862)")
 	f.Uint32Var(&pf.receiverPort, "receiver-port", 0, "same as --port")
@@ -166,6 +170,8 @@ func (pf *pingFlags) register(f *pflag.FlagSet) {
 	f.StringVar(&pf.startTime, "start-time", "zero", "Start Time field: zero or now")
 	pf.controlTimeout = seconds(15 * time.Second)
 	f.Var(&pf.controlTimeout, "control-timeout", "TWAMP-Control timeout")
+	f.Uint32Var(&pf.maxPBKDF2Count, "max-pbkdf2-count", 32768,
+		"largest Count (PBKDF2 iterations) of a Server Greeting to accept, 1024-4194304 (RFC 5357 section 6, Full)")
 	f.StringVar(&pf.reflectorSeq, "reflector-sequence", "stateful",
 		"how the reflector numbers replies: stateful or copy_sender (no loss split)")
 	f.BoolVar(&pf.dscpECN, "dscp-ecn", false, "read the DSCP and ECN the reflector received (RFC 7750; Full: where the server offers it)")
@@ -195,8 +201,20 @@ func (pf *pingFlags) register(f *pflag.FlagSet) {
 func (pf *pingFlags) spec(fs *pflag.FlagSet, target string) (*gotwampv1.TestSpec, error) {
 	set := fs.Changed
 	s := &gotwampv1.TestSpec{Target: target, Mode: gotwampv1.Mode_MODE_FULL, SourceAddress: pf.source}
+	if set("profile") {
+		s.Profile = &pf.profile
+		if pf.profile != "" && !set("light") {
+			s.Mode = gotwampv1.Mode_MODE_UNSPECIFIED // that of the profile
+		}
+	}
+	light := pf.light
+	if pr, ok := profile.Find(pf.profile); ok && !set("light") {
+		light = pr.Mode == "light"
+	}
 	if pf.light {
 		s.Mode = gotwampv1.Mode_MODE_LIGHT
+	}
+	if light {
 		// TWAMP Light has no control connection: -p would be ignored and
 		// the packets would go to 862.
 		if set("control-port") {
@@ -276,7 +294,7 @@ func (pf *pingFlags) spec(fs *pflag.FlagSet, target string) (*gotwampv1.TestSpec
 		}
 	}
 	if set("security") {
-		if pf.light && pf.security != "unauthenticated" && pf.security != "open" {
+		if light && pf.security != "unauthenticated" && pf.security != "open" {
 			return nil, exitf(ExitUsage, "--security applies to TWAMP-Control (Full); TWAMP Light is unauthenticated only")
 		}
 		switch pf.security {
@@ -293,7 +311,7 @@ func (pf *pingFlags) spec(fs *pflag.FlagSet, target string) (*gotwampv1.TestSpec
 		}
 	}
 	if set("key-id") {
-		if pf.light {
+		if light {
 			return nil, exitf(ExitUsage, "--key-id applies to TWAMP-Control (Full), not --light")
 		}
 		s.KeyId = pf.keyID
@@ -301,7 +319,16 @@ func (pf *pingFlags) spec(fs *pflag.FlagSet, target string) (*gotwampv1.TestSpec
 	if set("control-timeout") {
 		s.ControlTimeout = durationpb.New(time.Duration(pf.controlTimeout))
 	}
-	if err := pf.extensions(set, s); err != nil {
+	if set("max-pbkdf2-count") {
+		if light {
+			return nil, exitf(ExitUsage, "--max-pbkdf2-count applies to TWAMP-Control (Full), not --light")
+		}
+		if pf.maxPBKDF2Count == 0 {
+			return nil, exitf(ExitUsage, "--max-pbkdf2-count 0 is not in 1024-4194304")
+		}
+		s.MaxPbkdf2Count = pf.maxPBKDF2Count
+	}
+	if err := pf.extensions(set, light, s); err != nil {
 		return nil, err
 	}
 	var compat gotwampv1.CompatOptions
@@ -336,14 +363,14 @@ func (pf *pingFlags) spec(fs *pflag.FlagSet, target string) (*gotwampv1.TestSpec
 
 // extensions sets the TWAMP extensions of Full and STAMP of Light, each
 // for its mode only.
-func (pf *pingFlags) extensions(set func(string) bool, s *gotwampv1.TestSpec) error {
+func (pf *pingFlags) extensions(set func(string) bool, light bool, s *gotwampv1.TestSpec) error {
 	for _, name := range []string{"isc", "symmetrical", "reflect-octets", "padding-to-reflect", "require-extension"} {
-		if pf.light && set(name) {
+		if light && set(name) {
 			return exitf(ExitUsage, "--%s applies to TWAMP Full, not --light", name)
 		}
 	}
 	for _, name := range []string{"stamp", "ssid"} {
-		if !pf.light && set(name) {
+		if !light && set(name) {
 			return exitf(ExitUsage, "--%s applies to TWAMP Light: add --light", name)
 		}
 	}
@@ -373,7 +400,8 @@ func (pf *pingFlags) extensions(set func(string) bool, s *gotwampv1.TestSpec) er
 		s.Stamp = &pf.stamp
 	}
 	if set("ssid") {
-		if !pf.stamp || pf.ssid > 65535 {
+		// A profile can turn STAMP on too; the test is then checked with it.
+		if !pf.stamp && pf.profile == "" || pf.ssid > 65535 {
 			return exitf(ExitUsage, "--ssid %d needs --stamp and 0-65535", pf.ssid)
 		}
 		s.Ssid = &pf.ssid

@@ -1743,13 +1743,13 @@ requirements:
     text: "TWAMP-compliant systems SHOULD have a configuration control to limit the maximum Count value."
     full:
       control-client:
-        status: partial
-        spec: ["5.4", "5.6"]
-        code: [internal/control/client/client.go#Config]
-        tests: [internal/control/client.TestFailures]
+        status: implemented
+        spec: ["5.4", "5.6", "9.2"]
+        code: [internal/config/config.go#TestParams, internal/control/client/client.go#Config]
+        tests: [internal/config.TestMaxPBKDF2Count, internal/daemon.TestMaxPBKDF2Count, internal/cli.TestDirectMaxPBKDF2Count]
         note: >-
-          The limit exists as client.Config.MaxCount, but no configuration key, API field or CLI flag sets it: it is
-          always 32768. SPEC 5.4 gives the reasons.
+          The test parameter max_pbkdf2_count, from 1024 to 4194304. The API field is TestSpec.max_pbkdf2_count and the
+          flag of gotwamp ping --max-pbkdf2-count.
 
   - id: RFC5357-6-02
     section: "6"
@@ -1759,8 +1759,8 @@ requirements:
       control-client:
         status: implemented
         spec: ["5.6"]
-        code: [internal/control/client/client.go#Config, internal/twamp/wire/greeting.go#GreetingCountMax]
-        tests: [internal/control/client.TestFailures]
+        code: [internal/config/config.go#Default, internal/control/client/client.go#Config, internal/twamp/wire/greeting.go#GreetingCountMax]
+        tests: [internal/config.TestMaxPBKDF2Count, internal/control/client.TestFailures]
 
   - id: RFC5357-6-03
     section: "6"
@@ -1768,9 +1768,11 @@ requirements:
     text: "As suggested in OWAMP, this value MAY be increased when greater computing power becomes common."
     full:
       control-client:
-        status: not-implemented
-        spec: ["5.6"]
-        note: "Follows from the missing configuration key."
+        status: implemented
+        spec: ["5.4"]
+        code: [internal/config/config.go#TestParams]
+        tests: [internal/config.TestMaxPBKDF2Count, internal/control/client.TestFailures]
+        note: "With max_pbkdf2_count, up to 4194304."
 
   - id: RFC5357-6-04
     section: "6"

@@ -1,0 +1,24 @@
+name: junos
+version: 1
+summary: Juniper Junos OS TWAMP server, TWAMP Full
+peer:
+  implementation: Juniper Junos OS TWAMP server ([edit services rpm twamp server])
+  platform: ACX, EX, MX, PTX, QFX and SRX as listed by Juniper; not Junos OS Evolved
+  releases: "9.3 and later; authentication-mode none is the default from 21.3R1"
+mode: full
+defaults:
+  - key: control_timeout
+    value: 15s
+    reason: "ACX5448 and ACX710 delay Start-Ack by 10 seconds before 21.2R1 (PR1556829)"
+    source: [CMP-11, docs/research/vendor-juniper.md]
+constraints: []
+reflector: []
+evidence: []
+notes:
+  - The server needs a client-list that holds the address of gotwamp
+  - "Security depends on the platform, so the profile does not limit it: ACX and SRX have none, others document authenticated and encrypted"
+  - TWAMP Full on MX and SRX is IPv4 only. ACX expects the control connection on port 862
+  - The TWAMP client of Junos OS needs no setting of gotwampd's reflector that the documentation tells of
+not_verified:
+  - "Everything: no test with Junos OS has run"
+  - How the server refuses a client outside client-list, the DSCP and TTL of its replies, and the Modes of its Server Greeting

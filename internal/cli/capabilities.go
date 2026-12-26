@@ -13,6 +13,7 @@ import (
 	"google.golang.org/grpc/status"
 
 	gotwampv1 "github.com/Akkanbe/gotwamp/internal/api/gen/gotwamp/v1"
+	"github.com/Akkanbe/gotwamp/internal/profile"
 	"github.com/Akkanbe/gotwamp/internal/testrun"
 )
 
@@ -23,6 +24,7 @@ import (
 type capabilityReport struct {
 	Local         json.RawMessage `json:"local"`
 	Commands      []commandInfo   `json:"commands"`
+	Profiles      []string        `json:"profiles"` // the peer profiles of this binary
 	OutputFormats []string        `json:"output_formats"`
 	ExitStatuses  any             `json:"exit_statuses"`
 	Daemon        daemonReport    `json:"daemon"`
@@ -67,8 +69,9 @@ func newCapabilitiesCommand(g *globals) *cobra.Command {
 		Short: "Show what this gotwamp and gotwampd support",
 		Long: "Show what this gotwamp supports, and what gotwampd supports and has enabled when it can\n" +
 			"be reached: roles, security modes, extensions, STAMP, timestamp sources, stores, exporters,\n" +
-			"commands, output formats, exit statuses and the reasons of run errors. It sends nothing to\n" +
-			"any peer. A gotwampd that cannot be reached is not an error: its part is then not known.",
+			"commands, peer profiles, output formats, exit statuses and the reasons of run errors. It\n" +
+			"sends nothing to any peer. A gotwampd that cannot be reached is not an error: its part is\n" +
+			"then not known.",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			local := localCapabilities(g.info)
@@ -132,7 +135,7 @@ func commandList(cmd *cobra.Command) []commandInfo {
 
 func printCapabilitiesJSON(g *globals, cmd *cobra.Command, local, remote *gotwampv1.Capabilities, remoteErr error) error {
 	r := capabilityReport{
-		Commands: commandList(cmd.Root()), OutputFormats: outputFormats, ExitStatuses: exitStatuses,
+		Commands: commandList(cmd.Root()), Profiles: profile.Names(), OutputFormats: outputFormats, ExitStatuses: exitStatuses,
 		Daemon: daemonReport{State: capabilitiesKnown}, Peers: peerReport{State: capabilitiesNotKnown, Detail: peersNotKnown},
 	}
 	var err error
@@ -162,6 +165,7 @@ func printCapabilities(cmd *cobra.Command, local, remote *gotwampv1.Capabilities
 		names = append(names, strings.TrimPrefix(c.Command, cmd.Root().Name()+" "))
 	}
 	capabilityRow(&b, "commands", strings.Join(names, ", "))
+	capabilityRow(&b, "profiles", strings.Join(profile.Names(), ", "))
 	for i, s := range exitStatuses {
 		capabilityRow(&b, map[bool]string{true: "exit status"}[i == 0], fmt.Sprintf("%-3d %s", s.Code, s.Meaning))
 	}

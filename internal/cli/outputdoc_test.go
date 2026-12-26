@@ -451,6 +451,13 @@ func recordExamples(t *testing.T) map[string]recording {
 	record("capabilities-daemon-unknown", structure[daemonReport],
 		[]string{"capabilities", "--json", "--socket", filepath.Join(t.TempDir(), "gotwampd.sock")}, at(t, "daemon"))
 
+	record("profile-list", structure[profileList], []string{"profile", "list", "--json"}, func(n *yaml.Node) *yaml.Node {
+		// The first of them is not the one of the other example.
+		child(n, "profiles").Content = slices.DeleteFunc(child(n, "profiles").Content, func(p *yaml.Node) bool { return child(p, "name").Value != "twamp-light" })
+		return n
+	})
+	record("profile-show", structure[profileDetails], []string{"profile", "show", "--json", "twamp-light"}, firstItems)
+
 	recordConfigExamples(t, record)
 	return recorded
 }

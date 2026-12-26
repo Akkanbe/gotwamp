@@ -23,6 +23,7 @@ type sessionFile struct {
 	Target                 string         `yaml:"target"`
 	IPV                    string         `yaml:"ipv"`
 	Source                 string         `yaml:"source"`
+	Profile                *string        `yaml:"profile"`
 	Mode                   *string        `yaml:"mode"`
 	ControlPort            *uint32        `yaml:"control_port"`
 	ReceiverPort           *uint32        `yaml:"receiver_port"`
@@ -38,6 +39,7 @@ type sessionFile struct {
 	DSCP                   *config.DSCP   `yaml:"dscp"`
 	TTL                    *uint32        `yaml:"ttl"`
 	ControlTimeout         *time.Duration `yaml:"control_timeout"`
+	MaxPBKDF2Count         *uint32        `yaml:"max_pbkdf2_count"`
 	ControlDSCP            *config.DSCP   `yaml:"control_dscp"`
 	EndDelay               *time.Duration `yaml:"end_delay"`
 	ZeroAddresses          *bool          `yaml:"zero_addresses"`
@@ -84,6 +86,7 @@ func parseSessionFile(b []byte) (*gotwampv1.SessionSpec, error) {
 	t := &gotwampv1.TestSpec{
 		Target:        f.Target,
 		SourceAddress: f.Source,
+		Profile:       f.Profile,
 		ReceiverPort:  f.ReceiverPort,
 		SenderPort:    f.SenderPort,
 		Interface:     f.Interface,
@@ -110,6 +113,12 @@ func parseSessionFile(b []byte) (*gotwampv1.SessionSpec, error) {
 		t.ControlPort = *f.ControlPort
 	}
 	t.Interval, t.Timeout, t.ControlTimeout = optDuration(f.Interval), optDuration(f.Timeout), optDuration(f.ControlTimeout)
+	if f.MaxPBKDF2Count != nil {
+		if *f.MaxPBKDF2Count == 0 { // the API would take it for the default
+			return nil, errors.New("max_pbkdf2_count 0 is not in 1024-4194304")
+		}
+		t.MaxPbkdf2Count = *f.MaxPBKDF2Count
+	}
 	if f.IntervalDistribution != nil {
 		v, ok := enumValue(gotwampv1.IntervalDistribution_value, "INTERVAL_DISTRIBUTION_", *f.IntervalDistribution)
 		if !ok {

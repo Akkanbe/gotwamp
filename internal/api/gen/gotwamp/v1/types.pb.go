@@ -1157,8 +1157,13 @@ type TestSpec struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// Host name or IP address of the reflector.
 	Target string `protobuf:"bytes,1,opt,name=target,proto3" json:"target,omitempty"`
-	// Full or Light.
+	// Full or Light. With a peer profile, unset takes the mode of the profile;
+	// the other mode is refused.
 	Mode Mode `protobuf:"varint,2,opt,name=mode,proto3,enum=gotwamp.v1.Mode" json:"mode,omitempty"`
+	// Peer profile (gotwamp profile list): the parameters it sets come before
+	// those of sender.defaults, and the test must meet its constraints. Unset
+	// takes that of sender.defaults, empty is none.
+	Profile *string `protobuf:"bytes,32,opt,name=profile,proto3,oneof" json:"profile,omitempty"`
 	// Address family used to reach the target.
 	Ipv AddressFamily `protobuf:"varint,3,opt,name=ipv,proto3,enum=gotwamp.v1.AddressFamily" json:"ipv,omitempty"`
 	// Source address. Empty selects it from the route.
@@ -1195,6 +1200,9 @@ type TestSpec struct {
 	Security SecurityMode `protobuf:"varint,15,opt,name=security,proto3,enum=gotwamp.v1.SecurityMode" json:"security,omitempty"`
 	// Read timeout of each TWAMP-Control exchange.
 	ControlTimeout *durationpb.Duration `protobuf:"bytes,16,opt,name=control_timeout,json=controlTimeout,proto3" json:"control_timeout,omitempty"`
+	// Largest Count (PBKDF2 iterations) of a Server Greeting that a Full test
+	// accepts, 1024-4194304 (RFC 5357 §6). Zero means the default, 32768.
+	MaxPbkdf2Count uint32 `protobuf:"varint,34,opt,name=max_pbkdf2_count,json=maxPbkdf2Count,proto3" json:"max_pbkdf2_count,omitempty"`
 	// Interoperability knobs.
 	Compat *CompatOptions `protobuf:"bytes,17,opt,name=compat,proto3" json:"compat,omitempty"`
 	// Read the DSCP and ECN the reflector received from its replies (RFC
@@ -1276,6 +1284,13 @@ func (x *TestSpec) GetMode() Mode {
 		return x.Mode
 	}
 	return Mode_MODE_UNSPECIFIED
+}
+
+func (x *TestSpec) GetProfile() string {
+	if x != nil && x.Profile != nil {
+		return *x.Profile
+	}
+	return ""
 }
 
 func (x *TestSpec) GetIpv() AddressFamily {
@@ -1388,6 +1403,13 @@ func (x *TestSpec) GetControlTimeout() *durationpb.Duration {
 		return x.ControlTimeout
 	}
 	return nil
+}
+
+func (x *TestSpec) GetMaxPbkdf2Count() uint32 {
+	if x != nil {
+		return x.MaxPbkdf2Count
+	}
+	return 0
 }
 
 func (x *TestSpec) GetCompat() *CompatOptions {
@@ -3535,41 +3557,45 @@ const file_gotwamp_v1_types_proto_rawDesc = "" +
 	"\x0f_zero_addressesB\x18\n" +
 	"\x16_accept_alternate_portB\x1b\n" +
 	"\x19_tolerate_zero_multiplierB\x0f\n" +
-	"\r_control_dscp\"\x93\v\n" +
+	"\r_control_dscp\"\xe8\v\n" +
 	"\bTestSpec\x12\x16\n" +
 	"\x06target\x18\x01 \x01(\tR\x06target\x12$\n" +
-	"\x04mode\x18\x02 \x01(\x0e2\x10.gotwamp.v1.ModeR\x04mode\x12+\n" +
+	"\x04mode\x18\x02 \x01(\x0e2\x10.gotwamp.v1.ModeR\x04mode\x12\x1d\n" +
+	"\aprofile\x18  \x01(\tH\x00R\aprofile\x88\x01\x01\x12+\n" +
 	"\x03ipv\x18\x03 \x01(\x0e2\x19.gotwamp.v1.AddressFamilyR\x03ipv\x12%\n" +
 	"\x0esource_address\x18\x04 \x01(\tR\rsourceAddress\x12!\n" +
-	"\tinterface\x18\x1e \x01(\tH\x00R\tinterface\x88\x01\x01\x12!\n" +
+	"\tinterface\x18\x1e \x01(\tH\x01R\tinterface\x88\x01\x01\x12!\n" +
 	"\fcontrol_port\x18\x05 \x01(\rR\vcontrolPort\x12(\n" +
-	"\rreceiver_port\x18\x06 \x01(\rH\x01R\freceiverPort\x88\x01\x01\x12$\n" +
-	"\vsender_port\x18\a \x01(\rH\x02R\n" +
+	"\rreceiver_port\x18\x06 \x01(\rH\x02R\freceiverPort\x88\x01\x01\x12$\n" +
+	"\vsender_port\x18\a \x01(\rH\x03R\n" +
 	"senderPort\x88\x01\x01\x12\x19\n" +
-	"\x05count\x18\b \x01(\rH\x03R\x05count\x88\x01\x01\x125\n" +
+	"\x05count\x18\b \x01(\rH\x04R\x05count\x88\x01\x01\x125\n" +
 	"\binterval\x18\t \x01(\v2\x19.google.protobuf.DurationR\binterval\x12U\n" +
 	"\x15interval_distribution\x18\x1c \x01(\x0e2 .gotwamp.v1.IntervalDistributionR\x14intervalDistribution\x123\n" +
 	"\atimeout\x18\n" +
 	" \x01(\v2\x19.google.protobuf.DurationR\atimeout\x12\x1d\n" +
-	"\apadding\x18\v \x01(\rH\x04R\apadding\x88\x01\x01\x12:\n" +
+	"\apadding\x18\v \x01(\rH\x05R\apadding\x88\x01\x01\x12:\n" +
 	"\fpadding_fill\x18\f \x01(\x0e2\x17.gotwamp.v1.PaddingFillR\vpaddingFill\x12\x17\n" +
-	"\x04dscp\x18\r \x01(\rH\x05R\x04dscp\x88\x01\x01\x12\x10\n" +
+	"\x04dscp\x18\r \x01(\rH\x06R\x04dscp\x88\x01\x01\x12\x10\n" +
 	"\x03ttl\x18\x0e \x01(\rR\x03ttl\x124\n" +
 	"\bsecurity\x18\x0f \x01(\x0e2\x18.gotwamp.v1.SecurityModeR\bsecurity\x12B\n" +
-	"\x0fcontrol_timeout\x18\x10 \x01(\v2\x19.google.protobuf.DurationR\x0econtrolTimeout\x121\n" +
+	"\x0fcontrol_timeout\x18\x10 \x01(\v2\x19.google.protobuf.DurationR\x0econtrolTimeout\x12(\n" +
+	"\x10max_pbkdf2_count\x18\" \x01(\rR\x0emaxPbkdf2Count\x121\n" +
 	"\x06compat\x18\x11 \x01(\v2\x19.gotwamp.v1.CompatOptionsR\x06compat\x123\n" +
-	"\x13dscp_ecn_monitoring\x18\x12 \x01(\bH\x06R\x11dscpEcnMonitoring\x88\x01\x01\x12\x15\n" +
+	"\x13dscp_ecn_monitoring\x18\x12 \x01(\bH\aR\x11dscpEcnMonitoring\x88\x01\x01\x12\x15\n" +
 	"\x06key_id\x18\x13 \x01(\tR\x05keyId\x125\n" +
 	"\n" +
 	"extensions\x18\x14 \x03(\x0e2\x15.gotwamp.v1.ExtensionR\n" +
 	"extensions\x12/\n" +
-	"\x11octets_to_reflect\x18\x15 \x01(\rH\aR\x0foctetsToReflect\x88\x01\x01\x121\n" +
-	"\x12padding_to_reflect\x18\x16 \x01(\rH\bR\x10paddingToReflect\x88\x01\x01\x12\x19\n" +
-	"\x05stamp\x18\x17 \x01(\bH\tR\x05stamp\x88\x01\x01\x12\x17\n" +
-	"\x04ssid\x18\x18 \x01(\rH\n" +
-	"R\x04ssid\x88\x01\x01\x12D\n" +
+	"\x11octets_to_reflect\x18\x15 \x01(\rH\bR\x0foctetsToReflect\x88\x01\x01\x121\n" +
+	"\x12padding_to_reflect\x18\x16 \x01(\rH\tR\x10paddingToReflect\x88\x01\x01\x12\x19\n" +
+	"\x05stamp\x18\x17 \x01(\bH\n" +
+	"R\x05stamp\x88\x01\x01\x12\x17\n" +
+	"\x04ssid\x18\x18 \x01(\rH\vR\x04ssid\x88\x01\x01\x12D\n" +
 	"\x12require_extensions\x18\x19 \x03(\x0e2\x15.gotwamp.v1.ExtensionR\x11requireExtensions\x12F\n" +
-	"\x10timestamp_format\x18\x1a \x01(\x0e2\x1b.gotwamp.v1.TimestampFormatR\x0ftimestampFormatB\f\n" +
+	"\x10timestamp_format\x18\x1a \x01(\x0e2\x1b.gotwamp.v1.TimestampFormatR\x0ftimestampFormatB\n" +
+	"\n" +
+	"\b_profileB\f\n" +
 	"\n" +
 	"_interfaceB\x10\n" +
 	"\x0e_receiver_portB\x0e\n" +

@@ -36,7 +36,7 @@ enum DropReason {
   DROP_REASON_MALFORMED = 2;
   // No Full session matches the packet.
   DROP_REASON_UNKNOWN_SESSION = 3;
-  // Per-source rate limit exceeded.
+  // Rate limit exceeded: that of the source (Light) or of the session (Full).
   DROP_REASON_RATE_LIMIT = 4;
   // Arrived before Start-Sessions.
   DROP_REASON_NOT_STARTED = 5;

@@ -159,5 +159,5 @@ Rows marked **not measured yet** have no figures on purpose.
 | | Send-interval error, p99 (NFR-02), on a host with timers better than 1ms | | **not measured yet** |
 | | Soak, 100 sessions × 10pps, 24 hours, SQLite (NFR-04) | | **not measured yet** |
 
-The earlier figures are from [PLAN §6, M5](../PLAN.md); the reflector runs of 2026-10-04 used an older harness in `internal/reflector`,
+The earlier figures are from [PLAN-history.md, M5](../PLAN-history.md); the reflector runs of 2026-10-04 used an older harness in `internal/reflector`,
 since removed.

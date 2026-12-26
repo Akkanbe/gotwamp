@@ -1,0 +1,39 @@
+# Peer: stamp-suite, commit b609e5b2853cdc4b11d4f92bb942fd19d0d15a24
+# Case: TestStampSuiteToGotwampd/ipv4/twamp_light,_ssid
+# Date: 2026-12-26
+
+# datagram 1, 44 octets
+I ttl=255 tos=0
+0000  00 00 00 00 ee da 8d 22 15 b0 b6 b9 00 01 12 34
+0010  00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+0020  00 00 00 00 00 00 00 00 00 00 00 00
+
+# datagram 2, 44 octets
+O
+0000  00 00 00 00 ee da 8d 22 15 b4 f6 68 3f ff 00 00
+0010  ee da 8d 22 15 b1 3e f4 00 00 00 00 ee da 8d 22
+0020  15 b0 b6 b9 00 01 00 00 ff 12 34 00
+
+# datagram 3, 44 octets
+I ttl=255 tos=0
+0000  00 00 00 01 ee da 8d 22 18 55 5e b0 00 01 12 34
+0010  00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+0020  00 00 00 00 00 00 00 00 00 00 00 00
+
+# datagram 4, 44 octets
+O
+0000  00 00 00 01 ee da 8d 22 18 5c 19 53 3f ff 00 00
+0010  ee da 8d 22 18 55 d7 9f 00 00 00 01 ee da 8d 22
+0020  18 55 5e b0 00 01 00 00 ff 12 34 00
+
+# datagram 99, 44 octets
+I ttl=255 tos=0
+0000  00 00 00 31 ee da 8d 22 93 53 8f 89 00 01 12 34
+0010  00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+0020  00 00 00 00 00 00 00 00 00 00 00 00
+
+# datagram 100, 44 octets
+O
+0000  00 00 00 31 ee da 8d 22 93 5c 4c 13 3f ff 00 00
+0010  ee da 8d 22 93 54 28 e2 00 00 00 31 ee da 8d 22
+0020  93 53 8f 89 00 01 00 00 ff 12 34 00

@@ -80,6 +80,7 @@ func startReflectors(cfg *config.Config, keys keystore.Store, open *socketOpener
 		VerifySender:     verify,
 		TTL:              cfg.Reflector.TTL,
 		MaxPacketSize:    cfg.Reflector.MaxPacketSize,
+		RateLimitPPS:     c.RateLimitPPS,
 		Timestamping:     testrun.TimestampingMode(cfg.Daemon.Timestamping),
 		UserspaceError:   cfg.Daemon.Clock.UserspaceError,
 		KernelError:      cfg.Daemon.Clock.KernelError,
