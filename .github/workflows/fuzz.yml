@@ -1,0 +1,72 @@
+name: fuzz
+
+# Nightly fuzzing: every Fuzz* target of the module, one job each. The first
+# job lists the targets, so a new one is picked up without a change here.
+# Locally: make fuzz FUZZTIME=1m
+on:
+  schedule:
+    - cron: "23 20 * * *"
+  workflow_dispatch:
+    inputs:
+      fuzztime:
+        description: How long to fuzz each target (go test -fuzztime); a job may last 6 hours at most
+        type: string
+        default: 10m
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  targets:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    outputs:
+      matrix: ${{ steps.list.outputs.matrix }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+      - name: List the fuzz targets
+        id: list
+        run: |
+          matrix="$(.github/scripts/fuzz.sh matrix)"
+          echo "$matrix"
+          echo "matrix=$matrix" >>"$GITHUB_OUTPUT"
+
+  fuzz:
+    name: ${{ matrix.target }} (${{ matrix.dir }})
+    needs: targets
+    runs-on: ubuntu-latest
+    # Without an input, a hung target must not hold a runner for hours.
+    timeout-minutes: ${{ github.event_name == 'schedule' && 30 || 350 }}
+    strategy:
+      fail-fast: false
+      # Leaves runners for the other workflows.
+      max-parallel: 10
+      matrix:
+        include: ${{ fromJSON(needs.targets.outputs.matrix) }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+      - name: Fuzz
+        env:
+          FUZZ_DIR: ${{ matrix.dir }}
+          FUZZ_TARGET: ${{ matrix.target }}
+          FUZZTIME: ${{ inputs.fuzztime || '10m' }}
+        run: .github/scripts/fuzz.sh run "$FUZZ_DIR" "$FUZZ_TARGET" "$FUZZTIME"
+      # To reproduce: unpack into the package's testdata/fuzz/<target>/ and
+      # run go test -run '<target>/<file>'. Commit it as a regression test.
+      - name: Upload the failing input
+        if: failure()
+        uses: actions/upload-artifact@v6
+        with:
+          name: crasher-${{ matrix.target }}
+          path: ${{ matrix.dir }}/testdata/fuzz/${{ matrix.target }}/
+          if-no-files-found: ignore

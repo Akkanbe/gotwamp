@@ -28,12 +28,15 @@ import (
 type fullPair struct {
 	tp     *topology
 	server netip.AddrPort
-	fc     sender.FullConfig
+	fc     sender.FullConfig //declscope:shared // the accuracy test runs it
 }
 
-// startFull starts gotwampd's Full reflector side in B, listening on addr,
-// and returns a FullConfig whose sockets open in A.
-func startFull(t *testing.T, tp *topology, addrB netip.Addr) *fullPair {
+// startFull starts gotwampd's Full reflector side in B, listening on addr
+// and taking T2 as mode says, and returns a FullConfig whose sockets open
+// in A.
+//
+//declscope:shared // the accuracy test measures Full runs with it
+func startFull(t *testing.T, tp *topology, addrB netip.Addr, mode tstamp.Mode) *fullPair {
 	t.Helper()
 	var ln net.Listener
 	var err error
@@ -47,7 +50,7 @@ func startFull(t *testing.T, tp *topology, addrB netip.Addr) *fullPair {
 		tp.in(tp.b, func() { c, err = tstamp.Listen(network, local, opts) })
 		return c, err
 	}
-	full, err := reflector.NewFull(reflector.FullConfig{}, reflector.Deps{Listen: listenB})
+	full, err := reflector.NewFull(reflector.FullConfig{Timestamping: mode}, reflector.Deps{Listen: listenB})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -97,7 +100,10 @@ func TestFullAcrossNetem(t *testing.T) {
 		{"ipv6", tp.addrA6, tp.addrB6},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			p := startFull(t, tp, c.b)
+			if c.a.Is6() {
+				requireIPv6(t)
+			}
+			p := startFull(t, tp, c.b, tstamp.ModeAuto)
 			cfg := sender.DefaultConfig(netip.AddrPort{})
 			cfg.Count = 200
 			cfg.Interval = 5 * time.Millisecond
@@ -136,11 +142,11 @@ func TestFullAcrossNetem(t *testing.T) {
 
 // TestFullDecodedByTshark captures a Full run on the veth and checks that
 // tshark decodes both TWAMP-Control and TWAMP-Test. It skips without tcpdump
-// or tshark.
+// or tshark (see skipUnmet).
 func TestFullDecodedByTshark(t *testing.T) {
 	for _, tool := range []string{"tcpdump", "tshark"} {
 		if _, err := exec.LookPath(tool); err != nil {
-			t.Skipf("%s not found", tool)
+			skipUnmet(t, "%s not found", tool)
 		}
 	}
 	tp := newTopology(t)
@@ -168,7 +174,7 @@ func TestFullDecodedByTshark(t *testing.T) {
 		t.Fatal("tcpdump did not start listening within 10s")
 	}
 
-	p := startFull(t, tp, tp.addrB4)
+	p := startFull(t, tp, tp.addrB4, tstamp.ModeAuto)
 	cfg := sender.DefaultConfig(netip.AddrPort{})
 	cfg.Count = 5
 	cfg.Interval = 10 * time.Millisecond

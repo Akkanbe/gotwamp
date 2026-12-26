@@ -26,6 +26,9 @@ func TestTstampAcrossNetemDelay(t *testing.T) {
 		{"udp6", tp.addrA6, tp.addrB6},
 	} {
 		t.Run(c.network, func(t *testing.T) {
+			if c.a.Is6() {
+				requireIPv6(t)
+			}
 			var tx, rx tstamp.Conn
 			var err error
 			tp.in(tp.a, func() { tx, err = tstamp.Listen(c.network, netip.AddrPortFrom(c.a, 0), tstamp.Options{}) })

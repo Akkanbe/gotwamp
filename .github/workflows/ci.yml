@@ -103,10 +103,44 @@ jobs:
       - name: Component tests
         run: |
           set -o pipefail
-          make test-component 2>&1 | tee go-test.log
+          make test-component-ci 2>&1 | tee go-test.log
+      # The race detector slows the timestamps: measured on its own, without.
+      - name: Accuracy (veth + netem)
+        if: ${{ !cancelled() }}
+        run: |
+          set -o pipefail
+          make accuracy ACCURACY_OUT=accuracy 2>&1 | tee -a go-test.log
+      - name: Publish the results
+        if: ${{ !cancelled() }}
+        run: |
+          {
+            echo "### Component tests"
+            echo '```'
+            grep -E '^ *--- (PASS|FAIL|SKIP)' go-test.log || echo "no test ran"
+            echo '```'
+            if [ -f accuracy.md ]; then
+              echo "### Accuracy (docs/ops/accuracy.md)"
+              cat accuracy.md
+            fi
+          } >>"$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v6
+        if: ${{ !cancelled() }}
+        with:
+          name: accuracy
+          path: |
+            accuracy.json
+            accuracy.md
+          if-no-files-found: warn
       - name: Report test failures
         if: failure()
-        run: .github/scripts/go-test-report.sh go-test.log
+        run: |
+          # Verbose output: leave out the tests that passed.
+          awk '
+            /^=== RUN +[^\/]+$/ { printf "%s", buf; buf = "" }
+            { buf = buf $0 "\n" }
+            /^--- (PASS|SKIP)/ { buf = "" }
+            END { printf "%s", buf }' go-test.log >failed.log
+          .github/scripts/go-test-report.sh failed.log
 
   soak:
     # The short soak: 20 sessions × 10 pps for 60 s, checked for leaks. The
@@ -141,6 +175,9 @@ jobs:
         run: declscope shrink ./...
       - name: declscope
         run: declscope ./...
+      # The files behind the test build tags (make lint-declscope does the same).
+      - name: declscope (test build tags)
+        run: GOFLAGS=-tags=integration,interop,soak,load declscope ./...
 
   proto:
     runs-on: ubuntu-latest
@@ -182,3 +219,88 @@ jobs:
         run: go install golang.org/x/vuln/cmd/govulncheck@v1.8.0
       - name: govulncheck
         run: make vuln
+
+  package:
+    # The deb under a real systemd (PLAN N1): the runners boot with systemd.
+    # Builds the release artifacts as release.yml does, without publishing.
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+      - name: Build the snapshot packages
+        uses: goreleaser/goreleaser-action@v7
+        with:
+          version: v2.20.7
+          args: release --snapshot --clean
+      - name: Install the deb
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ./dist/gotwamp_*_amd64.deb
+          gotwamp version | tee version.txt
+          grep -qF "(commit $(git rev-parse --short HEAD)," version.txt
+          # Installing neither enables nor starts the service.
+          if systemctl is-active --quiet gotwampd; then exit 1; fi
+          # CLI users join the group gotwamp (README); sudo -u reads it anew.
+          sudo usermod -aG gotwamp "$USER"
+      - name: Start the service
+        run: |
+          sudo systemctl enable --now gotwampd
+          for _ in $(seq 30); do
+            if sudo -u "$USER" gotwamp status; then break; fi
+            sleep 1
+          done
+          systemctl is-active gotwampd
+          sudo -u "$USER" gotwamp status
+          # The socket is for the group only.
+          if sudo -u nobody gotwamp status; then
+            echo "::error::a user outside the group gotwamp reaches the API socket"
+            exit 1
+          fi
+      - name: Port 862 and the privileges of the process
+        run: |
+          pid="$(systemctl show -P MainPID gotwampd)"
+          sudo ss -ltnp 'sport = :862' | tee ss.txt
+          grep -qF "pid=$pid," ss.txt
+          test "$(ps -o user= -p "$pid" | tr -d ' ')" = gotwamp
+          # CAP_NET_BIND_SERVICE is capability 10, and the only one.
+          grep '^Cap' "/proc/$pid/status"
+          for set in CapPrm CapEff CapBnd CapAmb; do
+            grep -qE "^$set:[[:space:]]0000000000000400\$" "/proc/$pid/status"
+          done
+      - name: Measure over loopback
+        run: |
+          sudo -u "$USER" gotwamp ping -c 10 -i 20ms 127.0.0.1
+          sudo -u "$USER" gotwamp ping --light -c 10 -i 20ms 127.0.0.1
+      - name: The unit's sandbox refuses nothing the daemon needs
+        run: |
+          # SystemCallFilter= refuses with EPERM, which the daemon logs; a
+          # failed adjtimex is "cannot read the clock state".
+          sudo journalctl -u gotwampd --no-pager | tee journal.txt
+          grep -q 'gotwampd' journal.txt
+          if grep -iE 'adjtimex|cannot read the clock state|seccomp|operation not permitted|permission denied' journal.txt; then
+            echo "::error::gotwampd failed on a call the systemd unit does not allow"
+            exit 1
+          fi
+      - name: Stop and remove
+        run: |
+          sudo systemctl stop gotwampd
+          test "$(systemctl show -P Result gotwampd)" = success
+          sudo systemctl start gotwampd
+          # Removing the package stops and disables the running service.
+          sudo apt-get remove -y gotwamp
+          if systemctl is-active --quiet gotwampd; then exit 1; fi
+          test ! -e /usr/bin/gotwampd
+          test ! -e /usr/lib/systemd/system/gotwampd.service
+          test ! -L /etc/systemd/system/multi-user.target.wants/gotwampd.service
+          # The configuration belongs to the operator.
+          sudo test -f /etc/gotwamp/gotwampd.yaml
+      - name: Service status and journal
+        if: failure()
+        run: |
+          systemctl status gotwampd --no-pager --full || true
+          sudo journalctl -u gotwampd --no-pager -n 200 || true

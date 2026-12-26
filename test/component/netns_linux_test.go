@@ -21,7 +21,8 @@ import (
 // or neighbour discovery: with netem on the link, the first packet would
 // otherwise carry the resolution's round trip (ARP), or wait a second for a
 // neighbour solicitation sent right after the link came up and lost
-// (IPv6).
+// (IPv6). On a kernel without IPv6 the IPv6 addresses are left out, and the
+// tests that need them call requireIPv6.
 //
 //declscope:shared // the fixture every component test builds on
 type topology struct {
@@ -38,12 +39,28 @@ type topology struct {
 func requireRoot(t *testing.T) {
 	t.Helper()
 	if os.Geteuid() != 0 {
-		t.Skip("component tests need root: run make test-component")
+		skipUnmet(t, "component tests need root: run make test-component")
 	}
 	for _, tool := range []string{"ip", "tc"} {
 		if _, err := exec.LookPath(tool); err != nil {
-			t.Skipf("%s not found: %v", tool, err)
+			skipUnmet(t, "%s not found: %v", tool, err)
 		}
+	}
+}
+
+// hasIPv6 reports whether the kernel has IPv6.
+func hasIPv6() bool {
+	_, err := os.Stat("/proc/net/if_inet6")
+	return err == nil
+}
+
+// requireIPv6 skips the test on a kernel without IPv6.
+//
+//declscope:shared // the IPv6 cases of the netem tests call it
+func requireIPv6(t *testing.T) {
+	t.Helper()
+	if !hasIPv6() {
+		skipUnmet(t, "the kernel has no IPv6")
 	}
 }
 
@@ -85,10 +102,14 @@ func newTopology(t *testing.T) *topology {
 	} {
 		tp.exec(side.ns, "ip", "link", "set", "lo", "up")
 		tp.exec(side.ns, "ip", "addr", "add", side.addr4.String()+"/24", "dev", side.dev)
-		// nodad: the address is usable at once instead of after DAD.
-		tp.exec(side.ns, "ip", "addr", "add", side.addr6.String()+"/64", "dev", side.dev, "nodad")
+		peers := []netip.Addr{side.peer4}
+		if hasIPv6() {
+			// nodad: the address is usable at once instead of after DAD.
+			tp.exec(side.ns, "ip", "addr", "add", side.addr6.String()+"/64", "dev", side.dev, "nodad")
+			peers = append(peers, side.peer6)
+		}
 		tp.exec(side.ns, "ip", "link", "set", side.dev, "up")
-		for _, peer := range []netip.Addr{side.peer4, side.peer6} {
+		for _, peer := range peers {
 			tp.exec(side.ns, "ip", "neigh", "replace", peer.String(), "lladdr", side.peerMAC,
 				"dev", side.dev, "nud", "permanent")
 		}

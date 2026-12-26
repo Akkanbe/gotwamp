@@ -7,6 +7,12 @@
 //
 //	make test-component    # go test -tags integration -exec sudo ./test/component/...
 //
+// With -component.strict (make test-component-ci, as CI runs them) a missing
+// privilege or tool fails a test instead of skipping it.
+//
+// TestAccuracyVethNetem measures the RTT error (docs/ops/accuracy.md); make
+// accuracy runs it alone and writes its report.
+//
 // Tests that need neither root nor namespaces, such as the TWAMP Full run on
 // the loopback interfaces, carry no build tag and run with go test ./....
 package component

@@ -1,0 +1,2 @@
+go test fuzz v1
+[]byte("sender:\n  #000000000000\n  sessions:\n   -")
