@@ -7,6 +7,10 @@
 #   docker run -d --name gotwampd -p 862:862/tcp -p 862:862/udp gotwamp
 #   docker exec gotwampd gotwamp status
 #
+# Publishing port 862 alone serves TWAMP Light. TWAMP Full negotiates a UDP
+# port for each session and names an address in its request: see "TWAMP Full
+# behind published ports" in README.md for the settings it needs.
+#
 # The image runs as the distroless "nonroot" user. Docker lets processes in
 # a container bind ports below 1024 (net.ipv4.ip_unprivileged_port_start=0),
 # so port 862 needs no capability unless the container shares the host's

@@ -66,8 +66,9 @@ jobs:
         run: .github/scripts/go-test-report.sh go-test.log
 
   component:
-    # netns + veth + tc netem (test/component, build tag integration). The
-    # runners have passwordless sudo; netem may need the extra modules.
+    # netns + veth + tc netem + VRFs (test/component, build tag integration).
+    # The runners have passwordless sudo; netem and vrf may need the extra
+    # modules.
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -75,12 +76,13 @@ jobs:
       - uses: actions/setup-go@v6
         with:
           go-version-file: go.mod
-      - name: Prepare netem, tcpdump and tshark
+      - name: Prepare netem, vrf, tcpdump and tshark
         run: |
-          sudo modprobe sch_netem || {
+          sudo modprobe sch_netem && sudo modprobe vrf || {
             sudo apt-get update
             sudo apt-get install -y "linux-modules-extra-$(uname -r)"
             sudo modprobe sch_netem
+            sudo modprobe vrf
           }
           sudo apt-get update
           sudo DEBIAN_FRONTEND=noninteractive apt-get install -y tcpdump tshark

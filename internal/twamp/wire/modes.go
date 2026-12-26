@@ -41,6 +41,20 @@ var modeNames = [...]string{
 	"ptpv2-timestamp",
 }
 
+// modeRFCs are the numbers of the RFCs that define the bits, in the order of
+// modeNames.
+var modeRFCs = [len(modeNames)]int{4656, 4656, 4656, 5618, 5938, 6038, 6038, 7717, 7750, 8186}
+
+// Definition returns the number of the one bit set in m and that of the RFC
+// that defines it. It is false unless m is exactly one assigned bit.
+func (m Modes) Definition() (bit, rfc int, ok bool) {
+	bit = bits.TrailingZeros32(uint32(m))
+	if bits.OnesCount32(uint32(m)) != 1 || bit >= len(modeRFCs) {
+		return 0, 0, false
+	}
+	return bit, modeRFCs[bit], true
+}
+
 // Has reports whether every bit of want is set in m. Other bits, including
 // unassigned ones, are ignored as RFC 4656 §3.1 requires.
 func (m Modes) Has(want Modes) bool { return m&want == want }

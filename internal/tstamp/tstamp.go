@@ -94,6 +94,10 @@ type Options struct {
 	// error queue and use its receive buffer until read, so a Conn opened
 	// with it must call ReadTxTimestamps regularly.
 	TxTimestamps bool
+	// BindInterface binds the socket to a network interface or a VRF, in
+	// every mode (BindToInterface); empty leaves it unbound. It is not
+	// Interface, which binds nothing.
+	BindInterface string
 	// Interface names the network interface whose card timestamps the
 	// packets in ModeHardware. Empty means the interface that has the bound
 	// address; a socket bound to the wildcard address needs it (see

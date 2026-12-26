@@ -53,6 +53,11 @@ func TestPlanDefaults(t *testing.T) {
 		t.Errorf("plan = %+v\nwant test %+v", p, want)
 	}
 
+	c.Sender.Defaults.IntervalDistribution = "exponential"
+	if p, err := NewPlan("x", "", "", c.Sender.Defaults, c.Daemon, nil); err != nil || !p.Test.Poisson || p.Test.Interval != 100*time.Millisecond {
+		t.Errorf("interval_distribution exponential: %+v, %v", p.Test, err)
+	}
+
 	// tx_timestamp_wait 0 does not wait, which the sender spells negative.
 	c.Sender.Defaults.TxTimestampWait = 0
 	if p, err := NewPlan("x", "", "", c.Sender.Defaults, c.Daemon, nil); err != nil || p.Test.TxTimestampWait >= 0 {

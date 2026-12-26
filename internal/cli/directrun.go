@@ -24,6 +24,15 @@ type directFlags struct {
 	keysFile string
 	//declscope:private
 	timestamping string
+	//declscope:private
+	taiOffset string
+}
+
+// plainDirect returns the settings of ping --direct without any other flag.
+//
+//declscope:shared // selftest and the doctor measure with them
+func plainDirect() *directFlags {
+	return &directFlags{on: true, timestamping: "auto"}
 }
 
 // register adds the flags to f, with defaults from the environment.
@@ -35,6 +44,8 @@ func (d *directFlags) register(f *pflag.FlagSet, getenv func(string) string) {
 		"with --direct: keys file (pfs format, mode 0600) for --security (env GOTWAMP_KEYS_FILE)")
 	f.StringVar(&d.timestamping, "timestamping", "auto",
 		"with --direct: auto (kernel, else userspace), kernel or userspace")
+	f.StringVar(&d.taiOffset, "tai-offset", "auto",
+		"with --direct: TAI - UTC for PTPv2 timestamps, such as 37s, or auto (the kernel's)")
 }
 
 // check refuses the flags that belong to the other way of measuring.
@@ -42,7 +53,7 @@ func (d *directFlags) register(f *pflag.FlagSet, getenv func(string) string) {
 //declscope:shared // ping checks them
 func (d *directFlags) check(changed func(string) bool) error {
 	if !d.on {
-		for _, name := range []string{"keys-file", "timestamping"} {
+		for _, name := range []string{"keys-file", "timestamping", "tai-offset"} {
 			if changed(name) {
 				return exitf(ExitUsage, "--%s applies to --direct only; gotwampd takes it from its configuration", name)
 			}
@@ -53,6 +64,9 @@ func (d *directFlags) check(changed func(string) bool) error {
 		if changed(name) {
 			return exitf(ExitUsage, "--%s is about gotwampd, which --direct does not use", name)
 		}
+	}
+	if _, err := clock.ParseTAI(d.taiOffset); err != nil {
+		return exitf(ExitUsage, "--tai-offset: %w", err)
 	}
 	switch d.timestamping {
 	case "auto", "kernel", "userspace":
@@ -87,6 +101,33 @@ func (d *directFlags) keys(spec *gotwampv1.TestSpec) (keystore.Store, error) {
 	return m, nil
 }
 
+// settings returns the settings of this process for a test of spec: the
+// built-in ones, and the keys the test needs.
+func (d *directFlags) settings(spec *gotwampv1.TestSpec) (*config.Config, keystore.Store, error) {
+	keys, err := d.keys(spec)
+	if err != nil {
+		return nil, nil, err
+	}
+	cfg := config.Default()
+	cfg.Daemon.Timestamping = d.timestamping
+	return cfg, keys, nil
+}
+
+// resolveTest returns the test that runTest would run, without running it.
+//
+//declscope:shared // ping --direct --dry-run resolves with it
+func (d *directFlags) resolveTest(_ context.Context, spec *gotwampv1.TestSpec) (*gotwampv1.ResolveTestResponse, error) {
+	cfg, keys, err := d.settings(spec)
+	if err != nil {
+		return nil, err
+	}
+	resp, err := testrun.Resolve(cfg, keys, spec)
+	if err != nil {
+		return nil, exitf(ExitUsage, "%w", err)
+	}
+	return resp, nil
+}
+
 // directRun is a run in this process.
 type directRun struct {
 	// events carries the events from the run to recv, which has no buffer of
@@ -107,12 +148,14 @@ type directRun struct {
 //
 //declscope:shared // ping measures through it with --direct
 func (d *directFlags) runTest(ctx context.Context, spec *gotwampv1.TestSpec) (eventSource, error) {
-	keys, err := d.keys(spec)
+	cfg, keys, err := d.settings(spec)
 	if err != nil {
 		return nil, err
 	}
-	cfg := config.Default()
-	cfg.Daemon.Timestamping = d.timestamping
+	tai, err := clock.ParseTAI(d.taiOffset)
+	if err != nil {
+		return nil, exitf(ExitUsage, "--tai-offset: %w", err)
+	}
 	test, err := testrun.NewAdHoc(cfg, keys, spec)
 	if err != nil {
 		return nil, exitf(ExitUsage, "%w", err)
@@ -121,9 +164,9 @@ func (d *directFlags) runTest(ctx context.Context, spec *gotwampv1.TestSpec) (ev
 	ctx, abort := context.WithCancel(ctx)
 	runCtx, stopRun := context.WithCancel(ctx)
 	r := &directRun{events: make(chan *gotwampv1.TestEvent), abort: abort, stopRun: stopRun, aborted: ctx.Done()}
-	mon := clock.NewMonitor(clock.Config{})
+	mon := clock.NewMonitor(clock.Config{TAI: tai})
 	mon.Start(ctx)
-	runner := &testrun.Runner{Clock: mon.Status}
+	runner := &testrun.Runner{Clock: mon.Status, TAIOffset: mon.TAIOffset}
 	go func() {
 		defer close(r.events)
 		if err := test.ResolveTarget(runCtx, runner); err != nil {

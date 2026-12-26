@@ -119,6 +119,7 @@ receiver_port: 862
 padding: 0
 dscp: af41
 sender_port_range: "50000-50010"
+interface: vrf-a
 start_time: now
 tolerate_zero_multiplier: false
 schedule: {type: continuous, window: 60s}
@@ -134,7 +135,7 @@ labels: {site: osaka}
 	s, c := req.GetSpec(), req.GetSpec().GetCompat()
 	if req.GetName() != "osaka" || s.GetIpv() != gotwampv1.AddressFamily_ADDRESS_FAMILY_IPV6 || s.GetMode() != gotwampv1.Mode_MODE_LIGHT ||
 		s.GetReceiverPort() != 862 || s.Padding == nil || s.GetPadding() != 0 || s.GetDscp() != 34 || s.Count != nil || s.Interval != nil ||
-		c.GetSenderPortRange().GetFirst() != 50000 || c.GetStartTime() != gotwampv1.StartTime_START_TIME_NOW || c.TolerateZeroMultiplier == nil ||
+		c.GetSenderPortRange().GetFirst() != 50000 || s.GetInterface() != "vrf-a" || c.GetStartTime() != gotwampv1.StartTime_START_TIME_NOW || c.TolerateZeroMultiplier == nil ||
 		c.GetTolerateZeroMultiplier() || c.AcceptAlternatePort != nil || req.GetSchedule().GetType() != gotwampv1.ScheduleType_SCHEDULE_TYPE_CONTINUOUS {
 		t.Errorf("CreateSession = %v", req)
 	}
@@ -160,11 +161,16 @@ func TestParseSessionFile(t *testing.T) {
 		"port range":    "sender_port_range: 9-1\n",
 		"dscp":          "dscp: af99\n",
 		"duration type": "interval: 5\n",
+		"distribution":  "interval_distribution: poisson\n",
 		"unspecified":   "mode: unspecified\n",
 		"sequence":      "reflector_sequence: stateless\n",
 		"security":      "security: open\n",
 		"tx wait":       "tx_timestamp_wait: 2ms\n",
 		"extension":     "extensions: [stamp]\n",
+		"dscp and ecn":  "extensions: [dscp_ecn_monitoring]\n",
+		"ptpv2":         "extensions: [ptpv2_timestamp]\n",
+		"format":        "timestamp_format: mixed\n",
+		"required":      "require_extensions: [stamp]\n",
 	}
 	for name, doc := range bad {
 		if _, err := parseSessionFile([]byte(doc)); err == nil {
@@ -183,15 +189,17 @@ func TestParseSessionFile(t *testing.T) {
 	}
 	// Every test key of sender.sessions[] that the API takes is read, so
 	// that a session copied from gotwampd.yaml is accepted.
-	s, err = parseSessionFile([]byte("name: a\ntarget: x\nmode: light\nreflector_sequence: copy_sender\ndscp_ecn_monitoring: true\n" +
-		"security: authenticated\nkey_id: alice\nextensions: [reflect_octets]\noctets_to_reflect: 4\nstamp: true\nssid: 9\n"))
+	s, err = parseSessionFile([]byte("name: a\ntarget: x\nmode: light\nreflector_sequence: copy_sender\ndscp_ecn_monitoring: true\ninterval_distribution: exponential\n" +
+		"security: authenticated\nkey_id: alice\nextensions: [reflect_octets]\nrequire_extensions: [dscp_ecn_monitoring]\noctets_to_reflect: 4\nstamp: true\nssid: 9\ntimestamp_format: ptpv2\n"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	if ts := s.GetSpec(); ts.GetCompat().GetReflectorSequence() != gotwampv1.ReflectorSequence_REFLECTOR_SEQUENCE_COPY_SENDER ||
 		!ts.GetDscpEcnMonitoring() || ts.GetSecurity() != gotwampv1.SecurityMode_SECURITY_MODE_AUTHENTICATED || ts.GetKeyId() != "alice" ||
 		len(ts.GetExtensions()) != 1 || ts.GetExtensions()[0] != gotwampv1.Extension_EXTENSION_REFLECT_OCTETS || ts.GetOctetsToReflect() != 4 ||
-		!ts.GetStamp() || ts.GetSsid() != 9 {
+		len(ts.GetRequireExtensions()) != 1 || ts.GetRequireExtensions()[0] != gotwampv1.Extension_EXTENSION_DSCP_ECN_MONITORING ||
+		!ts.GetStamp() || ts.GetSsid() != 9 || ts.GetIntervalDistribution() != gotwampv1.IntervalDistribution_INTERVAL_DISTRIBUTION_EXPONENTIAL ||
+		ts.GetTimestampFormat() != gotwampv1.TimestampFormat_TIMESTAMP_FORMAT_PTPV2 {
 		t.Errorf("parsed = %v", s)
 	}
 }
@@ -254,7 +262,7 @@ func TestReflectorAndReload(t *testing.T) {
 	h := newHarness(t)
 	code, out, _ := h.run(t.Context(), "reflector", "status")
 	for _, want := range []string{
-		"light  0.0.0.0:862  7         6", "full   0.0.0.0:862  -         -", "control connections: 1 open, 4 accepted, 0 rejected",
+		"KIND   LISTENER     INTERFACE  RECEIVED  REFLECTED", "light  0.0.0.0:862  vrf-a      7         6", "full   0.0.0.0:862  -          -         -", "control connections: 1 open, 4 accepted, 0 rejected",
 		"light flows: 2", "light  7         6          acl 1, auth 2",
 	} {
 		if code != ExitOK || !strings.Contains(out, want) {
@@ -262,7 +270,7 @@ func TestReflectorAndReload(t *testing.T) {
 		}
 	}
 	code, out, _ = h.run(t.Context(), "reflector", "sessions")
-	for _, want := range []string{"c0000205010203040506070809", "192.0.2.1:40000", "encrypted", "active", "[2001:db8::1]:64374"} {
+	for _, want := range []string{"c0000205010203040506070809", "192.0.2.1:40000", "encrypted", "active", "[2001:db8::1]:64374", "vrf-b"} {
 		if code != ExitOK || !strings.Contains(out, want) {
 			t.Errorf("reflector sessions lacks %q:\n%s", want, out)
 		}

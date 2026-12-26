@@ -1,14 +1,16 @@
 name: interop
 
-# Nightly interoperability tests against perfSONAR twampd/twping (PLAN §8,
-# cases I-01 to I-04). ci.yml covers build, unit tests and lint.
+# Nightly interoperability tests against other implementations, one job per
+# peer (docs/ops/interop.md): perfSONAR twampd/twping (TWAMP Full) and
+# getCUJO/twamp-light (TWAMP Light, PLAN §8.3 case I-16). ci.yml covers build,
+# unit tests and lint.
 on:
   schedule:
     - cron: "47 18 * * *"
   workflow_dispatch:
     inputs:
       cli:
-        description: Also run the CLI script (gotwampd + gotwamp ping); needs TWAMP Full in gotwampd
+        description: Also run the perfSONAR CLI script (gotwampd + gotwamp ping); needs TWAMP Full in gotwampd
         type: boolean
         default: false
 
@@ -41,3 +43,14 @@ jobs:
       - name: Stop perfSONAR
         if: always()
         run: docker compose -f test/interop/perfsonar/compose.yaml down
+
+  twamplight:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+      - name: getCUJO/twamp-light interoperability
+        run: make interop-twamplight

@@ -1,0 +1,7 @@
+# Session-Sender packet with a truncated PTPv2 timestamp, unauthenticated,
+# 14 + 27 octets (RFC 8186 §2.3, RFC 8877 §4.3): the layout of sender-packet.hex
+00 00 00 07                                         # 0  Sequence Number = 7
+6a c1 97 25 1d cd 65 00                             # 4  Timestamp (T1) = 1791072037 s, 500000000 ns TAI = 2026-10-04T00:00:00.5Z
+ca d2                                               # 12 Error Estimate = S=1 Z=1 Scale=10 Multiplier=210 (~50 us)
+f0 f1 f2 f3 f4 f5 f6 f7 f8 f9 fa fb fc fd fe ff     # 14 Packet Padding (27)
+e0 e1 e2 e3 e4 e5 e6 e7 e8 e9 ea

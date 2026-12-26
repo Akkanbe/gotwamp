@@ -11,7 +11,8 @@ This directory holds the design and operations documents of gotwamp. Start with 
   TWAMP-Test, STAMP), how it measures, and the daemon, API, CLI and defaults (Appendix A). The reference
   for any behaviour question; it follows the RFCs and records where it deliberately deviates.
 - [PLAN.md](PLAN.md): the implementation plan. Goals, design decisions from the initial interview,
-  repository layout, milestones M0–M7, test strategy, the interoperability test plan and quality criteria.
+  repository layout, milestones M0–M7 and the phases after them (N1–N7, P1–P5), test strategy, the interoperability test plan
+  and quality criteria.
 
 ### Research notes ([research/](research/))
 
@@ -58,6 +59,8 @@ New records start from [0000-template.md](adr/0000-template.md).
 
 - [config.md](ops/config.md): the configuration reference: every key of `gotwampd.yaml`, its default and
   validation, keys files and certificates.
+- [output.md](ops/output.md): the JSON output of every command, errors and exit statuses, for scripts and AI
+  agents.
 - [metrics.md](ops/metrics.md): the Prometheus metrics and example alerts; an example Grafana dashboard is
   [grafana-dashboard.json](ops/grafana-dashboard.json).
 - [troubleshooting.md](ops/troubleshooting.md): exposing a reflector safely, privileges, timestamping and

@@ -1,0 +1,39 @@
+# Peer: twamp-light-client, Twamp Light Version 1.4.4 Commit ID fcda9cb, git describe: fcda9cb, submodules: qoo-c (575e194) t-digest-c (ef4c40f)
+# Case: TestClientToGotwampd/ipv4/dscp_ef,_dscp_ecn_monitoring
+# Date: 2026-12-26
+
+# datagram 1, 42 octets
+I ttl=255 tos=184
+0000  00 00 00 00 ee da 62 9d 22 a8 fc 4d 80 01 00 00
+0010  00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+0020  00 00 00 00 00 00 00 00 00 00
+
+# datagram 2, 44 octets
+O
+0000  00 00 00 00 ee da 62 9d 22 b2 0e 00 3f ff 00 00
+0010  ee da 62 9d 22 aa 00 37 00 00 00 00 ee da 62 9d
+0020  22 a8 fc 4d 80 01 00 00 ff b8 00 00
+
+# datagram 3, 42 octets
+I ttl=255 tos=184
+0000  00 00 00 01 ee da 62 9d 25 40 75 3b 80 01 00 00
+0010  00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+0020  00 00 00 00 00 00 00 00 00 00
+
+# datagram 4, 44 octets
+O
+0000  00 00 00 01 ee da 62 9d 25 4a eb 6e 3f ff 00 00
+0010  ee da 62 9d 25 41 76 7e 00 00 00 01 ee da 62 9d
+0020  25 40 75 3b 80 01 00 00 ff b8 00 00
+
+# datagram 199, 42 octets
+I ttl=255 tos=184
+0000  00 00 00 63 ee da 62 9e 23 c0 4a 99 80 01 00 00
+0010  00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+0020  00 00 00 00 00 00 00 00 00 00
+
+# datagram 200, 44 octets
+O
+0000  00 00 00 63 ee da 62 9e 23 c9 3d 83 3f ff 00 00
+0010  ee da 62 9e 23 c1 42 19 00 00 00 63 ee da 62 9e
+0020  23 c0 4a 99 80 01 00 00 ff b8 00 00

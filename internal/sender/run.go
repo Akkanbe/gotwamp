@@ -16,6 +16,7 @@ import (
 
 	"github.com/Akkanbe/gotwamp/internal/stats"
 	"github.com/Akkanbe/gotwamp/internal/tstamp"
+	"github.com/Akkanbe/gotwamp/internal/twamp/deviate"
 	"github.com/Akkanbe/gotwamp/internal/twamp/errest"
 	"github.com/Akkanbe/gotwamp/internal/twamp/ntptime"
 	"github.com/Akkanbe/gotwamp/internal/twamp/wire"
@@ -40,7 +41,12 @@ type runParams struct {
 	packet []byte
 	// clock may be nil.
 	clock func() (bool, time.Duration)
+	// tai reports the TAI offset; it may be nil.
+	tai   func() (time.Duration, bool)
 	hooks Hooks
+	// deviates spaces the packets of an exponential schedule; nil for a
+	// fixed one.
+	deviates *deviate.Source
 	// fresh tells that the reflector numbers its reflections from 0: a new
 	// TWAMP Full session.
 	fresh bool
@@ -48,6 +54,8 @@ type runParams struct {
 	sec testSecurity
 	// reflected are the octets every reply must return (RFC 6038).
 	reflected []byte
+	// negotiation goes into every Summary.
+	negotiation Negotiation
 }
 
 // runSession carries out one run of a Sender.
@@ -55,7 +63,8 @@ type runParams struct {
 //declscope:shared // Sender.Run hands its state over here
 func runSession(ctx context.Context, p runParams) (Summary, error) {
 	r := newRun(p.cfg, p.conn, p.packet, p.clock, p.hooks)
-	r.fresh, r.reflected = p.fresh, p.reflected
+	r.tai, r.fresh, r.reflected, r.negotiation = p.tai, p.fresh, p.reflected, p.negotiation
+	r.schedule = newSendSchedule(p.cfg.Interval, p.deviates)
 	sec := p.sec
 	if sec.mode != 0 {
 		// The transmitter and the receiver run in two goroutines: one each.
@@ -75,6 +84,7 @@ func newRun(cfg Config, conn tstamp.Conn, packet []byte, clock func() (bool, tim
 		packet:      packet,
 		clock:       clock,
 		hooks:       hooks,
+		schedule:    newSendSchedule(cfg.Interval, nil),
 		perWindow:   cfg.Count,
 		methodError: cfg.MethodError,
 		rbuf:        make([]byte, maxReply+1),
@@ -94,7 +104,7 @@ func newRun(cfg Config, conn tstamp.Conn, packet []byte, clock func() (bool, tim
 	}
 	r.local = localAddr(conn, cfg.Target)
 	wait := cmp.Or(cfg.TxTimestampWait, defaultTxTimestampWait)
-	r.tx = newTxTracker(conn, max(wait, 0), int(min(cfg.Timeout/cfg.Interval, 1<<20))+64)
+	r.tx = newTxTracker(conn, max(wait, 0), maxInFlight(cfg))
 	return r
 }
 
@@ -106,6 +116,8 @@ type window struct {
 	first   uint32
 	started time.Time
 	acc     *stats.Accumulator
+	// format converts the timestamps of its packets.
+	format windowFormat
 	// sendDone is set once the last packet of the window is sent. Until
 	// then the transmitter calls acc too, under run.mu.
 	sendDone bool
@@ -123,9 +135,12 @@ type run struct {
 	conn        tstamp.Conn
 	hooks       Hooks
 	clock       func() (bool, time.Duration)
+	tai         func() (time.Duration, bool)
 	methodError time.Duration
 	// packet is the Session-Sender packet, owned by the transmitter.
-	packet    []byte
+	packet []byte
+	// schedule gives the send times, to the transmitter once it runs.
+	schedule  *sendSchedule
 	perWindow uint32
 	// tx pairs packets with their kernel transmit timestamps; nil when the
 	// socket gives none.
@@ -145,6 +160,8 @@ type run struct {
 	// reflected are the octets each reply must return at the start of its
 	// padding (RFC 6038 Reflect Octets); nil when none.
 	reflected []byte
+	// negotiation goes into every Summary.
+	negotiation Negotiation
 
 	mu       sync.Mutex
 	windows  []*window
@@ -160,7 +177,8 @@ type run struct {
 
 func (r *run) execute(ctx context.Context) (Summary, error) {
 	t0 := time.Now()
-	first := r.newWindow(0, r.seqBase, t0)
+	start := t0.Add(r.schedule.next())
+	first := r.newWindow(0, r.seqBase, start)
 	if r.fresh {
 		first.acc.SetReflectorBase(0)
 	}
@@ -179,7 +197,7 @@ func (r *run) execute(ctx context.Context) (Summary, error) {
 				stopRun(fmt.Errorf("sender: transmit panicked: %v", v))
 			}
 		}()
-		r.transmit(sendCtx, t0)
+		r.transmit(sendCtx, t0, start)
 	})
 	// Wake the receiver as soon as the run is canceled.
 	stopWaking := context.AfterFunc(runCtx, func() { _ = r.conn.SetReadDeadline(time.Now()) })
@@ -234,6 +252,7 @@ func (r *run) newWindow(index int, first uint32, started time.Time) *window {
 		index:   index,
 		first:   first,
 		started: started,
+		format:  newWindowFormat(r.cfg.PTPv2Timestamps, r.tai),
 		acc: stats.NewAccumulator(stats.Config{
 			Timeout:            r.cfg.Timeout,
 			MaxSamples:         r.cfg.MaxSamples,
@@ -244,10 +263,11 @@ func (r *run) newWindow(index int, first uint32, started time.Time) *window {
 	}
 }
 
-// transmit sends packet i at t0 + i × interval (SPEC §6.5), opening a new
+// transmit sends the packets at their scheduled times (SPEC §6.5), the first
+// at start and the others as r.schedule places them after t0, opening a new
 // window every perWindow packets. Only a run that sent every packet marks
 // its last window done.
-func (r *run) transmit(ctx context.Context, t0 time.Time) {
+func (r *run) transmit(ctx context.Context, t0, start time.Time) {
 	if r.cfg.LockOSThread {
 		runtime.LockOSThread()
 		defer runtime.UnlockOSThread()
@@ -257,8 +277,11 @@ func (r *run) transmit(ctx context.Context, t0 time.Time) {
 	r.mu.Lock()
 	cur := r.windows[0]
 	r.mu.Unlock()
+	at := start
 	for i := uint64(0); r.cfg.Count == 0 || i < uint64(r.cfg.Count); i++ {
-		at := t0.Add(time.Duration(i) * r.cfg.Interval)
+		if i > 0 {
+			at = t0.Add(r.schedule.next())
+		}
 		if !r.wait(ctx, timer, at) {
 			// Canceled: the open windows are aborted, not completed.
 			return
@@ -309,9 +332,9 @@ func (r *run) wait(ctx context.Context, timer *time.Timer, at time.Time) bool {
 // packet that cannot be sent is turned into a send error.
 func (r *run) send(w *window, seq uint32) {
 	b := r.packet
-	ee := r.estimate()
+	ee := r.estimate(w)
 	t1 := time.Now()
-	r.stamp(b, seq, ee, t1)
+	r.stamp(b, seq, ee, w.format.encode(t1))
 	r.mu.Lock()
 	w.acc.Sent(seq, t1)
 	r.mu.Unlock()
@@ -319,7 +342,7 @@ func (r *run) send(w *window, seq uint32) {
 	err := r.write(b, seq)
 	if errors.Is(err, syscall.ENOBUFS) || errors.Is(err, syscall.EAGAIN) {
 		t1 = time.Now()
-		r.stamp(b, seq, ee, t1)
+		r.stamp(b, seq, ee, w.format.encode(t1))
 		r.mu.Lock()
 		w.acc.Resent(seq, t1)
 		r.mu.Unlock()
@@ -340,18 +363,18 @@ func (r *run) send(w *window, seq uint32) {
 // stamp writes the header of packet seq with T1 into b, and seals it in the
 // authenticated and encrypted modes, where T1 lies under the HMAC or the
 // cipher. b always holds the header.
-func (r *run) stamp(b []byte, seq uint32, ee errest.Estimate, t1 time.Time) {
+func (r *run) stamp(b []byte, seq uint32, ee errest.Estimate, t1 ntptime.Timestamp) {
 	if r.cfg.STAMP {
-		pkt := wire.STAMPSenderPacket{Seq: seq, Timestamp: ntptime.FromTime(t1), ErrorEstimate: ee, SSID: r.cfg.SSID}
+		pkt := wire.STAMPSenderPacket{Seq: seq, Timestamp: t1, ErrorEstimate: ee, SSID: r.cfg.SSID}
 		_ = pkt.PutHeader(b)
 		return
 	}
 	if r.txCrypto == nil {
-		pkt := wire.SenderPacket{Seq: seq, Timestamp: ntptime.FromTime(t1), ErrorEstimate: ee}
+		pkt := wire.SenderPacket{Seq: seq, Timestamp: t1, ErrorEstimate: ee}
 		_ = pkt.PutHeader(b)
 		return
 	}
-	pkt := wire.AuthSenderPacket{Seq: seq, Timestamp: ntptime.FromTime(t1), ErrorEstimate: ee}
+	pkt := wire.AuthSenderPacket{Seq: seq, Timestamp: t1, ErrorEstimate: ee}
 	_ = pkt.PutHeader(b)
 	_ = r.txCrypto.SealSender(b)
 }
@@ -366,13 +389,13 @@ func (r *run) write(b []byte, seq uint32) error {
 	return err
 }
 
-// estimate returns the Error Estimate of the next packet (SPEC §8.4).
-func (r *run) estimate() errest.Estimate {
+// estimate returns the Error Estimate of the next packet of w (SPEC §8.4).
+func (r *run) estimate(w *window) errest.Estimate {
 	if r.clock == nil {
-		return errest.Unknown
+		return w.format.unknownEstimate()
 	}
 	synced, maxErr := r.clock()
-	return errest.Compute(maxErr+r.methodError, synced)
+	return w.format.estimate(maxErr+r.methodError, synced)
 }
 
 // receive reads replies until every window is summarized, the context is
@@ -453,32 +476,36 @@ func (r *run) handle(n int, from netip.AddrPort, meta tstamp.RxMeta) {
 	if r.reflected != nil && !bytes.HasPrefix(p.Padding, r.reflected) {
 		newest.reflectedMismatch++
 	}
+	// Only this goroutine closes windows: w stays open meanwhile.
+	r.mu.Lock()
+	w := r.windowOf(p.SenderSeq)
+	r.mu.Unlock()
 	rec := stats.PacketRecord{
-		SenderSeq:      p.SenderSeq,
-		ReflectorSeq:   p.Seq,
-		T1:             p.SenderTimestamp.Time(meta.At),
-		T2:             p.ReceiveTimestamp.Time(meta.At),
-		T3:             p.Timestamp.Time(meta.At),
-		T4:             meta.At,
-		SenderClock:    clockStatus(p.SenderErrorEstimate),
-		ReflectorClock: clockStatus(p.ErrorEstimate),
-		SenderTTL:      p.SenderTTL,
-		DSCPECN:        uint8(p.DSCPECN),
-		HasDSCPECN:     p.HasDSCPECN,
+		SenderSeq:    p.SenderSeq,
+		ReflectorSeq: p.Seq,
+		T4:           meta.At,
+		SenderTTL:    p.SenderTTL,
+		DSCPECN:      uint8(p.DSCPECN),
+		HasDSCPECN:   p.HasDSCPECN,
 	}
+	w.format.read(&p, &rec)
 	if meta.TTL > 0 && meta.TTL <= 255 {
 		rec.ReplyTTL = uint8(meta.TTL)
 	}
 	outcome := txMissing
-	if r.tx != nil {
+	// A T1 that could not be read cannot be compared with T1'.
+	paired := r.tx != nil && !rec.SenderClock.UnsupportedFormat
+	if paired {
 		rec.T1, outcome = r.tx.t1(p.SenderSeq, rec.T1, rec.T4)
 	}
 
 	r.mu.Lock()
-	w := r.windowOf(p.SenderSeq)
 	res := w.acc.Add(rec)
 	r.mu.Unlock()
-	if r.tx != nil && res.Kind == stats.KindAccepted {
+	if res.Kind == stats.KindAccepted {
+		w.format.accepted(p.ErrorEstimate)
+	}
+	if paired && res.Kind == stats.KindAccepted {
 		switch outcome {
 		case txMissing:
 			w.txMissing++
@@ -494,7 +521,7 @@ func (r *run) handle(n int, from netip.AddrPort, meta tstamp.RxMeta) {
 			SenderErrorEstimate:    p.SenderErrorEstimate,
 			ReflectorErrorEstimate: p.ErrorEstimate,
 			TOS:                    meta.TOS,
-			T1FromKernel:           r.tx != nil && outcome == txKernel,
+			T1FromKernel:           outcome == txKernel,
 		})
 	}
 	if res.Kind == stats.KindAccepted || res.Kind == stats.KindLate {
@@ -537,15 +564,6 @@ func (r *run) windowOf(seq uint32) *window {
 		}
 	}
 	return r.windows[len(r.windows)-1]
-}
-
-func clockStatus(e errest.Estimate) stats.ClockStatus {
-	return stats.ClockStatus{
-		Synced:            e.Synchronized(),
-		Error:             e.Duration(),
-		ErrorUnknown:      !e.Valid(),
-		UnsupportedFormat: e.PTP(),
-	}
 }
 
 // expire retires the packets whose timeout passed by now in every open
@@ -606,10 +624,16 @@ func (r *run) closeDecided(now time.Time) {
 }
 
 func (r *run) emit(w *window, now time.Time, aborted bool) {
+	// A run may be canceled ahead of the first packet, whose time an
+	// exponential schedule puts after the start.
+	started := w.started
+	if started.After(now) {
+		started = now
+	}
 	r.last = Summary{
 		Summary:           w.acc.Summary(),
 		Window:            w.index,
-		StartedAt:         w.started,
+		StartedAt:         started,
 		EndedAt:           now,
 		Aborted:           aborted,
 		Malformed:         w.malformed,
@@ -622,6 +646,8 @@ func (r *run) emit(w *window, now time.Time, aborted bool) {
 		Local:             r.local,
 		Remote:            r.cfg.Target,
 		Timestamping:      r.conn.Mode(),
+		Timestamps:        w.format.timestamps(),
+		Negotiation:       r.negotiation,
 	}
 	if r.hooks.Summary != nil {
 		r.hooks.Summary(r.last)

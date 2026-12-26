@@ -45,6 +45,7 @@ var sessionPageStrings = map[protoreflect.Name]string{
 	"target":         strings.Repeat(strings.Repeat("t", 49)+".", 5) + "ttt",
 	"source_address": "1111:1111:1111:1111:1111:1111:255.255.255.255",
 	"address":        pageAddr(0).Addr().String(),
+	"interface":      strings.Repeat("i", 15),
 	"key_id":         strings.Repeat("k", 80),
 	"run_id":         strings.Repeat("R", 26),
 	"sid":            strings.Repeat("S", 16),

@@ -1,0 +1,1206 @@
+# Output for Scripts and AI Agents
+
+What the commands of `gotwamp` print with `--json` (`--output json`) and `--output jsonl`, how errors look, and which exit status goes with them. The examples were recorded on loopback with a real gotwampd. CI runs the same commands again and fails when the output no longer has the shape shown here.
+
+- To learn what an installation supports, run [`gotwamp capabilities --json`](#what-an-installation-supports)
+- To check a test or a configuration without sending anything, use [`ping --dry-run`](#a-test-before-it-runs) and [`config resolve`](#the-resolved-configuration)
+- The JSON Lines *files* that gotwampd writes (`export.jsonl`) have another format, with times as numbers of seconds: [SPEC §9.7](../SPEC.md#97-json-lines)
+
+## Contents
+
+- [Formats](#formats)
+- [Conventions](#conventions)
+- [Errors and exit statuses](#errors-and-exit-statuses)
+- [Stability](#stability)
+- [Commands](#commands)
+- [ping](#ping)
+- [Monitoring sessions](#monitoring-sessions)
+- [gotwampd and its reflector](#gotwampd-and-its-reflector)
+- [Configuration](#configuration)
+- [What an installation supports](#what-an-installation-supports)
+- [Fields that can be absent](#fields-that-can-be-absent)
+
+## Formats
+
+| `--output` | What stdout holds |
+|------|------|
+| `table` (default) | Text for people. Its layout can change at any time: do not parse it |
+| `json`, short `--json` | One indented JSON document, printed when the command ends |
+| `jsonl` | One JSON document per line, without indentation |
+
+For `ping` the two differ in more than white space. `--json` prints one document, `{"events": [...]}`, after the test has ended. `--output jsonl` prints each event on its own line as it happens, so a long test can be followed. `watch` never ends by itself, and prints one event per line in both formats. Every other command prints one document.
+
+Warnings and error messages go to stderr as text in every format. Read stdout and stderr separately.
+
+## Conventions
+
+Most documents are messages of the gRPC API in the JSON form of Protocol Buffers. The [proto files](../../api/proto/gotwamp/v1/) describe every field. In that form:
+
+- Field names are in snake case, as in the proto files
+- 64-bit integers are strings (`"runs_ok": "12"`), because JSON readers often keep only 53 bits. 32-bit integers and floating-point values are numbers
+- Durations are strings of decimal seconds with the suffix `s`, and 0, 3, 6 or 9 digits after the point: `"2s"`, `"0.100s"`, `"0.000024375s"`. They can be negative
+- Times are strings in RFC 3339 format, in UTC
+- Enum values are strings with the name of the value, such as `"MODE_FULL"`. The value that ends in `_UNSPECIFIED` means "not set" or "does not apply"
+- Bytes are in Base64. The only such field is `sid`, which the text output and the logs show in hexadecimal
+- Zeros, `false`, empty strings and empty lists are printed. **An absent field is therefore not a zero**: it means that there is no value or that it is not known. [Fields that can be absent](#fields-that-can-be-absent) lists them
+- White space, and the order of the fields, mean nothing. The white space differs between builds on purpose
+
+When `gotwamp` and gotwampd have different versions, a field that `gotwamp` does not know is left out, and an enum value that it does not know is printed as its number.
+
+`config validate`, `config resolve`, `config schema`, `capabilities` and `version` have documents of their own, described below. In them the same rules hold for names, but optional fields are left out when they are empty.
+
+## Errors and exit statuses
+
+| Exit status | Meaning | stdout with `--json` |
+|------|------|------|
+| 0 | Success. For `ping`: at least one reply arrived | The document |
+| 1 | `ping`: no reply arrived, or the test failed on the sending host. Otherwise an error without a status of its own | `ping`: the document, with a `summary` or an `error` event. Otherwise empty |
+| 2 | Wrong arguments, or an invalid configuration | Empty, but for `config validate` |
+| 3 | gotwampd cannot be reached. Not with `--direct` | Empty |
+| 4 | The control connection or the peer failed: refused, timed out, no common security mode, a required extension not offered. Also a call that an older gotwampd does not know | `ping`: the document, with an `error` event. Otherwise empty |
+| 130 | Interrupted (SIGINT) | `ping`: the document, with the summary up to then and `"aborted": true` |
+
+- Except for a `ping` that lost every packet, a command that fails writes one line to stderr that starts with `gotwamp: `. The text is for people and can change. Decide by the exit status and, for a failed run, by `reason`
+- There is no JSON document for errors other than those of a run. When stdout is empty, the exit status tells what happened
+- When the connection to gotwampd breaks during a `ping --json`, nothing is on stdout. `--output jsonl` has the events up to then
+- The values of `reason` are listed in [SPEC §9.5](../SPEC.md#95-grpc-api), and `gotwamp capabilities --json` prints them
+
+## Stability
+
+gotwamp is at v0.x. Breaking changes are allowed between minor versions and are listed in the [CHANGELOG](../../CHANGELOG.md). What a reader of this output can rely on:
+
+- New fields, new enum values and new kinds of events can be added in any version. Ignore what you do not know
+- Fields of the gRPC API are not renumbered or reused (`gotwamp.v1`, checked in CI)
+- A change to the shapes shown here is visible in the history of this file, because CI compares the two
+
+The text on stderr, the table output and the wording of `message` can change in any version.
+
+## Commands
+
+What each command prints with `--json`. Names such as `gotwamp.v1.Session` are messages of the API.
+
+| Command | Document |
+|------|------|
+| `gotwamp ping` | `{"events": [gotwamp.v1.TestEvent, ...]}`. With `--output jsonl` a gotwamp.v1.TestEvent per line. With `--dry-run` a gotwamp.v1.ResolveTestResponse |
+| `gotwamp session list` | gotwamp.v1.ListSessionsResponse with all sessions |
+| `gotwamp session show` | gotwamp.v1.Session |
+| `gotwamp session add` | gotwamp.v1.Session, as added |
+| `gotwamp session update` | gotwamp.v1.Session, as updated |
+| `gotwamp session remove` | `{}` |
+| `gotwamp session start` | gotwamp.v1.Session |
+| `gotwamp session stop` | gotwamp.v1.Session |
+| `gotwamp stats` | gotwamp.v1.GetSessionStatsResponse, oldest summary first |
+| `gotwamp watch` | A gotwamp.v1.TestEvent per line, until interrupted |
+| `gotwamp status` | gotwamp.v1.GetStatusResponse |
+| `gotwamp reflector status` | gotwamp.v1.GetReflectorStatusResponse |
+| `gotwamp reflector sessions` | gotwamp.v1.ListReflectorSessionsResponse. When `--limit` leaves entries out, `next_page_token` is not empty |
+| `gotwamp capabilities` | [Its own](#what-an-installation-supports) |
+| `gotwamp selftest` | Its own (SPEC §10.6): `passed`, `checks` (each with `id`, `result`, `detail` and, when there is one, `suggestion`) and `probes`, the two measurements in the form `doctor` uses |
+| `gotwamp doctor` | Its own (SPEC §10.7): `ok`, `checks` as for `selftest`, `target`, and `probes`, which is empty without a target. A probe has `mode`, `last_stage`, `local`, `remote`, `summary` (a gotwamp.v1.RunSummary, or null), `error`, `failure` when the run failed, `timed_out` and `suggestions` |
+| `gotwamp config validate` | [Its own](#configuration) |
+| `gotwamp config resolve` | [The configuration](#the-resolved-configuration), with the keys of the file |
+| `gotwamp config schema` | The JSON Schema of the configuration file, in every format |
+| `gotwamp config reload` | gotwamp.v1.ReloadConfigResponse |
+| `gotwamp version` | [Its own](#gotwampd-and-its-reflector) |
+
+## ping
+
+A test is a sequence of events. Each event has exactly one of `started`, `packet`, `lost`, `summary`, `error` and `dropped`, beside `session` (empty for a `ping`) and `run_id`:
+
+1. `started`, once the test is set up: the parameters with every default filled in, the addresses, and what the peer negotiated
+2. `packet` for each reply and `lost` for each packet without one. `-q` leaves both out
+3. `summary` at the end, or `error` when the run failed. A run that fails before it is set up has no `started`
+
+`dropped` occurs only in `watch`, when the reader is too slow.
+
+The output is the same with and without `--direct`.
+
+### A successful test
+
+The `packet` event of the second reply is left out.
+
+<!-- example: ping -->
+`gotwamp ping --json -c 2 -i 10ms 192.0.2.10` has exit status 0:
+
+```json
+{
+  "events": [
+    {
+      "started": {
+        "spec": {
+          "target": "127.0.0.1",
+          "mode": "MODE_FULL",
+          "ipv": "ADDRESS_FAMILY_AUTO",
+          "source_address": "",
+          "interface": "",
+          "control_port": 36793,
+          "receiver_port": 0,
+          "sender_port": 0,
+          "count": 2,
+          "interval": "0.010s",
+          "interval_distribution": "INTERVAL_DISTRIBUTION_FIXED",
+          "timeout": "1s",
+          "padding": 27,
+          "padding_fill": "PADDING_FILL_AUTO",
+          "dscp": 0,
+          "ttl": 255,
+          "security": "SECURITY_MODE_UNAUTHENTICATED",
+          "control_timeout": "15s",
+          "compat": {
+            "zero_addresses": false,
+            "start_time": "START_TIME_ZERO",
+            "accept_alternate_port": true,
+            "tolerate_zero_multiplier": true,
+            "control_dscp": 0,
+            "end_delay": "0s",
+            "sender_port_range": {
+              "first": 49152,
+              "last": 57343
+            },
+            "reflector_sequence": "REFLECTOR_SEQUENCE_STATEFUL"
+          },
+          "dscp_ecn_monitoring": false,
+          "key_id": "",
+          "extensions": [],
+          "octets_to_reflect": 0,
+          "padding_to_reflect": 0,
+          "stamp": false,
+          "ssid": 0,
+          "require_extensions": [],
+          "timestamp_format": "TIMESTAMP_FORMAT_NTP"
+        },
+        "local": {
+          "address": "127.0.0.1",
+          "port": 53457,
+          "control_port": 0
+        },
+        "remote": {
+          "address": "127.0.0.1",
+          "port": 27397,
+          "control_port": 0
+        },
+        "sid": "fwAAAe7aZxKOs5PSNSBlbA==",
+        "started_at": "2026-12-26T16:17:22.557620407Z",
+        "negotiation": {
+          "state": "NEGOTIATION_STATE_NEGOTIATED",
+          "offered_modes": 895,
+          "offered_security_modes": [
+            "SECURITY_MODE_UNAUTHENTICATED",
+            "SECURITY_MODE_AUTHENTICATED",
+            "SECURITY_MODE_ENCRYPTED",
+            "SECURITY_MODE_MIXED"
+          ],
+          "offered_extensions": [
+            "EXTENSION_INDIVIDUAL_SESSION_CONTROL",
+            "EXTENSION_REFLECT_OCTETS",
+            "EXTENSION_SYMMETRICAL_SIZE",
+            "EXTENSION_DSCP_ECN_MONITORING",
+            "EXTENSION_PTPV2_TIMESTAMP"
+          ],
+          "security": "SECURITY_MODE_UNAUTHENTICATED",
+          "extensions": [],
+          "skipped": [],
+          "assumed": []
+        }
+      },
+      "session": "",
+      "run_id": "01MASJ8Z3VADAC3E6A35EXBSYY"
+    },
+    {
+      "packet": {
+        "seq": 0,
+        "reflector_seq": 0,
+        "t1": "2026-12-26T16:17:22.557872261Z",
+        "t2": "2026-12-26T16:17:22.557875289Z",
+        "t3": "2026-12-26T16:17:22.557920169Z",
+        "t4": "2026-12-26T16:17:22.557923411Z",
+        "rtt": "0.000006270s",
+        "rtt_raw": "0.000051150s",
+        "fwd_delay": "0.000003028s",
+        "rev_delay": "0.000003242s",
+        "reflector_delay": "0.000044880s",
+        "owd_valid": true,
+        "sender_ttl_at_reflector": 255,
+        "reflector_ttl_received": 255,
+        "dscp_received": 0,
+        "duplicate": false,
+        "duplicate_kind": "DUPLICATE_KIND_UNSPECIFIED",
+        "reordered": false,
+        "sender_errest": {
+          "synchronized": true,
+          "ptp_format": false,
+          "scale": 11,
+          "multiplier": 221,
+          "error": "0.000105382s"
+        },
+        "reflector_errest": {
+          "synchronized": true,
+          "ptp_format": false,
+          "scale": 12,
+          "multiplier": 158,
+          "error": "0.000150681s"
+        },
+        "t1_from_kernel": true,
+        "clock_offset_hint": "-0.000000107s"
+      },
+      "session": "",
+      "run_id": "01MASJ8Z3VADAC3E6A35EXBSYY"
+    },
+    {
+      "summary": {
+        "session": "",
+        "run_id": "01MASJ8Z3VADAC3E6A35EXBSYY",
+        "spec": {
+          "target": "127.0.0.1",
+          "mode": "MODE_FULL",
+          "ipv": "ADDRESS_FAMILY_AUTO",
+          "source_address": "",
+          "interface": "",
+          "control_port": 36793,
+          "receiver_port": 0,
+          "sender_port": 0,
+          "count": 2,
+          "interval": "0.010s",
+          "interval_distribution": "INTERVAL_DISTRIBUTION_FIXED",
+          "timeout": "1s",
+          "padding": 27,
+          "padding_fill": "PADDING_FILL_AUTO",
+          "dscp": 0,
+          "ttl": 255,
+          "security": "SECURITY_MODE_UNAUTHENTICATED",
+          "control_timeout": "15s",
+          "compat": {
+            "zero_addresses": false,
+            "start_time": "START_TIME_ZERO",
+            "accept_alternate_port": true,
+            "tolerate_zero_multiplier": true,
+            "control_dscp": 0,
+            "end_delay": "0s",
+            "sender_port_range": {
+              "first": 49152,
+              "last": 57343
+            },
+            "reflector_sequence": "REFLECTOR_SEQUENCE_STATEFUL"
+          },
+          "dscp_ecn_monitoring": false,
+          "key_id": "",
+          "extensions": [],
+          "octets_to_reflect": 0,
+          "padding_to_reflect": 0,
+          "stamp": false,
+          "ssid": 0,
+          "require_extensions": [],
+          "timestamp_format": "TIMESTAMP_FORMAT_NTP"
+        },
+        "local": {
+          "address": "127.0.0.1",
+          "port": 53457,
+          "control_port": 0
+        },
+        "remote": {
+          "address": "127.0.0.1",
+          "port": 27397,
+          "control_port": 0
+        },
+        "sid": "fwAAAe7aZxKOs5PSNSBlbA==",
+        "started_at": "2026-12-26T16:17:22.557781509Z",
+        "ended_at": "2026-12-26T16:17:22.567990785Z",
+        "sent": 2,
+        "received": 2,
+        "lost": 0,
+        "loss_ratio": 0,
+        "replies_discarded": {
+          "malformed": "0",
+          "auth": "0",
+          "late": "0",
+          "stray": "0",
+          "foreign_source": "0"
+        },
+        "dup_forward": 0,
+        "dup_reverse": 0,
+        "reordered": 0,
+        "reordered_reverse": 0,
+        "lost_forward_est": "0",
+        "lost_reverse_est": "0",
+        "loss_split_valid": true,
+        "rtt": {
+          "min": "0.000006270s",
+          "mean": "0.000012057s",
+          "median": "0.000012057s",
+          "max": "0.000017843s",
+          "p95": "0.000017264s",
+          "p99": "0.000017727s",
+          "stddev": "0.000008183s",
+          "samples": 2
+        },
+        "fwd_delay": {
+          "min": "0.000001930s",
+          "mean": "0.000002479s",
+          "median": "0.000002479s",
+          "max": "0.000003028s",
+          "p95": "0.000002973s",
+          "p99": "0.000003017s",
+          "stddev": "0.000000776s",
+          "samples": 2
+        },
+        "rev_delay": {
+          "min": "0.000003242s",
+          "mean": "0.000009578s",
+          "median": "0.000009578s",
+          "max": "0.000015913s",
+          "p95": "0.000015279s",
+          "p99": "0.000015786s",
+          "stddev": "0.000008960s",
+          "samples": 2
+        },
+        "reflector_delay": {
+          "min": "0.000033206s",
+          "mean": "0.000039043s",
+          "median": "0.000039043s",
+          "max": "0.000044880s",
+          "p95": "0.000044296s",
+          "p99": "0.000044763s",
+          "stddev": "0.000008255s",
+          "samples": 2
+        },
+        "owd_valid": true,
+        "jitter": {
+          "ipdv_rtt_mean": "0.000011573s",
+          "ipdv_rtt_max": "0.000011573s",
+          "ipdv_rtt_p95": "0.000011573s",
+          "ipdv_fwd_mean": "0.000001098s",
+          "ipdv_rev_mean": "0.000012671s",
+          "pdv_rtt_p95": "0.000010994s",
+          "pdv_rtt_p99": "0.000011457s",
+          "pdv_rtt_p999": "0.000011561s",
+          "jitter_rfc3550": "0.000000723s",
+          "rtt_stddev": "0.000008183s",
+          "jitter_p95_p50": "0.000005207s",
+          "ipdv_fwd_max": "0.000001098s",
+          "ipdv_fwd_p95": "0.000001098s",
+          "ipdv_rev_max": "0.000012671s",
+          "ipdv_rev_p95": "0.000012671s"
+        },
+        "hops": {
+          "fwd_min": 0,
+          "fwd_max": 0,
+          "rev_min": 0,
+          "rev_max": 0,
+          "fwd": 0,
+          "rev": 0
+        },
+        "clock": {
+          "sender_synced": true,
+          "reflector_synced": true,
+          "max_clock_error": "0.000256063s",
+          "timestamping_mode": "TIMESTAMPING_MODE_KERNEL",
+          "max_clock_error_unknown": false,
+          "tx_timestamps": true
+        },
+        "aborted": false,
+        "invalid": false,
+        "kind": "SUMMARY_KIND_RUN",
+        "negative_owd": "0",
+        "invalid_rtt": "0",
+        "tx_timestamp_missing": "0",
+        "tx_timestamp_invalid": "0",
+        "unsupported_timestamp_format": "0",
+        "reflected_mismatch": "0",
+        "negotiation": {
+          "state": "NEGOTIATION_STATE_NEGOTIATED",
+          "offered_modes": 895,
+          "offered_security_modes": [
+            "SECURITY_MODE_UNAUTHENTICATED",
+            "SECURITY_MODE_AUTHENTICATED",
+            "SECURITY_MODE_ENCRYPTED",
+            "SECURITY_MODE_MIXED"
+          ],
+          "offered_extensions": [
+            "EXTENSION_INDIVIDUAL_SESSION_CONTROL",
+            "EXTENSION_REFLECT_OCTETS",
+            "EXTENSION_SYMMETRICAL_SIZE",
+            "EXTENSION_DSCP_ECN_MONITORING",
+            "EXTENSION_PTPV2_TIMESTAMP"
+          ],
+          "security": "SECURITY_MODE_UNAUTHENTICATED",
+          "extensions": [],
+          "skipped": [],
+          "assumed": []
+        },
+        "timestamps": {
+          "sender": "TIMESTAMP_FORMAT_NTP",
+          "reflector": "TIMESTAMP_FORMAT_NTP"
+        }
+      },
+      "session": "",
+      "run_id": "01MASJ8Z3VADAC3E6A35EXBSYY"
+    }
+  ]
+}
+```
+
+- `rtt` is without the processing time of the reflector, `rtt_raw` with it
+- `fwd_delay` and `rev_delay` mean something only when `owd_valid` is true, which needs synchronized clocks on both sides. `clock.max_clock_error` is their error bound
+- `spec` is what was asked for. `negotiation` is what the peer agreed to
+
+### Lost packets
+
+<!-- example: ping-lost -->
+`gotwamp ping --output jsonl --light -c 2 192.0.2.10`, when only the first packet is answered, has exit status 0. The line of the lost packet:
+
+```json
+{
+  "lost": {
+    "seq": 1,
+    "t1": "2026-12-26T15:59:54.899989267Z"
+  },
+  "session": "",
+  "run_id": "01MASH9009KV4PN3SQCY848RYS"
+}
+```
+
+When no reply arrives, the statistics of the summary have no values, only `"samples": 0`.
+
+<!-- example: ping-no-reply -->
+`gotwamp ping --json --light -c 2 192.0.2.10` then has exit status 1. The `rtt` of its summary:
+
+```json
+{
+  "samples": 0
+}
+```
+
+### Extensions that the server does not offer
+
+An extension that was asked for and is not offered does not fail the test: it runs without it. `skipped` names it, and a warning is on stderr.
+
+<!-- example: ping-fallback -->
+`gotwamp ping --json --isc --symmetrical 192.0.2.10`, with a server that has no extensions, has exit status 0. The `negotiation` of `started` and `summary`:
+
+```json
+{
+  "state": "NEGOTIATION_STATE_NEGOTIATED",
+  "offered_modes": 15,
+  "offered_security_modes": [
+    "SECURITY_MODE_UNAUTHENTICATED",
+    "SECURITY_MODE_AUTHENTICATED",
+    "SECURITY_MODE_ENCRYPTED",
+    "SECURITY_MODE_MIXED"
+  ],
+  "offered_extensions": [],
+  "security": "SECURITY_MODE_UNAUTHENTICATED",
+  "extensions": [],
+  "skipped": [
+    "EXTENSION_INDIVIDUAL_SESSION_CONTROL",
+    "EXTENSION_SYMMETRICAL_SIZE"
+  ],
+  "assumed": []
+}
+```
+
+With `--require-extension` the same server makes the run fail before any test packet is sent.
+
+<!-- example: ping-required -->
+`gotwamp ping --json --require-extension symmetrical_size 192.0.2.10` has exit status 4:
+
+```json
+{
+  "events": [
+    {
+      "error": {
+        "stage": "RUN_STAGE_GREETING",
+        "message": "extension not offered: test requires symmetrical-size, server offers unauthenticated|authenticated|encrypted|mixed",
+        "accept": 0,
+        "reason": "RUN_ERROR_REASON_EXTENSION_NOT_OFFERED"
+      },
+      "session": "",
+      "run_id": "01MASH9146ARVVM3JNJ7GGDMK5"
+    }
+  ]
+}
+```
+
+In TWAMP Light nothing is negotiated. `assumed` lists what the options say of the reflector, and nobody confirmed it.
+
+<!-- example: ping-light -->
+`gotwamp ping --json --light --dscp-ecn 192.0.2.10` has exit status 0. The `negotiation` of `started` and `summary`:
+
+```json
+{
+  "state": "NEGOTIATION_STATE_CONFIGURED",
+  "offered_security_modes": [],
+  "offered_extensions": [],
+  "security": "SECURITY_MODE_UNSPECIFIED",
+  "extensions": [],
+  "skipped": [],
+  "assumed": [
+    "ASSUMPTION_DSCP_ECN_MONITORING"
+  ]
+}
+```
+
+### A refused connection
+
+<!-- example: ping-refused -->
+`gotwamp ping --json 192.0.2.10`, with nothing on the control port, has exit status 4:
+
+```json
+{
+  "events": [
+    {
+      "error": {
+        "stage": "RUN_STAGE_CONNECT",
+        "message": "dial tcp 127.0.0.1:41045: connect: connection refused",
+        "accept": 0,
+        "reason": "RUN_ERROR_REASON_CONNECT_FAILED"
+      },
+      "session": "",
+      "run_id": "01MASH9243ET86N3QS81T509CM"
+    }
+  ]
+}
+```
+
+`accept` is the Accept value of the server when `reason` is `RUN_ERROR_REASON_REJECTED`, and 0 otherwise.
+
+### A test before it runs
+
+`--dry-run` resolves the parameters as the run would and prints them. It opens no connection to the target, sends no packet and looks up no name. Without `--direct` it asks gotwampd, whose `sender.defaults` apply; an older gotwampd that cannot tell makes it fail with exit status 4 and does not run the test either.
+
+`sources` says where each value that is not the built-in default comes from: `PARAMETER_ORIGIN_REQUEST` (the command line), `PARAMETER_ORIGIN_DERIVED` (it follows from another parameter) or `PARAMETER_ORIGIN_SENDER_DEFAULTS` (the configuration of gotwampd). `spec` is a complete `spec` as in the `started` event of the first example, and is left out here.
+
+<!-- example: ping-dry-run -->
+`gotwamp ping --json --dry-run --require-extension symmetrical_size -c 5 192.0.2.10`, with a `ttl` in `sender.defaults`, has exit status 0:
+
+```json
+{
+  "sources": [
+    {
+      "parameter": "target",
+      "origin": "PARAMETER_ORIGIN_REQUEST"
+    },
+    {
+      "parameter": "mode",
+      "origin": "PARAMETER_ORIGIN_REQUEST"
+    },
+    {
+      "parameter": "count",
+      "origin": "PARAMETER_ORIGIN_REQUEST"
+    },
+    {
+      "parameter": "ttl",
+      "origin": "PARAMETER_ORIGIN_SENDER_DEFAULTS"
+    },
+    {
+      "parameter": "extensions",
+      "origin": "PARAMETER_ORIGIN_DERIVED"
+    },
+    {
+      "parameter": "require_extensions",
+      "origin": "PARAMETER_ORIGIN_REQUEST"
+    }
+  ]
+}
+```
+
+What the peer supports cannot be known without asking it, so there is no `negotiation`.
+
+## Monitoring sessions
+
+`last_summary` is the last `summary` in the shape shown for `ping`, and stays when a later run fails. `last_error` is there while the last run is a failed one.
+
+<!-- example: session-show -->
+`gotwamp session show --json osaka`, whose target refuses the connection, has exit status 0:
+
+```json
+{
+  "spec": {
+    "name": "osaka",
+    "spec": {
+      "target": "127.0.0.1",
+      "mode": "MODE_FULL",
+      "ipv": "ADDRESS_FAMILY_AUTO",
+      "source_address": "",
+      "interface": "",
+      "control_port": 35073,
+      "receiver_port": 0,
+      "sender_port": 0,
+      "count": 2,
+      "interval": "0.010s",
+      "interval_distribution": "INTERVAL_DISTRIBUTION_FIXED",
+      "timeout": "0.100s",
+      "padding": 27,
+      "padding_fill": "PADDING_FILL_AUTO",
+      "dscp": 0,
+      "ttl": 255,
+      "security": "SECURITY_MODE_UNAUTHENTICATED",
+      "control_timeout": "15s",
+      "compat": {
+        "zero_addresses": false,
+        "start_time": "START_TIME_ZERO",
+        "accept_alternate_port": true,
+        "tolerate_zero_multiplier": true,
+        "control_dscp": 0,
+        "end_delay": "0s",
+        "sender_port_range": {
+          "first": 49152,
+          "last": 57343
+        },
+        "reflector_sequence": "REFLECTOR_SEQUENCE_STATEFUL"
+      },
+      "dscp_ecn_monitoring": false,
+      "key_id": "",
+      "extensions": [],
+      "octets_to_reflect": 0,
+      "padding_to_reflect": 0,
+      "stamp": false,
+      "ssid": 0,
+      "require_extensions": [],
+      "timestamp_format": "TIMESTAMP_FORMAT_NTP"
+    },
+    "schedule": {
+      "type": "SCHEDULE_TYPE_PERIODIC",
+      "frequency": "2s",
+      "jitter": "0s"
+    },
+    "labels": {}
+  },
+  "state": "SESSION_STATE_RUNNING",
+  "source": "SESSION_SOURCE_API",
+  "last_error": {
+    "stage": "RUN_STAGE_CONNECT",
+    "message": "connect: dial tcp 127.0.0.1:35073: connect: connection refused",
+    "accept": 0,
+    "reason": "RUN_ERROR_REASON_CONNECT_FAILED"
+  },
+  "running": false,
+  "runs_ok": "0",
+  "runs_failed": "1",
+  "runs_skipped": "0",
+  "last_run_at": "2026-12-26T16:17:23.745591274Z"
+}
+```
+
+`session list` has the same objects in `sessions`. This one has no result yet: it has neither `last_summary`, `last_error` nor `last_run_at`. Of its `spec`, only the target is shown here.
+
+<!-- example: session-list -->
+`gotwamp session list --json` has exit status 0:
+
+```json
+{
+  "sessions": [
+    {
+      "spec": {
+        "name": "tokyo",
+        "spec": {
+          "target": "127.0.0.1"
+        },
+        "schedule": {
+          "type": "SCHEDULE_TYPE_CONTINUOUS",
+          "window": "3600s"
+        },
+        "labels": {}
+      },
+      "state": "SESSION_STATE_RUNNING",
+      "source": "SESSION_SOURCE_API",
+      "running": true,
+      "runs_ok": "0",
+      "runs_failed": "0",
+      "runs_skipped": "0"
+    }
+  ],
+  "sessions_total": 1,
+  "next_page_token": ""
+}
+```
+
+`session remove` prints an empty object.
+
+<!-- example: session-remove -->
+`gotwamp session remove --json osaka` has exit status 0:
+
+```json
+{}
+```
+
+`stats` prints the kept summaries, oldest first. Failed runs are not among them. Each summary has all fields of the `summary` event; most are left out here.
+
+<!-- example: stats -->
+`gotwamp stats --json tokyo` has exit status 0:
+
+```json
+{
+  "summaries": [
+    {
+      "session": "tokyo",
+      "run_id": "01MASH92478VENNFX1B3NGK6YZ",
+      "started_at": "2026-12-26T15:59:57.064273549Z",
+      "ended_at": "2026-12-26T15:59:57.074726247Z",
+      "sent": 2,
+      "received": 2,
+      "lost": 0,
+      "loss_ratio": 0,
+      "kind": "SUMMARY_KIND_RUN"
+    }
+  ]
+}
+```
+
+`watch` prints the events of the sessions, with their names. `packet` and `lost` events come only with `--packets`, and `started` events not at all.
+
+<!-- example: watch -->
+`gotwamp watch --json osaka`, interrupted after the first line, has exit status 130:
+
+```json
+{
+  "error": {
+    "stage": "RUN_STAGE_CONNECT",
+    "message": "connect: dial tcp 127.0.0.1:32887: connect: connection refused",
+    "accept": 0,
+    "reason": "RUN_ERROR_REASON_CONNECT_FAILED"
+  },
+  "session": "osaka",
+  "run_id": "01MASH942WKQFPG2RFWYQ5MNYV"
+}
+```
+
+## gotwampd and its reflector
+
+<!-- example: status -->
+`gotwamp status --json` has exit status 0:
+
+```json
+{
+  "version": "v0.1.0",
+  "commit": "5d15731",
+  "go_version": "go1.27.5",
+  "started_at": "2026-12-26T15:59:54.873726667Z",
+  "uptime": "4.202650465s",
+  "sender_enabled": true,
+  "reflector_enabled": true,
+  "timestamping_mode": "TIMESTAMPING_MODE_KERNEL",
+  "clock": {
+    "synchronized": true,
+    "max_error": "0.000100s",
+    "source": "CLOCK_SYNC_SOURCE_CONFIG"
+  },
+  "session_count": 1,
+  "config_path": "",
+  "store": {
+    "backend": "memory",
+    "path": "",
+    "results_written": "0",
+    "results_dropped": "0",
+    "results_failed": "0"
+  },
+  "hardware_timestamps_rejected": "0"
+}
+```
+
+`otlp` and `jsonl` are absent when the exporter is off.
+
+The lists in the next two examples are shortened to one entry each.
+
+<!-- example: reflector-status -->
+`gotwamp reflector status --json` has exit status 0:
+
+```json
+{
+  "enabled": true,
+  "listeners": [
+    {
+      "kind": "REFLECTOR_KIND_LIGHT",
+      "address": "127.0.0.1:43796",
+      "packets_received": "3",
+      "packets_reflected": "3",
+      "interface": ""
+    }
+  ],
+  "control_connections_active": 1,
+  "control_connections_accepted": "3",
+  "control_connections_rejected": "0",
+  "full_sessions_active": 1,
+  "light_flows_active": 2,
+  "light_flows_overflow": "0",
+  "counters": [
+    {
+      "kind": "REFLECTOR_KIND_LIGHT",
+      "packets_received": "3",
+      "packets_reflected": "3",
+      "dropped": [
+        {
+          "reason": "DROP_REASON_ACL",
+          "count": "0"
+        }
+      ]
+    }
+  ]
+}
+```
+
+<!-- example: reflector-sessions -->
+`gotwamp reflector sessions --json` has exit status 0:
+
+```json
+{
+  "full_sessions": [
+    {
+      "sid": "fwAAAe7aZxXAcvvt8Z1urg==",
+      "control_peer": {
+        "address": "127.0.0.1",
+        "port": 44236,
+        "control_port": 0
+      },
+      "sender": {
+        "address": "127.0.0.1",
+        "port": 50032,
+        "control_port": 0
+      },
+      "reflector": {
+        "address": "127.0.0.1",
+        "port": 20586,
+        "control_port": 0
+      },
+      "state": "FULL_SESSION_STATE_ACTIVE",
+      "padding": 27,
+      "dscp": 0,
+      "timeout": "0.100s",
+      "accepted_at": "2026-12-26T16:17:25.751754518Z",
+      "packets_received": "1",
+      "packets_reflected": "1",
+      "last_received_at": "2026-12-26T16:17:25.751932859Z",
+      "security": "SECURITY_MODE_UNAUTHENTICATED"
+    }
+  ],
+  "light_flows": [
+    {
+      "source": {
+        "address": "127.0.0.1",
+        "port": 43077,
+        "control_port": 0
+      },
+      "destination": {
+        "address": "127.0.0.1",
+        "port": 43796,
+        "control_port": 0
+      },
+      "next_seq": 1,
+      "packets_received": "1",
+      "packets_reflected": "1",
+      "first_received_at": "2026-12-26T16:17:22.571071329Z",
+      "last_received_at": "2026-12-26T16:17:22.571071329Z",
+      "interface": ""
+    }
+  ],
+  "full_sessions_total": 1,
+  "light_flows_total": 2,
+  "next_page_token": ""
+}
+```
+
+`version` prints the version of `gotwamp` itself and needs no gotwampd. That of gotwampd is in `status`.
+
+<!-- example: version -->
+`gotwamp version --json` has exit status 0:
+
+```json
+{
+  "commit": "5d15731",
+  "go_version": "go1.27.5",
+  "version": "v0.1.0"
+}
+```
+
+## Configuration
+
+`problems` and `warnings` are left out when there are none.
+
+<!-- example: config-valid -->
+`gotwamp config validate --json -f gotwampd.yaml` has exit status 0:
+
+```json
+{
+  "file": "/tmp/example/gotwampd.yaml",
+  "valid": true
+}
+```
+
+<!-- example: config-invalid -->
+`gotwamp config validate --json -f gotwampd.yaml`, with a wrong value in the file, has exit status 2:
+
+```json
+{
+  "file": "/tmp/example/gotwampd.yaml",
+  "valid": false,
+  "problems": [
+    "reflector.ttl: 0 is out of range 1-255"
+  ]
+}
+```
+
+<!-- example: config-reload -->
+`gotwamp config reload --json` has exit status 0:
+
+```json
+{
+  "sessions_added": [
+    "osaka"
+  ],
+  "sessions_removed": [],
+  "sessions_updated": [],
+  "sessions_unchanged": 1,
+  "warnings": []
+}
+```
+
+### The resolved configuration
+
+`config resolve` prints the configuration as gotwampd uses it, with every default and with the parameters that each session inherits. Its keys are those of the [configuration file](config.md), so gotwampd accepts the output as a file, but for the redacted values below. It differs from the API messages: durations are in the syntax of the file (`100ms`), and an enum value is the word that the file uses. Header values of `export.otlp.headers` read `(redacted)`. Keys files are named and not read. Warnings are on stderr; an invalid file leaves stdout empty, with the problems on stderr and exit status 2.
+
+<!-- example: config-resolve -->
+`gotwamp config resolve --json -f gotwampd.yaml` has exit status 0. The first session of `sender.sessions`, for which the file has only a name, a target and a schedule:
+
+```json
+{
+  "name": "tokyo",
+  "target": "192.0.2.10",
+  "ipv": "",
+  "source": "",
+  "schedule": {
+    "type": "periodic",
+    "frequency": "1m0s",
+    "jitter": "30s",
+    "window": "0s"
+  },
+  "labels": {},
+  "mode": "full",
+  "control_port": 862,
+  "receiver_port": 0,
+  "sender_port": 0,
+  "sender_port_range": "49152-57343",
+  "interface": "",
+  "count": 100,
+  "interval": "100ms",
+  "interval_distribution": "fixed",
+  "timeout": "2s",
+  "padding": 27,
+  "padding_fill": "auto",
+  "dscp": 0,
+  "ttl": 255,
+  "control_timeout": "15s",
+  "control_dscp": 0,
+  "end_delay": "0s",
+  "zero_addresses": false,
+  "start_time": "zero",
+  "accept_alternate_port": true,
+  "tolerate_zero_multiplier": true,
+  "tx_timestamp_wait": "1ms",
+  "reflector_sequence": "stateful",
+  "dscp_ecn_monitoring": false,
+  "security": "unauthenticated",
+  "key_id": "",
+  "extensions": [],
+  "require_extensions": [],
+  "octets_to_reflect": 0,
+  "padding_to_reflect": 0,
+  "stamp": false,
+  "ssid": 0,
+  "timestamp_format": "ntp"
+}
+```
+
+## What an installation supports
+
+`capabilities` sends nothing to any peer. Its parts:
+
+- `local`: what this `gotwamp` supports without gotwampd, that is, with `ping --direct`
+- `commands`, `output_formats`, `exit_statuses`: how to use it
+- `daemon`: `state` is `known`, with the `capabilities` of gotwampd, or `not_known`, with the reason in `error`. That gotwampd cannot be reached is not an error of this command
+- `peers`: always `not_known`. What a peer supports is in the `negotiation` of a run against it
+
+In `daemon.capabilities`, `enabled` and `offered` say what the configuration turns on; `offered` is absent in `local`, which has no server. In `timestamping`, `AVAILABILITY_UNKNOWN` means that gotwampd did not try, and `detail` says why.
+
+Every list is shortened to one entry in the examples.
+
+<!-- example: capabilities -->
+`gotwamp capabilities --json` has exit status 0:
+
+```json
+{
+  "local": {
+    "version": "v0.1.0",
+    "commit": "5d15731",
+    "go_version": "go1.27.5",
+    "platform": "linux/amd64",
+    "api_version": "gotwamp.v1",
+    "roles": [
+      {
+        "role": "TWAMP_ROLE_CONTROL_CLIENT",
+        "modes": [
+          "MODE_FULL"
+        ],
+        "enabled": true
+      }
+    ],
+    "security_modes": [
+      {
+        "mode": "SECURITY_MODE_UNAUTHENTICATED",
+        "name": "unauthenticated",
+        "modes_bit": 0,
+        "rfc": 4656
+      }
+    ],
+    "extensions": [
+      {
+        "extension": "EXTENSION_INDIVIDUAL_SESSION_CONTROL",
+        "name": "individual_session_control",
+        "modes_bit": 4,
+        "rfc": 5938
+      }
+    ],
+    "stamp": {
+      "base": true,
+      "ssid": true,
+      "authenticated": false,
+      "tlvs": false
+    },
+    "timestamping": [
+      {
+        "mode": "TIMESTAMPING_MODE_USERSPACE",
+        "availability": "AVAILABILITY_AVAILABLE",
+        "detail": ""
+      }
+    ],
+    "stores": [],
+    "exporters": [],
+    "run_error_reasons": [
+      "RUN_ERROR_REASON_UNSPECIFIED"
+    ]
+  },
+  "commands": [
+    {
+      "command": "gotwamp capabilities",
+      "summary": "Show what this gotwamp and gotwampd support"
+    }
+  ],
+  "output_formats": [
+    "table"
+  ],
+  "exit_statuses": [
+    {
+      "code": 0,
+      "name": "ok",
+      "meaning": "success; for ping, at least one reply arrived"
+    }
+  ],
+  "daemon": {
+    "state": "known",
+    "capabilities": {
+      "version": "v0.1.0",
+      "commit": "5d15731",
+      "go_version": "go1.27.5",
+      "platform": "linux/amd64",
+      "api_version": "gotwamp.v1",
+      "roles": [
+        {
+          "role": "TWAMP_ROLE_CONTROL_CLIENT",
+          "modes": [
+            "MODE_FULL"
+          ],
+          "enabled": true
+        }
+      ],
+      "security_modes": [
+        {
+          "mode": "SECURITY_MODE_UNAUTHENTICATED",
+          "name": "unauthenticated",
+          "modes_bit": 0,
+          "rfc": 4656,
+          "offered": true
+        }
+      ],
+      "extensions": [
+        {
+          "extension": "EXTENSION_INDIVIDUAL_SESSION_CONTROL",
+          "name": "individual_session_control",
+          "modes_bit": 4,
+          "rfc": 5938,
+          "offered": true
+        }
+      ],
+      "stamp": {
+        "base": true,
+        "ssid": true,
+        "authenticated": false,
+        "tlvs": false
+      },
+      "timestamping": [
+        {
+          "mode": "TIMESTAMPING_MODE_USERSPACE",
+          "availability": "AVAILABILITY_AVAILABLE",
+          "detail": ""
+        }
+      ],
+      "stores": [
+        {
+          "name": "memory",
+          "enabled": true
+        }
+      ],
+      "exporters": [
+        {
+          "name": "prometheus",
+          "enabled": false
+        }
+      ],
+      "run_error_reasons": [
+        "RUN_ERROR_REASON_UNSPECIFIED"
+      ]
+    }
+  },
+  "peers": {
+    "state": "not_known",
+    "detail": "what a peer supports is known only once a run negotiates it: see negotiation in the results"
+  }
+}
+```
+
+<!-- example: capabilities-daemon-unknown -->
+`gotwamp capabilities --json`, without a gotwampd, has exit status 0 too. Its `daemon`:
+
+```json
+{
+  "state": "not_known",
+  "error": "cannot connect to gotwampd at /tmp/example/gotwampd.sock: connection error: desc = \"transport: Error while dialing: dial unix /tmp/example/gotwampd.sock: connect: no such file or directory\""
+}
+```
+
+## Fields that can be absent
+
+In the messages of the API that the commands print. Fields that are not in the table are always there, except that an event has only one of its kinds.
+
+| Message | Fields | Absent when |
+|------|------|------|
+| `PacketResult` | `rtt`, `rtt_raw`, `fwd_delay`, `rev_delay`, `reflector_delay`, `clock_offset_hint` | The timestamps are in a format that gotwamp cannot convert |
+| `PacketResult` | `dscp_reflected`, `ecn_reflected` | The reply did not carry them (RFC 7750) |
+| `ErrorEstimate` | `error` | The Multiplier is 0, so the error is unknown |
+| `DelayStats` | `min`, `mean`, `median`, `max`, `p95`, `p99`, `stddev` | There are no samples |
+| `JitterStats` | `pdv_rtt_p95`, `pdv_rtt_p99`, `pdv_rtt_p999`, `jitter_rfc3550`, `rtt_stddev`, `jitter_p95_p50` | No reply could be used |
+| `JitterStats` | `ipdv_rtt_mean`, `ipdv_rtt_max`, `ipdv_rtt_p95`, `ipdv_fwd_mean`, `ipdv_fwd_max`, `ipdv_fwd_p95`, `ipdv_rev_mean`, `ipdv_rev_max`, `ipdv_rev_p95` | No two packets in a row were answered |
+| `RunSummary` | `dscp_reflected` | No reply carried DSCP and ECN (RFC 7750) |
+| `RunSummary` | `replies_discarded` | Not known: it comes from an older gotwampd |
+| `RunSummary` | `timestamps` | Not known: the result was stored by a version that did not record the timestamp formats, or comes from an older gotwampd |
+| `TimestampInfo` | `tai_offset` | No PTPv2 timestamp was written or read, or the TAI offset was not known (the one-way delays are then not valid) |
+| `RunSummary` | `negotiation` | Not known: the result was stored by a version that did not record it, or comes from an older gotwampd |
+| `RunStarted` | `negotiation` | Not known: it comes from an older gotwampd |
+| `Negotiation` | `offered_modes` | TWAMP Light, which has no Server Greeting |
+| `Session` | `last_summary` | No run or window has completed |
+| `Session` | `last_error` | The last run did not fail |
+| `Session` | `last_run_at` | No run has ended yet |
+| `Schedule` | `frequency`, `jitter` | The session is continuous |
+| `Schedule` | `window` | The session is periodic |
+| `GetStatusResponse` | `otlp`, `jsonl` | The exporter is off |
+| `OTLPStatus` | `last_error_at` | There was no error |
+| `FullReflectorSession` | `last_received_at` | No test packet has arrived yet |
+| `SecurityModeCapability` | `offered` | In `local` of `capabilities` |
+| `ExtensionCapability` | `offered` | In `local` of `capabilities` |

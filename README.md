@@ -7,8 +7,9 @@ and reflects the test packets of other TWAMP implementations.
 > [!NOTE]
 > gotwamp is under development (v0.x). Configuration keys, the gRPC API and the output formats may still change
 > between minor versions; breaking changes are listed in [CHANGELOG.md](CHANGELOG.md).
-> Interoperability with perfSONAR (twampd / twping 5.2.6) is checked in both directions every night
-> ([docs/ops/interop.md](docs/ops/interop.md)).
+> Interoperability with perfSONAR (twampd / twping 5.2.6) is checked in both directions every night. The
+> [compatibility table](docs/ops/interop.md#compatibility) says what has and has not been shown with each peer; it is
+> generated from the evidence records of the [RFC conformance inventory](docs/conformance/README.md).
 
 ## Features
 
@@ -22,15 +23,30 @@ and reflects the test packets of other TWAMP implementations.
 - **Security modes**: Unauthenticated, and for TWAMP Full Authenticated / Encrypted / Mixed
   (RFC 4656 / 5357 / 5618). Keys files are compatible with perfSONAR's pfs format.
 - **Extensions**: Individual Session Control (RFC 5938), Reflect Octets / Symmetrical Size (RFC 6038),
-  DSCP / ECN monitoring (RFC 7750), and a STAMP base-packet compatible mode (RFC 8762, SSID of RFC 8972;
-  Light).
+  DSCP / ECN monitoring (RFC 7750), PTPv2 timestamps (RFC 8186), and a STAMP base-packet compatible mode
+  (RFC 8762, SSID of RFC 8972; Light).
 - **Accurate timestamps**: kernel timestamps (SO_TIMESTAMPING, the transmit time T1' included) by default, and
   hardware timestamps on NICs that support them (with the PHC synchronized to CLOCK_REALTIME).
+- **Interfaces and VRFs**: senders and reflector listeners can be bound to an interface or a VRF
+  (`--interface`, `interface` keys).
+- **For scripts and agents**: JSON on every command ([docs/ops/output.md](docs/ops/output.md)), reason codes on
+  errors, `gotwamp capabilities`, `gotwamp ping --dry-run`, a JSON Schema of the configuration, gRPC reflection,
+  and output in twping's `-M` / `-R` formats.
+- **Diagnostics**: `gotwamp selftest` and `gotwamp doctor` tell whether a host can measure and how far a test
+  to a target gets; results name the negotiated features and the replies that arrived but could not be used.
 - **Interoperability knobs** for the quirks of vendor implementations (Cisco, Juniper, Nokia, perfSONAR);
   see [docs/SPEC.md](docs/SPEC.md) §11.
 - **Platforms**: Linux on amd64 and arm64. Static binaries (`CGO_ENABLED=0`).
 
 ## Installation
+
+> [!IMPORTANT]
+> **Nothing has been released yet.** Available today: [`go install`](#go-install) and a build
+> [from source](#from-source). The [deb / rpm packages](#deb--rpm-packages-systemd) and the
+> [container image](#docker) on ghcr.io arrive with the first release, v0.1.0; until then, build the image with
+> `make docker IMAGE=gotwamp:dev` and use that name in the commands below.
+
+To try gotwamp on one host without installing anything, go to the [Quick start](#quick-start).
 
 ### go install
 
@@ -40,6 +56,13 @@ Go 1.27 or later:
 go install github.com/Akkanbe/gotwamp/cmd/gotwampd@latest
 go install github.com/Akkanbe/gotwamp/cmd/gotwamp@latest
 sudo setcap cap_net_bind_service=+ep "$(go env GOPATH)/bin/gotwampd"   # to bind port 862
+```
+
+### From source
+
+```sh
+make build   # bin/gotwampd and bin/gotwamp, static binaries
+sudo setcap cap_net_bind_service=+ep bin/gotwampd   # to bind port 862
 ```
 
 ### deb / rpm packages (systemd)
@@ -52,7 +75,7 @@ install by hand.
 
 ```sh
 sudo apt-get install ./gotwamp_<version>_amd64.deb   # or: sudo dnf install ./gotwamp-<version>-1.x86_64.rpm
-sudoedit /etc/gotwamp/gotwampd.yaml              # review the configuration (docs/ops/config.md)
+sudoedit /etc/gotwamp/gotwampd.yaml              # restrict the reflector ("Before you expose a reflector" below)
 sudo systemctl enable --now gotwampd
 sudo usermod -aG gotwamp "$USER"                 # users of the CLI need the API socket (log in again)
 gotwamp status
@@ -75,26 +98,145 @@ docker exec gotwampd gotwamp status
 docker exec gotwampd gotwamp ping --light 192.0.2.10
 ```
 
+These ports are enough to answer TWAMP Light. **They are not enough for TWAMP Full**
+([below](#twamp-full-behind-published-ports)). The image's configuration has no ACL: see
+[Before you expose a reflector](#before-you-expose-a-reflector).
+
 Mount a file over `/etc/gotwamp/gotwampd.yaml` (`-v "$PWD/gotwampd.yaml:/etc/gotwamp/gotwampd.yaml:ro"`, readable
 by uid 65532) to change the configuration; the image's own is `deploy/docker/gotwampd.yaml`. To build the image from
 source: `make docker IMAGE=gotwamp:dev`.
 The image's HEALTHCHECK checks that the API answers with `gotwamp status`
-(`docker inspect -f '{{.State.Health.Status}}' gotwampd`). For `--network host`, see
-[docs/ops/troubleshooting.md](docs/ops/troubleshooting.md).
+(`docker inspect -f '{{.State.Health.Status}}' gotwampd`).
 
-### From source
+#### TWAMP Full behind published ports
 
-```sh
-make build   # bin/gotwampd and bin/gotwamp, static binaries
-sudo setcap cap_net_bind_service=+ep bin/gotwampd
-```
+Port 862/tcp carries only the control connection of TWAMP Full. The test packets of each session go to a UDP port
+of its own, the Receiver Port, which client and server agree on over that connection. With only 862/tcp and 862/udp
+published, a Full measurement fails for two reasons:
+
+- **The address in the request is the host's, not the container's.** A client normally names the address it
+  connected to as the Receiver Address. Inside the container that address is not local, so gotwampd refuses the
+  session with `accept=3 (not supported)`. The client has to send zero addresses instead: `gotwamp ping -Z`,
+  `zero_addresses: true` for a monitoring session, `twping -Z`.
+- **The negotiated port is not published.** gotwampd takes the port the client asks for if it is free
+  (`honor_requested_port`). gotwamp asks for the number of its own source port, by default one of 49152–57343;
+  other clients have other ranges. Only when that port cannot be used does gotwampd pick one from
+  `test_port_range`, by default 20000–29999. Either way the session is accepted, and then every test packet is lost.
+
+What works:
+
+- **TWAMP Light** on 862/udp, with the commands above.
+- **TWAMP Full with a published port range.** Make gotwampd choose every test port from a small range, and publish
+  the same range with the same numbers. Each session takes one port, so the range limits how many run at once.
+  Add this to a copy of `deploy/docker/gotwampd.yaml`:
+
+  ```yaml
+  reflector:
+    enabled: true
+    control:
+      listen: ["0.0.0.0:862", "[::]:862"]
+      honor_requested_port: false        # take every test port from test_port_range
+      test_port_range: "20000-20099"
+  ```
+
+  ```sh
+  docker run -d --name gotwampd -p 862:862/tcp -p 862:862/udp -p 20000-20099:20000-20099/udp \
+    -v "$PWD/gotwampd.yaml:/etc/gotwamp/gotwampd.yaml:ro" ghcr.io/akkanbe/gotwamp:latest
+  gotwamp ping --direct -Z 192.0.2.10    # on the sender host; the client must accept another port than it asked for
+  ```
+
+- **Host networking** (`--network host`): no address or port is translated, so neither problem arises. The image's
+  user cannot bind port 862 then; [docs/ops/troubleshooting.md](docs/ops/troubleshooting.md#2-privileges) says
+  what to change.
+
+An ACL matches the source address that gotwampd sees inside the container, which address translation may have changed;
+`gotwamp reflector sessions` shows it. TWAMP Full measured from inside the container
+(`docker exec gotwampd gotwamp ping ...`) needs `-Z` as well, because its own address is not the one the peer sees.
 
 ## Quick start
 
+### On one host, without root
+
+A reflector and a measurement on the loopback interface, on ports above 1024: no root, no second host, no gotwampd
+installed. (`gotwamp selftest` makes the same check in one command, with a reflector inside its own process.)
+Build the binaries, and write a configuration for the reflector:
+
+```sh
+make build
+export PATH="$PWD/bin:$PATH"
+
+mkdir -p /tmp/gotwamp-demo
+cat > /tmp/gotwamp-demo/gotwampd.yaml <<'EOF'
+daemon:
+  api:
+    socket: /tmp/gotwamp-demo/gotwampd.sock   # the default, in /run/gotwamp, needs root
+reflector:
+  enabled: true
+  control:
+    listen: ["127.0.0.1:18862"]               # TWAMP Full (TCP), instead of port 862
+  light:
+    listeners:
+      - listen: "127.0.0.1:18862"             # TWAMP Light (UDP)
+EOF
+gotwamp config validate -f /tmp/gotwamp-demo/gotwampd.yaml
+gotwampd --config /tmp/gotwamp-demo/gotwampd.yaml 2>/tmp/gotwamp-demo/gotwampd.log &
+```
+
+Then measure. `--direct` sends the test packets from the CLI itself, without a gotwampd on the sender's side:
+
+```sh
+gotwamp ping --direct -p 18862 -c 5 127.0.0.1           # TWAMP Full: control connection to 18862/tcp
+```
+
+```
+TWAMP full 127.0.0.1:18862 -> reflector 127.0.0.1:25821, 5 packets, interval 100ms, padding 27, dscp 0
+seq=0   rtt=0.02ms  fwd=0.01ms  rev=0.00ms  refl=62us  ttl=255/255 (unsync)
+...
+seq=4   rtt=0.01ms  fwd=0.00ms  rev=0.01ms  refl=124us  ttl=255/255 (unsync)
+--- 127.0.0.1 TWAMP statistics ---
+5 sent, 0 lost (0.000%), 0 dup (fwd 0 / rev 0), 0 reordered
+rtt      min/median/mean/max = 0.01/0.02/0.02/0.04 ms, p95 0.04 ms, stddev 0.01 ms
+forward  min/median/max = 0.00/0.00/0.02 ms   (unsync: clocks not synchronized)
+reverse  min/median/max = 0.00/0.01/0.04 ms   (unsync: clocks not synchronized)
+reflector processing min/max = 53/248 us
+jitter   ipdv mean 0.02 ms, max 0.03 ms; pdv p95 0.03 ms; rfc3550 0.00 ms
+hops     forward 0, reverse 0
+timestamps: kernel (sender), reflector synced: no
+```
+
+```sh
+gotwamp ping --direct --light -r 18862 -c 5 127.0.0.1   # TWAMP Light: test packets to 18862/udp
+```
+
+```
+TWAMP light 127.0.0.1:52444 -> reflector 127.0.0.1:18862, 5 packets, interval 100ms, padding 27, dscp 0
+...
+--- 127.0.0.1 TWAMP statistics ---
+5 sent, 0 lost (0.000%), 0 dup (fwd 0 / rev 0), 0 reordered
+rtt      min/median/mean/max = 0.01/0.01/0.01/0.01 ms, p95 0.01 ms, stddev 0.00 ms
+...
+```
+
+- **`5 sent, 0 lost (0.000%)`**: the loss, then duplicates and reordering, with the duplicates split into forward and
+  reverse.
+- **`rtt`**: the round-trip time without the time the packet spent in the reflector (`refl`, `reflector processing`).
+- **`forward` / `reverse`**: the one-way delays. `unsync` means that the clocks are not known to be synchronized; the
+  one-way delays are then not valid, while the RTT is.
+- **`reflector 127.0.0.1:25821`**: the UDP port of the test packets. TWAMP Full negotiates it for each session;
+  TWAMP Light uses the port of the listener.
+
+The exit status is 0 when at least one reply came back. Stop the reflector and remove its files:
+
+```sh
+kill %1
+rm -r /tmp/gotwamp-demo
+```
+
+### Between two hosts
+
 Without a configuration file (by default `/etc/gotwamp/gotwampd.yaml`), `gotwampd` starts with the reflector role
-only: TWAMP-Control on 862/tcp and TWAMP Light on 862/udp.
-The commands below run as root for brevity; the packages run `gotwampd` under systemd as the user `gotwamp`
-instead. The CLI reaches the daemon through `/run/gotwamp/gotwampd.sock` (`--socket` to change it).
+only: TWAMP-Control on 862/tcp and TWAMP Light on 862/udp, on every address and for every client. Outside a test
+network, first read [Before you expose a reflector](#before-you-expose-a-reflector).
 
 On the reflector host:
 
@@ -102,19 +244,17 @@ On the reflector host:
 sudo gotwampd
 ```
 
-On the sender host, enable the sender role and measure:
+If the kernel has no IPv6 (`address family not supported by protocol`), list only IPv4 addresses in
+`reflector.control.listen` and `reflector.light.listeners`.
+
+On the sender host, with the built-in defaults and no privileges:
 
 ```sh
-cat > gotwampd.yaml <<'EOF'
-sender:
-  enabled: true
-EOF
-gotwamp config validate -f gotwampd.yaml          # checks a configuration without a daemon
-sudo gotwampd --config gotwampd.yaml &
-
-sudo gotwamp ping 192.0.2.10                      # TWAMP Full (TWAMP-Control on 862/tcp)
-sudo gotwamp ping --light 192.0.2.10 -c 10 -D ef  # TWAMP Light (862/udp)
+gotwamp ping --direct 192.0.2.10                      # TWAMP Full (TWAMP-Control on 862/tcp)
+gotwamp ping --direct --light -c 10 -D ef 192.0.2.10  # TWAMP Light (862/udp), 10 packets with DSCP EF
 ```
+
+Between hosts with synchronized clocks, the summary has valid one-way delays, for example:
 
 ```
 --- 192.0.2.10 TWAMP statistics ---
@@ -125,17 +265,57 @@ reverse  min/median/max = 4.10/4.22/4.61 ms
 ...
 ```
 
-Without a gotwampd on the sender host, `--direct` measures from the CLI itself, with the built-in defaults and no
-privileges:
-
-```sh
-gotwamp ping --direct 192.0.2.10
-```
-
 Ctrl-C during `ping` stops the measurement and prints the summary so far (exit status 130); a second Ctrl-C
 exits at once.
 
-### Try it on one host: the staging environment
+### Through a daemon on the sender
+
+Monitoring sessions, stored results and exporters need a `gotwampd` with the sender role. `gotwamp ping` without
+`--direct` measures through it. The commands run as root for brevity; the packages run `gotwampd` under systemd as
+the user `gotwamp` instead. The CLI reaches the daemon through `/run/gotwamp/gotwampd.sock` (`--socket` to change it).
+
+```sh
+cat > gotwampd.yaml <<'EOF'
+sender:
+  enabled: true
+reflector:
+  enabled: false                                  # on by default
+EOF
+gotwamp config validate -f gotwampd.yaml          # checks a configuration without a daemon
+sudo gotwampd --config gotwampd.yaml &
+
+sudo gotwamp ping 192.0.2.10
+sudo gotwamp ping --light -c 10 -D ef 192.0.2.10
+```
+
+### Before you expose a reflector
+
+A reflector answers whoever may reach it, and by default that is everyone. A TWAMP Light reflector cannot verify
+where a packet comes from, so without an ACL it can be used to send traffic to third parties. Before the reflector is
+reachable from a network you do not control, limit where it listens, whom it answers and how fast:
+
+```yaml
+reflector:
+  control:                              # TWAMP Full
+    listen: ["192.0.2.10:862"]          # one address, not all of them
+    acl: [198.51.100.0/24]              # who may open a control connection
+    sender_address: peer                # a client can name only itself as the sender
+  light:                                # TWAMP Light
+    listeners:
+      - listen: "192.0.2.10:862"
+    acl: [198.51.100.0/24]              # whose packets are answered
+    rate_limit_pps: 500                 # per source address
+```
+
+- [Recommended settings](docs/ops/troubleshooting.md#recommended-settings), with the reason for each and the ports for
+  a firewall; [amplification](docs/ops/troubleshooting.md#amplification-factor),
+  [loops between reflectors](docs/ops/troubleshooting.md#loops-between-reflectors) and the
+  [resource limits](docs/ops/troubleshooting.md#resource-limits-defaults)
+- Every key: [`reflector.control`](docs/ops/config.md#reflectorcontrol-twamp-full-server-and-session-reflector)
+  and [`reflector.light`](docs/ops/config.md#reflectorlight-twamp-light-reflector). `sender_address: peer` breaks some
+  clients behind NAT; the key's description says which
+
+### A test bench on one host: the staging environment
 
 `deploy/staging/` runs a sender and three reflectors, each `gotwampd` in its own container, with docker compose.
 Impair the links with tc / netem (delay, jitter, loss) and watch the statistics follow; optional profiles add
@@ -154,14 +334,25 @@ make staging-down
 gotwamp ping --security encrypted --key-id alice 192.0.2.10   # security mode (key in gotwampd's sender.keys_file)
 gotwamp ping --direct --security encrypted --key-id alice --keys-file keys.pfs 192.0.2.10   # the same without gotwampd
 gotwamp ping --symmetrical --reflect-octets 0xbeef --padding-to-reflect 8 -s 64 192.0.2.10   # RFC 6038, when offered
+gotwamp ping --symmetrical --require-extension symmetrical_size -s 64 192.0.2.10   # fail, not fall back, when it is not
 gotwamp ping --light --stamp --ssid 7 192.0.2.10               # as a STAMP (RFC 8762) sender
+gotwamp ping --timestamp-format ptpv2 192.0.2.10               # PTPv2 timestamps (RFC 8186), NTP when not offered
+gotwamp ping -B vrf-blue 192.0.2.10                            # through an interface or a VRF
+gotwamp ping -i 0.1e -c 100 192.0.2.10                         # exponential send schedule (RFC 4656 §5), mean 0.1 s
+gotwamp ping -M 192.0.2.10                                     # output in the format of twping -M (-R: raw)
+gotwamp ping --dry-run -c 50 192.0.2.10                        # the resolved parameters; nothing is sent
+gotwamp capabilities                              # what this gotwamp and gotwampd support
 gotwamp status                                    # state of the daemon
+gotwamp selftest                                  # does gotwamp measure on this host? loopback only, no daemon, no root
+gotwamp doctor [TARGET]                           # checks clock, timestamps, ports and buffers; with a target, how far a test gets
 
 gotwamp session list | show NAME | add | update | remove | start | stop
 gotwamp stats NAME --last 10                      # summaries of the latest runs or windows
 gotwamp watch [NAME ...] [--packets]              # stream of results
 gotwamp reflector status | sessions [--limit N]
 gotwamp config reload                             # the same as SIGHUP
+gotwamp config schema > gotwampd.schema.json      # JSON Schema of the configuration, for editors and tools
+gotwamp config resolve -f gotwampd.yaml           # the configuration with every default, secrets redacted
 
 gotwamp --server 192.0.2.20:9443 --tls-ca ca.pem --tls-cert me.pem --tls-key me-key.pem status   # remote daemon
 ```
@@ -215,18 +406,24 @@ default and its validation are in [docs/ops/config.md](docs/ops/config.md).
   ACLs), privileges, timestamping, and how to isolate common failures
 - [docs/ops/staging.md](docs/ops/staging.md): the docker compose staging environment (a sender, three reflectors,
   delay / jitter / loss experiments with tc / netem)
-- [docs/ops/interop.md](docs/ops/interop.md): interoperability tests (perfSONAR automated; SR Linux and
-  vJunos-router in a containerlab lab)
-- [docs/ops/staging.md](docs/ops/staging.md): a docker compose test bench (a sender, three reflectors, impaired links)
+- [docs/ops/output.md](docs/ops/output.md): the JSON output of every command
+- [docs/ops/interop.md](docs/ops/interop.md): the compatibility table and the interoperability tests (perfSONAR and
+  getCUJO/twamp-light automated; SR Linux and vJunos-router in a containerlab lab)
+- [docs/conformance/README.md](docs/conformance/README.md): the RFC requirements, with what is implemented, tested
+  and verified against other implementations
 - [docs/ops/release.md](docs/ops/release.md): cutting and verifying a release
 - [docs/SPEC.md](docs/SPEC.md): the implementation specification; [docs/PLAN.md](docs/PLAN.md): the
   implementation plan; [docs/research/](docs/research/): research on the RFCs, other implementations and vendors
 - [docs/adr/](docs/adr/): Architecture Decision Records. New ADRs start from `docs/adr/0000-template.md`
 - [CHANGELOG.md](CHANGELOG.md): notable changes
+- [CONTRIBUTING.md](CONTRIBUTING.md): how to build, test and propose a change; [AGENTS.md](AGENTS.md): the same for
+  coding agents, with a map from kinds of change to the code
+- [SECURITY.md](SECURITY.md): how to report a vulnerability
 
 ## Development
 
 Requirements: Go 1.27 or later and GNU make. Tests with `-race` need a C compiler (cgo).
+[CONTRIBUTING.md](CONTRIBUTING.md) describes how to propose a change.
 
 ```sh
 make tools   # install the development tools into GOBIN (once)
@@ -239,6 +436,7 @@ make vuln    # govulncheck
 make docker  # container image (deploy/docker/Dockerfile)
 make release-snapshot  # tar.gz / deb / rpm into dist/ with goreleaser (skipped without goreleaser)
 make interop # interoperability tests with perfSONAR (needs Docker, docs/ops/interop.md)
+make interop-twamplight # the same with getCUJO/twamp-light (Docker, or TWAMPLIGHT_BIN=DIR with its binaries)
 make soak    # soak test: sessions, exporters and a loopback reflector, checked for leaks
 make load    # load test of the reflector: 10,000 pps for 60 seconds; LOAD_RUN=TestLoadFull for TWAMP Full (docs/ops/performance.md)
 make staging-up      # docker compose staging environment (docs/ops/staging.md)
@@ -269,7 +467,7 @@ gotwamp/
 ├── api/proto/gotwamp/v1/    # gRPC / protobuf definitions (package gotwamp.v1, managed with buf)
 ├── internal/
 │   ├── api/gen/gotwamp/v1/  # code generated by buf generate (Go package gotwampv1, committed)
-│   ├── twamp/               # protocol core: wire, ntptime, errest (standard library only, no I/O)
+│   ├── twamp/               # protocol core: wire, ntptime, ptptime, errest, deviate (standard library only, no I/O)
 │   ├── stats/               # measurement statistics (standard library only)
 │   ├── control/             # TWAMP-Control Control-Client / Server state machines
 │   ├── sender/              # Session-Sender
@@ -286,7 +484,8 @@ gotwamp/
 │   ├── component/           # loopback, netns + netem component tests (netns ones behind the integration tag)
 │   ├── soak/                # long-running leak test (build tag soak)
 │   ├── load/                # load test of the Light reflector (build tag load)
-│   └── interop/perfsonar/   # interoperability tests with perfSONAR (build tag interop, Docker)
+│   ├── conformance/         # checks and generates the RFC inventory of docs/conformance
+│   └── interop/             # interoperability tests (build tag interop): perfsonar (Docker), twamplight; fixtures
 ├── deploy/
 │   ├── systemd/             # gotwampd.service
 │   ├── docker/              # Dockerfile and the container configuration
@@ -297,6 +496,7 @@ gotwamp/
 ├── docs/
 │   ├── SPEC.md, PLAN.md     # specification and plan
 │   ├── research/            # research notes
+│   ├── conformance/         # RFC requirements and evidence records
 │   ├── adr/                 # Architecture Decision Records
 │   └── ops/                 # operations guide (configuration, metrics, troubleshooting, interop)
 └── .github/workflows/       # CI (build / test / lint / proto / vulncheck) and the nightly interop tests
@@ -307,7 +507,7 @@ Dependencies point one way, from the outside in:
 ```
 cmd → internal/{daemon,cli} → internal/testrun → internal/{schedule,store,export,config,api/gen}
     → internal/{control,sender,reflector} → internal/{tstamp,clock,stats}
-    → internal/twamp/{wire,ntptime,errest}
+    → internal/twamp/{wire,ntptime,ptptime,errest,deviate}
 ```
 
 `internal/twamp` and `internal/stats` depend on the standard library only, and not on `net`, `time.Now` or

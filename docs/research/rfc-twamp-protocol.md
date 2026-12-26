@@ -483,7 +483,7 @@ Test-session state on the server/reflector: `ACCEPTED` (SID issued, socket bound
 ## 9. Normative requirements by role (MUST/SHOULD, with citations)
 
 **Control-Client**
-* MUST connect to TCP 862 (RFC 5357 §3.1). MAY set DSCP on all control packets (§3.1).
+* Connects to the well-known port, TCP 862: RFC 5357 §3.1 states this as a fact, without a MUST or SHOULD ("A Client opens a TCP connection to the Server on well-known port 862"). MAY set DSCP on all control packets (§3.1).
 * MUST ignore unknown Modes bits; MUST set exactly one security bit (0–3) and only offered feature bits (RFC 4656 §3.1; RFC 5938 §3.1; RFC 6038 §4.1; RFC 7750 §2.1; RFC 8186 §2.2).
 * SHOULD close on Modes = 0; SHOULD close if Count > configured max (default 32768); SHOULD close on Server-Start Accept ≠ 0; SHOULD close on Start-Ack Accept ≠ 0 (RFC 4656 §3.1, §3.7; RFC 5357 §6).
 * Passphrase MUST be NVT-ASCII (RFC 5198 App. B), MUST NOT contain newlines (RFC 5357 §3.1). KeyID UTF-8 ≤ 80 octets.

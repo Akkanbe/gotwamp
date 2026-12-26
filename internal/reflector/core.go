@@ -61,17 +61,20 @@ func (r *readErrors) failed(msg string, err error, attrs ...any) {
 // internal/clock provides it; a nil ClockState means unknown.
 type ClockState func() (synchronized bool, maxErr time.Duration)
 
-// estimator caches the reflector's Error Estimate for one goroutine.
+// estimator caches the reflector's Error Estimate and TAI offset for one
+// goroutine.
 //
 //declscope:shared // one per listener goroutine of light.go
 type estimator struct {
-	clock       ClockState
+	clock ClockState
+	// taiOffset gives the TAI offset of PTPv2 timestamps; nil means unknown.
+	taiOffset   func() (time.Duration, bool)
 	methodError time.Duration
-	// value is the cached estimate.
+	// ntp and ptpv2 are the cached values for the two timestamp formats.
 	//
 	//declscope:private
-	value errest.Estimate
-	// at is when value was computed.
+	ntp, ptpv2 replyClock
+	// at is when they were computed.
 	//
 	//declscope:private
 	at time.Time
@@ -87,20 +90,48 @@ func reflectorMethodError(userspace, kernel time.Duration) time.Duration {
 	return max(userspace, kernel)
 }
 
-// estimate returns the Error Estimate at now (SPEC §8.4), recomputing it at
-// most once per estimateRefresh. Without a clock it is errest.Unknown.
+// replyClock is what the timestamps of one reply have in common: T2 and T3
+// are written in one format, with one TAI offset, and covered by one Error
+// Estimate, whose Z bit tells the format (RFC 8186 §2.3).
+//
+//declscope:shared // the Light and Full reflectors hand it from the estimator to the reply
+type replyClock struct {
+	estimate errest.Estimate
+	format   wire.TimeFormat
+}
+
+// replyClock returns the Error Estimate at now (SPEC §8.4) and the format of
+// a reply with PTPv2 or NTP timestamps, reading the clock state at most once
+// per estimateRefresh. Without a clock the estimate is errest.Unknown.
 //
 //declscope:shared // called per packet by light.go
-func (e *estimator) estimate(now time.Time) errest.Estimate {
-	if e.clock == nil {
-		return errest.Unknown
-	}
+func (e *estimator) replyClock(now time.Time, ptpv2 bool) replyClock {
 	if e.at.IsZero() || now.Sub(e.at) >= estimateRefresh || now.Before(e.at) {
-		synced, maxErr := e.clock()
-		e.value = errest.Compute(maxErr+e.methodError, synced)
+		e.refresh()
 		e.at = now
 	}
-	return e.value
+	if ptpv2 {
+		return e.ptpv2
+	}
+	return e.ntp
+}
+
+// refresh reads the clock state and the TAI offset.
+func (e *estimator) refresh() {
+	e.ntp = replyClock{estimate: errest.Unknown}
+	e.ptpv2 = replyClock{estimate: errest.UnknownPTPv2, format: wire.TimeFormat{PTPv2: true}}
+	taiKnown := false
+	if e.taiOffset != nil {
+		// Unknown is written as 0, which the estimate announces (SPEC §8.7).
+		if offset, known := e.taiOffset(); known {
+			e.ptpv2.format.TAIOffset, taiKnown = offset, true
+		}
+	}
+	if e.clock != nil {
+		synced, maxErr := e.clock()
+		e.ntp.estimate = errest.Compute(maxErr+e.methodError, synced)
+		e.ptpv2.estimate = errest.ComputePTPv2(maxErr+e.methodError, synced, taiKnown)
+	}
 }
 
 // replyFormat selects the layout of a reply.
@@ -127,17 +158,17 @@ type replyFormat struct {
 }
 
 // buildReply turns the Session-Sender packet in b[:n] into the reply in place
-// (SPEC §6.4 steps 4–6) in format f and returns the reply length, max(n, 41)
+// (SPEC §6.4 steps 4–6) in format f, with T2 as c has it, and returns the reply length, max(n, 41)
 // (44 with dscpecn or stamp; with dscpecn, 44 and the octets to be reflected).
 // The caller has checked n against the length limits; b must hold the reply,
 // at least 44 octets.
 //
 //declscope:shared // shared by the Light and Full reflectors
-func buildReply(b []byte, n int, seq uint32, ee errest.Estimate, rx tstamp.RxMeta, f replyFormat) (int, error) {
+func buildReply(b []byte, n int, seq uint32, c replyClock, rx tstamp.RxMeta, f replyFormat) (int, error) {
 	p := wire.ReflectorPacket{
 		Seq:              seq,
-		ErrorEstimate:    ee,
-		ReceiveTimestamp: ntptime.FromTime(rx.At),
+		ErrorEstimate:    c.estimate,
+		ReceiveTimestamp: c.format.Encode(rx.At),
 		SenderTTL:        senderTTL(rx),
 		HasDSCPECN:       f.dscpecn,
 		SymmetricalSize:  f.symmetric,
@@ -185,7 +216,7 @@ func senderTTL(rx tstamp.RxMeta) uint8 {
 	return ttlUnknown
 }
 
-// sendReply writes T3 into the reply and sends it at once (SPEC §6.4 step 8).
+// sendReply writes T3, as c has it, into the reply and sends it at once (SPEC §6.4 step 8).
 // When the socket buffer is full it takes T3 again and retries once (step 9).
 // A non-nil sealer seals the authenticated or encrypted reply after T3.
 // A valid from is the source address of the reply: the address a socket
@@ -194,7 +225,7 @@ func senderTTL(rx tstamp.RxMeta) uint8 {
 // other sockets let the route choose.
 //
 //declscope:shared // shared by the Light and Full reflectors
-func sendReply(conn tstamp.Conn, reply []byte, to netip.AddrPort, from netip.Addr, tos int, sealer *replySealer) error {
+func sendReply(conn tstamp.Conn, reply []byte, to netip.AddrPort, from netip.Addr, tos int, c replyClock, sealer *replySealer) error {
 	sw, fromOK := conn.(tstamp.SourceWriter)
 	fromOK = fromOK && from.IsValid()
 	if sealer != nil {
@@ -205,7 +236,7 @@ func sendReply(conn tstamp.Conn, reply []byte, to netip.AddrPort, from netip.Add
 	}
 	var err error
 	for range 2 {
-		t3 := ntptime.FromTime(time.Now())
+		t3 := c.format.Encode(time.Now())
 		if sealer != nil {
 			err = sealer.stamp(reply, t3)
 		} else {

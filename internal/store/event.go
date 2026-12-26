@@ -66,8 +66,10 @@ type SessionInfo struct {
 	Labels map[string]string
 	// Count is the packet count of a periodic run; 0 for continuous.
 	Count uint32
-	// Interval is the packet interval.
+	// Interval is the packet interval, the mean of an exponential one.
 	Interval time.Duration
+	// IntervalDistribution is "fixed" or "exponential"; empty is fixed.
+	IntervalDistribution string
 	// Padding is the padding length in octets.
 	Padding int
 	// DSCP is the DSCP of the test packets.
@@ -90,6 +92,9 @@ type RunError struct {
 	Message string
 	// Accept is the Accept value the server answered, or 0.
 	Accept int
+	// Reason classifies the failure (testrun.ErrorReason). Empty means not
+	// known, as in the events stored before gotwamp kept it.
+	Reason string
 }
 
 // Event is one result of a session. Kind selects the field that is set.

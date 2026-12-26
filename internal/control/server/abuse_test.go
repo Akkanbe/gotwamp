@@ -427,6 +427,34 @@ func TestMaxConnectionsPerSource(t *testing.T) {
 	})
 }
 
+// TestReceiverAddressZone: a session on the link-local address of the control
+// connection takes its zone, without which the test socket cannot be bound to
+// it. Another address stays as requested.
+func TestReceiverAddressZone(t *testing.T) {
+	for _, tt := range []struct{ requested, want string }{
+		{"fe80::2", "fe80::2%eth0"},
+		{"fe80::3", "fe80::3"},
+		{"2001:db8::2", "2001:db8::2"},
+		{"::", "fe80::2%eth0"},
+	} {
+		synctest.Test(t, func(t *testing.T) {
+			hs := newHarness(t, server.Config{})
+			conn, done := hs.dialTo(netip.MustParseAddrPort("[fe80::1%eth0]:1"), netip.MustParseAddrPort("[fe80::2%eth0]:862"))
+			r := hs.rawHandshakeOn(conn)
+			req := validRequest()
+			req.IPVN, req.ReceiverAddress = 6, netip.MustParseAddr(tt.requested).As16()
+			if as := r.request(req); as.Accept != wire.AcceptOK {
+				t.Fatalf("%s: accept %v", tt.requested, as.Accept)
+			}
+			if got := hs.h.session(0).spec.Local.Addr().String(); got != tt.want {
+				t.Errorf("receiver address %s: the session is on %s, want %s", tt.requested, got, tt.want)
+			}
+			_ = conn.Close()
+			<-done
+		})
+	}
+}
+
 // TestRequirePeerSender checks which Sender Addresses are taken. By default
 // any is; with RequirePeerSender only zero or the control peer's own, so that
 // a client cannot point the reflector at another one, or at a third party.

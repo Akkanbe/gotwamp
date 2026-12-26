@@ -26,6 +26,8 @@ import (
 // peer is a gotwampd with both roles on loopback: its reflector answers the
 // tests of both ways of measuring, and its sender carries out those that go
 // through the daemon.
+//
+//declscope:shared // the other end-to-end tests run against one
 type peer struct {
 	socket, keysFile string
 	control, light   netip.AddrPort
@@ -33,7 +35,17 @@ type peer struct {
 
 // startPeer runs a gotwampd until the test ends. edit changes its
 // configuration.
+//
+//declscope:shared // the other end-to-end tests run against one
 func startPeer(t *testing.T, edit func(*config.Config)) *peer {
+	t.Helper()
+	return startPeerAs(t, daemon.Options{}, edit)
+}
+
+// startPeerAs is startPeer with options of the daemon.
+//
+//declscope:shared // outputdoc_test.go needs a version and a configuration file
+func startPeerAs(t *testing.T, opts daemon.Options, edit func(*config.Config)) *peer {
 	t.Helper()
 	dir := t.TempDir()
 	p := &peer{socket: filepath.Join(dir, "d.sock"), keysFile: filepath.Join(dir, "keys.pfs")}
@@ -52,7 +64,7 @@ func startPeer(t *testing.T, edit func(*config.Config)) *peer {
 		edit(c)
 	}
 	ctx, cancel := context.WithCancel(t.Context())
-	d, err := daemon.Start(ctx, c, daemon.Options{})
+	d, err := daemon.Start(ctx, c, opts)
 	if err != nil {
 		cancel()
 		t.Fatal(err)
@@ -68,12 +80,16 @@ func startPeer(t *testing.T, edit func(*config.Config)) *peer {
 }
 
 // outcome is what a user sees of one gotwamp.
+//
+//declscope:shared // what the other end-to-end tests look at
 type outcome struct {
 	code           int
 	stdout, stderr string
 }
 
 // gotwamp runs the command as the binary does, but for the environment.
+//
+//declscope:shared // the other end-to-end tests run commands with it
 func gotwamp(ctx context.Context, interrupts <-chan struct{}, env map[string]string, args ...string) outcome {
 	var out, errb bytes.Buffer
 	code := Main(ctx, args, BuildInfo{}, Env{
@@ -86,6 +102,8 @@ var number = regexp.MustCompile(`-?\d+(\.\d+)?`)
 
 // shape is o without what differs between two runs of one measurement: the
 // numbers of the text, and the values of the JSON but for flags and enums.
+//
+//declscope:shared // the test of the discards compares the two ways of measuring too
 func (o outcome) shape(t *testing.T) string {
 	t.Helper()
 	dec := json.NewDecoder(strings.NewReader(o.stdout))
@@ -137,6 +155,8 @@ func jsonShape(key string, v any) any {
 
 // oddLoss relays test packets to the reflector at to and back, but for those
 // with an odd Sequence Number.
+//
+//declscope:shared // outputdoc_test.go shows a lost packet with it
 func oddLoss(t *testing.T, to netip.AddrPort) netip.AddrPort {
 	t.Helper()
 	front, err := net.ListenUDP("udp4", &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1)})
@@ -175,6 +195,8 @@ func oddLoss(t *testing.T, to netip.AddrPort) netip.AddrPort {
 }
 
 // silent is a UDP port that never answers.
+//
+//declscope:shared // the tests of the doctor and of the output document probe one
 func silent(t *testing.T) netip.AddrPort {
 	t.Helper()
 	c, err := net.ListenUDP("udp4", &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1)})
@@ -186,6 +208,8 @@ func silent(t *testing.T) netip.AddrPort {
 }
 
 // refused is a TCP port nobody listens on.
+//
+//declscope:shared // the tests of the doctor and of the output document probe one
 func refused(t *testing.T) string {
 	t.Helper()
 	l, err := net.Listen("tcp4", "127.0.0.1:0")
@@ -394,6 +418,8 @@ func TestDirectFlags(t *testing.T) {
 		{[]string{"--direct", "--timestamping", "hardware"}, "needs gotwampd"},
 		{[]string{"--direct", "--timestamping", "sundial"}, `"sundial" is not auto`},
 		{[]string{"--timestamping", "kernel"}, "applies to --direct only"},
+		{[]string{"--tai-offset", "37s"}, "applies to --direct only"},
+		{[]string{"--direct", "--tai-offset", "1.5s"}, "--tai-offset"},
 		{[]string{"--keys-file", good}, "applies to --direct only"},
 		{[]string{"--direct", "--security", "auth", "--key-id", "alice"}, "needs --keys-file"},
 		{[]string{"--direct", "--security", "auth", "--key-id", "alice", "--keys-file", open}, "readable by its owner only"},

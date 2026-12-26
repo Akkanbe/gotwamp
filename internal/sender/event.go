@@ -58,6 +58,8 @@ type Summary struct {
 	Aborted bool
 	// SID identifies the TWAMP session of a Full run; it is zero for Light.
 	SID wire.SID
+	// Negotiation tells which features the run used.
+	Negotiation Negotiation
 	// Invalid reports that the results may be wrong: the TWAMP-Control
 	// connection of a Full run was lost (SPEC §5.6, RunSummary.invalid), or
 	// the run failed after the summary was made.
@@ -79,6 +81,8 @@ type Summary struct {
 	Remote netip.AddrPort
 	// Timestamping is the timestamping mode of the socket.
 	Timestamping tstamp.Mode
+	// Timestamps are the timestamp formats on the wire.
+	Timestamps Timestamps
 	// TxTimestamps reports that kernel transmit timestamps (T1') were in
 	// use.
 	TxTimestamps bool

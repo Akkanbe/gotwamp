@@ -115,10 +115,21 @@ INTEROP_COMPOSE := docker compose -f test/interop/perfsonar/compose.yaml
 interop: ## Run the perfSONAR interop tests in Docker (INTEROP_CLI=1: also the CLI script; INTEROP_KEEP=1: keep the container)
 	$(INTEROP_COMPOSE) up -d --wait
 	@rc=0; \
-	CGO_ENABLED=1 $(GO) test $(RACE) -tags interop -count=1 -v ./test/interop/... || rc=$$?; \
+	CGO_ENABLED=1 $(GO) test $(RACE) -tags interop -count=1 -v ./test/interop/perfsonar/... || rc=$$?; \
 	if [ -n "$(INTEROP_CLI)" ]; then test/interop/perfsonar/run.sh || rc=$$?; fi; \
 	if [ -z "$(INTEROP_KEEP)" ]; then $(INTEROP_COMPOSE) down; fi; \
 	exit $$rc
+
+# Image of getCUJO/twamp-light that make interop-twamplight builds.
+TWAMPLIGHT_IMAGE ?= gotwamp-interop-twamplight
+
+.PHONY: interop-twamplight
+interop-twamplight: ## Run the getCUJO/twamp-light interop tests in Docker (TWAMPLIGHT_BIN=DIR: without Docker, its binaries are in DIR)
+ifeq ($(TWAMPLIGHT_BIN),)
+	docker build -t $(TWAMPLIGHT_IMAGE) test/interop/twamplight
+endif
+	TWAMPLIGHT_BIN='$(abspath $(TWAMPLIGHT_BIN))' TWAMPLIGHT_IMAGE='$(TWAMPLIGHT_IMAGE)' \
+		CGO_ENABLED=1 $(GO) test $(RACE) -tags interop -count=1 -v ./test/interop/twamplight/...
 
 .PHONY: cover
 cover: ## Run the tests with coverage and print the per-function summary

@@ -46,6 +46,7 @@ func scriptedRun() []*gotwampv1.TestEvent {
 			ReflectorDelay: dur(11 * time.Microsecond), OwdValid: true, SenderTtlAtReflector: 251, ReflectorTtlReceived: 251,
 		}
 	}
+	configured := &gotwampv1.Negotiation{State: gotwampv1.NegotiationState_NEGOTIATION_STATE_CONFIGURED}
 	dup := packet(0)
 	dup.Duplicate, dup.DuplicateKind = true, gotwampv1.DuplicateKind_DUPLICATE_KIND_FORWARD
 	reordered := packet(2)
@@ -54,7 +55,8 @@ func scriptedRun() []*gotwampv1.TestEvent {
 		ev(&gotwampv1.RunStarted{
 			Spec:  &gotwampv1.TestSpec{Target: "192.0.2.10", Mode: gotwampv1.Mode_MODE_LIGHT, Count: proto.Uint32(3), Interval: dur(100 * time.Millisecond), Padding: proto.Uint32(27), Dscp: proto.Uint32(46)},
 			Local: &gotwampv1.Endpoint{Address: "192.0.2.1", Port: 50000}, Remote: &gotwampv1.Endpoint{Address: "192.0.2.10", Port: 862},
-			StartedAt: timestamppb.Now(),
+			StartedAt:   timestamppb.Now(),
+			Negotiation: configured,
 		}),
 		ev(packet(0)),
 		ev(dup),
@@ -70,6 +72,7 @@ func scriptedRun() []*gotwampv1.TestEvent {
 			Jitter:         &gotwampv1.JitterStats{IpdvRttMean: dur(40 * time.Microsecond), IpdvRttMax: dur(310 * time.Microsecond), PdvRttP95: dur(490 * time.Microsecond), JitterRfc3550: dur(50 * time.Microsecond)},
 			Hops:           &gotwampv1.HopStats{Fwd: 4, Rev: 4},
 			Clock:          &gotwampv1.ClockInfo{ReflectorSynced: true, MaxClockError: dur(210 * time.Microsecond), TimestampingMode: gotwampv1.TimestampingMode_TIMESTAMPING_MODE_USERSPACE},
+			Negotiation:    configured,
 		}),
 	}
 }
@@ -94,6 +97,7 @@ reverse  min/median/max = 4.10/4.22/4.61 ms
 reflector processing min/max = 9/15 us
 jitter   ipdv mean 0.04 ms, max 0.31 ms; pdv p95 0.49 ms; rfc3550 0.05 ms
 hops     forward 4, reverse 4
+features assumed of the reflector, not negotiated: none
 timestamps: userspace (sender), reflector synced: yes
 `
 	if out != want {
@@ -134,7 +138,7 @@ func TestPingFlags(t *testing.T) {
 	h := newHarness(t)
 	h.fake.events = scriptedRun()
 	code, _, errs := h.run(t.Context(), "ping", "--light", "-6", "-c", "10", "-i", "0.05", "-L", "500ms", "-s", "0",
-		"--padding-fill", "zero", "-D", "af41", "--ttl", "64", "-r", "8620", "--sender-port", "50001", "-S", "::1",
+		"--padding-fill", "zero", "-D", "af41", "--ttl", "64", "-r", "8620", "--sender-port", "50001", "-S", "::1", "-B", "vrf-a",
 		"-Z", "--start-time", "now", "--control-timeout", "3", "--reflector-sequence", "copy_sender", "--dscp-ecn", "reflector.example")
 	if code != ExitOK {
 		t.Fatalf("exit %d: %s", code, errs)
@@ -144,17 +148,28 @@ func TestPingFlags(t *testing.T) {
 		s.GetCount() == 10 && s.GetInterval().AsDuration() == 50*time.Millisecond && s.GetTimeout().AsDuration() == 500*time.Millisecond &&
 		s.Padding != nil && s.GetPadding() == 0 && s.GetPaddingFill() == gotwampv1.PaddingFill_PADDING_FILL_ZERO &&
 		s.GetDscp() == 34 && s.GetTtl() == 64 && s.GetReceiverPort() == 8620 && s.GetSenderPort() == 50001 &&
-		s.GetSourceAddress() == "::1" && s.GetCompat().GetZeroAddresses() && s.GetCompat().GetStartTime() == gotwampv1.StartTime_START_TIME_NOW &&
+		s.GetSourceAddress() == "::1" && s.GetInterface() == "vrf-a" && s.GetCompat().GetZeroAddresses() && s.GetCompat().GetStartTime() == gotwampv1.StartTime_START_TIME_NOW &&
 		s.GetControlTimeout().AsDuration() == 3*time.Second && s.GetDscpEcnMonitoring() &&
 		s.GetCompat().GetReflectorSequence() == gotwampv1.ReflectorSequence_REFLECTOR_SEQUENCE_COPY_SENDER
 	if !ok {
 		t.Errorf("spec = %v", s)
+	}
+	if code, _, errs := h.run(t.Context(), "ping", "--light", "-i", "0.05e", "x"); code != ExitOK ||
+		h.fake.lastSpec().GetIntervalDistribution() != gotwampv1.IntervalDistribution_INTERVAL_DISTRIBUTION_EXPONENTIAL {
+		t.Errorf("-i 0.05e: exit %d %s, spec %v", code, errs, h.fake.lastSpec())
 	}
 	// --reflect-octets is the two-octet echo value, in hex too; the length
 	// of padding to reflect is --padding-to-reflect.
 	if _, out, _ := h.run(t.Context(), "ping", "--help"); !strings.Contains(out, "server must echo in Accept-Session") ||
 		!strings.Contains(out, "padding the reflector must return unchanged") {
 		t.Errorf("ping --help on Reflect Octets:\n%s", out)
+	}
+	// Only a given --interface is sent: "" asks for none, whatever the default.
+	if _, _, _ = h.run(t.Context(), "ping", "x"); h.fake.lastSpec().Interface != nil {
+		t.Errorf("interface sent without -B: %v", h.fake.lastSpec())
+	}
+	if _, _, _ = h.run(t.Context(), "ping", "--interface", "", "x"); h.fake.lastSpec().Interface == nil || h.fake.lastSpec().GetInterface() != "" {
+		t.Errorf("--interface \"\": %v", h.fake.lastSpec())
 	}
 	// The daemon picks the default padding, which depends on the mode.
 	if _, out, _ := h.run(t.Context(), "ping", "--help"); !strings.Contains(out, "padding octets (default 27, or 64 with --security auth or encrypted)\n") {
@@ -173,6 +188,11 @@ func TestPingFlags(t *testing.T) {
 	}
 	if _, _, _ = h.run(t.Context(), "ping", "--light", "--stamp", "--ssid", "7", "x"); !h.fake.lastSpec().GetStamp() || h.fake.lastSpec().GetSsid() != 7 {
 		t.Errorf("STAMP: %v", h.fake.lastSpec())
+	}
+	for _, mode := range [][]string{{"ping", "x"}, {"ping", "--light", "--stamp", "x"}} {
+		if _, _, _ = h.run(t.Context(), append(mode, "--timestamp-format", "ptpv2")...); h.fake.lastSpec().GetTimestampFormat() != gotwampv1.TimestampFormat_TIMESTAMP_FORMAT_PTPV2 {
+			t.Errorf("--timestamp-format ptpv2: %v", h.fake.lastSpec())
+		}
 	}
 	if _, _, _ = h.run(t.Context(), "ping", "--security", "auth", "--key-id", "alice", "x"); h.fake.lastSpec().GetSecurity() != gotwampv1.SecurityMode_SECURITY_MODE_AUTHENTICATED ||
 		h.fake.lastSpec().GetKeyId() != "alice" {
@@ -203,6 +223,7 @@ func TestPingFlags(t *testing.T) {
 		{"ping", "--light", "--ssid", "3", "x"},
 		{"ping", "--light", "--stamp", "--ssid", "70000", "x"},
 		{"ping", "--reflect-octets", "70000", "x"},
+		{"ping", "--timestamp-format", "ptp", "x"},
 	} {
 		if code, _, _ := h.run(t.Context(), args...); code != ExitUsage {
 			t.Errorf("%v: exit %d, want %d", args, code, ExitUsage)
@@ -347,6 +368,14 @@ func TestPingDeadlineFromResolvedSpec(t *testing.T) {
 	if code, _, errs := h.run(t.Context(), "--rpc-timeout", "100ms", "ping", "--light", "-q", "x"); code != ExitOK {
 		t.Errorf("run within its resolved length: exit %d: %s", code, errs)
 	}
+	// The packets of an exponential schedule take 10 × 50ms on average only.
+	exponential := started(10, 50*time.Millisecond, 100*time.Millisecond)
+	exponential.GetStarted().GetSpec().IntervalDistribution = gotwampv1.IntervalDistribution_INTERVAL_DISTRIBUTION_EXPONENTIAL
+	h.fake.events = []*gotwampv1.TestEvent{exponential, summary}
+	h.fake.pause = 900 * time.Millisecond
+	if code, _, errs := h.run(t.Context(), "--rpc-timeout", "100ms", "ping", "--light", "-q", "x"); code != ExitOK {
+		t.Errorf("exponential run longer than its mean length: exit %d: %s", code, errs)
+	}
 	// A run that overstays its resolved length is cut off.
 	h.fake.events = []*gotwampv1.TestEvent{started(1, time.Millisecond, time.Millisecond), summary}
 	h.fake.pause = time.Second
@@ -454,5 +483,25 @@ func TestPingFragmentWarning(t *testing.T) {
 	h.fake.events[0].GetStarted().GetSpec().Padding = proto.Uint32(2000)
 	if _, _, errs := h.run(t.Context(), "ping", "x"); !strings.Contains(errs, "gotwamp: warning: test packets of 2014 octets exceed 1472") {
 		t.Errorf("stderr = %q", errs)
+	}
+}
+
+// TestRequireExtensionFlag: the flag takes configuration names, more than
+// one, and is for Full.
+func TestRequireExtensionFlag(t *testing.T) {
+	h := newHarness(t)
+	h.fake.events = scriptedRun()
+	h.run(t.Context(), "ping", "x", "--require-extension", "reflect_octets,symmetrical_size", "--require-extension", "dscp_ecn_monitoring")
+	if got := h.fake.lastSpec(); !slices.Equal(got.GetRequireExtensions(), []gotwampv1.Extension{2, 3, 4}) || len(got.GetExtensions()) != 0 {
+		t.Errorf("spec = %v", got)
+	}
+	for _, args := range [][]string{
+		{"ping", "x", "--require-extension", "stamp"},
+		{"ping", "x", "--require-extension", "unspecified"},
+		{"ping", "x", "--light", "--require-extension", "symmetrical_size"},
+	} {
+		if code, _, errs := h.run(t.Context(), args...); code != ExitUsage || !strings.Contains(errs, "--require-extension") {
+			t.Errorf("%v: exit %d, %s", args, code, errs)
+		}
 	}
 }

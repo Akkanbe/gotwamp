@@ -444,7 +444,7 @@ gotwamp_sender_tx_timestamp_missing_total{` + lv + `} 3
 # HELP gotwamp_sender_tx_timestamp_invalid_total Replies whose kernel transmit timestamp was rejected as inconsistent, so that the user-space T1 was used.
 # TYPE gotwamp_sender_tx_timestamp_invalid_total counter
 gotwamp_sender_tx_timestamp_invalid_total{` + lv + `} 7
-# HELP gotwamp_sender_unsupported_timestamp_format_total Replies with timestamps in an unsupported format (PTPv2), left out of the delays.
+# HELP gotwamp_sender_unsupported_timestamp_format_total Replies with timestamps that could not be converted, their format indicator being inconsistent, left out of the delays.
 # TYPE gotwamp_sender_unsupported_timestamp_format_total counter
 gotwamp_sender_unsupported_timestamp_format_total{` + lv + `} 4
 # HELP gotwamp_sender_replies_discarded_total Datagrams received but not used for measurement, by reason.

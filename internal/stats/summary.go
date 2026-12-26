@@ -68,8 +68,8 @@ type Summary struct {
 	// InvalidRTT counts accepted packets with a negative RTT, a sign of a
 	// clock step during the run (SPEC §8.1). None of their delays are used.
 	InvalidRTT uint64
-	// Unsupported counts accepted packets whose timestamps were in a format
-	// the sender could not convert, PTPv2 with the Z bit in v0.x
+	// Unsupported counts accepted packets whose timestamps the sender could
+	// not convert, because their format indicator is inconsistent
 	// (unsupported_timestamp_format, SPEC §7.6). None of their delays are
 	// used.
 	Unsupported uint64

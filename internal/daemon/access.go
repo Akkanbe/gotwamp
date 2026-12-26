@@ -14,6 +14,8 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/credentials"
 	"google.golang.org/grpc/peer"
+	reflectionv1 "google.golang.org/grpc/reflection/grpc_reflection_v1"
+	reflectionv1alpha "google.golang.org/grpc/reflection/grpc_reflection_v1alpha"
 	"google.golang.org/grpc/status"
 
 	gotwampv1 "github.com/Akkanbe/gotwamp/internal/api/gen/gotwamp/v1"
@@ -52,16 +54,19 @@ func (a accessLevel) String() string {
 // rpcAccess is the level each RPC needs (ADR 0010). An RPC that is missing
 // needs accessFull; TestEveryRPCIsClassified fails until it is added here.
 var rpcAccess = map[string]accessLevel{
-	gotwampv1.DaemonService_GetStatus_FullMethodName:    accessReadOnly,
-	gotwampv1.DaemonService_ReloadConfig_FullMethodName: accessFull,
+	gotwampv1.DaemonService_GetStatus_FullMethodName:       accessReadOnly,
+	gotwampv1.DaemonService_GetCapabilities_FullMethodName: accessReadOnly,
+	gotwampv1.DaemonService_ReloadConfig_FullMethodName:    accessFull,
 
 	gotwampv1.ReflectorService_GetReflectorStatus_FullMethodName:    accessReadOnly,
 	gotwampv1.ReflectorService_ListReflectorSessions_FullMethodName: accessReadOnly,
 
 	// RunTest only streams results to its caller, but it sends test packets
 	// to a target the caller chose.
-	gotwampv1.SenderService_RunTest_FullMethodName:         accessFull,
-	gotwampv1.SenderService_StopTest_FullMethodName:        accessFull,
+	gotwampv1.SenderService_RunTest_FullMethodName:  accessFull,
+	gotwampv1.SenderService_StopTest_FullMethodName: accessFull,
+	// ResolveTest cannot reach the network, not even to look up a name.
+	gotwampv1.SenderService_ResolveTest_FullMethodName:     accessReadOnly,
 	gotwampv1.SenderService_ListSessions_FullMethodName:    accessReadOnly,
 	gotwampv1.SenderService_GetSession_FullMethodName:      accessReadOnly,
 	gotwampv1.SenderService_CreateSession_FullMethodName:   accessFull,
@@ -71,6 +76,11 @@ var rpcAccess = map[string]accessLevel{
 	gotwampv1.SenderService_StopSession_FullMethodName:     accessFull,
 	gotwampv1.SenderService_GetSessionStats_FullMethodName: accessReadOnly,
 	gotwampv1.SenderService_WatchResults_FullMethodName:    accessReadOnly,
+
+	// Reflection answers with the definition of the API only, which is
+	// public.
+	reflectionv1.ServerReflection_ServerReflectionInfo_FullMethodName:      accessReadOnly,
+	reflectionv1alpha.ServerReflection_ServerReflectionInfo_FullMethodName: accessReadOnly,
 }
 
 // clientAccess returns the level of a client certificate the CA signed. A

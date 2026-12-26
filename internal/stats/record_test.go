@@ -52,6 +52,12 @@ func TestMeasure(t *testing.T) {
 		{"sender unsynced", func(r *PacketRecord) { r.SenderClock.Synced = false }, 64, func(m Metrics) bool {
 			return !m.OWDValid && m.Forward == 4*time.Millisecond
 		}},
+		{"reflector time scale unknown", func(r *PacketRecord) { r.ReflectorClock.ScaleUnknown = true }, 64, func(m Metrics) bool {
+			return !m.OWDValid && m.DelayUsable && m.Forward == 4*time.Millisecond
+		}},
+		{"sender time scale unknown", func(r *PacketRecord) { r.SenderClock.ScaleUnknown = true }, 64, func(m Metrics) bool {
+			return !m.OWDValid && m.DelayUsable
+		}},
 		{"negative forward", func(r *PacketRecord) { r.T2 = at(-100) }, 64, func(m Metrics) bool {
 			return !m.OWDValid && m.Forward == -100*time.Microsecond
 		}},

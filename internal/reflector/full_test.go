@@ -32,14 +32,20 @@ type fullHarness struct {
 
 func newFull(t *testing.T, cfg reflector.FullConfig) *fullHarness {
 	t.Helper()
+	return newFullDeps(t, cfg, reflector.Deps{})
+}
+
+// newFullDeps is newFull with a clock.
+func newFullDeps(t *testing.T, cfg reflector.FullConfig, deps reflector.Deps) *fullHarness {
+	t.Helper()
 	h := &fullHarness{t: t}
-	listen := func(network string, local netip.AddrPort, opts tstamp.Options) (tstamp.Conn, error) {
+	deps.Listen = func(network string, local netip.AddrPort, opts tstamp.Options) (tstamp.Conn, error) {
 		c := &fakeConn{local: local, opts: opts, mode: tstamp.ModeUserspace, in: make(chan rxPacket, 64), closed: make(chan struct{})}
 		h.conns = append(h.conns, c)
 		h.nets = append(h.nets, network)
 		return c, nil
 	}
-	f, err := reflector.NewFull(cfg, reflector.Deps{Listen: listen})
+	f, err := reflector.NewFull(cfg, deps)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -283,6 +289,41 @@ func TestFullDSCPECNMonitoring(t *testing.T) {
 			t.Fatalf("replies %+v", out)
 		}
 	})
+}
+
+// TestFullTimestampFormat: the format of a session's replies follows Modes
+// bit 9 of its connection, not the Z bit of the Sender (RFC 8186 §2.2), in the
+// authenticated mode too.
+func TestFullTimestampFormat(t *testing.T) {
+	for _, ptpv2 := range []bool{false, true} {
+		synctest.Test(t, func(t *testing.T) {
+			h := newFullDeps(t, reflector.FullConfig{}, reflector.Deps{
+				Clock:     func() (bool, time.Duration) { return true, time.Millisecond },
+				TAIOffset: func() (time.Duration, bool) { return 37 * time.Second, true },
+			})
+			format := wire.TimeFormat{PTPv2: ptpv2, TAIOffset: 37 * time.Second}
+			s, c := h.open(server.SessionSpec{PTPv2Timestamps: ptpv2})
+			s.Start(time.Now())
+			for _, in := range [][]byte{senderPacket(1, 41), ptpSenderPacket(2, 41)} {
+				want := format.Encode(time.Now())
+				out := send(c, in, fullSender)
+				var p wire.ReflectorPacket
+				if len(out) != 1 || p.Decode(out[0].b) != nil || p.ErrorEstimate.PTP() != ptpv2 || !p.ErrorEstimate.Synchronized() || p.ReceiveTimestamp != want || p.Timestamp != want {
+					t.Errorf("PTPv2 %v: reply %+v, want timestamps %x", ptpv2, p, want)
+				}
+			}
+			spec, sc := authSession(t, wire.SecurityAuthenticated, 7)
+			spec.PTPv2Timestamps = ptpv2
+			s, c = h.open(spec)
+			s.Start(time.Now())
+			want := format.Encode(time.Now())
+			out := send(c, authPacket(sc, 5, 64), fullSender)
+			var p wire.AuthReflectorPacket
+			if len(out) != 1 || sc.OpenReflector(out[0].b) != nil || p.Decode(out[0].b) != nil || p.ErrorEstimate.PTP() != ptpv2 || p.ReceiveTimestamp != want || p.Timestamp != want {
+				t.Errorf("PTPv2 %v, authenticated: reply %+v, want timestamps %x", ptpv2, p, want)
+			}
+		})
+	}
 }
 
 // TestFullDSCPECNMonitoringReflectOctets: a reply grows past its request to

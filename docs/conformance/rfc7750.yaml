@@ -1,0 +1,307 @@
+# Normative requirements of RFC 7750. See README.md in this directory for the format and the counting rules.
+rfc: 7750
+title: "Differentiated Service Code Point and Explicit Congestion Notification Monitoring in the Two-Way Active Measurement Protocol (TWAMP)"
+sections:
+  - section: "1"
+    review: reviewed
+    note: "Introduction with 1.1; it restates the DSCP rule of RFC 5357 Section 3.5."
+  - section: "2"
+    review: reviewed
+    note: "Introductory."
+  - section: "2.1"
+    review: reviewed
+  - section: "2.2"
+    review: reviewed
+    note: "Introductory."
+  - section: "2.2.1"
+    review: reviewed
+  - section: "2.2.2"
+    review: reviewed
+  - section: "2.2.3"
+    review: reviewed
+    note: "TWAMP Light: guidance without requirement language."
+  - section: "3"
+    review: reviewed
+    note: "IANA considerations."
+  - section: "4"
+    review: reviewed
+    note: "Security considerations; no requirement."
+requirements:
+  - id: RFC7750-2.1-01
+    section: "2.1"
+    level: STATED
+    text: >-
+      The Server sets the DSCP and ECN Monitoring flag in the Modes field of the Server Greeting message to
+      indicate its capabilities and willingness to monitor them.
+    full:
+      server:
+        status: implemented
+        spec: ["5.4"]
+        code: [internal/control/server/server.go#Config.Validate]
+        tests: [internal/control/server.TestDSCPECNMonitoring, internal/daemon.TestExtensionsOffered]
+
+  - id: RFC7750-2.1-02
+    section: "2.1"
+    level: MUST
+    text: >-
+      If the Control-Client agrees to monitor DSCP and ECN on some or all test sessions invoked with this control
+      connection, it MUST set the DSCP and ECN Monitoring flag in the Modes field in the Setup Response message.
+    when:
+      features: [dscp-ecn-monitoring]
+    full:
+      control-client:
+        status: implemented
+        spec: ["5.4"]
+        code: [internal/control/client/client.go#Config.choose]
+        tests: [internal/sender.TestRunFullDSCPECNMonitoring]
+
+  - id: RFC7750-2.2.1-01
+    section: "2.2.1"
+    level: MUST
+    text: >-
+      the six (least-significant) bits of the Differentiated Service field MUST be copied from the received
+      Session-Sender test packet into the Sender DSCP (S-DSCP) field;
+    when:
+      features: [dscp-ecn-monitoring]
+    full:
+      session-reflector:
+        status: implemented
+        spec: ["6.3", "6.4"]
+        code: [internal/twamp/wire/reflector.go#NewDSCPECN, internal/reflector/core.go#buildReply]
+        tests: [internal/reflector.TestFullDSCPECNMonitoring, internal/twamp/wire.TestDSCPECN]
+    light:
+      session-reflector:
+        status: implemented
+        spec: ["6.3", "6.6"]
+        code: [internal/twamp/wire/reflector.go#NewDSCPECN, internal/reflector/core.go#buildReply]
+        tests: [internal/reflector.TestLightDSCPECNMonitoring]
+        note: "Light has no negotiation: dscp_ecn_monitoring is configured at both ends (Section 2.2.3)."
+
+  - id: RFC7750-2.2.1-02
+    section: "2.2.1"
+    level: MUST
+    text: >-
+      the two bits of the ECN field MUST be copied from the received Session-Sender test packet into the Sender
+      ECN (S-ECN) field.
+    when:
+      features: [dscp-ecn-monitoring]
+    full:
+      session-reflector:
+        status: implemented
+        spec: ["6.3", "6.4"]
+        code: [internal/twamp/wire/reflector.go#NewDSCPECN, internal/reflector/core.go#buildReply]
+        tests: [internal/reflector.TestFullDSCPECNMonitoring, internal/twamp/wire.TestDSCPECN]
+    light:
+      session-reflector:
+        status: implemented
+        spec: ["6.3", "6.6"]
+        code: [internal/twamp/wire/reflector.go#NewDSCPECN, internal/reflector/core.go#buildReply]
+        tests: [internal/reflector.TestLightDSCPECNMonitoring]
+        note: "Light has no negotiation: dscp_ecn_monitoring is configured at both ends (Section 2.2.3)."
+
+  - id: RFC7750-2.2.1-03
+    section: "2.2.1"
+    level: STATED
+    text: >-
+      For the Session-Reflector that supports DSCP and ECN Monitoring, these formats are displayed in Figures 2
+      and 3. For unauthenticated mode:
+    note: "Figure 2: S-DSCP-ECN after the Sender TTL, a 44-octet header."
+    when:
+      security: [unauthenticated, mixed]
+      features: [dscp-ecn-monitoring]
+    full:
+      session-sender:
+        status: implemented
+        spec: ["6.3"]
+        code: [internal/sender/run.go#run.decodeReply]
+        tests: [internal/sender.TestDSCPECNMonitoring]
+      session-reflector:
+        status: implemented
+        spec: ["6.3"]
+        code: [internal/twamp/wire/reflector.go#ReflectorPacket.Reflect]
+        tests: [internal/twamp/wire.TestGolden, internal/twamp/wire.TestReflectLengths]
+    light:
+      session-sender:
+        status: implemented
+        spec: ["6.3"]
+        code: [internal/sender/run.go#run.decodeReply]
+        tests: [internal/sender.TestDSCPECNMonitoring]
+      session-reflector:
+        status: implemented
+        spec: ["6.3"]
+        code: [internal/twamp/wire/reflector.go#ReflectorPacket.Reflect]
+        tests: [internal/twamp/wire.TestGolden, internal/reflector.TestLightDSCPECNMonitoring]
+
+  - id: RFC7750-2.2.1-04
+    section: "2.2.1"
+    level: STATED
+    text: "For authenticated and encrypted modes:"
+    note: "Figure 3: the field takes one of the MBZ octets, the length stays 112."
+    when:
+      security: [authenticated, encrypted]
+      features: [dscp-ecn-monitoring]
+    full:
+      session-sender:
+        status: implemented
+        spec: ["6.3"]
+        code: [internal/twamp/wire/security.go#AuthReflectorPacket.Decode]
+        tests: [internal/twamp/wire.TestGolden, internal/sender.TestRunFullDSCPECNMonitoring]
+      session-reflector:
+        status: implemented
+        spec: ["6.3"]
+        code: [internal/twamp/wire/security.go#AuthReflectorPacket.Reflect]
+        tests: [internal/twamp/wire.TestGolden, internal/reflector.TestFullDSCPECNMonitoringAuthenticated]
+
+  - id: RFC7750-2.2.1-05
+    section: "2.2.1"
+    level: MUST
+    text: >-
+      the Session-Reflector MUST extract the DSCP and ECN values from the received packet and MUST use them to
+      populate the S-DSCP-ECN field of the corresponding reflected packet;
+    when:
+      features: [dscp-ecn-monitoring]
+    full:
+      session-reflector:
+        status: implemented
+        spec: ["6.3", "6.4"]
+        code: [internal/reflector/core.go#buildReply]
+        tests: [internal/reflector.TestFullDSCPECNMonitoring]
+    light:
+      session-reflector:
+        status: implemented
+        spec: ["6.3", "6.6"]
+        code: [internal/reflector/core.go#buildReply]
+        tests: [internal/reflector.TestLightDSCPECNMonitoring]
+        note: "Light has no negotiation: dscp_ecn_monitoring is configured at both ends (Section 2.2.3)."
+
+  - id: RFC7750-2.2.1-06
+    section: "2.2.1"
+    level: MUST
+    text: >-
+      the Session-Reflector MUST transmit each reflected test packet with the DSCP set to the provisioned value;
+    when:
+      features: [dscp-ecn-monitoring]
+    full:
+      session-reflector:
+        status: implemented
+        spec: ["6.4"]
+        code: [internal/reflector/full.go#Full.Open]
+        tests: [internal/reflector.TestFullLifecycle, internal/reflector.TestFullDSCPECNMonitoring]
+    light:
+      session-reflector:
+        status: implemented
+        spec: ["6.4", "6.6"]
+        code: [internal/reflector/light.go#Light.replyTOS]
+        tests: [internal/reflector.TestDSCPPolicy]
+        note: "With dscp_policy fixed."
+
+  - id: RFC7750-2.2.1-07
+    section: "2.2.1"
+    level: MAY
+    text: >-
+      the Session-Reflector MAY copy the DSCP value from the received test packet and set it as the DSCP in a
+      reflected packet.
+    when:
+      features: [dscp-ecn-monitoring]
+    light:
+      session-reflector:
+        status: implemented
+        spec: ["6.4", "6.6"]
+        code: [internal/reflector/light.go#Light.replyTOS]
+        tests: [internal/reflector.TestDSCPPolicy]
+        note: "The default."
+
+  - id: RFC7750-2.2.1-08
+    section: "2.2.1"
+    level: MAY
+    text: "the Session-Reflector MAY set the DSCP value to CS0 (zero) [RFC2474];"
+    when:
+      features: [dscp-ecn-monitoring]
+    light:
+      session-reflector:
+        status: implemented
+        spec: ["6.4", "6.6"]
+        code: [internal/reflector/light.go#Light.replyTOS]
+        tests: [internal/reflector.TestDSCPPolicy]
+        note: "With dscp_policy fixed and DSCP 0, and when the received DSCP is not known."
+
+  - id: RFC7750-2.2.1-09
+    section: "2.2.1"
+    level: SHOULD
+    text: "if the provisioned ECN value is not known, ECN SHOULD be set to Not-ECT codepoint value [RFC3168]."
+    when:
+      features: [dscp-ecn-monitoring]
+    full:
+      session-reflector:
+        status: implemented
+        spec: ["6.4"]
+        code: [internal/reflector/full.go#Full.Open]
+        tests: [internal/reflector.TestFullLifecycle]
+    light:
+      session-reflector:
+        status: implemented
+        spec: ["6.4", "6.6"]
+        code: [internal/reflector/light.go#Light.replyTOS]
+        tests: [internal/reflector.TestDSCPPolicy]
+
+  - id: RFC7750-2.2.1-10
+    section: "2.2.1"
+    level: MUST
+    text: "Otherwise, the provisioned ECN value for the session SHALL be used."
+    when:
+      features: [dscp-ecn-monitoring]
+    full:
+      session-reflector:
+        status: not-applicable
+        note: "TWAMP-Control carries no ECN and gotwamp has no option for one, so no value is provisioned."
+    light:
+      session-reflector:
+        status: not-applicable
+        note: "No option provisions an ECN value."
+
+  - id: RFC7750-2.2.2-01
+    section: "2.2.2"
+    level: SHOULD
+    text: >-
+      because Sender DSCP and Sender ECN increase the size of the unauthenticated Session-Reflector packet by 4
+      octets, the Padding Length value SHOULD be greater than or equal to 28 octets
+    note: "Applies together with Symmetrical Size, Reflect Octets or both."
+    when:
+      security: [unauthenticated, mixed]
+      features: [dscp-ecn-monitoring]
+    full:
+      control-client:
+        status: partial
+        spec: ["5.9", "6.2"]
+        code: [internal/config/config.go#TestParams.Resolve]
+        tests: [internal/config.TestDefaultPadding]
+        note: >-
+          The default stays 27; SPEC 6.2 gives the reasons. With Symmetrical Size the packets are still of equal
+          length, because the 28 MBZ octets are not part of the Padding Length; with Reflect Octets alone the reply
+          can be up to 3 octets longer.
+
+  - id: RFC7750-2.2.2-02
+    section: "2.2.2"
+    level: STATED
+    text: >-
+      Figure 4: Session-Sender Test Packet Format with DSCP and ECN Monitoring and Symmetrical Test Packet in
+      Unauthenticated Mode
+    note: "28 MBZ octets, a 42-octet header."
+    when:
+      security: [unauthenticated, mixed]
+      features: [dscp-ecn-monitoring, symmetrical-size]
+    full:
+      session-sender:
+        status: implemented
+        spec: ["6.2"]
+        code: [internal/twamp/wire/rfc6038.go#PaddingLayout.SenderHeaderSize]
+        tests:
+          - internal/twamp/wire.TestGoldenSymmetricalSizeDSCPECN
+          - internal/sender.TestRunFullDSCPECNMonitoring
+      session-reflector:
+        status: implemented
+        spec: ["6.4"]
+        code: [internal/twamp/wire/rfc6038.go#PaddingLayout.SenderHeaderSize]
+        tests:
+          - internal/twamp/wire.TestGoldenSymmetricalSizeDSCPECN
+          - internal/reflector.TestFullDSCPECNMonitoringSymmetrical

@@ -6,19 +6,42 @@ Every key and default value of the gotwampd configuration file, derived from the
 - If the file is missing or empty, every key takes its default and **only the reflector role** runs. If the file is missing, a file placed there later is loaded on reload (both for the default location and for a location given with `--config`)
 - Keys you omit keep their defaults. **Unknown keys are an error** (reported with the line number)
 - Validation errors are reported all at once, each with the key path (example: `sender.sessions[2].interval: 500us is shorter than 1ms`). Problems that do not prevent startup are reported as warnings
-- Checking changes: `gotwamp config validate -f /etc/gotwamp/gotwampd.yaml`
-- Reload: `systemctl reload gotwampd` (SIGHUP). Adding, changing, and removing monitoring sessions, `daemon.log.level`, `sender.defaults`, and `sender.read_buffer` (for the sockets opened from then on) take effect immediately, and so do renewed certificate files of `daemon.api.tcp` ([below](#renewing-certificates)). Changes to keys that open sockets or files (`daemon.api` / `metrics` / `log.format` / `timestamping` / `clock` / `realtime` / `limits`, `sender.enabled`, `sender.keys_file`, all of `reflector`, `export`) do not take effect until restart. If the new configuration fails validation, the running configuration is kept and the error is logged (a failure through `gotwamp config reload` is logged as well)
+- Checking changes: `gotwamp config validate -f /etc/gotwamp/gotwampd.yaml`. An editor can check while you type, with the [JSON Schema](#json-schema-for-editors-and-tools)
+- Reload: `systemctl reload gotwampd` (SIGHUP). Adding, changing, and removing monitoring sessions, `daemon.log.level`, `sender.defaults`, and `sender.read_buffer` (for the sockets opened from then on) take effect immediately, and so do renewed certificate files of `daemon.api.tcp` ([below](#renewing-certificates)). Changes to keys that open sockets or files (`daemon.api` / `metrics` / `log.format` / `timestamping` / `clock` / `realtime` / `limits`, `hardware_interface`, `sender.enabled`, `sender.keys_file`, all of `reflector`, `export`, `store`) do not take effect until restart. If the new configuration fails validation, the running configuration is kept and the error is logged (a failure through `gotwamp config reload` is logged as well)
 
 ## Value Formats
 
 | Kind | Format | Example |
 |------|--------|-----|
-| Duration | Go duration syntax | `100ms`, `2s`, `15m`, `50us` |
+| Duration | Go duration syntax. A unit is required, also for zero: `0s`, not `0` | `100ms`, `2s`, `15m`, `50us` |
 | DSCP | A number 0–63, or a name: `ef` (46), `va` (44), `csN` (N=0–7), `afXY` (X=1–4, Y=1–3), `be` / `default` (0) | `46`, `ef`, `af41`, `cs5` |
 | Size | Number + unit (`B`; `KiB`/`MiB`/`GiB` are powers of 1024, `KB`/`MB`/`GB` are powers of 1000) | `100MiB` |
 | Port range | `first-last` (a single port is also allowed; 1 ≤ first ≤ last ≤ 65535) | `49152-57343` |
 | Listen address | `IP:port`. IPv6 in square brackets. IPv4-mapped addresses are treated as IPv4 | `0.0.0.0:862`, `[::]:862` |
 | ACL | A CIDR prefix or a single host address. An empty list allows everything | `192.0.2.0/24`, `2001:db8::/32`, `198.51.100.7` |
+
+## JSON Schema for Editors and Tools
+
+[gotwampd.schema.json](gotwampd.schema.json) describes the file as a JSON Schema (draft-07): the keys, their types, defaults, allowed values and ranges. Editors use it for completion and checks, and a script or an AI agent can check a file with it without running anything. `gotwamp config schema` prints the schema of the installed version and needs no gotwampd.
+
+For an editor with yaml-language-server (VS Code with the YAML extension, Neovim, Emacs and others), save the schema and name it in the first line of the file. A relative path starts at the directory of the file:
+
+```sh
+gotwamp config schema > gotwampd.schema.json
+```
+
+```yaml
+# yaml-language-server: $schema=./gotwampd.schema.json
+version: 1
+```
+
+A file that fits the schema can still be invalid. The schema does not cover:
+
+- Rules between keys, such as `frequency` against `count` and `interval`, or `key_id` with `security`
+- The ranges of durations, and formats such as addresses and port ranges: the descriptions give them in words
+- Files that must exist or must not be readable by others
+
+So check with `gotwamp config validate` before a reload. To see what a file means, `gotwamp config resolve -f FILE` prints it with every default and every inherited value, as YAML or JSON. [output.md](output.md#configuration) describes the JSON output of these commands. The schema is also stricter in small things: it checks the keys of a role or an exporter that is off, and it takes only `true` and `false` for a boolean and no key without its value.
 
 ## Minimal Configuration
 
@@ -59,6 +82,7 @@ reflector:
 | `sender` | — | Sender role |
 | `reflector` | — | Reflector role |
 | `export` | — | Result export (JSON Lines, OTLP) |
+| `store` | — | Result store (memory or SQLite) |
 
 At least one of `sender.enabled` and `reflector.enabled` must be `true`.
 
@@ -80,12 +104,13 @@ At least one of `sender.enabled` and `reflector.enabled` must be `true`.
 | `log.level` | `info` | `debug` / `info` / `warn` / `error` | Can be overridden with `--log-level`. When overridden, a reload does not revert to the file's value (a warning is logged) |
 | `log.format` | `json` | `json` / `text` | Can be overridden with `--log-format` |
 | `timestamping` | `auto` | `auto` / `hardware` / `kernel` / `userspace` | Receive timestamping mode. `auto` tries kernel timestamping and falls back to userspace if unavailable. `hardware` uses NIC hardware timestamping and falls back to kernel if the NIC does not support it (`auto` does not try hardware). Assumes the PHC is synchronized to CLOCK_REALTIME ([troubleshooting.md](troubleshooting.md) §3) (SPEC §8.1) |
-| `hardware_interface` | (empty) | Interface name | With `timestamping: hardware`, the NIC used to timestamp sockets bound to a wildcard address (`0.0.0.0` / `[::]`). If empty, sockets bound to a specific address use the interface owning that address, the Light sender uses the interface on the route to the destination, and wildcard reflector listeners fall back to kernel timestamping |
+| `hardware_interface` | (empty) | Interface name, at most 15 octets | With `timestamping: hardware`, the NIC used to timestamp sockets bound to a wildcard address (`0.0.0.0` / `[::]`). If empty, sockets bound to a specific address use the interface owning that address, the Light sender uses the interface on the route to the destination, and wildcard reflector listeners fall back to kernel timestamping. It binds nothing: that is `interface` of the sender and the reflector. A socket bound to an `interface` uses the card of that one instead, except in a VRF, which has no card |
 | `clock.sync` | `auto` | `auto` / `synced` / `unsynced` | Clock synchronization state. `auto` follows the result of adjtimex. Override it in environments where the state of chrony or similar is not reflected in the kernel |
 | `clock.max_error` | `0s` | 0 or greater | Maximum clock error. 0 uses the adjtimex maxerror |
 | `clock.userspace_error` | `50us` | 0 or greater | Method error of userspace timestamps. Added to the Error Estimate (SPEC §8.4) |
 | `clock.kernel_error` | `5us` | 0 or greater | Method error of kernel timestamps. Added to the Error Estimate (SPEC §8.4) |
 | `clock.hardware_error` | `1us` | 0 or greater | Method error of hardware timestamps. Added to the Error Estimate (SPEC §8.4). The reflector takes T3 in userspace, so even with `hardware` it uses the larger of this and `userspace_error` |
+| `clock.tai_offset` | `auto` | `auto`, or whole seconds in `0s`–`100s` | TAI − UTC, which PTPv2 timestamps (`timestamp_format`) need. `auto` takes the kernel's, which chrony, ntpd or ptp4l / phc2sys must have set (§3 of [troubleshooting](troubleshooting.md)); 0 there means unknown. While it is unknown, PTPv2 timestamps are sent as not synchronized and their one-way delays are not valid; RTT is. A value overrides the kernel's (`37s` since 2017). `0s` suits peers that put UTC in their PTPv2 timestamps (SPEC §8.7) |
 | `realtime.lock_os_thread` | `false` | — | Pin the send/receive goroutines to OS threads (SPEC §8.6) |
 | `limits.max_samples_per_run` | `100000` | 1–10,000,000 | Maximum number of values kept per run / window for percentile calculation. Also the number of per-packet records kept in memory for the latest run or window of a session |
 | `limits.result_history` | `1440` | 1–1,000,000 | Number of run / window summaries kept in memory per monitoring session. Memory grows with it: allow about 3KiB of RSS per entry, so 100 sessions with the default need up to 500MiB once their histories are full, and 190MiB with `360` (SPEC §12.1, [performance.md](performance.md)). With `store.backend: sqlite` the older results stay readable from the database |
@@ -117,6 +142,8 @@ A client in `read_only_names` may call the RPCs that change nothing and send no 
 | Allowed | Refused with `PermissionDenied` |
 |------|------|
 | `gotwamp status`, `session list`, `session show`, `stats`, `watch`, `reflector status`, `reflector sessions` | `gotwamp ping` (it makes gotwampd send packets), `session add` / `update` / `remove` / `start` / `stop`, `config reload` |
+
+Such a client may also use gRPC server reflection, with which tools such as `grpcurl` list and describe the API without its proto files. It tells the definition of the API only, which is public. Reflection is always on, over the UDS as well.
 
 Refused calls are logged as a warning, `API call refused`, with the peer address and the RPC. A read-only client still sees targets, addresses, key IDs and results, and its `watch` streams count toward `limits.max_watchers`. Clients of the UDS are not affected.
 
@@ -184,9 +211,9 @@ Shared secrets for the Authenticated / Encrypted / Mixed modes (RFC 4656 §3.1, 
 noc-sender          73656372657470617373
 ```
 
-- **Format**: one identity per line. An identity is UTF-8 of at most 80 octets (the KeyID of RFC 4656). The passphrase is written in hex, so it can contain any characters.
+- **Format**: one identity per line. An identity is UTF-8 of at most 80 octets (the KeyID of RFC 4656). The passphrase is written in hex, so it can contain any characters, but a text passphrase must not contain a newline (RFC 5357 §3.1).
 - **Comments and blank lines**: everything from `#` to the end of the line, and blank lines, are ignored.
-- **Load errors**: duplicate identities, non-hex passphrases, and empty passphrases are errors reported with the line number. The passphrase is never included in errors.
+- **Load errors**: duplicate identities, non-hex passphrases, empty passphrases, and text passphrases with a newline (`0a` or `0d`, as in the output of `echo secret | xxd -p`; use `printf %s`) are errors reported with the line number. The passphrase is never included in errors.
 - **Permissions**: readable only by the gotwampd user (`gotwamp`). Startup fails if permissions are broader than 0600.
 
 Example of creating one (enter the passphrase with `read -s` so it is not left in the shell history):
@@ -211,31 +238,35 @@ Files written by perfSONAR's `pfstore` use the same format.
 | `receiver_port` | `0` | 0–65535 | Reflector UDP port. 0 requests the same value as the Sender Port for Full, and means 862 for Light | CMP-03 |
 | `sender_port` | `0` | 0–65535 | Fixed source UDP port. 0 picks one from `sender_port_range` | CMP-14 |
 | `sender_port_range` | `49152-57343` | Port range | Range from which the source port is picked | CMP-21 |
+| `interface` | (empty) | Interface name, at most 15 octets | Network interface or VRF (the VRF device, e.g. `vrf-blue`) that the TWAMP-Control connection and the test socket are bound to with `SO_BINDTODEVICE`. Empty binds to none; `interface: ""` in a session drops the one of `sender.defaults`. Looked up at each run: one that is missing fails the run (`connect_failed` in Full, `local_failure` in Light). In a VRF, `source`, if set, must be an address of the VRF. The lookup of a host name in `target` is not bound. Not the same as `daemon.hardware_interface`. Privileges: [troubleshooting.md](troubleshooting.md#2-privileges) | |
 | `count` | `100` | 1–1,000,000 (not checked for continuous) | Number of packets per run | |
-| `interval` | `100ms` | 1ms or more | Send interval | |
-| `timeout` | `2s` | Positive | Loss timeout. For Full, also used as the Timeout in Request-TW-Session | |
+| `interval` | `100ms` | 1ms–1h | Send interval; the mean interval with `interval_distribution: exponential` | |
+| `interval_distribution` | `fixed` | `fixed` / `exponential` | Times between the packets. `fixed`: always `interval`. `exponential`: random with the mean `interval`, which makes the packets a Poisson stream (RFC 4656 §5, what twping does by default): it does not fall into step with periodic events on the path. Gaps of up to 22 times `interval` are possible | |
+| `timeout` | `2s` | Positive, at most 1h | Loss timeout. For Full, also used as the Timeout in Request-TW-Session | |
 | `padding` | `27`; `64` with `security: authenticated` / `encrypted` | 0–9000 (warning above 1458, above 1424 with `security: authenticated` / `encrypted`, above 1428 with `stamp`: fragmentation at IPv4 MTU 1500) | Number of Packet Padding octets. The default makes both directions the same length (41 octets, or 112 in the authenticated and encrypted modes). It applies when neither the session nor `defaults` sets the key; a value in `defaults` applies to every security mode | |
 | `padding_fill` | `auto` | `auto` / `random` / `zero` | Padding content. `auto` is random for Full and all zeros for Light | CMP-07 |
 | `dscp` | `0` | DSCP | DSCP of test packets. For Full, also conveyed to the reflector as Type-P | |
 | `ttl` | `255` | 1–255 | Send TTL / Hop Limit | CMP-06 |
-| `control_timeout` | `15s` | Positive | Wait time for each stage of TWAMP-Control | CMP-11 |
+| `control_timeout` | `15s` | Positive, at most 1h | Wait time for each stage of TWAMP-Control | CMP-11 |
 | `control_dscp` | `0` | DSCP | DSCP of the control connection | CMP-16 |
-| `end_delay` | `0s` | 0 or greater | Wait between the final packet being settled and Stop-Sessions (twping uses 1s) | CMP-18 |
+| `end_delay` | `0s` | 0–1h | Wait between the final packet being settled and Stop-Sessions (twping uses 1s) | CMP-18 |
 | `zero_addresses` | `false` | — | Set the Sender/Receiver Address in Request-TW-Session to 0 (NAT traversal) | CMP-01 |
 | `start_time` | `zero` | `zero` / `now` | Start Time in Request-TW-Session. `zero` means start immediately | CMP-02 |
 | `accept_alternate_port` | `true` | — | Accept an alternate Receiver Port returned by the Server | CMP-04 |
 | `tolerate_zero_multiplier` | `true` | — | Accept replies with Error Estimate Multiplier=0 as "error unknown" | CMP-05 |
-| `tx_timestamp_wait` | `1ms` | 0 or greater | Maximum time to wait for a kernel TX timestamp (SPEC §8.2) | |
+| `tx_timestamp_wait` | `1ms` | 0–1s | Maximum time to wait for a kernel TX timestamp (SPEC §8.2) | |
 | `reflector_sequence` | `stateful` | `stateful` / `copy_sender` | How the peer reflector assigns Sequence Numbers. With `copy_sender` (a stateless reflector that copies the Sender's value), per-direction loss and reverse-path reordering are not computed (SPEC §7.2) | CMP-10 |
 | `dscp_ecn_monitoring` | `false` | — | Read the DSCP / ECN received by the peer reflector from the RFC 7750 reply. Full: requested from the server; if the server does not offer it, the measurement runs without it and the results have no DSCP / ECN. Light: the reflector side must also enable it (`reflector.light.dscp_ecn_monitoring` for gotwampd). Unauthenticated replies then have a 44-octet header, so use a `padding` of 30 or more for equal lengths both ways | |
 | `security` | `unauthenticated` | `unauthenticated` / `authenticated` / `encrypted` / `mixed` | TWAMP-Control mode (Full only). Anything other than unauthenticated requires `key_id` and `sender.keys_file`. Fails with `no common mode` if the peer does not offer the mode. TWAMP Light supports unauthenticated only: a value inherited from `defaults` is ignored, and setting it on the session itself is an error | |
 | `key_id` | (empty) | UTF-8, at most 80 octets. Required for anything other than unauthenticated | KeyID in `sender.keys_file`. For anything other than unauthenticated, `sender.keys_file` is also required | |
-| `extensions` | `[]` | `individual_session_control` / `reflect_octets` / `symmetrical_size`, no duplicates. Full only | TWAMP extensions to use if the peer offers them. Individual Session Control (RFC 5938) starts and stops each SID individually. Symmetrical Size (RFC 6038) makes sender packets the same length as replies (27 MBZ octets, plus 64 in authenticated modes) | |
+| `extensions` | `[]` | `individual_session_control` / `reflect_octets` / `symmetrical_size`, no duplicates. Full only | TWAMP extensions to use if the peer offers them. Those it does not offer are left out, and the results list them as skipped (`negotiation.skipped`). Individual Session Control (RFC 5938) starts and stops each SID individually. Symmetrical Size (RFC 6038) makes sender packets the same length as replies (27 MBZ octets, plus 64 in authenticated modes). Reflect Octets (RFC 6038) needs a `padding` of at least 27 (64 in authenticated and encrypted mode), or 1 together with Symmetrical Size (2 with `dscp_ecn_monitoring` too), where the peer offers it, also without `padding_to_reflect`; the defaults satisfy that. With a shorter one the run fails | |
+| `require_extensions` | `[]` | `individual_session_control` / `reflect_octets` / `symmetrical_size` / `dscp_ecn_monitoring` / `ptpv2_timestamp`, no duplicates. Full only | TWAMP extensions the test cannot do without. They are requested as with `extensions` (or `dscp_ecn_monitoring`, or `timestamp_format: ptpv2`), and if the server does not offer one, the run fails before any test packet with the reason `extension_not_offered` | |
 | `octets_to_reflect` / `padding_to_reflect` | `0` / `0` | 0–65535. Full only | Request fields of Reflect Octets (RFC 6038 §4.2). `octets_to_reflect` is a 2-octet value the server returns unchanged in Accept-Session (Octets to be reflected; if it is not returned, the request fails). `padding_to_reflect` is the length of padding the reflector returns unchanged (Length of padding to reflect; replies that do not return it are counted in `reflected_mismatch`). If either is nonzero, `reflect_octets` is requested. `padding` must be longer than `padding_to_reflect`, and without `symmetrical_size` at least 27 octets longer (64 in authenticated and encrypted mode). With `dscp_ecn_monitoring` in unauthenticated and mixed mode, use at least 30 octets more for equal lengths both ways: with 27 to 29 the replies are up to 3 octets longer than the requests. With both `symmetrical_size` and `dscp_ecn_monitoring` in those modes it must be at least 2 octets longer | |
 | `stamp` | `false` | Light only. Cannot be combined with `dscp_ecn_monitoring`. Padding must be 0 or at least 4 | Send STAMP (RFC 8762) Session-Sender packets (44-octet base, padding as an Extra Padding TLV) | |
 | `ssid` | `0` | 0–65535. Requires `stamp` | STAMP Session-Sender Identifier (RFC 8972). 0 means none | |
+| `timestamp_format` | `ntp` | `ntp` / `ptpv2` | Format of the test packet timestamps (RFC 8186). Full: `ptpv2` is requested from the server for its replies too; if the server does not offer it, the measurement runs in NTP both ways and the results list `ptpv2_timestamp` as skipped. Light, with or without `stamp`: the format of the sender's own timestamps; the reflector answers as it is configured, and the reply says in which format. Needs a known `daemon.clock.tai_offset` for valid one-way delays | CMP-24 |
 
-Full-only keys (`security`, `extensions`, `octets_to_reflect`, `padding_to_reflect`) and Light-only keys (`stamp`, `ssid`) are ignored in the other mode when inherited from `defaults`, and are an error when set on the session itself.
+Full-only keys (`security`, `extensions`, `require_extensions`, `octets_to_reflect`, `padding_to_reflect`) and Light-only keys (`stamp`, `ssid`) are ignored in the other mode when inherited from `defaults`, and are an error when set on the session itself.
 
 
 ### Monitoring Sessions (`sender.sessions[]`)
@@ -249,9 +280,9 @@ In addition to the test parameters, each session has the following keys. Test pa
 | `ipv` | `auto` | `auto` / `4` / `6` | Address family |
 | `source` | (empty) | IP address | Source address |
 | `schedule.type` | `periodic` | `periodic` / `continuous` | Run periodically, or send continuously and aggregate per window |
-| `schedule.frequency` | — | Positive for periodic. At least `count × interval + timeout + 1s` | Interval between runs |
-| `schedule.jitter` | `0s` | 0 or greater | Maximum random offset of the run start time |
-| `schedule.window` | — | Positive for continuous. At least 10 times `interval` | Aggregation boundary. The packet count is `window / interval` |
+| `schedule.frequency` | — | Positive for periodic. At least `count × interval + timeout + 1s`, with `interval_distribution: exponential` at least `(count + 6√count + 18) × interval + timeout + 1s`. At most 24h | Interval between runs |
+| `schedule.jitter` | `0s` | 0–24h | Maximum random offset of the run start time |
+| `schedule.window` | — | Positive for continuous. At least 10 times `interval`, at most 24h | Aggregation boundary. The packet count is `window / interval`. With `interval_distribution: exponential` a window ends after as many packets, which takes `window` on average |
 | `labels` | `{}` | Up to 8. Names match `^[a-zA-Z_][a-zA-Z0-9_]*$`. `session` / `target` / `mode` / `direction` / `stat` / `kind` / `result` / `stage` / `reason` / `le` are reserved. Values are UTF-8 of at most 256 octets | User labels attached to metrics |
 
 ## `reflector`
@@ -268,6 +299,7 @@ In addition to the test parameters, each session has the following keys. Test pa
 | Key | Default | Validation | Description | Compatibility knob |
 |------|------|------|------|-----------|
 | `listen` | `["0.0.0.0:862", "[::]:862"]` | Listen addresses, no duplicates | TCP listeners for TWAMP-Control | |
+| `interface` | (empty) | Interface name, at most 15 octets | Network interface or VRF that every address of `listen`, and the test sockets of the Full sessions, are bound to with `SO_BINDTODEVICE`. Empty binds to none. It must exist when gotwampd starts. There is one for all of Full: a second VRF needs a second gotwampd | |
 | `acl` | `[]` (allow all) | ACL | Allowed Control-Clients. Other connections get a Server Greeting with Modes=0 and are closed | |
 | `max_connections` | `64` | 1–1,000,000 | Concurrent control connections. Excess connections are rejected with Modes=0 | |
 | `max_connections_per_source` | `0` (no limit) | 0–1,000,000 | Concurrent control connections per client address. Excess connections are rejected with Modes=0, as for `max_connections`. Set it so that one host cannot take every slot. Clients behind one NAT address share the limit | |
@@ -284,7 +316,7 @@ In addition to the test parameters, each session has the following keys. Test pa
 | `max_padding` | `9000` | 1–65507 | Maximum accepted Padding Length. Excess gets Accept=3 | |
 | `pbkdf2_count` | `2048` | Power of 2 in 1024–32768 | Count in the Server Greeting (PBKDF2 iteration count for authenticated modes) | |
 | `keys_file` | (empty) | **Permissions 0600 or stricter**, must exist | File holding the Control-Client shared secret per KeyID (compatible with perfSONAR's `twampd.pfs`). Read at startup | |
-| `extensions` | All four | `individual_session_control` / `reflect_octets` / `symmetrical_size` / `dscp_ecn_monitoring`, no duplicates | TWAMP extensions to offer (RFC 5938, RFC 6038, RFC 7750). The client chooses whether to use them, so offering all of them does no harm. `[]` offers none | |
+| `extensions` | All five | `individual_session_control` / `reflect_octets` / `symmetrical_size` / `dscp_ecn_monitoring` / `ptpv2_timestamp`, no duplicates | TWAMP extensions to offer (RFC 5938, RFC 6038, RFC 7750, RFC 8186). The client chooses whether to use them, so offering all of them does no harm. `[]` offers none | |
 | `modes` | (empty) | A list of `unauthenticated` / `authenticated` / `encrypted` / `mixed`, no duplicates. Anything other than unauthenticated requires `keys_file` | Security modes to offer. If empty: unauthenticated only without `keys_file`, all four with it (equivalent to twampd's default AEMO). To require authentication, write e.g. `[authenticated, encrypted]` | |
 | `enforce_start_time` | `false` | — | Drop test packets that arrive before the Start Time of the request, by this host's clock (counted as `not_started`), like SR Linux's `enforce-test-session-start-time`. By default everything after Start-Sessions is reflected, so that a sender whose clock runs ahead does not lose its first packets | CMP-26 |
 
@@ -292,7 +324,8 @@ In addition to the test parameters, each session has the following keys. Test pa
 
 | Key | Default | Validation | Description | Compatibility knob |
 |------|------|------|------|-----------|
-| `listeners[].listen` | `0.0.0.0:862`, `[::]:862` | Listen addresses, no duplicates | UDP listeners. Ports such as 64364–64373 can be added for Nokia SR OS compatibility. **On hosts with multiple addresses, list the specific addresses** ([troubleshooting.md](troubleshooting.md)) | CMP-22 |
+| `listeners[].listen` | `0.0.0.0:862`, `[::]:862` | Listen addresses. The same one again only with another `listeners[].interface` | UDP listeners. Ports such as 64364–64373 can be added for Nokia SR OS compatibility. **On hosts with multiple addresses, list the specific addresses** ([troubleshooting.md](troubleshooting.md)) | CMP-22 |
+| `listeners[].interface` | (empty) | Interface name, at most 15 octets. An address cannot be listed both with and without one | Network interface or VRF that this listener is bound to with `SO_BINDTODEVICE`. Empty binds to none. It must exist when gotwampd starts. To serve several VRFs, list the address once for each | |
 | `acl` | `[]` (allow all) | ACL | Allowed sources. Other packets are dropped (`acl`) | |
 | `sequence` | `per_flow` | `per_flow` / `copy_sender` | Count the Reflector Sequence Number per flow, or copy the Sender's value (stateless) | CMP-10 |
 | `flow_timeout` | `900s` | Positive | Time before discarding the state of an idle flow | |
@@ -302,6 +335,7 @@ In addition to the test parameters, each session has the following keys. Test pa
 | `dscp_fixed` | `0` | DSCP | DSCP when `dscp_policy: fixed` | |
 | `dscp_ecn_monitoring` | `false` | — | Reply in the RFC 7750 format (44-octet header) and write the received DSCP / ECN at offset 41. For Light this is determined by configuration (RFC 7750 §2.2.3), so configure the Sender side the same way | |
 | `stamp` | `false` | Cannot be combined with `dscp_ecn_monitoring` | Reply in the STAMP (RFC 8762) format: copy the SSID (RFC 8972), set offsets 41–43 to MBZ, and answer requests shorter than 44 octets with 44 octets. TLVs are returned with the U flag set for those not understood and the M flag set for those with an invalid length. Data is treated as TLVs only when the byte right after the base is `100xxxxx`, so TWAMP Light senders are still answered as before | |
+| `timestamp_format` | `match_sender` | `match_sender` / `ntp` / `ptpv2` | Timestamp format of the replies, STAMP ones too (RFC 8186). `match_sender` answers each packet in the format its Z bit names, so NTP and PTPv2 senders can share a listener. `ntp` / `ptpv2` fix it, for senders that expect one format whatever they send. For PTPv2 replies see `daemon.clock.tai_offset` | CMP-24 |
 
 ## `export.jsonl`
 
@@ -332,7 +366,7 @@ Sends the results of the monitoring sessions as metrics to an OpenTelemetry Coll
 | `tls.server_name` | (empty) | — | Name the receiver's certificate must have, when it is not the host of `endpoint` |
 | `headers` | `{}` | Printable ASCII | Headers sent with every request. A name that looks like a secret gives a warning: use `headers_file` |
 | `headers_file` | (empty) | Absolute path. **Permissions 0600 or stricter** | Headers with secrets, one `name: value` per line (`#` starts a comment line). They win over `headers` and appear in no log |
-| `resource_attributes` | `{}` | — | Added to, or replacing, `service.name`, `service.version`, `host.name` and `service.instance.id` (the host name) |
+| `resource_attributes` | `{}` | Values of at most 256 octets | Added to, or replacing, `service.name`, `service.version`, `host.name` and `service.instance.id` (the host name) |
 | `temporality` | `cumulative` | `cumulative` / `delta` | Whether the counters are totals since the start or the counts of each run or window. Prometheus-like backends want `cumulative` |
 | `timeout` | `10s` | At most 5m | Time for one attempt to send |
 | `queue_size` | `2048` | 1–1,000,000 | Results (runs, windows, failures) that may wait. When full, new results are dropped and counted |

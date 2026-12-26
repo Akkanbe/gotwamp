@@ -123,7 +123,8 @@ func TestRunTestFull(t *testing.T) {
 	spec := &gotwampv1.TestSpec{
 		Target: "127.0.0.1", Mode: gotwampv1.Mode_MODE_FULL, ControlPort: uint32(ctrl.Port()),
 		Count: proto.Uint32(4), Interval: durationpb.New(10 * time.Millisecond), Timeout: durationpb.New(time.Second),
-		Dscp: proto.Uint32(46),
+		IntervalDistribution: gotwampv1.IntervalDistribution_INTERVAL_DISTRIBUTION_EXPONENTIAL,
+		Dscp:                 proto.Uint32(46),
 	}
 	stream, err := gotwampv1.NewSenderServiceClient(r.conn).RunTest(t.Context(), &gotwampv1.RunTestRequest{Spec: spec})
 	if err != nil {
@@ -144,6 +145,9 @@ func TestRunTestFull(t *testing.T) {
 		}
 	}
 	sum := evs[5].GetSummary()
+	if sum.GetSpec().GetIntervalDistribution() != gotwampv1.IntervalDistribution_INTERVAL_DISTRIBUTION_EXPONENTIAL {
+		t.Errorf("the summary does not tell the distribution: %v", sum.GetSpec())
+	}
 	if sum.GetReceived() != 4 || string(sum.GetSid()) != string(started.GetSid()) || sum.GetRemote().GetPort() != started.GetRemote().GetPort() {
 		t.Errorf("summary = %v", sum)
 	}

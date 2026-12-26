@@ -8,6 +8,7 @@
 package sender
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
 	"encoding/binary"
@@ -21,6 +22,7 @@ import (
 
 	"github.com/Akkanbe/gotwamp/internal/stats"
 	"github.com/Akkanbe/gotwamp/internal/tstamp"
+	"github.com/Akkanbe/gotwamp/internal/twamp/deviate"
 	"github.com/Akkanbe/gotwamp/internal/twamp/wire"
 )
 
@@ -67,14 +69,24 @@ type Config struct {
 	// system choose both. An IPv4-mapped IPv6 address stands for its IPv4
 	// address. It is not used with WithConn.
 	Source netip.AddrPort
+	// Interface binds the socket, and the control connection of RunFull, to a
+	// network interface or a VRF (SPEC §6.1.1); empty binds to none. It is
+	// not used with WithConn.
+	Interface string
 	// Count is the number of packets of the run. Zero runs continuously,
 	// summarizing every Window, until the context is canceled.
 	Count uint32
 	// Window is the summary period of a continuous session. Each window
-	// holds Window / Interval packets, at least one.
+	// holds Window / Interval packets, at least one; with
+	// Poisson it lasts Window on average.
 	Window time.Duration
-	// Interval is the time between the scheduled sends.
+	// Interval is the time between the scheduled sends, on average if
+	// Poisson is set.
 	Interval time.Duration
+	// Poisson sends the packets as a Poisson stream: the times between them
+	// are exponentially distributed with mean Interval, by the generator of
+	// RFC 4656 §5.
+	Poisson bool
 	// Timeout is how long after T1 a reply is accepted.
 	Timeout time.Duration
 	// Padding is the length of the Packet Padding in octets, taken as given:
@@ -137,6 +149,12 @@ type Config struct {
 	// SSID is the STAMP Session-Sender Identifier (RFC 8972 §3); 0 sends
 	// none.
 	SSID uint16
+	// PTPv2Timestamps writes T1 in the truncated PTPv2 format of RFC 8186
+	// instead of the NTP format. A Full run also asks the server for it
+	// (Modes bit 9), and both ends use NTP where it is not offered; a Light
+	// or STAMP reflector answers as it is configured. Replies are read in
+	// the format their Z bit names in any case.
+	PTPv2Timestamps bool
 	// LockOSThread pins the send and receive goroutines to OS threads
 	// (realtime.lock_os_thread, SPEC §8.6).
 	LockOSThread bool
@@ -179,13 +197,19 @@ type Hooks struct {
 type Option func(*options)
 
 type options struct {
-	conn     tstamp.Conn
-	full     bool
-	security testSecurity
-	layout   testLayout
-	rand     io.Reader
-	clock    func() (synced bool, maxErr time.Duration)
-	hooks    Hooks
+	conn tstamp.Conn
+	full bool
+	// negotiation is what TWAMP-Control settled for a Full session.
+	negotiation Negotiation
+	security    testSecurity
+	layout      testLayout
+	rand        io.Reader
+	// seed is the seed of the exponential schedule of a Full session; nil
+	// takes one from rand.
+	seed  io.Reader
+	clock func() (synced bool, maxErr time.Duration)
+	tai   func() (offset time.Duration, known bool)
+	hooks Hooks
 }
 
 // WithConn makes the Sender use conn, already bound and configured with the
@@ -252,12 +276,22 @@ func withLayout(layout wire.PaddingLayout, serverOctets uint16) Option {
 	return func(o *options) { o.layout = testLayout{layout: layout, serverOctets: serverOctets} }
 }
 
-// withRand sets the source of random padding. The default is ChaCha8
-// seeded from crypto/rand.
+// withRand sets the source of random padding, and of the seed of an
+// exponential schedule in TWAMP Light. The defaults are ChaCha8 seeded from
+// crypto/rand, and crypto/rand.
 //
-//declscope:shared // the padding tests make the random padding predictable
+//declscope:shared // the padding and schedule tests make the random octets predictable
 func withRand(r io.Reader) Option {
 	return func(o *options) { o.rand = r }
+}
+
+// withScheduleSeed seeds an exponential schedule with the SID of the
+// session, as RFC 4656 §5 does: whoever knows the SID can compute the
+// schedule.
+//
+//declscope:shared // RunFull passes the SID of Accept-Session
+func withScheduleSeed(sid wire.SID) Option {
+	return func(o *options) { o.seed = bytes.NewReader(sid[:]) }
 }
 
 // WithClock sets the clock state written into the Error Estimate: whether
@@ -265,6 +299,14 @@ func withRand(r io.Reader) Option {
 // sends the unknown estimate (S clear, Scale 63, Multiplier 255).
 func WithClock(status func() (synced bool, maxErr time.Duration)) Option {
 	return func(o *options) { o.clock = status }
+}
+
+// WithTAIOffset sets the source of the TAI offset (TAI − UTC), which PTPv2
+// timestamps are written and read with. Without it, or while it reports that
+// the offset is not known, the one-way delays of PTPv2 timestamps are invalid
+// (SPEC §8.7).
+func WithTAIOffset(tai func() (offset time.Duration, known bool)) Option {
+	return func(o *options) { o.tai = tai }
 }
 
 // WithHooks sets the receivers of results.
@@ -282,7 +324,9 @@ type Sender struct {
 	// packet is the Session-Sender packet; its padding is filled once and
 	// the header is rewritten for every send.
 	packet []byte
-	used   bool
+	// deviates are the random numbers of an exponential schedule, else nil.
+	deviates *deviate.Source
+	used     bool
 	// closeOnce makes Close idempotent: closeErr is what the first Close
 	// returned.
 	closeOnce sync.Once
@@ -303,6 +347,9 @@ func New(cfg Config, opts ...Option) (*Sender, error) {
 	if err := s.fillPadding(); err != nil {
 		return nil, err
 	}
+	if err := s.seedSchedule(); err != nil {
+		return nil, err
+	}
 
 	if s.opts.conn != nil {
 		s.conn = s.opts.conn
@@ -318,6 +365,8 @@ func New(cfg Config, opts ...Option) (*Sender, error) {
 		Mode:         cfg.Timestamping,
 		ReadBuffer:   cfg.ReadBuffer,
 		TxTimestamps: cfg.Timestamping != tstamp.ModeUserspace,
+
+		BindInterface: cfg.Interface,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("sender: open socket: %w", err)
@@ -348,6 +397,25 @@ func (s *Sender) fillPadding() error {
 	return nil
 }
 
+// seedSchedule seeds the random numbers of an exponential schedule.
+func (s *Sender) seedSchedule() error {
+	if !s.cfg.Poisson {
+		return nil
+	}
+	seed := s.opts.seed
+	if seed == nil {
+		seed = s.opts.rand
+	}
+	if seed == nil {
+		seed = rand.Reader
+	}
+	var err error
+	if s.deviates, err = deviate.New(seed); err != nil {
+		return fmt.Errorf("sender: send schedule: %w", err)
+	}
+	return nil
+}
+
 // header returns the length of the Session-Sender header: 14, or 48 in the
 // authenticated and encrypted modes, grown by the MBZ octets of Symmetrical
 // Size, or the 44-octet STAMP base.
@@ -362,8 +430,10 @@ func (s *Sender) header() int {
 // server octets of RFC 6038, or the header of the STAMP Extra Padding TLV.
 func (s *Sender) finishPadding(hdr int) {
 	padding := s.packet[hdr:]
-	if l := s.opts.layout; l.serverOctets != 0 && l.layout.ReflectLength >= 2 && len(padding) >= 2 {
-		binary.BigEndian.PutUint16(padding, l.serverOctets)
+	if o := s.opts.layout.serverOctets; o != 0 {
+		// Whatever the length to reflect, which the server set aside when it
+		// asked for them (RFC 6038 §4.3). The client checked the room.
+		binary.BigEndian.PutUint16(padding, o)
 	}
 	if s.cfg.STAMP && len(padding) > 0 {
 		_ = wire.PutExtraPadding(padding) // normalize checked the length
@@ -441,8 +511,8 @@ func (s *Sender) Run(ctx context.Context) (Summary, error) {
 	}
 	s.used = true
 	p := runParams{
-		cfg: s.cfg, conn: s.conn, packet: s.packet, clock: s.opts.clock, hooks: s.opts.hooks,
-		fresh: s.opts.full, sec: s.opts.security,
+		cfg: s.cfg, conn: s.conn, packet: s.packet, clock: s.opts.clock, tai: s.opts.tai, hooks: s.opts.hooks, deviates: s.deviates,
+		fresh: s.opts.full, sec: s.opts.security, negotiation: s.Negotiation(),
 	}
 	if l := s.opts.layout.layout.ReflectLength; l > 0 {
 		hdr := s.header()

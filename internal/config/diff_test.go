@@ -3,6 +3,7 @@ package config
 import (
 	"fmt"
 	"reflect"
+	"slices"
 	"testing"
 )
 
@@ -87,6 +88,39 @@ reflector: {control: {enforce_start_time: %t}}
 	want := Changes{SessionsUnchanged: []string{"a"}, Restart: []string{"reflector"}}
 	if got := Diff(old, next); !reflect.DeepEqual(got, want) {
 		t.Errorf("Diff = %+v\nwant %+v", got, want)
+	}
+}
+
+// TestDiffInterface: a session whose interface changes is another
+// measurement, also when it inherits the interface; the listeners are bound at
+// startup, so changing theirs takes a restart.
+func TestDiffInterface(t *testing.T) {
+	doc := func(def, control, light string) *Config {
+		t.Helper()
+		c, err := Parse([]byte(`
+sender:
+  enabled: true
+  defaults: {interface: "` + def + `"}
+  sessions:
+    - {name: a, target: x, schedule: {frequency: 60s}}
+    - {name: b, target: x, interface: eth0, schedule: {frequency: 60s}}
+reflector:
+  control: {interface: "` + control + `"}
+  light: {listeners: [{listen: "0.0.0.0:862", interface: "` + light + `"}]}
+`))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return c
+	}
+	d := Diff(doc("", "", ""), doc("vrf-a", "", ""))
+	if !slices.Equal(d.SessionsChanged, []string{"a"}) || len(d.Restart) != 0 {
+		t.Errorf("sender.defaults.interface: %+v", d)
+	}
+	for _, next := range []*Config{doc("", "vrf-a", ""), doc("", "", "vrf-a")} {
+		if d := Diff(doc("", "", ""), next); len(d.SessionsChanged) != 0 || !slices.Equal(d.Restart, []string{"reflector"}) {
+			t.Errorf("a reflector interface: %+v", d)
+		}
 	}
 }
 

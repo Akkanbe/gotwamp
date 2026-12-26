@@ -1,0 +1,39 @@
+# RFCs that concern TWAMP or STAMP and have no requirement file yet. Their requirements are in no total.
+unreviewed:
+  - rfc: 7717
+    title: >-
+      IKEv2-Derived Shared Secret Key for the One-Way Active Measurement Protocol (OWAMP) and Two-Way Active
+      Measurement Protocol (TWAMP)
+    note: "Not implemented. Not read beyond a keyword scan."
+  - rfc: 8186
+    title: "Support of the IEEE 1588 Timestamp Format in a Two-Way Active Measurement Protocol (TWAMP)"
+    note: "Implemented (SPEC section 8.7, CMP-24); its requirements are not extracted."
+  - rfc: 8545
+    title: >-
+      Well-Known Port Assignments for the One-Way Active Measurement Protocol (OWAMP) and the Two-Way Active
+      Measurement Protocol (TWAMP)
+    note: >-
+      Sections 4 to 7 were read for the errata of RFC 5357. The use of UDP port 862 is implemented; its
+      requirements are not extracted.
+  - rfc: 8762
+    title: "Simple Two-Way Active Measurement Protocol"
+    note: "STAMP. The unauthenticated base packet is implemented as a switch of TWAMP Light."
+  - rfc: 8913
+    title: "Two-Way Active Measurement Protocol (TWAMP) YANG Data Model"
+    note: "Not implemented."
+  - rfc: 8972
+    title: "Simple Two-Way Active Measurement Protocol Optional Extensions"
+    note: "STAMP. The SSID and the Extra Padding TLV are implemented."
+  - rfc: 9503
+    title: "Simple Two-Way Active Measurement Protocol (STAMP) Extensions for Segment Routing Networks"
+    note: "Not implemented."
+  - rfc: 9533
+    title: >-
+      One-Way and Two-Way Active Measurement Protocol Extensions for Performance Measurement on a Link Aggregation
+      Group
+    note: "Not implemented."
+  - rfc: 9534
+    title: >-
+      Simple Two-Way Active Measurement Protocol Extensions for Performance Measurement on a Link Aggregation
+      Group
+    note: "Not implemented."

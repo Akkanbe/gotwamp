@@ -1,0 +1,51 @@
+# Peer: twamp-light-server, Twamp Light Version 1.4.4 Commit ID fcda9cb, git describe: fcda9cb, submodules: qoo-c (575e194) t-digest-c (ef4c40f)
+# Case: TestGotwampToServer/ipv4/dscp_ef,_ttl_64,_random_padding
+# Date: 2026-12-26
+
+# datagram 1, 78 octets
+O
+0000  00 00 00 00 ee da 62 a4 ca 68 21 ac 3f ff 14 dd
+0010  0d e5 d3 a9 e6 c7 64 8d be 91 fe a9 27 89 02 7c
+0020  73 73 e2 05 d0 3b c1 c1 e3 f7 5f c0 64 06 e5 05
+0030  33 a0 b6 80 a2 e6 44 31 f3 78 7c 65 05 bb aa 68
+0040  8c 6b c0 8f db b6 18 17 ed 52 97 e8 54 0b
+
+# datagram 2, 78 octets
+I ttl=255 tos=0
+0000  00 00 00 00 ee da 62 a4 ca 6c 4f a3 80 01 00 00
+0010  ee da 62 a4 ca 69 fa 0c 00 00 00 00 ee da 62 a4
+0020  ca 68 21 ac 3f ff 00 00 40 b8 00 00 00 00 00 00
+0030  00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+0040  00 00 00 00 00 00 00 00 00 00 00 00 00 00
+
+# datagram 3, 78 octets
+O
+0000  00 00 00 01 ee da 62 a4 cd 10 8e a1 3f ff 14 dd
+0010  0d e5 d3 a9 e6 c7 64 8d be 91 fe a9 27 89 02 7c
+0020  73 73 e2 05 d0 3b c1 c1 e3 f7 5f c0 64 06 e5 05
+0030  33 a0 b6 80 a2 e6 44 31 f3 78 7c 65 05 bb aa 68
+0040  8c 6b c0 8f db b6 18 17 ed 52 97 e8 54 0b
+
+# datagram 4, 78 octets
+I ttl=255 tos=0
+0000  00 00 00 01 ee da 62 a4 cd 18 bd 43 80 01 00 00
+0010  ee da 62 a4 cd 13 56 b4 00 00 00 01 ee da 62 a4
+0020  cd 10 8e a1 3f ff 00 00 40 b8 00 00 00 00 00 00
+0030  00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+0040  00 00 00 00 00 00 00 00 00 00 00 00 00 00
+
+# datagram 199, 78 octets
+O
+0000  00 00 00 63 ee da 62 a5 c7 d2 83 74 3f ff 14 dd
+0010  0d e5 d3 a9 e6 c7 64 8d be 91 fe a9 27 89 02 7c
+0020  73 73 e2 05 d0 3b c1 c1 e3 f7 5f c0 64 06 e5 05
+0030  33 a0 b6 80 a2 e6 44 31 f3 78 7c 65 05 bb aa 68
+0040  8c 6b c0 8f db b6 18 17 ed 52 97 e8 54 0b
+
+# datagram 200, 78 octets
+I ttl=255 tos=0
+0000  00 00 00 63 ee da 62 a5 c7 db a5 28 80 01 00 00
+0010  ee da 62 a5 c7 d5 78 4e 00 00 00 63 ee da 62 a5
+0020  c7 d2 83 74 3f ff 00 00 40 b8 00 00 00 00 00 00
+0030  00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+0040  00 00 00 00 00 00 00 00 00 00 00 00 00 00

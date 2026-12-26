@@ -15,10 +15,16 @@ type ClockStatus struct {
 	// ErrorUnknown is set when the Error Estimate Multiplier was zero. The
 	// packet is still accepted, but its one-way delays are invalid.
 	ErrorUnknown bool
-	// UnsupportedFormat is set when the Z bit selects a timestamp format the
-	// caller could not convert (PTPv2 in v0.x). The packet counts toward loss,
-	// duplication and reordering, but none of its delays are used.
+	// UnsupportedFormat is set when the caller could not convert the end's
+	// timestamps: their format indicator, the Z bit, is inconsistent (SPEC
+	// §7.6). The packet counts toward loss, duplication and reordering, but
+	// none of its delays are used.
 	UnsupportedFormat bool
+	// ScaleUnknown is set when the end's timestamps are on a time scale that
+	// the caller could not convert to UTC: PTPv2 timestamps, which count
+	// TAI, without a known TAI offset (SPEC §8.7). The one-way delays are
+	// then invalid; the RTT is not affected.
+	ScaleUnknown bool
 }
 
 // PacketRecord is one reflected test packet as seen by the Session-Sender.
@@ -81,7 +87,8 @@ type Metrics struct {
 	// fields are then zero.
 	DelayUsable bool
 	// OWDValid reports whether Forward and Reverse are meaningful (SPEC §7.4):
-	// both clocks synchronized with a known error, and neither value negative.
+	// both clocks synchronized with a known error and on a known time scale,
+	// and neither value negative.
 	OWDValid bool
 	// ForwardHops is the send TTL minus SenderTTL, or -1 when SenderTTL
 	// exceeds the send TTL.
@@ -137,6 +144,7 @@ func measure(r PacketRecord, sendTTL uint8) Metrics {
 	m.ClockOffset = (m.Forward - m.Reverse) / 2
 	m.OWDValid = r.SenderClock.Synced && r.ReflectorClock.Synced &&
 		!r.SenderClock.ErrorUnknown && !r.ReflectorClock.ErrorUnknown &&
+		!r.SenderClock.ScaleUnknown && !r.ReflectorClock.ScaleUnknown &&
 		m.Forward >= 0 && m.Reverse >= 0
 	return m
 }

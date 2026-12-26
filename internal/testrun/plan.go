@@ -84,7 +84,9 @@ func NewPlan(target, ipv, source string, p config.TestParams, d config.Daemon, k
 		Test: sender.Config{
 			Count:              uint32(p.Count), //nolint:gosec // G115: validated to 1-1,000,000
 			Interval:           p.Interval,
+			Poisson:            p.IntervalDistribution == "exponential",
 			Timeout:            p.Timeout,
+			Interface:          p.Interface,
 			Padding:            p.Padding,
 			PaddingFill:        fill,
 			DSCP:               int(p.DSCP),
@@ -97,6 +99,7 @@ func NewPlan(target, ipv, source string, p config.TestParams, d config.Daemon, k
 			DSCPECNMonitoring:  p.DSCPECNMonitoring,
 			STAMP:              p.STAMP,
 			SSID:               uint16(min(max(p.SSID, 0), 65535)), //nolint:gosec // G115: clamped
+			PTPv2Timestamps:    p.TimestampFormat == "ptpv2",
 			DropZeroMultiplier: !p.TolerateZeroMultiplier,
 			MaxSamples:         d.Limits.MaxSamplesPerRun,
 			LockOSThread:       d.Realtime.LockOSThread,
@@ -116,6 +119,7 @@ func NewPlan(target, ipv, source string, p config.TestParams, d config.Daemon, k
 			KeyID:               secret.keyID,
 			Passphrase:          secret.passphrase,
 			Features:            FeatureModes(p.Extensions, p.OctetsToReflect != 0 || p.PaddingToReflect != 0),
+			Required:            FeatureModes(p.RequireExtensions, false),
 			OctetsToReflect:     uint16(min(max(p.OctetsToReflect, 0), 65535)),  //nolint:gosec // G115: clamped
 			PaddingToReflect:    uint16(min(max(p.PaddingToReflect, 0), 65535)), //nolint:gosec // G115: clamped
 		},

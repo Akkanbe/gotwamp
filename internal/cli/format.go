@@ -88,9 +88,16 @@ func summaryText(target string, s *gotwampv1.RunSummary) string {
 	fmt.Fprintf(&b, "%d sent, %d lost (%.3f%%), %d dup (fwd %d / rev %d), %d reordered\n",
 		s.GetSent(), s.GetLost(), 100*s.GetLossRatio(), s.GetDupForward()+s.GetDupReverse(),
 		s.GetDupForward(), s.GetDupReverse(), s.GetReordered())
+	discarded := discardText(s)
+	b.WriteString(discarded)
 	rtt := s.GetRtt()
 	if rtt.GetSamples() == 0 {
-		b.WriteString("rtt      no replies\n")
+		none := "no replies"
+		if discarded != "" {
+			none = "no reply could be used"
+		}
+		fmt.Fprintf(&b, "rtt      %s\n", none)
+		b.WriteString(featuresText(s))
 		return b.String()
 	}
 	fmt.Fprintf(&b, "rtt      min/median/mean/max = %s/%s/%s/%s ms, p95 %s ms, stddev %s ms\n",
@@ -115,19 +122,29 @@ func summaryText(target string, s *gotwampv1.RunSummary) string {
 	fmt.Fprintf(&b, "jitter   ipdv mean %s ms, max %s ms; pdv p95 %s ms; rfc3550 %s ms\n",
 		msN(j.GetIpdvRttMean()), msN(j.GetIpdvRttMax()), msN(j.GetPdvRttP95()), msN(j.GetJitterRfc3550()))
 	fmt.Fprintf(&b, "hops     forward %d, reverse %d\n", s.GetHops().GetFwd(), s.GetHops().GetRev())
+	b.WriteString(featuresText(s))
 	if n := s.GetReflectedMismatch(); n > 0 {
 		fmt.Fprintf(&b, "reflect octets: %d replies did not return the padding asked to be reflected\n", n)
 	}
 	ts := strings.ToLower(strings.TrimPrefix(clk.GetTimestampingMode().String(), "TIMESTAMPING_MODE_"))
 	fmt.Fprintf(&b, "timestamps: %s (sender), reflector synced: %s\n", ts, yesNo(clk.GetReflectorSynced()))
+	b.WriteString(timestampFormatText(s.GetTimestamps()))
 	return b.String()
 }
 
+// errorText renders a run error as "stage: message [reason]", without the
+// reason when the failure is not classified.
+//
 //declscope:shared // ping, watch and session print run errors
-func stageName(s gotwampv1.RunStage) string {
-	return strings.ToLower(strings.TrimPrefix(s.String(), "RUN_STAGE_"))
+func errorText(e *gotwampv1.RunError) string {
+	text := strings.ToLower(strings.TrimPrefix(e.GetStage().String(), "RUN_STAGE_")) + ": " + e.GetMessage()
+	if r := e.GetReason(); r != gotwampv1.RunErrorReason_RUN_ERROR_REASON_UNSPECIFIED {
+		text += " [" + strings.ToLower(strings.TrimPrefix(r.String(), "RUN_ERROR_REASON_")) + "]"
+	}
+	return text
 }
 
+//declscope:shared // capabilities prints it too
 func yesNo(v bool) string {
 	if v {
 		return "yes"
@@ -174,10 +191,27 @@ func summaryLine(s *gotwampv1.RunSummary) string {
 	if r := s.GetRtt(); r.GetSamples() > 0 {
 		line += fmt.Sprintf(", rtt median %s ms", msN(r.GetMedian()))
 	}
-	if s.GetAborted() {
-		line += " (aborted)"
+	if notes := summaryNotes(s); len(notes) > 0 {
+		line += " (" + strings.Join(notes, "; ") + ")"
 	}
 	return line
+}
+
+// summaryNotes lists what a reader of a one-line summary must know.
+//
+//declscope:shared // stats has a column for them
+func summaryNotes(s *gotwampv1.RunSummary) []string {
+	var notes []string
+	if s.GetAborted() {
+		notes = append(notes, "aborted")
+	}
+	if d := discardList(s.GetRepliesDiscarded()); d != "" {
+		notes = append(notes, "discarded: "+d)
+	}
+	if skipped := s.GetNegotiation().GetSkipped(); len(skipped) > 0 {
+		notes = append(notes, "not offered: "+extensionList(skipped))
+	}
+	return notes
 }
 
 // table writes aligned columns.

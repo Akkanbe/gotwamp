@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"slices"
 	"strings"
 	"time"
 
@@ -27,8 +28,10 @@ type sessionFile struct {
 	ReceiverPort           *uint32        `yaml:"receiver_port"`
 	SenderPort             *uint32        `yaml:"sender_port"`
 	SenderPortRange        *string        `yaml:"sender_port_range"`
+	Interface              *string        `yaml:"interface"`
 	Count                  *uint32        `yaml:"count"`
 	Interval               *time.Duration `yaml:"interval"`
+	IntervalDistribution   *string        `yaml:"interval_distribution"`
 	Timeout                *time.Duration `yaml:"timeout"`
 	Padding                *uint32        `yaml:"padding"`
 	PaddingFill            *string        `yaml:"padding_fill"`
@@ -46,10 +49,12 @@ type sessionFile struct {
 	Security               *string        `yaml:"security"`
 	KeyID                  *string        `yaml:"key_id"`
 	Extensions             []string       `yaml:"extensions"`
+	RequireExtensions      []string       `yaml:"require_extensions"`
 	OctetsToReflect        *uint32        `yaml:"octets_to_reflect"`
 	PaddingToReflect       *uint32        `yaml:"padding_to_reflect"`
 	STAMP                  *bool          `yaml:"stamp"`
 	SSID                   *uint32        `yaml:"ssid"`
+	TimestampFormat        *string        `yaml:"timestamp_format"`
 	// TxTimestampWait is a key of sender.sessions[] that the API does not
 	// take; it is read only to say so.
 	TxTimestampWait *time.Duration    `yaml:"tx_timestamp_wait"`
@@ -81,6 +86,7 @@ func parseSessionFile(b []byte) (*gotwampv1.SessionSpec, error) {
 		SourceAddress: f.Source,
 		ReceiverPort:  f.ReceiverPort,
 		SenderPort:    f.SenderPort,
+		Interface:     f.Interface,
 		Count:         f.Count,
 		Padding:       f.Padding,
 	}
@@ -104,6 +110,13 @@ func parseSessionFile(b []byte) (*gotwampv1.SessionSpec, error) {
 		t.ControlPort = *f.ControlPort
 	}
 	t.Interval, t.Timeout, t.ControlTimeout = optDuration(f.Interval), optDuration(f.Timeout), optDuration(f.ControlTimeout)
+	if f.IntervalDistribution != nil {
+		v, ok := enumValue(gotwampv1.IntervalDistribution_value, "INTERVAL_DISTRIBUTION_", *f.IntervalDistribution)
+		if !ok {
+			return nil, fmt.Errorf("interval_distribution %q is not fixed or exponential", *f.IntervalDistribution)
+		}
+		t.IntervalDistribution = gotwampv1.IntervalDistribution(v)
+	}
 	if f.PaddingFill != nil {
 		v, ok := enumValue(gotwampv1.PaddingFill_value, "PADDING_FILL_", *f.PaddingFill)
 		if !ok {
@@ -129,14 +142,25 @@ func parseSessionFile(b []byte) (*gotwampv1.SessionSpec, error) {
 	if f.KeyID != nil {
 		t.KeyId = *f.KeyID
 	}
-	for _, name := range f.Extensions {
-		v, ok := enumValue(gotwampv1.Extension_value, "EXTENSION_", name)
-		if !ok {
-			return nil, fmt.Errorf("extensions: %q is not individual_session_control, reflect_octets or symmetrical_size", name)
-		}
-		t.Extensions = append(t.Extensions, gotwampv1.Extension(v))
+	var err error
+	if t.Extensions, err = parseExtensions(f.Extensions); err != nil {
+		return nil, fmt.Errorf("extensions: %w", err)
+	}
+	if slices.Contains(t.Extensions, gotwampv1.Extension_EXTENSION_DSCP_ECN_MONITORING) {
+		return nil, errors.New("extensions: DSCP and ECN Monitoring has a key of its own, dscp_ecn_monitoring")
+	}
+	if slices.Contains(t.Extensions, gotwampv1.Extension_EXTENSION_PTPV2_TIMESTAMP) {
+		return nil, errors.New("extensions: PTPv2 Timestamp has a key of its own, timestamp_format")
+	}
+	if t.RequireExtensions, err = parseExtensions(f.RequireExtensions); err != nil {
+		return nil, fmt.Errorf("require_extensions: %w", err)
 	}
 	t.OctetsToReflect, t.PaddingToReflect, t.Stamp, t.Ssid = f.OctetsToReflect, f.PaddingToReflect, f.STAMP, f.SSID
+	if f.TimestampFormat != nil {
+		if t.TimestampFormat, err = parseTimestampFormat(*f.TimestampFormat); err != nil {
+			return nil, fmt.Errorf("timestamp_format: %w", err)
+		}
+	}
 	if f.TxTimestampWait != nil {
 		return nil, errors.New("tx_timestamp_wait cannot be set for a session created through the API; it comes from sender.defaults")
 	}
@@ -194,6 +218,21 @@ func optDuration(d *time.Duration) *durationpb.Duration {
 		return nil
 	}
 	return durationpb.New(*d)
+}
+
+// parseExtensions converts the configuration names of TWAMP extensions.
+//
+//declscope:shared // --require-extension takes the same names
+func parseExtensions(names []string) ([]gotwampv1.Extension, error) {
+	var exts []gotwampv1.Extension
+	for _, name := range names {
+		v, ok := enumValue(gotwampv1.Extension_value, "EXTENSION_", name)
+		if !ok {
+			return nil, fmt.Errorf("%q is not individual_session_control, reflect_octets, symmetrical_size, dscp_ecn_monitoring or ptpv2_timestamp", name)
+		}
+		exts = append(exts, gotwampv1.Extension(v))
+	}
+	return exts, nil
 }
 
 // enumValue looks the configuration name s (such as "copy_sender") up in

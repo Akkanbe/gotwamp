@@ -42,7 +42,7 @@ func storeEvent(e store.Event) *gotwampv1.TestEvent {
 		}
 		ev = &gotwampv1.TestEvent{Event: &gotwampv1.TestEvent_Summary{Summary: testrun.SummaryProto(*e.Summary, e.Session.Name, e.RunID, eventSpec(e.Session), e.SID, kind)}}
 	case store.EventRunError:
-		ev = testrun.ErrorEvent(e.Error.Stage, e.Error.Message, e.Error.Accept)
+		ev = testrun.ErrorEvent(*e.Error)
 	case store.EventPacket:
 		ev = testrun.PacketEvent(e.Packet)
 	case store.EventLost:

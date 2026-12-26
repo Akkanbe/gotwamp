@@ -40,6 +40,34 @@ func TestHardwareRejections(t *testing.T) {
 	})
 }
 
+// TestHardwareCard: a wildcard socket that is bound to an interface takes the
+// timestamps of that card and not of daemon.hardware_interface; one that is
+// not follows the setting and then the route. A socket with an address of its
+// own is left to tstamp.
+func TestHardwareCard(t *testing.T) {
+	any4, own := netip.MustParseAddrPort("0.0.0.0:862"), netip.MustParseAddrPort("127.0.0.1:862")
+	target := netip.MustParseAddr("127.0.0.1")
+	for _, tc := range []struct {
+		name        string
+		setting     string
+		local       netip.AddrPort
+		bind        string
+		target      netip.Addr
+		card, bound string
+	}{
+		{"bound", "eth1", any4, "eth0", target, "eth0", "eth0"},
+		{"setting", "eth1", any4, "", target, "eth1", ""},
+		{"listener without a setting", "", any4, "", netip.Addr{}, "", ""},
+		{"own address", "eth1", own, "eth0", target, "", "eth0"},
+	} {
+		open := &socketOpener{iface: tc.setting, log: slog.New(slog.DiscardHandler)}
+		got := open.hardwareOptions(tc.local, tstamp.Options{Mode: tstamp.ModeHardware, BindInterface: tc.bind}, tc.target)
+		if got.Interface != tc.card || got.BindInterface != tc.bound {
+			t.Errorf("%s: card %q, bound to %q; want %q, %q", tc.name, got.Interface, got.BindInterface, tc.card, tc.bound)
+		}
+	}
+}
+
 // TestStatusHardwareRejected: GetStatus reports the hardware timestamps the
 // daemon's sockets rejected.
 func TestStatusHardwareRejected(t *testing.T) {

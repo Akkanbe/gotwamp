@@ -13,22 +13,23 @@ import (
 )
 
 // This file is the encoding of the results in the database: JSON with Go's
-// field names, which a field added later reads as its zero value from older
+// field names (sender.Negotiation has short ones), which a field added later reads as its zero value from older
 // rows. The session descriptions (infos) stay JSON that SQLite tools can
 // read; the result payloads are compressed (compact.go).
 
 // storedInfo is a store.SessionInfo as the infos table keeps it.
 type storedInfo struct {
-	Name        string            `json:"name"`
-	Target      string            `json:"target"`
-	Mode        string            `json:"mode"`
-	Labels      map[string]string `json:"labels,omitempty"`
-	Count       uint32            `json:"count,omitempty"`
-	Interval    time.Duration     `json:"interval"`
-	Padding     int               `json:"padding"`
-	DSCP        int               `json:"dscp"`
-	ControlPort uint16            `json:"control_port,omitempty"`
-	Definition  json.RawMessage   `json:"definition,omitempty"`
+	Name                 string            `json:"name"`
+	Target               string            `json:"target"`
+	Mode                 string            `json:"mode"`
+	Labels               map[string]string `json:"labels,omitempty"`
+	Count                uint32            `json:"count,omitempty"`
+	Interval             time.Duration     `json:"interval"`
+	IntervalDistribution string            `json:"interval_distribution,omitempty"`
+	Padding              int               `json:"padding"`
+	DSCP                 int               `json:"dscp"`
+	ControlPort          uint16            `json:"control_port,omitempty"`
+	Definition           json.RawMessage   `json:"definition,omitempty"`
 }
 
 // encodeInfo returns the JSON of info and its digest, which identifies equal
@@ -36,7 +37,7 @@ type storedInfo struct {
 func encodeInfo(info *store.SessionInfo, codec DefinitionCodec) (data, digest []byte, err error) {
 	si := storedInfo{
 		Name: info.Name, Target: info.Target, Mode: info.Mode, Labels: info.Labels, Count: info.Count,
-		Interval: info.Interval, Padding: info.Padding, DSCP: info.DSCP, ControlPort: info.ControlPort,
+		Interval: info.Interval, IntervalDistribution: info.IntervalDistribution, Padding: info.Padding, DSCP: info.DSCP, ControlPort: info.ControlPort,
 	}
 	var defErr error
 	if info.Definition != nil && codec.Encode != nil {
@@ -69,7 +70,7 @@ func decodeInfo(data []byte, codec DefinitionCodec) (*store.SessionInfo, error) 
 	}
 	info := &store.SessionInfo{
 		Name: si.Name, Target: si.Target, Mode: si.Mode, Labels: si.Labels, Count: si.Count,
-		Interval: si.Interval, Padding: si.Padding, DSCP: si.DSCP, ControlPort: si.ControlPort,
+		Interval: si.Interval, IntervalDistribution: si.IntervalDistribution, Padding: si.Padding, DSCP: si.DSCP, ControlPort: si.ControlPort,
 	}
 	if len(si.Definition) > 0 && codec.Decode != nil {
 		def, err := codec.Decode(si.Definition)

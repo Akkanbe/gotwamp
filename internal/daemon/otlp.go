@@ -27,7 +27,7 @@ const otlpShutdown = 2 * time.Second
 //declscope:shared // Start opens the exporter with it
 func openOTLP(cfg *config.Config, version string, log *slog.Logger) (*otlp.Exporter, error) {
 	o := cfg.Export.OTLP
-	if !o.Enabled {
+	if !otlpExporter.enabled(cfg) {
 		return nil, nil //nolint:nilnil // nil means off
 	}
 	headers, err := o.AllHeaders()

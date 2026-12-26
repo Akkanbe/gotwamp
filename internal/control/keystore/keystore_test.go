@@ -22,7 +22,7 @@ func load(t *testing.T, content string) (keystore.Map, string, error) {
 
 func TestLoadPFS(t *testing.T) {
 	// alice's line is what perfSONAR writes for "secretpass".
-	m, _, err := load(t, "# shared with perfSONAR\n\nalice 73656372657470617373\n  bob\t0102ff  # comment\n")
+	m, _, err := load(t, "# shared with perfSONAR\n\nalice 73656372657470617373\n  bob\t0102ff  # comment\ndave 9c0a0de1\n")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -31,6 +31,10 @@ func TestLoadPFS(t *testing.T) {
 	}
 	if p, ok := m.Passphrase("bob"); !ok || string(p) != "\x01\x02\xff" {
 		t.Errorf("bob = %x, %v", p, ok)
+	}
+	// A random key is no text: a CR or LF among its octets is accepted.
+	if p, ok := m.Passphrase("dave"); !ok || string(p) != "\x9c\x0a\x0d\xe1" {
+		t.Errorf("dave = %x, %v", p, ok)
 	}
 	if _, ok := m.Passphrase("carol"); ok {
 		t.Error("unknown identity found")
@@ -49,6 +53,11 @@ func TestLoadPFSErrors(t *testing.T) {
 		{"odd hex", "alice 123\n", "not hexadecimal"},
 		{"duplicate", "alice 01\nalice 02\n", "line 2: the identity (first column) appears on an earlier line too"},
 		{"long identity", long + " 01\n", "line 1: identity"},
+		// RFC 5357 §3.1: no CR or LF. The first is "echo secretpass | xxd -p".
+		{"newline at the end", "alice 736563726574706173730a\n", "line 1: the passphrase (second column) holds a newline"},
+		{"cr lf at the end", "alice 736563726574706173730d0a\n", "holds a newline"},
+		{"newline inside", "bob 01\nalice 7365630a726574\n", "line 2: the passphrase (second column) holds a newline"},
+		{"only a newline", "alice 0a\n", "holds a newline"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			_, path, err := load(t, c.in)
@@ -70,6 +79,7 @@ func TestLoadPFSErrorsHideSecrets(t *testing.T) {
 		"swapped, too long":    strings.Repeat(secret, 5) + " alice\n",
 		"one field":            secret + "\n",
 		"three fields":         "alice " + secret + " x\n",
+		"newline":              "alice " + secret + "0a\n",
 		"swapped, second line": "alice 01\n" + secret + " alice\n",
 	} {
 		t.Run(name, func(t *testing.T) {

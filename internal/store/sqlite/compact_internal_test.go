@@ -94,6 +94,24 @@ func TestCompactRoundTrip(t *testing.T) {
 	}
 }
 
+// TestCompactUnknown: a summary without a negotiation and an error without a
+// reason are the rows written before gotwamp kept them, which so read back
+// as unknown.
+func TestCompactUnknown(t *testing.T) {
+	c := newCompactPayload()
+	for key, v := range map[string]any{
+		"Negotiation": &sender.Summary{Summary: stats.Summary{Sent: 1}}, "Reason": &store.RunError{Stage: "test"},
+	} {
+		data, err := c.encode(v)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if b, err := payloadJSON(data); err != nil || bytes.Contains(b, []byte(key)) {
+			t.Errorf("%s in %s (%v)", key, b, err)
+		}
+	}
+}
+
 // realistic is a summary as a run of 100 packets leaves it: every delay
 // statistic set, with values that differ.
 func realistic(i int) *sender.Summary {
@@ -118,6 +136,9 @@ func realistic(i int) *sender.Summary {
 		StartedAt: time.Unix(1_790_985_600+int64(i)*10, 770137438).UTC(), EndedAt: time.Unix(1_790_985_610+int64(i)*10, 870342795).UTC(),
 		Local: netip.MustParseAddrPort("192.0.2.1:50123"), Remote: netip.MustParseAddrPort("192.0.2.10:862"),
 		Timestamping: 1, TxTimestamps: true,
+		Negotiation: sender.Negotiation{
+			State: sender.NegotiationNegotiated, Offered: 0x1ff, Security: wire.SecurityUnauthenticated, InUse: wire.ModeSymmetricalSize,
+		},
 	}
 	s.SID[0] = byte(i)
 	return s

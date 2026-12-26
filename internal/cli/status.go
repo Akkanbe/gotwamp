@@ -131,6 +131,9 @@ func jsonlText(j *gotwampv1.JSONLStatus) string {
 	return s
 }
 
+// orDash returns s, or a dash when it is empty.
+//
+//declscope:shared // the doctor, capabilities and dry runs print it for what is empty
 func orDash(s string) string {
 	if s == "" {
 		return "-"

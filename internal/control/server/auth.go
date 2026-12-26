@@ -19,7 +19,7 @@ import (
 func (c Config) validateModes() error {
 	switch {
 	case c.Modes&^(wire.SecurityModes|FeatureModes) != 0:
-		return fmt.Errorf("modes %v: only the security modes, individual session control, reflect octets and symmetrical size can be offered", c.Modes)
+		return fmt.Errorf("modes %v: only the security modes, individual session control, reflect octets, symmetrical size, dscp and ecn monitoring, and ptpv2 timestamps can be offered", c.Modes)
 	case c.Modes&wire.SecurityModes == 0:
 		return fmt.Errorf("modes %v offer no security mode", c.Modes)
 	case c.Modes&wire.SecurityModes&^wire.ModeUnauthenticated != 0 && c.Keys == nil:

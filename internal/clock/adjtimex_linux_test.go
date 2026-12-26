@@ -16,33 +16,32 @@ func TestFromTimex(t *testing.T) {
 		state      int
 		status     int32
 		maxerrorUS int64
-		wantSynced bool
-		wantMaxErr time.Duration
+		tai        int32
+		want       state
 	}{
-		{"synced", unix.TIME_OK, 0, 1500, true, 1500 * time.Microsecond},
-		{"leap insert pending", unix.TIME_INS, 0x0010, 20, true, 20 * time.Microsecond},
-		{"STA_UNSYNC", unix.TIME_OK, unix.STA_UNSYNC, 16_000_000, false, 16 * time.Second},
-		{"TIME_ERROR", unix.TIME_ERROR, 0, 100, false, 100 * time.Microsecond},
-		{"maxerror above limit", unix.TIME_OK, 0, 17_000_000, true, maxErrorLimit},
-		{"negative maxerror", unix.TIME_OK, 0, -1, true, maxErrorLimit},
+		{"synced", unix.TIME_OK, 0, 1500, 37, state{true, 1500 * time.Microsecond, 37 * time.Second}},
+		{"leap insert pending", unix.TIME_INS, 0x0010, 20, 36, state{true, 20 * time.Microsecond, 36 * time.Second}},
+		{"STA_UNSYNC", unix.TIME_OK, unix.STA_UNSYNC, 16_000_000, 0, state{false, 16 * time.Second, 0}},
+		{"TIME_ERROR", unix.TIME_ERROR, 0, 100, 37, state{false, 100 * time.Microsecond, 37 * time.Second}},
+		{"maxerror above limit", unix.TIME_OK, 0, 17_000_000, 0, state{true, maxErrorLimit, 0}},
+		{"negative maxerror", unix.TIME_OK, 0, -1, 0, state{true, maxErrorLimit, 0}},
 	}
 	for _, tc := range cases {
-		synced, maxErr := fromTimex(tc.state, tc.status, tc.maxerrorUS)
-		if synced != tc.wantSynced || maxErr != tc.wantMaxErr {
-			t.Errorf("%s: fromTimex = %v, %v; want %v, %v", tc.name, synced, maxErr, tc.wantSynced, tc.wantMaxErr)
+		if got := fromTimex(tc.state, tc.status, tc.maxerrorUS, tc.tai); got != tc.want {
+			t.Errorf("%s: fromTimex = %+v, want %+v", tc.name, got, tc.want)
 		}
 	}
 }
 
 func TestAdjtimexReadsTheKernel(t *testing.T) {
-	_, maxErr, err := systemSource().read()
+	got, err := systemSource().read()
 	if errors.Is(err, unix.EPERM) {
 		t.Skipf("adjtimex is not permitted here: %v", err)
 	}
 	if err != nil {
 		t.Fatalf("read: %v", err)
 	}
-	if maxErr < 0 || maxErr > maxErrorLimit {
-		t.Errorf("maxErr = %v, want within [0, %v]", maxErr, maxErrorLimit)
+	if got.maxErr < 0 || got.maxErr > maxErrorLimit {
+		t.Errorf("maxErr = %v, want within [0, %v]", got.maxErr, maxErrorLimit)
 	}
 }

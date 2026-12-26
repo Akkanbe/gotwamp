@@ -32,6 +32,7 @@ func TestSpecRoundTrip(t *testing.T) {
 	}
 	light := everyField(gotwampv1.Mode_MODE_LIGHT, gotwampv1.SecurityMode_SECURITY_MODE_UNAUTHENTICATED,
 		gotwampv1.PaddingFill_PADDING_FILL_AUTO, gotwampv1.AddressFamily_ADDRESS_FAMILY_AUTO)
+	light.IntervalDistribution = gotwampv1.IntervalDistribution_INTERVAL_DISTRIBUTION_FIXED
 	light.Compat.StartTime = gotwampv1.StartTime_START_TIME_ZERO
 	light.Compat.ReflectorSequence = gotwampv1.ReflectorSequence_REFLECTOR_SEQUENCE_STATEFUL
 	roundTrip(t, light)
@@ -41,15 +42,20 @@ func TestSpecRoundTrip(t *testing.T) {
 // its own.
 func everyField(mode gotwampv1.Mode, security gotwampv1.SecurityMode, fill gotwampv1.PaddingFill, family gotwampv1.AddressFamily) *gotwampv1.TestSpec {
 	return &gotwampv1.TestSpec{
-		Target: "reflector.example", Mode: mode, Ipv: family, SourceAddress: "192.0.2.1",
+		Target: "reflector.example", Mode: mode, Ipv: family, SourceAddress: "192.0.2.1", Interface: proto.String("vrf-a"),
 		ControlPort: 8620, ReceiverPort: proto.Uint32(20001), SenderPort: proto.Uint32(50001),
-		Count: proto.Uint32(7), Interval: durationpb.New(20 * time.Millisecond), Timeout: durationpb.New(3 * time.Second),
+		Count: proto.Uint32(7), Interval: durationpb.New(20 * time.Millisecond),
+		IntervalDistribution: gotwampv1.IntervalDistribution_INTERVAL_DISTRIBUTION_EXPONENTIAL, Timeout: durationpb.New(3 * time.Second),
 		Padding: proto.Uint32(128), PaddingFill: fill, Dscp: proto.Uint32(46), Ttl: 64,
 		Security: security, KeyId: "alice", ControlTimeout: durationpb.New(4 * time.Second), DscpEcnMonitoring: proto.Bool(true),
 		Extensions: []gotwampv1.Extension{
 			gotwampv1.Extension_EXTENSION_INDIVIDUAL_SESSION_CONTROL, gotwampv1.Extension_EXTENSION_REFLECT_OCTETS, gotwampv1.Extension_EXTENSION_SYMMETRICAL_SIZE,
 		},
+		RequireExtensions: []gotwampv1.Extension{
+			gotwampv1.Extension_EXTENSION_SYMMETRICAL_SIZE, gotwampv1.Extension_EXTENSION_DSCP_ECN_MONITORING,
+		},
 		OctetsToReflect: proto.Uint32(11), PaddingToReflect: proto.Uint32(12), Stamp: proto.Bool(true), Ssid: proto.Uint32(13),
+		TimestampFormat: gotwampv1.TimestampFormat_TIMESTAMP_FORMAT_PTPV2,
 		Compat: &gotwampv1.CompatOptions{
 			ZeroAddresses: proto.Bool(true), StartTime: gotwampv1.StartTime_START_TIME_NOW,
 			AcceptAlternatePort: proto.Bool(false), TolerateZeroMultiplier: proto.Bool(false),
@@ -87,9 +93,11 @@ func TestOverlayErrors(t *testing.T) {
 		spec *gotwampv1.TestSpec
 		want string
 	}{
+		{&gotwampv1.TestSpec{IntervalDistribution: 9}, "unknown interval distribution"},
 		{&gotwampv1.TestSpec{PaddingFill: 9}, "unknown padding fill"},
 		{&gotwampv1.TestSpec{Dscp: proto.Uint32(64)}, "dscp 64 is out of range"},
 		{&gotwampv1.TestSpec{Extensions: []gotwampv1.Extension{9}}, "unknown extension"},
+		{&gotwampv1.TestSpec{RequireExtensions: []gotwampv1.Extension{0}}, "unknown extension"},
 		{&gotwampv1.TestSpec{Compat: &gotwampv1.CompatOptions{ControlDscp: proto.Uint32(64)}}, "control dscp 64 is out of range"},
 		{&gotwampv1.TestSpec{Compat: &gotwampv1.CompatOptions{ReflectorSequence: 9}}, "unknown reflector sequence"},
 	} {

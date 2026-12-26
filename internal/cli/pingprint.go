@@ -18,6 +18,9 @@ type pingPrinter struct {
 	w      io.Writer
 	output string
 	quiet  bool
+	// twping renders the events in a format of twping instead; output is
+	// then neither of the others.
+	twping func(*gotwampv1.TestEvent) error
 
 	started *gotwampv1.RunStarted
 	summary *gotwampv1.RunSummary
@@ -28,11 +31,15 @@ type pingPrinter struct {
 	doc []json.RawMessage
 }
 
-// newPingPrinter returns the printer of one ping.
+// newPingPrinter returns the printer of one ping. twping, if not nil, takes
+// the place of output.
 //
 //declscope:shared // runPing renders the stream through it
-func newPingPrinter(w io.Writer, output string, quiet bool) *pingPrinter {
-	return &pingPrinter{w: w, output: output, quiet: quiet}
+func newPingPrinter(w io.Writer, output string, quiet bool, twping func(*gotwampv1.TestEvent) error) *pingPrinter {
+	if twping != nil {
+		output = "twping"
+	}
+	return &pingPrinter{w: w, output: output, quiet: quiet, twping: twping}
 }
 
 // event renders one event.
@@ -50,6 +57,9 @@ func (p *pingPrinter) event(ev *gotwampv1.TestEvent) error {
 		p.summary = e.Summary
 	case *gotwampv1.TestEvent_Error:
 		p.runErr = e.Error
+	}
+	if p.twping != nil {
+		return p.twping(ev)
 	}
 	perPacket := ev.GetPacket() != nil || ev.GetLost() != nil
 	switch p.output {
@@ -83,7 +93,7 @@ func (p *pingPrinter) event(ev *gotwampv1.TestEvent) error {
 	case *gotwampv1.TestEvent_Summary:
 		return p.printf("%s", summaryText(p.target(), e.Summary))
 	case *gotwampv1.TestEvent_Error:
-		return p.printf("error in %s: %s\n", stageName(e.Error.GetStage()), e.Error.GetMessage())
+		return p.printf("error in %s\n", errorText(e.Error))
 	}
 	return nil
 }
@@ -134,7 +144,7 @@ func (p *pingPrinter) exitStatus() error {
 		if p.output == "table" {
 			return exitf(code, "") // the error line is already out
 		}
-		return exitf(code, "%s: %s", stageName(e.GetStage()), e.GetMessage())
+		return exitf(code, "%s", errorText(e))
 	}
 	if p.summary == nil {
 		return exitf(ExitFailure, "the run ended without a summary")
@@ -148,7 +158,7 @@ func (p *pingPrinter) exitStatus() error {
 		}
 		msg := "the results are invalid"
 		if e := p.runErr; e != nil {
-			msg = stageName(e.GetStage()) + ": " + e.GetMessage()
+			msg = errorText(e)
 		}
 		return exitf(ExitProtocol, "%s", msg)
 	}
@@ -157,6 +167,13 @@ func (p *pingPrinter) exitStatus() error {
 		return exitf(ExitFailure, "")
 	}
 	return nil
+}
+
+// runStatus returns the error a ping with this outcome ends with.
+//
+//declscope:shared // the probes of selftest and doctor exit as a ping does
+func runStatus(s *gotwampv1.RunSummary, e *gotwampv1.RunError) error {
+	return (&pingPrinter{output: "table", summary: s, runErr: e}).exitStatus()
 }
 
 func (p *pingPrinter) printJSON(m proto.Message) error {
@@ -195,13 +212,15 @@ func startLine(s *gotwampv1.RunStarted) string {
 		}
 		from = fmt.Sprintf("%s:%d", host, spec.GetControlPort())
 	}
-	return fmt.Sprintf("TWAMP %s %s -> reflector %s, %d packets, interval %v, padding %d, dscp %s",
+	return fmt.Sprintf("TWAMP %s %s -> reflector %s, %d packets, %s, padding %d, dscp %s",
 		mode, from, endpoint(s.GetRemote()), spec.GetCount(),
-		spec.GetInterval().AsDuration(), spec.GetPadding(), dscpName(spec.GetDscp()))
+		intervalText(spec), spec.GetPadding(), dscpName(spec.GetDscp()))
 }
 
 // dscpName returns the name of a DSCP value (ef, afXY, csN, va), or its
 // number.
+//
+//declscope:shared // summaries name the DSCP the reflector saw
 func dscpName(v uint32) string {
 	switch {
 	case v == 46:

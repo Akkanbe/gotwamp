@@ -96,9 +96,45 @@ Work in progress toward the first release (v0.1.0).
 
 - The configuration check warns when `reflector.control.sender_address: peer` is set with `verify_sender: none`, which gives no protection.
 - Tests: the contract shared by the result stores covers the bounds of `Range` (results of one time, empty and reversed ranges, bounds outside the times a backend can store).
+- **Negotiated features in results** (SPEC §9.5, §9.7, §10.3):
+  - Results tell which TWAMP features a run used: `negotiation` in the run start event and in run and window summaries (gRPC, JSON, JSON Lines) has the modes the server offered, the security mode selected, and the extensions in use and skipped. TWAMP Light lists configured assumptions instead. Results stored by earlier versions have no `negotiation`: not known
+  - `gotwamp ping` warns when the server does not offer a requested extension, and the summary has a `features` line. `gotwamp session list` and `gotwamp stats` note the skipped extensions of monitoring sessions
+  - `--require-extension` and `require_extensions` make a Full test fail before any test packet when the server lacks an extension
+  - Run errors have a stable `reason` code beside stage, message and Accept value
+- **Diagnostics** (SPEC §10.6, §10.7):
+  - `gotwamp selftest` measures against a reflector in its own process, on loopback, to check that gotwamp works on a host. It needs no gotwampd, configuration or privileges
+  - `gotwamp doctor [TARGET]` checks the clock, timestamps, ports, buffers, network and API socket of a host. With a target it shows how far a Full and a Light measurement come, and what to look at next
+  - Summaries count the datagrams that arrived but were not measured, by reason (`replies_discarded` in the API and JSON Lines)
+- **PTPv2 timestamps** (RFC 8186, SPEC §8.7): `timestamp_format: ptpv2` / `--timestamp-format ptpv2`, negotiated with Modes bit 9 in TWAMP Full and falling back to NTP (`ptpv2_timestamp` in `require_extensions` makes that a failure). The Light and STAMP reflector answers in the sender's format (`reflector.light.timestamp_format`). `daemon.clock.tai_offset` and `--direct --tai-offset` override the kernel's TAI offset; when it is not known, round-trip times stay exact and one-way delays are marked invalid. Results report the timestamp format of each end apart from clock synchronization and timestamp source
+- **Binding to a network interface or a VRF** (`SO_BINDTODEVICE`, SPEC §6.1.1): `gotwamp ping -B` / `--interface`, `interface` in `sender.defaults`, sessions and session files, `reflector.control.interface`, `reflector.light.listeners[].interface`, `TestSpec.interface`. One address can have a Light listener per VRF. No privilege is needed since Linux 5.7, `CAP_NET_RAW` before
+- **Parity with twping**:
+  - The exponential send schedule of RFC 4656 §5: `gotwamp ping -i 0.1e`, the configuration key `interval_distribution` and `TestSpec.interval_distribution`. The generator matches the test vectors of RFC 4656 Appendix B. The default stays a fixed interval, also for a plain `-i 0.1`
+  - `gotwamp ping -M` / `--machine` and `-R` / `--raw` print the results in the formats of perfSONAR's `twping -M` and `-R` (written from twping's source; not yet compared with the output of a real twping)
+- **Entry points for tools and AI agents**:
+  - `gotwamp capabilities`: what this gotwamp and gotwampd support and have enabled, with the commands, output formats, exit statuses and reason codes (RPC `GetCapabilities`, read-only)
+  - `gotwamp ping --dry-run`: the parameters of a test with every default resolved and where each comes from, without sending anything, not even a DNS query (RPC `ResolveTest`, read-only)
+  - `gotwamp config resolve`: the configuration as gotwampd uses it, as YAML or JSON, with header values redacted
+  - `docs/ops/output.md`: the JSON output of every command, checked by a test against real runs
+  - `gotwamp config schema` prints a JSON Schema (draft-07) of the configuration file, generated from the configuration types, the defaults and the validation. A copy is in `docs/ops/gotwampd.schema.json`; editors with yaml-language-server complete and check `gotwampd.yaml` with it
+  - gRPC server reflection (v1 and v1alpha) on the API, over the Unix domain socket and over TCP + mTLS: tools such as `grpcurl` list and describe the API without the proto files. Clients in `read_only_names` may use it
+- **Project files**: CONTRIBUTING.md, SECURITY.md (private vulnerability reporting, supported versions, scope), AGENTS.md (a map from kinds of change to SPEC sections, packages and tests), issue and pull-request templates, and weekly grouped Dependabot updates of the Go modules and the Actions
+- **RFC conformance inventory** in `docs/conformance`: the normative requirements of RFC 5357, 5938, 6038 and 7750, and those of RFC 4656 and 5618 that TWAMP uses, for each role with their implementation status, SPEC section, code and tests, and separate evidence records for each peer. `go test ./test/conformance` checks the references and generates the totals; only a passed run against other software counts as independent verification
+- **Compatibility table** in `docs/ops/interop.md`, generated from the evidence records: peers, versions, directions, outcomes, and the RFCs without independent evidence. Evidence records for getCUJO/twamp-light 1.4.4 in both directions (TWAMP Light, IPv4), with captured exchanges in `test/interop/fixtures` that a plain `go test` decodes. SPEC §11.2 names, for each compatibility knob, the peers it was verified against
+- Tests: interoperability tests with getCUJO/twamp-light 1.4.4, an independent TWAMP Light implementation, in both directions (`make interop-twamplight`, nightly job). The perfSONAR image of `make interop`, of the staging environment and of the containerlab topology is pinned by digest
 
 ### Changed
 
+- The text of run errors ends in the reason in brackets, for example `[extension_not_offered]`.
+- Changes that follow the RFC conformance inventory (SPEC §5, §6; each can change what a peer or a configuration that worked before gets):
+  - The Server ignores Mode bits of the Set-Up-Response that are unassigned or belong to extensions it did not offer, instead of refusing the connection (RFC 4656 §3.1). Security modes that were not offered are refused as before
+  - The Server answers every unexpected command with Accept-Session Accept 3 before it closes, also while sessions run (RFC 5357 §3.5)
+  - With Reflect Octets in use, the padding must be at least 27 octets (64 in authenticated and encrypted mode; 1 with Symmetrical Size, 2 with DSCP and ECN Monitoring as well), also with nothing to reflect (RFC 6038 §4.2). The Server answers Accept 3, and the client fails before it sends the request
+  - A keys file with a text passphrase that contains a newline (0a or 0d) is refused at load (RFC 5357 §3.1). A passphrase of other octets is accepted as before
+- README: the quick start begins with a one-host example that needs no root (`gotwamp ping --direct` against a loopback reflector). It states which installation methods are available before the first release, explains why TWAMP Full does not work behind published container ports 862 alone and what does, and shows how to restrict a reflector before exposing it.
+- gotwampd offers Modes bit 9 (PTPv2 timestamps) by default. The Light reflector answers PTPv2 senders in PTPv2, where it used NTP before. `unsupported_timestamp_format` counts only inconsistent format indicators, no longer every PTPv2 timestamp.
+- `gotwamp reflector status` and `reflector sessions` have an INTERFACE column, and the `listener` metric label of a bound listener contains the interface. A page token of `ListReflectorSessions` issued by an earlier version is refused.
+- A Light sender port failure that another port would not fix is no longer reported as "no usable sender port".
+- `make interop` runs the perfSONAR suite only; the getCUJO/twamp-light suite has its own target.
 - JSON Lines: `tx_timestamps` moved to `clock.tx_timestamps`, as SPEC §9.7 says.
 - A periodic run now logs two lines, "run started" and "run ended" (with the summary). A continuous session logs "window ended" for each window.
 - The TWAMP-Control server logs why a connection ended (disconnect, SERVWAIT, partial message timeout, protocol violation) in one Info line per connection. Released sessions (packets received and reflected) are logged at Info too. An HMAC mismatch is a Warn.
@@ -193,6 +229,13 @@ In the result store (#13):
 - `GetSessionStats` with `since` beyond the year 2262 returned the whole history with `store.backend: sqlite`. It now returns nothing.
 - With `store.backend: memory`, `gotwamp stats --since` returns results in order of their end time, as with `sqlite`; it used the order of publication, which differs after the clock is stepped back.
 - Result store: in continuous sessions, a late reply from the previous window discarded the per-packet records of the current one, and a window without replies left those of the window before (in-memory records, not exposed by the API).
+- `gotwamp ping` no longer reports "no replies" when replies arrived and were discarded. It shows the counts and usual causes, such as a padding too small for reflectors that answer with no more octets than they received.
+- TWAMP Full to an IPv6 link-local address was refused with Accept 3, because the server dropped the zone of the Receiver Address.
+- Duration flags given in seconds refuse NaN and values out of range.
+- The sender places the octets a Server asks for at the start of the padding whatever the length to reflect (RFC 6038 §4.3).
+- A client that counts sessions ended by REFWAIT in Stop-Sessions is no longer disconnected (RFC 5357 §3.8).
+- Documentation: `docs/ops/config.md` now lists the `store` section at the top level, says that a duration of zero needs a unit (`0s`), gives the upper bounds the validation enforces (1h for `interval`, `timeout`, `control_timeout` and `end_delay`, 1s for `tx_timestamp_wait`, 24h for the `schedule` durations, 15 octets for `hardware_interface`, 256 octets for `resource_attributes` values), and names `store` and `daemon.hardware_interface` among the keys that need a restart. `docs/ops/troubleshooting.md` explains Accept=3 from a gotwampd behind published container ports or destination NAT.
+- Tests: the hardware-timestamping fallback test of a wildcard socket is skipped on a kernel without IPv6; it failed there.
 
 ### Security
 

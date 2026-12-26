@@ -14,8 +14,10 @@ import (
 
 // FeatureModes are the Modes bits beyond the security modes that the server
 // can offer: Individual Session Control (RFC 5938), Reflect Octets and
-// Symmetrical Size (RFC 6038), and DSCP and ECN Monitoring (RFC 7750).
-const FeatureModes = wire.ModeIndividualSessionControl | wire.ModeReflectOctets | wire.ModeSymmetricalSize | wire.ModeDSCPECNMonitoring
+// Symmetrical Size (RFC 6038), DSCP and ECN Monitoring (RFC 7750), and PTPv2
+// Timestamp (RFC 8186).
+const FeatureModes = wire.ModeIndividualSessionControl | wire.ModeReflectOctets | wire.ModeSymmetricalSize | wire.ModeDSCPECNMonitoring |
+	wire.ModePTPv2Timestamp
 
 // layout returns the layout of the test packets r asks for under
 // the modes negotiated. Without Reflect Octets, offsets 88–91 are MBZ and

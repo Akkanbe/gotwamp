@@ -44,7 +44,7 @@ func TestFullPreflightBeforeIO(t *testing.T) {
 			f.Modes, f.KeyID, f.Passphrase = wire.ModeAuthenticated, string(make([]byte, 81)), []byte("test")
 		}, client.StageSetup},
 		"not a security mode":                    {func(_ *Config, f *FullConfig) { f.Modes = 1 << 20 }, client.StageSetup},
-		"unsupported feature":                    {func(_ *Config, f *FullConfig) { f.Features = wire.ModePTPv2Timestamp }, client.StageSetup},
+		"unsupported feature":                    {func(_ *Config, f *FullConfig) { f.Features = wire.ModeIKEv2Derived }, client.StageSetup},
 		"unknown timestamping":                   {func(c *Config, _ *FullConfig) { c.Timestamping = 255 }, 0},
 		"negative read buffer":                   {func(c *Config, _ *FullConfig) { c.ReadBuffer = -1 }, 0},
 		"negative method error":                  {func(c *Config, _ *FullConfig) { c.MethodError = -1 }, 0},

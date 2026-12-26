@@ -1,0 +1,12 @@
+# Session-Reflector packet with truncated PTPv2 timestamps, unauthenticated,
+# 41 octets (RFC 8186 §2.3), the reply to sender-packet-ptpv2.hex
+00 00 00 03                                         # 0  Sequence Number = 3 (reflector's own counter)
+6a c1 97 25 1d d1 f8 e0                             # 4  Timestamp (T3) = 1791072037 s, 500300000 ns TAI
+40 01                                               # 12 Error Estimate = S=0 Z=1 Scale=0 Multiplier=1
+00 00                                               # 14 MBZ (2)
+6a c1 97 25 1d d1 35 90                             # 16 Receive Timestamp (T2) = 1791072037 s, 500250000 ns TAI
+00 00 00 07                                         # 24 Sender Sequence Number = 7
+6a c1 97 25 1d cd 65 00                             # 28 Sender Timestamp (T1)
+ca d2                                               # 36 Sender Error Estimate
+00 00                                               # 38 MBZ (2)
+ff                                                  # 40 Sender TTL = 255

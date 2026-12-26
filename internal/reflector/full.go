@@ -13,8 +13,6 @@ import (
 
 	"github.com/Akkanbe/gotwamp/internal/control/server"
 	"github.com/Akkanbe/gotwamp/internal/tstamp"
-	"github.com/Akkanbe/gotwamp/internal/twamp/errest"
-	"github.com/Akkanbe/gotwamp/internal/twamp/ntptime"
 	"github.com/Akkanbe/gotwamp/internal/twamp/wire"
 )
 
@@ -58,6 +56,9 @@ type FullConfig struct {
 	// offset, milliseconds), so a sender that starts at its Start Time would
 	// lose its first packets. A sender cannot send before Start-Ack anyway.
 	EnforceStartTime bool
+	// Interface binds the session sockets to a network interface or a VRF,
+	// that of the control listeners (SPEC §6.1.1); empty binds to none.
+	Interface string
 }
 
 // WithDefaults returns c with zero values replaced by the defaults.
@@ -105,6 +106,7 @@ type Full struct {
 	cfg      FullConfig
 	listen   func(network string, local netip.AddrPort, opts tstamp.Options) (tstamp.Conn, error)
 	clock    ClockState
+	tai      func() (time.Duration, bool)
 	log      *slog.Logger
 	counters counters
 }
@@ -118,7 +120,7 @@ func NewFull(cfg FullConfig, deps Deps) (*Full, error) {
 	if err := cfg.Validate(); err != nil {
 		return nil, err
 	}
-	f := &Full{cfg: cfg, listen: deps.Listen, clock: deps.Clock, log: deps.Logger}
+	f := &Full{cfg: cfg, listen: deps.Listen, clock: deps.Clock, tai: deps.TAIOffset, log: deps.Logger}
 	if f.listen == nil {
 		f.listen = tstamp.Listen
 	}
@@ -174,6 +176,8 @@ func (f *Full) Open(spec server.SessionSpec) (server.Session, error) {
 		TOS:        int(spec.DSCP&0x3F) << 2, // RFC 5357 §3.5: replies carry the Type-P DSCP
 		Mode:       f.cfg.Timestamping,
 		ReadBuffer: f.cfg.ReadBuffer,
+
+		BindInterface: f.cfg.Interface,
 	}
 	conn, err := f.listen(network, local, opts)
 	if err != nil {
@@ -251,7 +255,7 @@ func (s *fullSession) Stats() server.SessionStats {
 func (s *fullSession) serve() {
 	defer close(s.done)
 	buf := make([]byte, max(s.f.cfg.MaxPacketSize+1, wire.AuthReflectorHeaderSize))
-	est := estimator{clock: s.f.clock, methodError: reflectorMethodError(s.f.cfg.UserspaceError, s.f.cfg.KernelError)}
+	est := estimator{clock: s.f.clock, taiOffset: s.f.tai, methodError: reflectorMethodError(s.f.cfg.UserspaceError, s.f.cfg.KernelError)}
 	errs := readErrors{log: s.f.log}
 	var seq uint32
 	for {
@@ -287,14 +291,16 @@ func (s *fullSession) serve() {
 		// The reply cannot fail: the length was checked, and buf holds the
 		// reply header and, by the checks of Open, the octets to be reflected.
 		var m int
+		// RFC 8186 §2.2: Modes bit 9 alone decides the format of the replies.
+		clk := est.replyClock(rx.At, s.spec.PTPv2Timestamps)
 		if s.sealer != nil {
-			m, _ = buildAuthReply(buf, n, seq, est.estimate(rx.At), rx, s.format)
+			m, _ = buildAuthReply(buf, n, seq, clk, rx, s.format)
 		} else {
-			m, _ = buildReply(buf, n, seq, est.estimate(rx.At), rx, s.format)
+			m, _ = buildReply(buf, n, seq, clk, rx, s.format)
 		}
 		seq++
 		// The session socket is bound to one address: no source to set.
-		if err := sendReply(s.conn, buf[:m], from, netip.Addr{}, -1, s.sealer); err != nil {
+		if err := sendReply(s.conn, buf[:m], from, netip.Addr{}, -1, clk, s.sealer); err != nil {
 			s.f.counters.sendErrors.Add(1)
 			s.f.log.Debug("full reflector: send failed", "sid", s.spec.SID, "to", from, "err", err)
 			continue
@@ -356,11 +362,11 @@ func (s *fullSession) admit(n int, from netip.AddrPort, at time.Time) (DropReaso
 // buildAuthReply turns the opened plaintext of an authenticated or encrypted
 // Session-Sender packet in b[:n] into the reply plaintext in place, like
 // buildReply, and returns its length, max(n, 112). sendReply seals it.
-func buildAuthReply(b []byte, n int, seq uint32, ee errest.Estimate, rx tstamp.RxMeta, f replyFormat) (int, error) {
+func buildAuthReply(b []byte, n int, seq uint32, c replyClock, rx tstamp.RxMeta, f replyFormat) (int, error) {
 	p := wire.AuthReflectorPacket{
 		Seq:              seq,
-		ErrorEstimate:    ee,
-		ReceiveTimestamp: ntptime.FromTime(rx.At),
+		ErrorEstimate:    c.estimate,
+		ReceiveTimestamp: c.format.Encode(rx.At),
 		SenderTTL:        senderTTL(rx),
 		HasDSCPECN:       f.dscpecn,
 		SymmetricalSize:  f.symmetric,

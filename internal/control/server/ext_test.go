@@ -100,7 +100,7 @@ func TestIndividualSessionControlStopAccepted(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		s, err := c.Request(t.Context(), client.Request{SenderPort: 50000})
+		s, err := c.Request(t.Context(), client.Request{SenderPort: 50000, PaddingLength: 27})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -157,19 +157,26 @@ func TestIndividualSessionControlRaw(t *testing.T) {
 		return r, done
 	}
 	for _, tt := range []struct {
-		name string
-		msg  []byte
+		name     string
+		msg      []byte
+		answered bool // with Accept-Session, as an unexpected command
 	}{
-		{"start-sessions", (&wire.StartSessions{}).Append(nil)},
-		{"stop-sessions", (&wire.StopSessions{}).Append(nil)},
-		{"start-n for no session", (&wire.SessionControl{Command: wire.CommandStartNSessions}).Append(nil)},
-		{"stop-n for more sessions than a connection has", (&wire.SessionControl{Command: wire.CommandStopNSessions, SIDs: make([]wire.SID, 17)}).Append(nil)},
+		{"start-sessions", (&wire.StartSessions{}).Append(nil), true},
+		{"stop-sessions", (&wire.StopSessions{}).Append(nil), true},
+		{"start-n for no session", (&wire.SessionControl{Command: wire.CommandStartNSessions}).Append(nil), false},
+		{"stop-n for more sessions than a connection has", (&wire.SessionControl{Command: wire.CommandStopNSessions, SIDs: make([]wire.SID, 17)}).Append(nil), false},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
 				r, done := start(t, extHarness(t))
 				// The server may close before reading the whole message.
 				go func() { _, _ = r.conn.Write(tt.msg) }()
+				if tt.answered {
+					var as wire.AcceptSession
+					if err := as.Decode(r.recv(wire.AcceptSessionSize)); err != nil || as.Accept != wire.AcceptNotSupported {
+						t.Errorf("answer %+v, %v; want Accept-Session with Accept 3 (RFC 5357 §3.5)", as, err)
+					}
+				}
 				<-done // a protocol violation closes the connection
 				if !r.closed() {
 					t.Error("connection still open")
@@ -229,6 +236,9 @@ func TestReflectOctetsAndSymmetricalSize(t *testing.T) {
 		if _, err := c.Request(t.Context(), client.Request{SenderPort: 50001, PaddingLength: 8, PaddingToReflect: 8}); err == nil || c.State() != client.StateIdle {
 			t.Errorf("padding 8 reflecting 8: %v", err)
 		}
+		if _, err := c.Request(t.Context(), client.Request{SenderPort: 50001}); err == nil || c.State() != client.StateIdle {
+			t.Errorf("no padding: %v", err)
+		}
 		_ = c.Close()
 		<-done
 	})
@@ -259,10 +269,16 @@ func TestReflectOctetsAndSymmetricalSize(t *testing.T) {
 	for _, tt := range []struct {
 		name  string
 		modes wire.Modes
+		l     uint16 // Length of padding to reflect
 		least uint32
 	}{
-		{"with dscp ecn", wire.ModeReflectOctets | wire.ModeDSCPECNMonitoring, 27 + 8},
-		{"with dscp ecn and symmetrical size", wire.ModeReflectOctets | wire.ModeDSCPECNMonitoring | wire.ModeSymmetricalSize, 2 + 8},
+		{"with dscp ecn", wire.ModeReflectOctets | wire.ModeDSCPECNMonitoring, 8, 27 + 8},
+		{"with dscp ecn and symmetrical size", wire.ModeReflectOctets | wire.ModeDSCPECNMonitoring | wire.ModeSymmetricalSize, 8, 2 + 8},
+		// The bound holds with nothing to reflect too (RFC 6038 §4.2, §4.3).
+		{"nothing to reflect", wire.ModeReflectOctets, 0, 27},
+		{"nothing to reflect, symmetrical size", wire.ModeReflectOctets | wire.ModeSymmetricalSize, 0, 1},
+		// Without the mode there is none.
+		{"no reflect octets", wire.ModeSymmetricalSize, 0, 0},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
@@ -273,10 +289,12 @@ func TestReflectOctetsAndSymmetricalSize(t *testing.T) {
 				r.send((&wire.SetUpResponse{Mode: wire.ModeUnauthenticated | tt.modes}).Append(nil))
 				r.recv(wire.ServerStartSize)
 				req := validRequest()
-				req.PaddingToReflect = 8
-				req.PaddingLength = tt.least - 1
-				if as := r.request(req); as.Accept != wire.AcceptNotSupported {
-					t.Errorf("padding %d: accept-session %+v, want Accept 3", req.PaddingLength, as)
+				req.PaddingToReflect = tt.l
+				if tt.least > 0 {
+					req.PaddingLength = tt.least - 1
+					if as := r.request(req); as.Accept != wire.AcceptNotSupported {
+						t.Errorf("padding %d: accept-session %+v, want Accept 3", req.PaddingLength, as)
+					}
 				}
 				req.PaddingLength = tt.least
 				if as := r.request(req); as.Accept != wire.AcceptOK {
@@ -346,10 +364,15 @@ func TestDSCPECNMonitoring(t *testing.T) {
 			conn, done := hs.dial(clientAddr)
 			r := raw{t, conn}
 			r.recv(wire.ServerGreetingSize)
-			r.send((&wire.SetUpResponse{Mode: wire.ModeUnauthenticated | mode}).Append(nil))
+			r.send((&wire.SetUpResponse{Mode: wire.ModeUnauthenticated | wire.ModeSymmetricalSize | mode}).Append(nil))
 			var ss wire.ServerStart
-			if err := ss.Decode(r.recv(wire.ServerStartSize)); err != nil || ss.Accept != wire.AcceptFailure {
-				t.Errorf("server-start %+v, %v; want Accept 1", ss, err)
+			if err := ss.Decode(r.recv(wire.ServerStartSize)); err != nil || ss.Accept != wire.AcceptOK {
+				t.Errorf("server-start %+v, %v; want Accept 0", ss, err)
+			}
+			r.request(validRequest())
+			want := wire.PaddingLayout{SymmetricalSize: true}
+			if spec := hs.h.session(0).spec; spec.DSCPECNMonitoring || spec.Layout != want {
+				t.Errorf("session %v %+v, want the mode ignored", spec.DSCPECNMonitoring, spec.Layout)
 			}
 			_ = conn.Close()
 			<-done

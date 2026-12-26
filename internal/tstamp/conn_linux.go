@@ -3,6 +3,7 @@
 package tstamp
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"net"
@@ -66,7 +67,7 @@ func Listen(network string, local netip.AddrPort, opts Options) (Conn, error) {
 	if err != nil {
 		return nil, err
 	}
-	c, err := net.ListenUDP(network, net.UDPAddrFromAddrPort(local))
+	c, err := listenUDP(network, local, opts.BindInterface)
 	if err != nil {
 		return nil, fmt.Errorf("tstamp: listen %s %s: %w", network, local, err)
 	}
@@ -85,6 +86,24 @@ func Listen(network string, local netip.AddrPort, opts Options) (Conn, error) {
 		return nil, err
 	}
 	return u, nil
+}
+
+// listenUDP binds a UDP socket to local, and before that to the interface
+// ifname when it is not empty.
+func listenUDP(network string, local netip.AddrPort, ifname string) (*net.UDPConn, error) {
+	if ifname == "" {
+		return net.ListenUDP(network, net.UDPAddrFromAddrPort(local))
+	}
+	addr := ":0" // the zero AddrPort lets the system choose both
+	if local.IsValid() {
+		addr = local.String()
+	}
+	lc := net.ListenConfig{Control: func(_, _ string, rc syscall.RawConn) error { return BindToInterface(rc, ifname) }}
+	c, err := lc.ListenPacket(context.Background(), network, addr)
+	if err != nil {
+		return nil, err
+	}
+	return c.(*net.UDPConn), nil
 }
 
 func resolveOptions(opts Options) (ttl, rbuf int, err error) {
@@ -173,7 +192,7 @@ func (u *udpConn) setup(ttl, rbuf int, o Options) error {
 	if mode == ModeUserspace {
 		return nil
 	}
-	card := mode == ModeHardware && u.setupCard(rc, o.Interface, tx)
+	card := mode == ModeHardware && u.setupCard(rc, o)
 	txOn, hwOn, err := enableKernelTimestamping(rc, card, tx)
 	if err != nil {
 		if mode != ModeAuto {
@@ -196,11 +215,12 @@ func (u *udpConn) setup(ttl, rbuf int, o Options) error {
 // setupCard finds the card that timestamps the socket's packets in hardware
 // mode and turns its timestamping on. It reports whether it succeeded; when
 // not, u.hw.Err tells why and the socket falls back to kernel timestamps.
-func (u *udpConn) setupCard(rc syscall.RawConn, ifname string, tx bool) bool {
+func (u *udpConn) setupCard(rc syscall.RawConn, o Options) bool {
+	ifname := o.Interface
 	u.hw = HardwareStatus{Interface: ifname, PHC: -1}
 	if ifname == "" {
 		if !u.local.Addr().IsUnspecified() {
-			ifname, u.hw.Err = interfaceOf(u.local.Addr())
+			ifname, u.hw.Err = interfaceOf(u.local.Addr(), o.BindInterface)
 		} else {
 			u.hw.Err = errWildcard
 		}
@@ -211,7 +231,7 @@ func (u *udpConn) setupCard(rc syscall.RawConn, ifname string, tx bool) bool {
 		u.hw.Interface = ifname
 	}
 	cerr := rc.Control(func(fd uintptr) {
-		u.hw.PHC, u.hw.Err = enableCard(int(fd), ifname, tx)
+		u.hw.PHC, u.hw.Err = enableCard(int(fd), ifname, o.TxTimestamps)
 	})
 	if cerr != nil {
 		u.hw.Err = cerr

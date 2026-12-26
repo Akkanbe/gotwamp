@@ -291,7 +291,7 @@ func TestAuthConfig(t *testing.T) {
 		want string
 	}{
 		{"auth without keys", server.Config{Modes: wire.ModeEncrypted | wire.ModeUnauthenticated}, "need a key store"},
-		{"unsupported feature bit", server.Config{Modes: wire.ModeUnauthenticated | wire.ModePTPv2Timestamp}, "only the security modes"},
+		{"unsupported feature bit", server.Config{Modes: wire.ModeUnauthenticated | wire.ModeIKEv2Derived}, "only the security modes"},
 		{"no security mode", server.Config{Modes: wire.ModeReflectOctets}, "no security mode"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {

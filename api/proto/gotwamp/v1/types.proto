@@ -35,6 +35,18 @@ enum AddressFamily {
   ADDRESS_FAMILY_IPV6 = 3;
 }
 
+// IntervalDistribution selects how the times between the scheduled sends of
+// the packets are distributed.
+enum IntervalDistribution {
+  // Inherit the default (fixed).
+  INTERVAL_DISTRIBUTION_UNSPECIFIED = 0;
+  // Always the interval.
+  INTERVAL_DISTRIBUTION_FIXED = 1;
+  // Exponential with the interval as its mean, by the generator of RFC 4656
+  // Section 5: the packets are a Poisson stream.
+  INTERVAL_DISTRIBUTION_EXPONENTIAL = 2;
+}
+
 // PaddingFill selects the content of the Packet Padding of Session-Sender
 // packets.
 enum PaddingFill {
@@ -48,8 +60,9 @@ enum PaddingFill {
   PADDING_FILL_ZERO = 3;
 }
 
-// SecurityMode is the TWAMP security mode. gotwamp v0.x implements
-// unauthenticated mode only; the other values are reserved and rejected.
+// SecurityMode is the TWAMP security mode of a Full test (RFC 4656 §3.1). The
+// modes other than unauthenticated need a shared secret (TestSpec.key_id).
+// TWAMP Light is unauthenticated only.
 enum SecurityMode {
   // Inherit the default (unauthenticated).
   SECURITY_MODE_UNSPECIFIED = 0;
@@ -118,6 +131,41 @@ enum RunStage {
   RUN_STAGE_INTERNAL = 8;
 }
 
+// RunErrorReason classifies why a run failed.
+enum RunErrorReason {
+  // Not classified, or a result stored before gotwamp recorded it: see stage
+  // and message.
+  RUN_ERROR_REASON_UNSPECIFIED = 0;
+  // The target could not be resolved, or the control connection not opened.
+  RUN_ERROR_REASON_CONNECT_FAILED = 1;
+  // The server declined the connection: a Server Greeting with Modes 0.
+  RUN_ERROR_REASON_SERVER_REFUSED = 2;
+  // The server offers none of the security modes the test accepts.
+  RUN_ERROR_REASON_NO_COMMON_SECURITY_MODE = 3;
+  // The server does not offer an extension the test cannot do without: one of
+  // require_extensions, or Reflect Octets for octets_to_reflect and
+  // padding_to_reflect.
+  RUN_ERROR_REASON_EXTENSION_NOT_OFFERED = 4;
+  // The server answered with a non-zero Accept, which accept holds.
+  RUN_ERROR_REASON_REJECTED = 5;
+  // The server did not answer within control_timeout.
+  RUN_ERROR_REASON_CONTROL_TIMEOUT = 6;
+  // The control connection failed or the server closed it.
+  RUN_ERROR_REASON_CONTROL_LOST = 7;
+  // The server offered another Receiver Port and accept_alternate_port is
+  // false.
+  RUN_ERROR_REASON_ALTERNATE_PORT = 8;
+  // The Count of the Server Greeting is outside the limits of the client.
+  RUN_ERROR_REASON_GREETING_COUNT = 9;
+  // The server sent something the protocol does not allow.
+  RUN_ERROR_REASON_PROTOCOL_ERROR = 10;
+  // The test failed on the sending host: a test socket could not be opened or
+  // used.
+  RUN_ERROR_REASON_LOCAL_FAILURE = 11;
+  // A failure inside gotwamp (for example, a recovered panic).
+  RUN_ERROR_REASON_INTERNAL = 12;
+}
+
 // ReflectorSequence tells how the reflector numbers its replies.
 enum ReflectorSequence {
   // Not set: the daemon's sender.defaults apply.
@@ -167,6 +215,19 @@ message CompatOptions {
   ReflectorSequence reflector_sequence = 8;
 }
 
+// TimestampFormat is the on-wire format of the timestamps in test packets
+// (RFC 8186).
+enum TimestampFormat {
+  // Not set (the daemon's sender.defaults apply), or not known.
+  TIMESTAMP_FORMAT_UNSPECIFIED = 0;
+  // NTP (RFC 4656 §4.1.2).
+  TIMESTAMP_FORMAT_NTP = 1;
+  // Truncated PTPv2, which counts TAI.
+  TIMESTAMP_FORMAT_PTPV2 = 2;
+  // Replies in both formats. Only in results.
+  TIMESTAMP_FORMAT_MIXED = 3;
+}
+
 // TestSpec describes one test stream: what to measure and how.
 message TestSpec {
   // Host name or IP address of the reflector.
@@ -177,6 +238,10 @@ message TestSpec {
   AddressFamily ipv = 3;
   // Source address. Empty selects it from the route.
   string source_address = 4;
+  // Network interface or VRF device that the TWAMP-Control connection (Full)
+  // and the test socket are bound to (SO_BINDTODEVICE). Unset takes that of
+  // sender.defaults, empty binds to none.
+  optional string interface = 30;
   // TWAMP-Control TCP port (Full). Zero means the default, 862.
   uint32 control_port = 5;
   // Reflector UDP port. Zero means the Sender Port (Full) or 862 (Light).
@@ -185,8 +250,11 @@ message TestSpec {
   optional uint32 sender_port = 7;
   // Number of packets per run. Zero means continuous (not allowed in RunTest).
   optional uint32 count = 8;
-  // Interval between packets.
+  // Interval between packets; their mean interval where
+  // interval_distribution is exponential.
   google.protobuf.Duration interval = 9;
+  // How the times between the packets are distributed.
+  IntervalDistribution interval_distribution = 28;
   // Loss timeout, also sent as the Timeout field of Request-TW-Session.
   google.protobuf.Duration timeout = 10;
   // Packet Padding length in octets.
@@ -197,7 +265,8 @@ message TestSpec {
   optional uint32 dscp = 13;
   // TTL / Hop Limit of test packets, 1-255. Zero means the default, 255.
   uint32 ttl = 14;
-  // Security mode. Only unauthenticated is supported.
+  // Security mode of a Full test. The modes other than unauthenticated need
+  // key_id. A Light test is unauthenticated only.
   SecurityMode security = 15;
   // Read timeout of each TWAMP-Control exchange.
   google.protobuf.Duration control_timeout = 16;
@@ -211,8 +280,10 @@ message TestSpec {
   // KeyID of the shared secret in gotwampd's sender.keys_file, for the
   // modes other than unauthenticated (RFC 4656: up to 80 octets of UTF-8).
   string key_id = 19;
-  // TWAMP extensions a Full test uses where the server offers them. Empty
-  // keeps sender.defaults.
+  // TWAMP extensions a Full test uses where the server offers them; those it
+  // does not offer are left out, and Negotiation.skipped names them. Empty
+  // keeps sender.defaults. DSCP and ECN Monitoring is asked for with
+  // dscp_ecn_monitoring instead.
   repeated Extension extensions = 20;
   // Reflect Octets fields of a Full test's request (RFC 6038 §4.2): two
   // octets (0-65535) the server echoes in Accept-Session ("Octets to be
@@ -225,6 +296,15 @@ message TestSpec {
   optional bool stamp = 23;
   // STAMP Session-Sender Identifier (RFC 8972), 0-65535; 0 sends none.
   optional uint32 ssid = 24;
+  // TWAMP extensions a Full test cannot do without: it asks for them as if
+  // extensions (or dscp_ecn_monitoring) named them, and fails with
+  // RUN_ERROR_REASON_EXTENSION_NOT_OFFERED, before any test packet, when the
+  // Server Greeting lacks one. Empty keeps sender.defaults.
+  repeated Extension require_extensions = 25;
+  // Format of the timestamps. TIMESTAMP_FORMAT_PTPV2 in a Full test asks the
+  // server for it (Modes bit 9) and goes on in NTP, both ways, where it is
+  // not offered; a Light or STAMP reflector answers as it is configured.
+  TimestampFormat timestamp_format = 26;
 }
 
 // Extension is a TWAMP extension negotiated in the Modes field.
@@ -237,6 +317,58 @@ enum Extension {
   EXTENSION_REFLECT_OCTETS = 2;
   // Symmetrical Size (RFC 6038, Modes bit 6).
   EXTENSION_SYMMETRICAL_SIZE = 3;
+  // DSCP and ECN Monitoring (RFC 7750, Modes bit 8). Not a value of
+  // TestSpec.extensions, which has dscp_ecn_monitoring for it.
+  EXTENSION_DSCP_ECN_MONITORING = 4;
+  // PTPv2 Timestamp (RFC 8186, Modes bit 9). Not a value of
+  // TestSpec.extensions, which has timestamp_format for it.
+  EXTENSION_PTPV2_TIMESTAMP = 5;
+}
+
+// NegotiationState tells where the features of a run come from.
+enum NegotiationState {
+  // Not known.
+  NEGOTIATION_STATE_UNSPECIFIED = 0;
+  // TWAMP Full: the server offered them and the client chose among them.
+  NEGOTIATION_STATE_NEGOTIATED = 1;
+  // TWAMP Light: nothing is negotiated. The features are what the
+  // configuration says of the reflector, which nobody confirmed.
+  NEGOTIATION_STATE_CONFIGURED = 2;
+}
+
+// Assumption is a feature that a TWAMP Light test assumes of its reflector.
+enum Assumption {
+  // Not an assumption.
+  ASSUMPTION_UNSPECIFIED = 0;
+  // The replies carry the DSCP and ECN the reflector received (RFC 7750
+  // layout; TestSpec.dscp_ecn_monitoring).
+  ASSUMPTION_DSCP_ECN_MONITORING = 1;
+  // The reflector answers STAMP packets (RFC 8762; TestSpec.stamp).
+  ASSUMPTION_STAMP = 2;
+}
+
+// Negotiation tells which features a run uses, apart from what was asked for
+// (TestSpec) and from what the replies showed (such as
+// RunSummary.dscp_reflected).
+message Negotiation {
+  // Negotiated (Full) or configured (Light).
+  NegotiationState state = 1;
+  // Modes field of the Server Greeting as received, the bits that gotwamp
+  // does not know included (Full only).
+  optional uint32 offered_modes = 2;
+  // Security modes among offered_modes (Full only).
+  repeated SecurityMode offered_security_modes = 3;
+  // Extensions among offered_modes that gotwamp implements (Full only).
+  repeated Extension offered_extensions = 4;
+  // Security mode of the control connection (Full only).
+  SecurityMode security = 5;
+  // Extensions in use: asked for and offered (Full only).
+  repeated Extension extensions = 6;
+  // Extensions asked for and not in use: the server does not offer them
+  // (Full only).
+  repeated Extension skipped = 7;
+  // Features the test assumes of the reflector (Light only).
+  repeated Assumption assumed = 8;
 }
 
 // ErrorEstimate is a decoded TWAMP Error Estimate (RFC 4656 §4.1.2).
@@ -425,6 +557,41 @@ message DscpReflected {
   uint64 ce = 4;
 }
 
+// RepliesDiscarded counts the datagrams that arrived at the test socket of the
+// sender but were not measured, by reason: the values of the label "reason" of
+// gotwamp_sender_replies_discarded_total. The packets they would have answered
+// count as lost, unless another reply was accepted.
+message RepliesDiscarded {
+  // From the reflector, but not to be read as a reply: too short, or with an
+  // Error Estimate Multiplier of 0 while the test does not tolerate it.
+  uint64 malformed = 1;
+  // Of a valid length, but failing the HMAC of an authenticated or encrypted
+  // session. Results stored before gotwamp told them apart have them in
+  // malformed.
+  uint64 auth = 2;
+  // Arrived after the timeout of their packet.
+  uint64 late = 3;
+  // With a Sender Sequence Number that matches no packet in flight.
+  uint64 stray = 4;
+  // From another address or port than the target's, or of another STAMP session.
+  uint64 foreign_source = 5;
+}
+
+// TimestampInfo records the timestamp formats that were on the wire. It tells
+// neither whether the clocks were synchronized nor how the timestamps were
+// taken: ClockInfo does.
+message TimestampInfo {
+  // Format of the sender's timestamps (T1).
+  TimestampFormat sender = 1;
+  // Format of the reflector's timestamps (T2 and T3) in the accepted
+  // replies. Unspecified without a reply.
+  TimestampFormat reflector = 2;
+  // TAI - UTC as the sender knew it, with which the PTPv2 timestamps were
+  // written and read. Unset when there were none, or when it was not known:
+  // the one-way delays are then invalid.
+  google.protobuf.Duration tai_offset = 3;
+}
+
 // RunSummary aggregates one run or one window.
 message RunSummary {
   // Monitoring session name. Empty for an ad-hoc test.
@@ -451,6 +618,9 @@ message RunSummary {
   uint32 lost = 11;
   // lost / sent.
   double loss_ratio = 12;
+  // Datagrams that arrived and were not measured. Unset when it is not known: a
+  // gotwampd that does not report it.
+  RepliesDiscarded replies_discarded = 39;
   // Forward-path duplicates.
   uint32 dup_forward = 13;
   // Reverse-path duplicates.
@@ -497,14 +667,21 @@ message RunSummary {
   // Replies whose kernel TX timestamp was more than 100us before the
   // user-space T1 or after T4 (user-space T1 used instead).
   uint64 tx_timestamp_invalid = 34;
-  // DSCP and ECN at the reflector; unset without RFC 7750 monitoring.
+  // DSCP and ECN at the reflector, as the replies reported them; unset when
+  // none did (RFC 7750). Whether they should is in negotiation.
   DscpReflected dscp_reflected = 35;
-  // Replies whose timestamp format could not be converted; their delays are
-  // not used.
+  // Replies whose timestamps could not be converted, because their format
+  // indicator (the Z bit) is inconsistent; their delays are not used.
   uint64 unsupported_timestamp_format = 36;
   // Replies that did not return the padding asked to be reflected
   // (padding_to_reflect, RFC 6038 Reflect Octets).
   uint64 reflected_mismatch = 37;
+  // Features in use. Unset when it is not known: a result stored before
+  // gotwamp recorded it.
+  Negotiation negotiation = 38;
+  // Timestamp formats on the wire. Unset when it is not known: a result
+  // stored before gotwamp recorded it.
+  TimestampInfo timestamps = 43;
 }
 
 // RunStarted announces the start of a run.
@@ -519,6 +696,8 @@ message RunStarted {
   bytes sid = 4;
   // Start of the run.
   google.protobuf.Timestamp started_at = 5;
+  // Features in use.
+  Negotiation negotiation = 6;
 }
 
 // RunError reports a failed run.
@@ -529,6 +708,9 @@ message RunError {
   string message = 2;
   // Accept value returned by the server, when the failure is a non-zero Accept.
   uint32 accept = 3;
+  // What went wrong, for programs. The values are stable; the text of
+  // message is not.
+  RunErrorReason reason = 4;
 }
 
 // EventsDropped tells a slow subscriber that events were discarded.

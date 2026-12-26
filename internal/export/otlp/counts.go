@@ -42,7 +42,7 @@ var counters = [...]counter{
 	{"gotwamp.sender.negative_owd", "Replies with a negative one-way delay, a sign of unsynchronized clocks.", "", "", func(s *sender.Summary) uint64 { return s.NegativeOWD }},
 	{"gotwamp.sender.tx_timestamp_missing", "Replies whose kernel transmit timestamp did not arrive in time.", "", "", func(s *sender.Summary) uint64 { return s.TxMissing }},
 	{"gotwamp.sender.tx_timestamp_invalid", "Replies whose kernel transmit timestamp was rejected as inconsistent.", "", "", func(s *sender.Summary) uint64 { return s.TxInvalid }},
-	{"gotwamp.sender.unsupported_timestamp_format", "Replies with timestamps in an unsupported format (PTPv2), left out of the delays.", "", "", func(s *sender.Summary) uint64 { return s.Unsupported }},
+	{"gotwamp.sender.unsupported_timestamp_format", "Replies with timestamps that could not be converted, their format indicator being inconsistent, left out of the delays.", "", "", func(s *sender.Summary) uint64 { return s.Unsupported }},
 	{"gotwamp.sender.reflected_mismatch", "Replies that did not return the padding asked to be reflected (RFC 6038).", "", "", func(s *sender.Summary) uint64 { return s.ReflectedMismatch }},
 	{"gotwamp.sender.dscp_remarked", "Test packets whose DSCP the forward path changed (RFC 7750).", "", "", func(s *sender.Summary) uint64 { return s.DSCPReflected.Remarked }},
 	{"gotwamp.sender.ecn_ce", "Test packets marked Congestion Experienced on the forward path (RFC 7750).", "", "", func(s *sender.Summary) uint64 { return s.DSCPReflected.CE }},

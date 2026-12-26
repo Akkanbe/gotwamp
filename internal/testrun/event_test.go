@@ -7,6 +7,7 @@ import (
 	gotwampv1 "github.com/Akkanbe/gotwamp/internal/api/gen/gotwamp/v1"
 	"github.com/Akkanbe/gotwamp/internal/sender"
 	"github.com/Akkanbe/gotwamp/internal/stats"
+	"github.com/Akkanbe/gotwamp/internal/store"
 	"github.com/Akkanbe/gotwamp/internal/twamp/errest"
 	"github.com/Akkanbe/gotwamp/internal/twamp/wire"
 )
@@ -25,6 +26,7 @@ func TestRunSummaryCounters(t *testing.T) {
 	var s sender.Summary
 	s.SID = wire.SID{1}
 	s.NegativeOWD, s.InvalidRTT, s.TxMissing, s.TxInvalid, s.Unsupported = 1, 2, 3, 4, 5
+	s.Malformed, s.AuthFailed, s.Late, s.Stray, s.ForeignSource = 6, 7, 8, 9, 10
 	s.MaxClockErrorUnknown, s.TxTimestamps = true, true
 	s.Jitter.IPDVForward = stats.Distribution{Count: 2, Max: 3 * time.Millisecond, P95: 2 * time.Millisecond}
 	s.Jitter.IPDVReverse = stats.Distribution{Count: 2, Max: 5 * time.Millisecond, P95: 4 * time.Millisecond}
@@ -37,7 +39,14 @@ func TestRunSummaryCounters(t *testing.T) {
 		j.GetIpdvRevMax().AsDuration() != 5*time.Millisecond || j.GetIpdvRevP95().AsDuration() != 4*time.Millisecond {
 		t.Errorf("SummaryProto = %v", p)
 	}
-	if ev := ErrorEvent("internal", "panic", 0); ev.GetError().GetStage() != gotwampv1.RunStage_RUN_STAGE_INTERNAL {
+	if d := p.GetRepliesDiscarded(); d.GetMalformed() != 6 || d.GetAuth() != 7 || d.GetLate() != 8 || d.GetStray() != 9 || d.GetForeignSource() != 10 {
+		t.Errorf("replies_discarded = %v", d)
+	}
+	// None is 0, not unknown.
+	if p := SummaryProto(sender.Summary{}, "", "r", nil, nil, gotwampv1.SummaryKind_SUMMARY_KIND_RUN); p.RepliesDiscarded == nil {
+		t.Error("a summary without discards does not say so")
+	}
+	if ev := ErrorEvent(store.RunError{Stage: "internal", Message: "panic"}); ev.GetError().GetStage() != gotwampv1.RunStage_RUN_STAGE_INTERNAL {
 		t.Errorf("stage internal = %v", ev.GetError().GetStage())
 	}
 }

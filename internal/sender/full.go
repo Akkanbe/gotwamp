@@ -73,14 +73,14 @@ type FullConfig struct {
 	// (CMP-18).
 	EndDelay time.Duration
 	// Dial opens the control connection from local (invalid: any address);
-	// nil dials TCP with keepalive and ControlDSCP.
+	// nil dials TCP with keepalive and ControlDSCP, on Config.Interface.
 	Dial func(ctx context.Context, local netip.Addr, server netip.AddrPort) (net.Conn, error)
 	// Listen opens the Sender socket; nil means tstamp.Listen.
 	Listen func(network string, local netip.AddrPort, opts tstamp.Options) (tstamp.Conn, error)
 	// Accepted, when set, is called once the server has accepted the
-	// session, before Start-Sessions, with its SID and the reflector address
-	// and port the test packets go to.
-	Accepted func(sid wire.SID, reflector netip.AddrPort)
+	// session, before Start-Sessions, with its SID, the reflector address
+	// and port the test packets go to, and the features in use.
+	Accepted func(sid wire.SID, reflector netip.AddrPort, n Negotiation)
 	// Started, when set, is called once Start-Ack has accepted the start,
 	// just before the first test packet: the end of the control setup.
 	Started func()
@@ -96,9 +96,15 @@ type FullConfig struct {
 	// them, of client.FeatureModes: under Individual Session Control the
 	// session starts and stops by SID (RFC 5938); Symmetrical Size and
 	// Reflect Octets shape the test packets (RFC 6038). DSCP and ECN
-	// Monitoring (RFC 7750) is asked for with Config.DSCPECNMonitoring; its
-	// bit here does the same.
+	// Monitoring (RFC 7750) is asked for with Config.DSCPECNMonitoring, and
+	// PTPv2 Timestamp (RFC 8186) with Config.PTPv2Timestamps; their bits here
+	// do the same. Summary.Negotiation tells which are in use.
 	Features wire.Modes
+	// Required are the extensions the run cannot do without, of
+	// client.FeatureModes: it asks for them as for Features, and fails with
+	// client.ErrExtensionNotOffered, before any session, when the server
+	// lacks one.
+	Required wire.Modes
 	// OctetsToReflect and PaddingToReflect are the Reflect Octets fields of
 	// the request (RFC 6038 §4.2); they need that mode. The replies are
 	// checked for the reflected padding (Summary.ReflectedMismatch).
@@ -190,8 +196,12 @@ func RunFull(ctx context.Context, cfg Config, fc FullConfig, opts ...Option) (Su
 	if err := fc.validate(); err != nil {
 		return Summary{}, err
 	}
+	fc.Features |= fc.Required
 	if cfg.DSCPECNMonitoring {
 		fc.Features |= wire.ModeDSCPECNMonitoring
+	}
+	if cfg.PTPv2Timestamps {
+		fc.Features |= wire.ModePTPv2Timestamp
 	}
 	// The security settings fail here rather than after connecting, with
 	// the stage Handshake gives them; the reflection settings below keep
@@ -209,13 +219,13 @@ func RunFull(ctx context.Context, cfg Config, fc FullConfig, opts ...Option) (Su
 	}
 	cfg.Timeout, cfg.Source = check.Timeout, check.Source
 
-	tcp, err := fc.dial(ctx, cfg.Source.Addr())
+	tcp, err := fc.dial(ctx, cfg.Source.Addr(), cfg.Interface)
 	if err != nil {
 		return Summary{}, &client.Error{Stage: client.StageConnect, Err: err}
 	}
 	c, err := client.Handshake(ctx, tcp, client.Config{
 		Timeout: fc.ControlTimeout, RejectAlternatePort: fc.RejectAlternatePort,
-		Modes: fc.Modes, KeyID: fc.KeyID, Passphrase: fc.Passphrase, Features: fc.Features,
+		Modes: fc.Modes, KeyID: fc.KeyID, Passphrase: fc.Passphrase, Features: fc.Features, Required: fc.Required,
 	})
 	if err != nil {
 		return Summary{}, err
@@ -224,6 +234,10 @@ func RunFull(ctx context.Context, cfg Config, fc FullConfig, opts ...Option) (Su
 	// Without the mode the reflector does not send the S-DSCP-ECN octet: the
 	// run goes on without it, as without the other extensions.
 	cfg.DSCPECNMonitoring = c.Features().Has(wire.ModeDSCPECNMonitoring)
+	// A server that does not offer PTPv2 timestamps can read NTP ones only
+	// (RFC 8186 §2): the sender falls back too.
+	cfg.PTPv2Timestamps = c.Features().Has(wire.ModePTPv2Timestamp)
+	negotiation := negotiated(c, fc.Features)
 
 	local := addrOf(tcp.LocalAddr())
 	conn, err := fc.bindSender(local, cfg)
@@ -250,7 +264,7 @@ func RunFull(ctx context.Context, cfg Config, fc FullConfig, opts ...Option) (Su
 		return Summary{}, err
 	}
 	if fc.Accepted != nil {
-		fc.Accepted(sess.SID, sess.Reflector)
+		fc.Accepted(sess.SID, sess.Reflector, negotiation)
 	}
 	cfg.Target = sess.Reflector
 	cfg.Source = netip.AddrPort{}
@@ -279,7 +293,7 @@ func RunFull(ctx context.Context, cfg Config, fc FullConfig, opts ...Option) (Su
 		}
 		opts = append(opts, WithHooks(h))
 	}
-	snd, err := New(cfg, append(opts, WithConn(conn), withFull(), withSecurity(sess.Security, sess.TestKeys), withLayout(sess.Layout, sess.ServerOctets))...)
+	snd, err := New(cfg, append(opts, WithConn(conn), withFull(), withScheduleSeed(sess.SID), withNegotiation(negotiation), withSecurity(sess.Security, sess.TestKeys), withLayout(sess.Layout, sess.ServerOctets))...)
 	if err != nil {
 		return Summary{}, err
 	}
@@ -363,8 +377,9 @@ func stop(ctx context.Context, c *client.Client, sess *client.Session, accept wi
 	return c.Stop(ctx, accept)
 }
 
-// dial opens the control connection, from local when it is valid.
-func (fc FullConfig) dial(ctx context.Context, local netip.Addr) (net.Conn, error) {
+// dial opens the control connection, from local when it is valid and through
+// the interface ifname when it is not empty.
+func (fc FullConfig) dial(ctx context.Context, local netip.Addr, ifname string) (net.Conn, error) {
 	ctx, cancel := context.WithTimeout(ctx, fc.ControlTimeout)
 	defer cancel()
 	if fc.Dial != nil {
@@ -376,10 +391,17 @@ func (fc FullConfig) dial(ctx context.Context, local netip.Addr) (net.Conn, erro
 	if local.IsValid() {
 		d.LocalAddr = net.TCPAddrFromAddrPort(netip.AddrPortFrom(local, 0))
 	}
-	if fc.ControlDSCP != 0 {
-		tos := fc.ControlDSCP << 2
-		v6 := !fc.Server.Addr().Is4()
-		d.Control = func(_, _ string, rc syscall.RawConn) error { return setTOS(rc, tos, v6) }
+	tos, v6 := fc.ControlDSCP<<2, !fc.Server.Addr().Is4()
+	d.Control = func(_, _ string, rc syscall.RawConn) error {
+		if ifname != "" {
+			if err := tstamp.BindToInterface(rc, ifname); err != nil {
+				return err
+			}
+		}
+		if tos != 0 {
+			return setTOS(rc, tos, v6)
+		}
+		return nil
 	}
 	return d.DialContext(ctx, "tcp", fc.Server.String())
 }
@@ -395,6 +417,8 @@ func (fc FullConfig) bindSender(local netip.Addr, cfg Config) (tstamp.Conn, erro
 	opts := tstamp.Options{
 		TTL: cfg.TTL, TOS: cfg.DSCP << 2, Mode: cfg.Timestamping, ReadBuffer: cfg.ReadBuffer,
 		TxTimestamps: cfg.Timestamping != tstamp.ModeUserspace, // T1' (SPEC §8.2)
+
+		BindInterface: cfg.Interface,
 	}
 	if fc.SenderPort != 0 {
 		conn, err := fc.Listen(network, netip.AddrPortFrom(local, fc.SenderPort), opts)

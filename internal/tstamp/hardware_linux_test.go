@@ -210,6 +210,9 @@ func TestHardwareFallback(t *testing.T) {
 	t.Run("wildcard", func(t *testing.T) {
 		capable().install(t)
 		conn, err := Listen("udp6", netip.MustParseAddrPort("[::]:0"), Options{Mode: ModeHardware})
+		if errors.Is(err, unix.EAFNOSUPPORT) {
+			t.Skipf("IPv6 unavailable: %v", err)
+		}
 		if err != nil {
 			t.Fatal(err)
 		}
