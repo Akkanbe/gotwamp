@@ -285,6 +285,44 @@ func TestFullDSCPECNMonitoring(t *testing.T) {
 	})
 }
 
+// TestFullDSCPECNMonitoringReflectOctets: a reply grows past its request to
+// return all the octets to be reflected, and never past max_packet_size: a
+// session whose replies would is refused.
+func TestFullDSCPECNMonitoringReflectOctets(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		const maxPacket = 200
+		h := newFull(t, reflector.FullConfig{MaxPacketSize: maxPacket})
+		spec := func(reflect int) server.SessionSpec {
+			return server.SessionSpec{
+				Local: fullLocal, Sender: fullSender, DSCPECNMonitoring: true,
+				Layout: wire.PaddingLayout{ReflectLength: uint16(reflect)}, PaddingLength: uint32(27 + reflect),
+			}
+		}
+		const most = maxPacket - 44 // octets to be reflected that still fit
+		// Packets of 198 to 200 octets would fit, but their replies would not.
+		for reflect := most + 1; reflect <= most+3; reflect++ {
+			if _, err := h.full.Open(spec(reflect)); !errors.Is(err, server.ErrUnsupportedRequest) {
+				t.Errorf("reflecting %d octets: err = %v", reflect, err)
+			}
+		}
+		if len(h.conns) != 0 {
+			t.Error("a socket was opened for a refused session")
+		}
+		s, c := h.open(spec(most))
+		s.Start(time.Now())
+		for n := 14 + 27 + most; n <= maxPacket; n++ { // the packet asked for, and longer ones
+			in := senderPacket(uint32(n), n)
+			for i := 14; i < n; i++ {
+				in[i] = byte(i)
+			}
+			out := send(c, in, fullSender)
+			if len(out) != 1 || len(out[0].b) != maxPacket || !bytes.Equal(out[0].b[44:], in[14:14+most]) {
+				t.Fatalf("%d octets: replies %+v", n, out)
+			}
+		}
+	})
+}
+
 // TestFullDSCPECNMonitoringSymmetrical: with Symmetrical Size the padding
 // starts after 28 MBZ octets in the request and at 44 in the reply (RFC 7750
 // §2.2.2), the reflected octets first, and the lengths match.

@@ -62,6 +62,11 @@ type ReflectorPacket struct {
 	// leaves between the headers (see PaddingLayout).
 	// It is an input of Reflect only.
 	SymmetricalSize bool
+	// ReflectLength is the "Length of padding to reflect" of RFC 6038: with
+	// HasDSCPECN and not SymmetricalSize, Reflect makes the reply longer than
+	// the request rather than drop one of these octets (see
+	// PaddingLayout.ReplySize). It is an input of Reflect only.
+	ReflectLength uint16
 	// SSID is the STAMP Session-Sender Identifier at offset 14 (RFC 8972
 	// §3), which TWAMP leaves MBZ: ReflectSTAMP copies it from the request,
 	// and Decode, which ignores MBZ octets, leaves it alone (see STAMPSSID).
@@ -128,7 +133,8 @@ func (p *ReflectorPacket) Decode(b []byte) error {
 }
 
 // Reflect turns the unauthenticated Session-Sender packet in b[:n] into the
-// reply in place and returns the reply length, max(n, header size)
+// reply in place and returns the reply length, PaddingLayout.ReplySize: n, or
+// what the header and the octets to be reflected need when that is more
 // (SPEC §6.4 steps 4–5).
 //
 // The header takes Seq, Timestamp, ErrorEstimate, ReceiveTimestamp,
@@ -136,23 +142,25 @@ func (p *ReflectorPacket) Decode(b []byte) error {
 // received packet and also stored in p. The sender's padding moves to the
 // reply's padding, and the highest-numbered octets that no longer fit are
 // dropped (RFC 5357 §4.2.1), so the reply is as long as the request unless
-// the request is shorter than the reply header. With SymmetricalSize the
+// the request is shorter than the reply header, or than that header and the
+// ReflectLength octets under HasDSCPECN. With SymmetricalSize the
 // padding stays where it is instead (RFC 6038 §5.2.2), or moves from 42 to
 // 44 when HasDSCPECN is set too (RFC 7750 §2.2.2). p.Padding is set to
 // the reply's padding, which aliases b. Offset 14 carries p.SSID, which is
 // zero (MBZ) for TWAMP.
 //
-// b must hold the reply: len(b) ≥ max(n, header size). Write the final T3
+// b must hold the reply: len(b) ≥ the reply length. Write the final T3
 // with PutTimestamp just before sending.
 func (p *ReflectorPacket) Reflect(b []byte, n int) (int, error) {
 	hdr := p.headerSize()
-	if n < SenderHeaderSize || n > len(b) || len(b) < hdr {
+	layout := PaddingLayout{SymmetricalSize: p.SymmetricalSize, DSCPECN: p.HasDSCPECN, ReflectLength: p.ReflectLength}
+	reply := layout.ReplySize(SecurityUnauthenticated, n)
+	if n < SenderHeaderSize || n > len(b) || len(b) < reply {
 		return 0, errShortReflectorPacket
 	}
 	p.SenderSeq = binary.BigEndian.Uint32(b[0:])
 	p.SenderTimestamp = ntptime.Timestamp(binary.BigEndian.Uint64(b[4:]))
 	p.SenderErrorEstimate = errest.Estimate(binary.BigEndian.Uint16(b[12:]))
-	reply := max(n, hdr)
 	// Move the padding before writing the header, which overlaps it.
 	switch {
 	case !p.SymmetricalSize:

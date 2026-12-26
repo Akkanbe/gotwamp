@@ -565,6 +565,66 @@ func TestRunFullExtensions(t *testing.T) {
 	}
 }
 
+// TestRunFullReflectOctetsDSCPECN: a padding that holds the octets to be
+// reflected without DSCP and ECN Monitoring does so with it too, whether or
+// not the server offers the mode. The reply is longer than the request where
+// the 44-octet header needs it.
+func TestRunFullReflectOctetsDSCPECN(t *testing.T) {
+	const toReflect = 8
+	for _, tt := range []struct {
+		name     string
+		offered  wire.Modes
+		security wire.Modes
+		reply    int // least length of a reply
+	}{
+		{"offered", server.FeatureModes, 0, 44 + toReflect},
+		{"offered, mixed", server.FeatureModes, wire.ModeMixed, 44 + toReflect},
+		{"not offered", server.FeatureModes &^ wire.ModeDSCPECNMonitoring, 0, 41 + toReflect},
+	} {
+		for _, padding := range []int{35, 36, 37, 38} {
+			t.Run(fmt.Sprintf("%s, padding %d", tt.name, padding), func(t *testing.T) {
+				addr, _, _ := fullServerReflector(t, server.Config{
+					Modes: wire.SecurityModes | tt.offered, Keys: keystore.Map{"alice": []byte("secretpass")},
+				})
+				cfg := fullConfig(5)
+				cfg.Padding, cfg.DSCPECNMonitoring, cfg.DSCP = padding, true, 46
+				var sc *sizeConn
+				sum, err := sender.RunFull(t.Context(), cfg, sender.FullConfig{
+					Server: addr, Features: wire.ModeReflectOctets, PaddingToReflect: toReflect,
+					Modes: tt.security, KeyID: "alice", Passphrase: []byte("secretpass"),
+					Listen: func(network string, local netip.AddrPort, opts tstamp.Options) (tstamp.Conn, error) {
+						c, err := tstamp.Listen(network, local, opts)
+						if err != nil {
+							return nil, err
+						}
+						sc = &sizeConn{Conn: c}
+						return sc, nil
+					},
+				})
+				if err != nil {
+					t.Fatal(err)
+				}
+				if sum.Sent != 5 || sum.Received != 5 || sum.Malformed != 0 || sum.ReflectedMismatch != 0 {
+					t.Errorf("summary %+v", sum.Summary)
+				}
+				var octets uint64
+				if tt.offered.Has(wire.ModeDSCPECNMonitoring) {
+					octets = 5
+				}
+				if sum.DSCPReflected.Count != octets {
+					t.Errorf("%d replies with the S-DSCP-ECN octet, want %d", sum.DSCPReflected.Count, octets)
+				}
+				sent := wire.SenderHeaderSize + padding
+				sc.mu.Lock()
+				defer sc.mu.Unlock()
+				if want := max(sent, tt.reply); sc.sent[0] != sent || sc.received[0] != want {
+					t.Errorf("packets of %d octets, replies of %d; want %d and %d", sc.sent[0], sc.received[0], sent, want)
+				}
+			})
+		}
+	}
+}
+
 // TestRunFullDSCPECNMonitoring: a Full session reports the DSCP and ECN its
 // packets reached the reflector with (RFC 7750), in every layout the replies
 // take, and runs without them against a server that does not offer the mode.
