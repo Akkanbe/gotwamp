@@ -93,7 +93,7 @@ Status as of 2026-12-26 (v0.3 of this plan). What has not run yet is said in eac
 | `gotwamp` | CLI. `ping` (ad hoc measurement), `session list\|show\|add\|update\|remove\|start\|stop`, `stats`, `watch`, `status`, `reflector status\|sessions`, `config validate\|reload`, `version`; `--server` / `--tls-*` for a remote daemon; `ping --direct` measures without the daemon (ADR 0019) |
 | `api/proto/gotwamp/v1/*.proto` | gRPC API definitions (`daemon`, `sender`, `reflector`, `types`); the generated code is in `internal/api/gen/gotwamp/v1` |
 | `internal/twamp` and other libraries | Protocol implementation. Structured so it can later become a public API under `pkg/` |
-| `deploy/systemd/gotwampd.service` | systemd unit (CAP_NET_BIND_SERVICE, dedicated user, hardening). The CI `package` job installs the deb and starts the unit under systemd; its first run is pending (N1) |
+| `deploy/systemd/gotwampd.service` | systemd unit (CAP_NET_BIND_SERVICE, dedicated user, hardening). The CI `package` job installs the deb and starts the unit under systemd (passed on 2026-12-26, run 51905574610) |
 | `deploy/config/gotwampd.yaml` | Example configuration installed by the packages |
 | `deploy/docker/` | distroless-based container image (`Dockerfile`, `gotwampd.yaml`; `make docker`). Published to `ghcr.io/akkanbe/gotwamp` by the release workflow (ADR 0017); no tag has been pushed yet |
 | `.goreleaser.yaml`, `deploy/nfpm/` | linux/amd64 and arm64 tar.gz, deb and rpm (with the systemd unit), checksums. `release.yml` runs goreleaser on a `v*` tag (docs/ops/release.md); so far built only locally (snapshot, and a locally tagged clone) |
@@ -220,7 +220,7 @@ ends with a **Result** that takes its DoD clause by clause.
 | M1 | 2026-10-04 | Partly met: golden vectors yes; fuzzing 12.2 minutes in total but about 1 minute per target; tshark not run. 2026-12-26: the tshark test passes (in the development container; in CI by indirect evidence, N2); 10 minutes per target waits for the first `fuzz.yml` run |
 | M2 | 2026-10-04 | Partly met: loopback yes; netem tests never run; SR Linux STAMP not achieved. 2026-12-26: the `component` job is green on `main` (direct proof with the strict run pending, N2); SR Linux still not achieved (N3) |
 | M3 | 2026-10-04 | Partly met: perfSONAR in both directions passes locally in Docker, not yet in CI; SR Linux / vJunos-router not run; tshark not run. 2026-12-26: perfSONAR passes nightly in CI; SR Linux / vJunos-router still not run (N3) |
-| M4 | 2026-10-04 | Partly met: fallback tests yes; the 50µs RTT-error measurement on veth + netem not done. 2026-12-26: the measurement test exists and bare veth is measured; the netem figures wait for CI (N2) |
+| M4 | 2026-10-04 | Partly met: fallback tests yes; the 50µs RTT-error measurement on veth + netem not done. 2026-12-26: met; the median error is 15µs with kernel timestamps on a GitHub runner (N2, docs/ops/accuracy.md) |
 | M5 | 2026-10-04 (longer soak 2026-10-05) | Partly met: reload yes; the 24-hour soak not run (10 minutes and 2 × 30 minutes passed). 2026-12-26: NFR-03 on the reflector side is met; the 24-hour soak still not run (N7) |
 | M6 | 2026-10-04 (follow-ups 2026-10-05) | Not met: no release on a tag, nightly interop never run; v0.1.0 not released. 2026-12-26: nightly interop runs and passes; the release workflow is written, no tag pushed yet (N1) |
 | M7 | 2026-10-04 to 2026-10-05 | 5 of 7 items done; OTLP export and `--direct` not done (table at the end of M7). 2026-12-26: all 7 done (ADR 0018, ADR 0019) |
@@ -392,7 +392,7 @@ ends with a **Result** that takes its DoD clause by clause.
     green CI) come first (N1, N2)
   - 2026-12-26: `release.yml` runs goreleaser on a `v*` tag and publishes the image to ghcr.io (ADR 0017); no tag has been pushed. The
     snapshot's `commit none` was goreleaser's placeholder for a tree without a commit (the snapshot predates the first commit), not a
-    configuration fault. The nightly interop runs and passes. The CI `package` job starts the unit under systemd (first run pending)
+    configuration fault. The nightly interop runs and passes. The CI `package` job starts the unit under systemd (passed on 2026-12-26, run 51905574610: active, `gotwamp status` answers, port 862 bound with CAP_NET_BIND_SERVICE only)
 
 ### M7 (later): Extensions
 
@@ -460,7 +460,7 @@ netns and veth, Docker; no IPv6, no netem qdisc, no systemd.
   - CHANGELOG: not done on purpose. "Unreleased" moves to `[0.1.0]` when v0.1.0 is tagged, not for the release candidate
   - Decisions due before v0.1.0 (§11): #2 A / E default padding 64 (ADR 0015), #11 drop and discard reasons (ADR 0016), #12 the registry
     (ADR 0017). All done
-  - DoD: not met yet. Remaining: push `v0.1.0-rc.1` (the maintainer's action), the first run of `release.yml` and of the `package` job,
+  - DoD: not met yet. Remaining: push `v0.1.0-rc.1` (the maintainer's action), the first run of `release.yml` (the `package` job passed on 2026-12-26, run 51905574610),
     and making the ghcr.io package public
 #### N2: Stabilizing CI
 
@@ -485,11 +485,14 @@ netns and veth, Docker; no IPv6, no netem qdisc, no systemd.
     the changes of 2026-12-26 and must hold again after they are merged
   - Component and tshark tests: the old logs cannot prove that they ran, because the job printed only `ok` (the indirect evidence is
     strong: netem loaded, the tools installed, and the same job failed inside these tests before their fixes). `-component.strict` now
-    turns a skip for a missing tool or privilege into a failure, and the job lists every test. Unverified until the next `component` run
+    turns a skip for a missing tool or privilege into a failure, and the job lists every test. Verified on 2026-12-26 (run 51905574610): 19 tests passed and none was
+    skipped, `TestFullAcrossNetem` (IPv4 and IPv6) and `TestFullDecodedByTshark` among them
   - M4 accuracy: `TestAccuracyVethNetem`, `make accuracy` and docs/ops/accuracy.md are done. Measured in the development container on a
     bare veth, on a busy machine (median / p99 error): Light kernel 3.7 / 14.1µs, Full kernel 3.3 / 5.6µs, Light user space
-    32.3 / 74.2µs, Full user space 33.2 / 71.9µs. The veth + netem 10ms figures are not measured (no netem there): they come from the
-    first `component` run (artifact `accuracy`) and then go into docs/ops/accuracy.md
+    32.3 / 74.2µs, Full user space 33.2 / 71.9µs. The veth + netem 10ms figures come from the first `component` run with the
+    test (2026-12-26, run 51905574610, GitHub-hosted runner; in docs/ops/accuracy.md): with kernel timestamps a median error of 15.3µs
+    (Light) and 15.1µs (Full), p99 77.4µs and 27.7µs; with user-space timestamps a median of 45.6µs and 45.3µs. The 50µs guideline
+    of M4 and NFR-01 is met
   - Nightly fuzzing: `fuzz.yml` and `make fuzz` are done, 28 targets, one job each. Unverified until its first run. A 20-second run of
     each target found one crash: `config.Parse` on an empty item of `sender.sessions`, which crashed gotwampd at startup. Fixed, with
     the input kept as a regression case

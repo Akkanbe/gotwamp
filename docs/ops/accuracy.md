@@ -62,21 +62,26 @@ table is in the summary of the run, and the artifact `accuracy` holds `accuracy.
 
 ### veth and veth + netem, GitHub runner
 
-> **To be filled from the first CI run.** These figures have not been measured yet. Copy them from the artifact
-> `accuracy`, with the run's URL, date and kernel.
+Measured on 2026-12-26 by the `component` job of the first CI run with this test
+([run 51905574610](https://github.com/Akkanbe/gotwamp/actions/runs/51905574610), a GitHub-hosted `ubuntu-latest` runner, kernel 7.0.0-1024-azure), 1000 packets
+per run, no packet lost, T1' used for every packet. Later runs publish their own table in the job summary and the artifact `accuracy`.
 
 Error in µs:
 
 | Path | Mode | Timestamps | Median | p99 | Min | Max | Median over veth |
 |------|------|------------|-------:|----:|----:|----:|-----------------:|
-| veth | light | kernel | TBD | TBD | TBD | TBD | – |
-| veth | light | userspace | TBD | TBD | TBD | TBD | – |
-| veth | full | kernel | TBD | TBD | TBD | TBD | – |
-| veth | full | userspace | TBD | TBD | TBD | TBD | – |
-| veth+netem | light | kernel | TBD | TBD | TBD | TBD | TBD |
-| veth+netem | light | userspace | TBD | TBD | TBD | TBD | TBD |
-| veth+netem | full | kernel | TBD | TBD | TBD | TBD | TBD |
-| veth+netem | full | userspace | TBD | TBD | TBD | TBD | TBD |
+| veth | light | kernel | 7.7 | 13.2 | 3.3 | 882.9 | – |
+| veth | light | userspace | 34.0 | 55.0 | 19.9 | 109.3 | – |
+| veth | full | kernel | 7.4 | 13.8 | 3.0 | 24.5 | – |
+| veth | full | userspace | 32.8 | 53.1 | 18.8 | 71.1 | – |
+| veth+netem | light | kernel | 15.3 | 77.4 | 9.1 | 275.5 | 7.5 |
+| veth+netem | light | userspace | 45.6 | 71.2 | 29.7 | 171.1 | 11.6 |
+| veth+netem | full | kernel | 15.1 | 27.7 | 9.3 | 117.9 | 7.7 |
+| veth+netem | full | userspace | 45.3 | 68.3 | 29.1 | 82.6 | 12.5 |
+
+Against NFR-01 (kernel timestamps over veth + netem: median below 50µs, p99 below 200µs): met in this run, with a median of
+15.1–15.3µs and a p99 of 27.7–77.4µs. About half of the median is there on the bare veth already; the rest is netem's own delay
+error. User-space timestamps add about 25–30µs at the median.
 
 ### Bare veth, development container
 
