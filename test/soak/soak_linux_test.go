@@ -13,6 +13,7 @@ import (
 	"net/http/httptest"
 	"net/netip"
 	"os"
+	"os/signal"
 	"path/filepath"
 	"runtime"
 	"runtime/metrics"
@@ -43,16 +44,31 @@ var (
 	flagSpin     = flag.Duration("soak.spin", 0, "sender spin_before; 0 is the default 200µs, negative disables spinning")
 	flagMode     = flag.String("soak.timestamping", "auto", "auto, kernel or userspace")
 	flagPackets  = flag.Bool("soak.jsonl-packets", true, "also write per-packet JSON Lines records")
-	flagCSV      = flag.String("soak.csv", "", "write the samples to this CSV file")
+	flagCSV      = flag.String("soak.csv", "", "write each sample to this CSV file as it is taken; a relative path starts at test/soak")
 	flagStore    = flag.String("soak.store", "memory", "result store: memory, or sqlite in a temporary directory")
+	flagHistory  = flag.Int("soak.history", 0, "results the store keeps in memory per session; 0 fills it in the first quarter of the run, at most 120")
 
-	flagGoroutineGrowth = flag.Int("soak.max-goroutine-growth", 10, "goroutines allowed to appear between the middle and the end of the run")
-	flagHeapGrowth      = flag.Float64("soak.max-heap-growth", 0.25, "live heap growth allowed between the middle and the end, as a fraction")
-	flagHeapSlack       = flag.Int64("soak.heap-slack", 8<<20, "live heap growth always allowed, in octets")
+	flagIntervalStats = flag.Bool("soak.interval-stats", false, "measure the send-interval error (NFR-02): per sample, per session and in total")
+	flagIntervalP99   = flag.Duration("soak.max-interval-p99", 0, "fail when the p99 of the send-interval error reaches this (NFR-02: 1ms); 0 only reports it. Implies -soak.interval-stats")
+
+	flagGoroutineGrowth = flag.Int("soak.max-goroutine-growth", 10, "goroutines the trend may add over the second half of the run")
+	flagFDGrowth        = flag.Int("soak.max-fd-growth", 10, "file descriptors the trend may add over the second half of the run")
+	flagHeapGrowth      = flag.Float64("soak.max-heap-growth", 0.1, "growth of the live heap and of RSS allowed over the second half of the run, as a fraction of its middle")
+	flagHeapSlack       = flag.Int64("soak.heap-slack", 8<<20, "live heap growth always allowed over the second half, in octets")
+	flagRSSSlack        = flag.Int64("soak.rss-slack", 32<<20, "RSS growth always allowed over the second half, in octets")
 	flagMaxLoss         = flag.Float64("soak.max-loss", 0.01, "largest acceptable loss ratio on loopback")
 	flagMaxCPU          = flag.Float64("soak.max-cpu", 50, "largest average CPU, in percent of one core (SPEC §12.1: 100 sessions × 10 pps < 50%)")
 	flagMaxRSS          = flag.Uint64("soak.max-rss", 200<<20, "largest RSS in octets (SPEC §12.1: 100 sessions < 200 MiB)")
 )
+
+// maxHistory caps the default of -soak.history. A summary takes about 2 KiB
+// of heap, so that a history growing with the length of the run would take
+// 100 sessions above -soak.max-rss in a run of 24 hours.
+const maxHistory = 120
+
+// minSamples is how many samples the growth of the second half needs, the one
+// at the start included: three of them are in that half.
+const minSamples = 5
 
 // sample is one reading of the process's resources.
 type sample struct {
@@ -66,6 +82,9 @@ type sample struct {
 	packets    uint64
 	summaries  uint64
 	db         uint64 // size of the SQLite database and its WAL; 0 in memory
+	// intervals holds the send-interval errors since the previous sample;
+	// nil without -soak.interval-stats.
+	intervals *errorHistogram
 }
 
 // dbFile is the SQLite database of -soak.store sqlite, empty in memory.
@@ -210,9 +229,15 @@ func specs(t *testing.T, target netip.AddrPort) []schedule.SessionSpec {
 }
 
 func TestSoak(t *testing.T) {
-	if *flagSessions < 1 || *flagPPS < 1 || *flagDuration < 2**flagSample {
-		t.Fatal("need at least one session, 1 pps, and a duration of two samples")
+	if *flagSessions < 1 || *flagPPS < 1 || *flagSample < time.Second || *flagDuration < (minSamples-1)**flagSample {
+		t.Fatalf("need at least one session, 1 pps, a sampling period of 1s, and a duration of %d sampling periods", minSamples-1)
 	}
+	if *flagIntervalP99 > 0 && *flagPPS > 100 {
+		t.Fatal("-soak.max-interval-p99: NFR-02 covers intervals of 10ms and more, at most 100 pps")
+	}
+	// Opened first: a path that cannot be written shows now, not at the end.
+	out := openSampleFile(t)
+	defer out.close(t)
 	runtime.GC()
 	base := take(time.Now(), &counter{})
 
@@ -230,7 +255,10 @@ func TestSoak(t *testing.T) {
 	target := refl.Addrs()[0]
 
 	// The result path: store, Prometheus, JSON Lines, and a counter.
-	history := max(3, int(*flagDuration / *flagWindow / 4))
+	history := *flagHistory
+	if history <= 0 {
+		history = min(max(3, int(*flagDuration / *flagWindow / 4)), maxHistory)
+	}
 	var (
 		st store.Store
 		db *sqlite.Store
@@ -309,36 +337,69 @@ func TestSoak(t *testing.T) {
 		}
 	})
 
+	sessions := specs(t, target)
+	sink := store.Fanout{st, col, jw, cnt}
+	var meter *intervalMeter
+	if *flagIntervalStats || *flagIntervalP99 > 0 {
+		var names []string
+		for _, s := range sessions {
+			names = append(names, s.Name)
+		}
+		meter = newIntervalMeter(sessions[0].Test.Interval, names)
+		sink = append(sink, meter)
+	}
 	sched := schedule.New(schedule.Config{
 		Runner: schedule.LightRunner(nil),
-		Sink:   store.Fanout{st, col, jw, cnt},
+		Sink:   sink,
 		Logger: slog.New(slog.NewTextHandler(io.Discard, nil)),
 	})
-	if _, err := sched.Update(specs(t, target)); err != nil {
+	// An interrupt ends the run early; what was sampled is still judged.
+	interrupted, stopSignals := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stopSignals()
+	if _, err := sched.Update(sessions); err != nil {
 		t.Fatal(err)
 	}
 	start := time.Now()
 	t.Logf("%d sessions × %d pps for %v against %v (window %v, history %d, timestamping %s, store %s)",
 		*flagSessions, *flagPPS, *flagDuration, target, *flagWindow, history, *flagMode, *flagStore)
 
+	if full := time.Duration(history+1) * *flagWindow; full > *flagDuration/2 {
+		t.Logf("the result history fills after %v only, in the second half of the run: the growth figures include it", full)
+	}
+
 	var samples []sample
-	record := func(s sample) {
+	record := func() {
+		s := take(start, cnt)
+		intervals := ""
+		if meter != nil {
+			p := meter.takePeriod()
+			s.intervals = &p
+			intervals = "  interval error p99 " + p.quantile(0.99).Round(time.Microsecond).String()
+			if err := out.writeSessions(meter); err != nil {
+				t.Error(err)
+			}
+		}
 		samples = append(samples, s)
+		out.write(t, s)
 		cpu := 0.0
 		if n := len(samples); n > 1 {
 			p := samples[n-2]
 			cpu = float64(s.cpu-p.cpu) / float64(s.at-p.at) * 100
 		}
-		t.Logf("%8v goroutines %5d  live heap %9s  heap in use %9s  RSS %9s  fds %4d  CPU %5.1f%%  packets %9d  summaries %6d  db %9s",
-			s.at, s.goroutines, mib(s.liveHeap), mib(s.heapInuse), mib(s.rss), s.fds, cpu, s.packets, s.summaries, mib(s.db))
+		t.Logf("%8v goroutines %5d  live heap %9s  heap in use %9s  RSS %9s  fds %4d  CPU %5.1f%%  packets %9d  summaries %6d  db %9s%s",
+			s.at, s.goroutines, mib(s.liveHeap), mib(s.heapInuse), mib(s.rss), s.fds, cpu, s.packets, s.summaries, mib(s.db), intervals)
 	}
-	record(take(start, cnt))
-	for time.Since(start) < *flagDuration {
-		time.Sleep(min(*flagSample, *flagDuration-time.Since(start)))
-		record(take(start, cnt))
+	record()
+	for time.Since(start) < *flagDuration && interrupted.Err() == nil {
+		select {
+		case <-time.After(min(*flagSample, *flagDuration-time.Since(start))):
+			record()
+		case <-interrupted.Done():
+		}
 	}
-	runtime.GC()
-	end := take(start, cnt)
+	if interrupted.Err() != nil {
+		t.Errorf("interrupted after %v of %v; the results below cover that time only", time.Since(start).Round(time.Second), *flagDuration)
+	}
 
 	// Shut down, then everything should be gone.
 	sched.Close()
@@ -369,8 +430,10 @@ func TestSoak(t *testing.T) {
 	}
 	after := settle(base)
 
-	writeCSV(t, samples)
-	report(t, base, samples, end, after, cnt)
+	report(t, base, samples, after, cnt)
+	if meter != nil {
+		meter.report(t, *flagIntervalP99)
+	}
 	if n := scrapes.Load(); scrapeErrors.Load() != 0 || n == 0 {
 		t.Errorf("%d of %d scrapes failed", scrapeErrors.Load(), n)
 	}
@@ -394,12 +457,15 @@ func settle(base sample) sample {
 	}
 }
 
-func report(t *testing.T, base sample, samples []sample, end, after sample, c *counter) {
+func report(t *testing.T, base sample, samples []sample, after sample, c *counter) {
 	t.Helper()
 	sent, recv := c.sent.Load(), c.received.Load()
 	loss := 0.0
 	if sent > 0 {
 		loss = float64(c.lost.Load()) / float64(sent)
+	}
+	if len(samples) < 2 {
+		t.Fatal("ended before the second sample")
 	}
 	first, last := samples[0], samples[len(samples)-1]
 	cpu := float64(last.cpu-first.cpu) / float64(last.at-first.at) * 100
@@ -426,18 +492,7 @@ func report(t *testing.T, base sample, samples []sample, end, after sample, c *c
 		t.Errorf("loss %.4f%% on loopback", loss*100)
 	}
 
-	// Steady state: from the middle of the run, once the store holds its
-	// full history, nothing may keep growing.
-	mid := samples[len(samples)/2]
-	t.Logf("middle (%v): goroutines %d, live heap %s; end: goroutines %d, live heap %s",
-		mid.at, mid.goroutines, mib(mid.liveHeap), end.goroutines, mib(end.liveHeap))
-	if end.goroutines > mid.goroutines+*flagGoroutineGrowth {
-		t.Errorf("goroutines grew from %d to %d", mid.goroutines, end.goroutines)
-	}
-	allowed := uint64(float64(mid.liveHeap)*(1+*flagHeapGrowth)) + uint64(*flagHeapSlack)
-	if end.liveHeap > allowed {
-		t.Errorf("live heap grew from %s to %s (allowed %s)", mib(mid.liveHeap), mib(end.liveHeap), mib(allowed))
-	}
+	judgeGrowth(t, samples)
 
 	// After shutdown: back to where it started.
 	t.Logf("before start: goroutines %d, fds %d; after shutdown: goroutines %d, fds %d, live heap %s",
@@ -451,29 +506,112 @@ func report(t *testing.T, base sample, samples []sample, end, after sample, c *c
 	}
 }
 
-func writeCSV(t *testing.T, samples []sample) {
+// judgeGrowth is the leak criterion of the soak (SPEC §12.2): over the second
+// half of the run, once the store holds its full history, the trend of the
+// memory, goroutine and descriptor samples must be flat.
+func judgeGrowth(t *testing.T, samples []sample) {
+	t.Helper()
+	if len(samples) < minSamples {
+		t.Errorf("%d samples are too few to judge the growth by", len(samples))
+		return
+	}
+	half := samples[len(samples)/2:]
+	first, last := half[0], half[len(half)-1]
+	hours := (last.at - first.at).Hours()
+	count := func(v float64) string { return fmt.Sprintf("%.1f", v) }
+	size := func(v float64) string { return fmt.Sprintf("%.2fMiB", v/(1<<20)) }
+	t.Logf("trend over the second half, %v to %v (%d samples):", first.at, last.at, len(half))
+	for _, r := range []struct {
+		name    string
+		value   func(sample) float64
+		allowed float64
+		format  func(float64) string
+	}{
+		{"goroutines", func(s sample) float64 { return float64(s.goroutines) }, float64(*flagGoroutineGrowth), count},
+		{"file descriptors", func(s sample) float64 { return float64(s.fds) }, float64(*flagFDGrowth), count},
+		{"live heap", func(s sample) float64 { return float64(s.liveHeap) }, float64(first.liveHeap)**flagHeapGrowth + float64(*flagHeapSlack), size},
+		{"RSS", func(s sample) float64 { return float64(s.rss) }, float64(first.rss)**flagHeapGrowth + float64(*flagRSSSlack), size},
+	} {
+		series := make([]point, len(half))
+		for i, s := range half {
+			series[i] = point{s.at, r.value(s)}
+		}
+		growth := growthOf(series)
+		t.Logf("  %-16s %10s to %10s, trend %10s (%s per hour), allowed %s",
+			r.name, r.format(r.value(first)), r.format(r.value(last)), r.format(growth), r.format(growth/hours), r.format(r.allowed))
+		if growth > r.allowed {
+			t.Errorf("%s: still growing, by %s over the second half of the run, more than %s", r.name, r.format(growth), r.format(r.allowed))
+		}
+	}
+}
+
+// sampleFile is the CSV output of -soak.csv. Every sample is written out when
+// it is taken, so that a run that is cut short leaves its data.
+type sampleFile struct {
+	file     *os.File // nil without -soak.csv
+	w        *csv.Writer
+	sessions string // the per-session file of -soak.interval-stats
+}
+
+func openSampleFile(t *testing.T) *sampleFile {
 	t.Helper()
 	if *flagCSV == "" {
-		return
+		return &sampleFile{}
 	}
-	f, err := os.Create(*flagCSV)
+	path, err := filepath.Abs(*flagCSV)
 	if err != nil {
-		t.Errorf("csv: %v", err)
+		t.Fatalf("csv: %v", err)
+	}
+	f, err := os.Create(path)
+	if err != nil {
+		t.Fatalf("csv: %v", err)
+	}
+	t.Logf("samples go to %s", path)
+	o := &sampleFile{file: f, w: csv.NewWriter(f), sessions: strings.TrimSuffix(path, ".csv") + "-sessions.csv"}
+	o.row(t, append([]string{"seconds", "goroutines", "live_heap", "heap_inuse", "rss", "fds", "cpu_seconds", "packets", "summaries", "db"}, errorColumns...))
+	return o
+}
+
+func (o *sampleFile) write(t *testing.T, s sample) {
+	t.Helper()
+	intervals := make([]string, len(errorColumns)) // empty when not measured
+	if s.intervals != nil {
+		intervals = s.intervals.csv()
+	}
+	o.row(t, append([]string{
+		strconv.Itoa(int(s.at.Seconds())), strconv.Itoa(s.goroutines),
+		strconv.FormatUint(s.liveHeap, 10), strconv.FormatUint(s.heapInuse, 10), strconv.FormatUint(s.rss, 10),
+		strconv.Itoa(s.fds), strconv.FormatFloat(s.cpu.Seconds(), 'f', 3, 64),
+		strconv.FormatUint(s.packets, 10), strconv.FormatUint(s.summaries, 10), strconv.FormatUint(s.db, 10),
+	}, intervals...))
+}
+
+func (o *sampleFile) row(t *testing.T, fields []string) {
+	t.Helper()
+	if o.file == nil {
 		return
 	}
-	defer f.Close()
-	w := csv.NewWriter(f)
-	_ = w.Write([]string{"seconds", "goroutines", "live_heap", "heap_inuse", "rss", "fds", "cpu_seconds", "packets", "summaries", "db"})
-	for _, s := range samples {
-		_ = w.Write([]string{
-			strconv.Itoa(int(s.at.Seconds())), strconv.Itoa(s.goroutines),
-			strconv.FormatUint(s.liveHeap, 10), strconv.FormatUint(s.heapInuse, 10), strconv.FormatUint(s.rss, 10),
-			strconv.Itoa(s.fds), strconv.FormatFloat(s.cpu.Seconds(), 'f', 3, 64),
-			strconv.FormatUint(s.packets, 10), strconv.FormatUint(s.summaries, 10), strconv.FormatUint(s.db, 10),
-		})
+	_ = o.w.Write(fields)
+	o.w.Flush()
+	if err := o.w.Error(); err != nil {
+		t.Errorf("csv: %v", err)
 	}
-	w.Flush()
-	if err := w.Error(); err != nil {
+}
+
+// writeSessions rewrites the per-session file with the state of m.
+func (o *sampleFile) writeSessions(m *intervalMeter) error {
+	if o.file == nil {
+		return nil
+	}
+	return m.writeSessions(o.sessions)
+}
+
+func (o *sampleFile) close(t *testing.T) {
+	t.Helper()
+	if o.file == nil {
+		return
+	}
+	if err := o.file.Close(); err != nil {
 		t.Errorf("csv: %v", err)
 	}
 }
