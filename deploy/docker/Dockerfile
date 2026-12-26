@@ -30,7 +30,7 @@ RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache
 # Writable runtime and state directories for the nonroot user (uid 65532).
 RUN mkdir -p /out/run/gotwamp /out/var/lib/gotwamp
 
-FROM gcr.io/distroless/static-debian12:nonroot
+FROM gcr.io/distroless/static-debian13:nonroot
 COPY --from=build /out/usr/bin/ /usr/bin/
 COPY --from=build --chown=65532:65532 /out/run/gotwamp /run/gotwamp
 COPY --from=build --chown=65532:65532 /out/var/lib/gotwamp /var/lib/gotwamp
