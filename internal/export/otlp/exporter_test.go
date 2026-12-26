@@ -3,9 +3,11 @@ package otlp
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
 	"strings"
 	"testing"
 	"testing/synctest"
@@ -196,6 +198,55 @@ func TestQueueFull(t *testing.T) {
 	})
 }
 
+// TestDroppedResultsCaughtUp: the next result delivered brings the cumulative
+// counters up to date, whatever its kind and that of the results dropped, and
+// a result keeps the values it was queued with (ADR 0018).
+func TestDroppedResultsCaughtUp(t *testing.T) {
+	stage := func(s string) string {
+		return "gotwamp.sender.run_errors{link=a,mode=light,session=alpha,site=tokyo,stage=" + s + ",target=192.0.2.10}"
+	}
+	const sent = "gotwamp.sender.packets.sent{" + alphaAttrs + "}"
+	synctest.Test(t, func(t *testing.T) {
+		up := make(chan struct{})
+		f := &fakeTransport{answer: func(context.Context, int) error {
+			<-up
+			return nil
+		}}
+		x := start(Config{BatchSize: 1, QueueSize: 1, Timeout: time.Hour}, f)
+		x.Publish(errorEvent(alpha, time.Now(), "connect"))
+		synctest.Wait()                                     // in flight
+		x.Publish(errorEvent(alpha, time.Now(), "connect")) // in the queue
+		x.Publish(errorEvent(alpha, time.Now(), "connect")) // dropped, like the next two
+		x.Publish(errorEvent(alpha, time.Now(), "setup"))
+		publish(x, 1)
+		close(up)
+		synctest.Wait()
+		wantStats(t, x, Stats{Sent: 2, Dropped: 3})
+		ps := points(f.reqs...)
+		if c := ps[stage("connect")]; len(c) != 2 || c[0].GetAsInt() != 1 || c[1].GetAsInt() != 2 || ps[stage("setup")] != nil {
+			t.Errorf("before the drops: connect %v, setup %v", c, ps[stage("setup")])
+		}
+
+		publish(x, 1)
+		synctest.Wait()
+		ps = points(f.reqs[2])
+		for key, want := range map[string]int64{stage("connect"): 3, stage("setup"): 1, sent: 200} {
+			if p := ps[key]; len(p) != 1 || p[0].GetAsInt() != want {
+				t.Errorf("with a summary: %s = %v, want %d", key, p, want)
+			}
+		}
+		x.Publish(errorEvent(alpha, time.Now(), "test"))
+		synctest.Wait()
+		ps = points(f.reqs[3])
+		for key, want := range map[string]int64{stage("connect"): 3, stage("setup"): 1, stage("test"): 1, sent: 200} {
+			if p := ps[key]; len(p) != 1 || p[0].GetAsInt() != want {
+				t.Errorf("with a failure: %s = %v, want %d", key, p, want)
+			}
+		}
+		_ = stop(t, x, time.Second)
+	})
+}
+
 // TestShutdown: with the receiver down, the shutdown makes one last attempt
 // at once; with a receiver that stalls it returns at its deadline. What is
 // left is counted as dropped.
@@ -310,4 +361,31 @@ func TestLastError(t *testing.T) {
 		}
 		_ = stop(t, x, time.Second)
 	})
+}
+
+// TestCleanEscapedSecrets: a header value is blanked too when the receiver
+// repeats it in quotes or in JSON.
+func TestCleanEscapedSecrets(t *testing.T) {
+	const token = `pa"ss\w<o>rd/+x\`
+	x := &Exporter{secrets: secretPatterns(map[string]string{"authorization": "Bearer " + token, "x-shard": "a.b"})}
+	inJSON, err := json.Marshal(token)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, form := range map[string]string{
+		"plain":               token,
+		"%q":                  fmt.Sprintf("%q", token),
+		"JSON":                string(inJSON),
+		"JSON in %q":          fmt.Sprintf("%q", inJSON),
+		"JSON, other escapes": `"pa\u0022ss\\w\u003Co\u003Erd\/\u002Bx\\"`,
+	} {
+		got := x.clean("bad token " + form + " of a.b")
+		// The token ends in a backslash, so the one of a closing \" goes too.
+		if want := []string{"bad token *** of a.b", `bad token "***" of a.b`, `bad token "\"***"" of a.b`}; !slices.Contains(want, got) {
+			t.Errorf("%s: clean(%s) = %s", name, form, got)
+		}
+	}
+	if got := x.clean(`path C:\words "past" \n`); got != `path C:\words "past" \n` {
+		t.Errorf("another text became %s", got)
+	}
 }

@@ -89,14 +89,17 @@ reflector:
     listen: ["0.0.0.0:862", "[::]:862"]
     acl: []
     max_connections: 64
+    max_connections_per_source: 0
     max_sessions_per_connection: 16
     max_sessions: 1024
+    setup_timeout: 30s
     servwait: 900s
     refwait: 900s
     partial_message_timeout: 60s
     test_port_range: "20000-29999"
     honor_requested_port: true
     verify_sender: address
+    sender_address: any
     max_padding: 9000
     pbkdf2_count: 2048
     enforce_start_time: false

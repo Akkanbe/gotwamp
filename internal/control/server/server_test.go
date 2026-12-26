@@ -1102,6 +1102,8 @@ func TestConfig(t *testing.T) {
 	bad := []server.Config{
 		{ACL: []netip.Prefix{{}}},
 		{MaxConnections: -1},
+		{MaxConnectionsPerSource: -1},
+		{SetupTimeout: -1},
 		{ServWait: -1},
 		{TestPorts: server.PortRange{Low: 30000, High: 20000}},
 		{Count: 1000},
@@ -1116,7 +1118,8 @@ func TestConfig(t *testing.T) {
 		t.Error("New with a nil handler succeeded")
 	}
 	d := server.Config{}.WithDefaults()
-	if d.MaxConnections != 64 || d.MaxSessionsPerConnection != 16 || d.MaxSessions != 1024 || d.ServWait != 900*time.Second ||
+	if d.MaxConnections != 64 || d.MaxSessionsPerConnection != 16 || d.MaxSessions != 1024 || d.MaxConnectionsPerSource != 0 ||
+		d.SetupTimeout != 30*time.Second || d.RequirePeerSender || d.ServWait != 900*time.Second ||
 		d.RefWait != 900*time.Second || d.PartialMessageTimeout != 60*time.Second || d.TestPorts != (server.PortRange{Low: 20000, High: 29999}) ||
 		d.MaxPadding != 9000 || d.Count != 2048 || d.Rand == nil || d.Now == nil {
 		t.Errorf("defaults = %+v", d)

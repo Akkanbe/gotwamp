@@ -136,3 +136,17 @@ func TestValidateSessionAndTest(t *testing.T) {
 		t.Errorf("ValidateTest(invalid) = %v", err)
 	}
 }
+
+// TestDiffControlProtection: the control server reads its limits at startup,
+// so changing them takes a restart like every reflector key.
+func TestDiffControlProtection(t *testing.T) {
+	for _, key := range []string{"setup_timeout: 5s", "max_connections_per_source: 8", "sender_address: peer"} {
+		next, err := Parse([]byte("reflector: {control: {" + key + "}}"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got, want := Diff(Default(), next), (Changes{Restart: []string{"reflector"}}); !reflect.DeepEqual(got, want) {
+			t.Errorf("%s: Diff = %+v, want %+v", key, got, want)
+		}
+	}
+}

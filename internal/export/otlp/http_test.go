@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	colmetricspb "go.opentelemetry.io/proto/otlp/collector/metrics/v1"
@@ -95,4 +96,28 @@ func TestHTTPErrors(t *testing.T) {
 	if _, err := tr.send(t.Context(), &colmetricspb.ExportMetricsServiceRequest{}); err == nil || !err.(*sendError).retry { //nolint:errorlint // as above
 		t.Errorf("connection refused: %v", err)
 	}
+}
+
+// TestRetryAfterForms: Retry-After is a number of seconds or a date.
+func TestRetryAfterForms(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		in := func(d time.Duration, layout string) string { return time.Now().UTC().Add(d).Format(layout) }
+		for _, tc := range []struct {
+			value string
+			want  time.Duration
+		}{
+			{"120", 2 * time.Minute},
+			{in(90*time.Second, http.TimeFormat), 90 * time.Second},
+			{in(90*time.Second, time.ANSIC), 90 * time.Second},
+			{in(-time.Hour, http.TimeFormat), 0},
+			{"-5", 0},
+			{"soon", 0},
+			{"", 0},
+		} {
+			e := httpError(&http.Response{StatusCode: http.StatusServiceUnavailable, Header: http.Header{"Retry-After": {tc.value}}})
+			if !e.retry || e.after != tc.want {
+				t.Errorf("Retry-After %q: retry %v after %v, want %v", tc.value, e.retry, e.after, tc.want)
+			}
+		}
+	})
 }

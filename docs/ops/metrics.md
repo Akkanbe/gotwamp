@@ -155,7 +155,7 @@ The security mode of Full sessions (authenticated / encrypted / mixed) and the R
 ## OTLP metrics (`export.otlp`)
 
 With `export.otlp.enabled` ([config.md](config.md)), gotwampd pushes the results of the monitoring sessions to an OTLP
-receiver ([ADR 0018](../adr/0018-otlp-export.md)). Each run or window gives one data point per series, whose time
+receiver ([ADR 0018](../adr/0018-otlp-export.md)). Each run or window gives a data point per series, whose time
 is the end of that run or window and whose start time is its start (for a cumulative counter, the start of counting). The metrics are the sender metrics above under OpenTelemetry names.
 A Collector that exports them to Prometheus makes the names above out of them again, so the same dashboards and alerts
 work.
@@ -179,7 +179,7 @@ work.
   not have is left out, not empty.
 - The first six rows are monotonic sums, the others gauges. With `temporality: cumulative` (default) a sum is the total since
   gotwampd started; a result that was dropped is still in the totals of the next one. With `delta` it is the count of that
-  run or window alone, and dropped results are missing from it.
+  run or window alone, only the counters that it advanced are sent, and dropped results are missing from it.
 - Resource attributes: `service.name` = `gotwampd`, `service.version`, `host.name`, and `service.instance.id` = the host name.
   In Prometheus the first and last become `job` and `instance`. `export.otlp.resource_attributes` changes or adds to them.
 - Not exported: the delay histograms, `gotwamp_sender_control_setup_seconds`, and the reflector and daemon metrics (scrape

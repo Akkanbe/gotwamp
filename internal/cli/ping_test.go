@@ -405,6 +405,34 @@ func TestFragmentWarning(t *testing.T) {
 			t.Errorf("%s padding %d: %q", tc.addr, tc.padding, got)
 		}
 	}
+
+	// The header before the padding depends on the mode (SPEC Appendix B).
+	yes := proto.Bool(true)
+	symmetrical := []gotwampv1.Extension{gotwampv1.Extension_EXTENSION_SYMMETRICAL_SIZE}
+	for name, tc := range map[string]struct {
+		spec *gotwampv1.TestSpec
+		most uint32 // the largest padding without a warning on IPv4
+		size string
+	}{
+		"authenticated":             {&gotwampv1.TestSpec{Security: gotwampv1.SecurityMode_SECURITY_MODE_AUTHENTICATED}, 1424, "1473"},
+		"encrypted":                 {&gotwampv1.TestSpec{Security: gotwampv1.SecurityMode_SECURITY_MODE_ENCRYPTED}, 1424, "1473"},
+		"mixed":                     {&gotwampv1.TestSpec{Security: gotwampv1.SecurityMode_SECURITY_MODE_MIXED}, 1458, "1473"},
+		"symmetrical":               {&gotwampv1.TestSpec{Extensions: symmetrical}, 1431, "up to 1473"},
+		"symmetrical authenticated": {&gotwampv1.TestSpec{Extensions: symmetrical, Security: gotwampv1.SecurityMode_SECURITY_MODE_AUTHENTICATED}, 1360, "up to 1473"},
+		"symmetrical with DSCP":     {&gotwampv1.TestSpec{Extensions: symmetrical, DscpEcnMonitoring: yes}, 1430, "up to 1473"},
+		"DSCP":                      {&gotwampv1.TestSpec{DscpEcnMonitoring: yes}, 1458, "1473"},
+		"STAMP":                     {&gotwampv1.TestSpec{Stamp: yes}, 1428, "1473"},
+	} {
+		s := &gotwampv1.RunStarted{Spec: tc.spec, Remote: &gotwampv1.Endpoint{Address: "192.0.2.1"}}
+		tc.spec.Padding = &tc.most
+		if got := fragmentWarning(s); got != "" {
+			t.Errorf("%s, padding %d: %q", name, tc.most, got)
+		}
+		tc.spec.Padding = proto.Uint32(tc.most + 1)
+		if got := fragmentWarning(s); !strings.HasPrefix(got, "test packets of "+tc.size+" octets exceed 1472") {
+			t.Errorf("%s, padding %d: %q", name, tc.most+1, got)
+		}
+	}
 }
 
 // TestPingFragmentWarning: the warning reaches the standard error.

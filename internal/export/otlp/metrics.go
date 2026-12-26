@@ -38,7 +38,7 @@ func newResource(attrs map[string]string) *resourcepb.Resource {
 //
 //declscope:shared // the exporter sends it
 func newRequest(res *resourcepb.Resource, version string, delta bool, batch []result) *colmetricspb.ExportMetricsServiceRequest {
-	b := &metricsBuilder{byName: map[string]*metricspb.Metric{}, temporality: metricspb.AggregationTemporality_AGGREGATION_TEMPORALITY_CUMULATIVE}
+	b := &metricsBuilder{byName: map[string]*metricspb.Metric{}, delta: delta, temporality: metricspb.AggregationTemporality_AGGREGATION_TEMPORALITY_CUMULATIVE}
 	if delta {
 		b.temporality = metricspb.AggregationTemporality_AGGREGATION_TEMPORALITY_DELTA
 	}
@@ -56,6 +56,7 @@ func newRequest(res *resourcepb.Resource, version string, delta bool, batch []re
 
 // metricsBuilder collects data points by metric.
 type metricsBuilder struct {
+	delta       bool
 	temporality metricspb.AggregationTemporality
 	metrics     []*metricspb.Metric
 	byName      map[string]*metricspb.Metric
@@ -108,8 +109,11 @@ func (b *metricsBuilder) gauge(name, unit, help string, r *result, v float64, ke
 	})
 }
 
-// add converts one result: the counters it advanced, and the statistics of
-// the run or window when they can be trusted (SPEC §9.6).
+// add converts one result: the counters, and the statistics of the run or
+// window when they can be trusted (SPEC §9.6). Cumulative counters are sent
+// with every result, so that each one delivered makes up for those that were
+// not; of the delta counters, only those the result advanced, since the time
+// ranges of the others would overlap.
 func (b *metricsBuilder) add(r *result) {
 	info := r.event.Session
 	b.base = []*commonpb.KeyValue{strAttr("session", info.Name), strAttr("target", info.Target), strAttr("mode", info.Mode)}
@@ -117,16 +121,22 @@ func (b *metricsBuilder) add(r *result) {
 		b.base = append(b.base, strAttr(k, info.Labels[k]))
 	}
 
-	if r.event.Summary != nil {
+	// A run is skipped while another one is in progress, whose summary may
+	// carry an earlier time and would then come too late for the receiver: the
+	// packet counters wait for it.
+	if r.event.Summary != nil || !b.delta && r.event.Kind != store.EventRunSkipped {
 		for i, c := range counters {
 			b.sum(c.name, "{packet}", c.help, r, r.tally.packets[i], c.key, c.attr)
 		}
 	}
 	for i, name := range runResults {
+		if b.delta && r.tally.runs[i] == 0 {
+			continue
+		}
 		b.sum("gotwamp.sender.runs", "{run}", "Runs and windows, by result.", r, r.tally.runs[i], "result", name)
 	}
-	if e := r.event.Error; e != nil {
-		b.sum("gotwamp.sender.run_errors", "{run}", "Failed runs, by the stage that failed.", r, r.tally.stage, "stage", e.Stage)
+	for _, stage := range slices.Sorted(maps.Keys(r.tally.stages)) {
+		b.sum("gotwamp.sender.run_errors", "{run}", "Failed runs, by the stage that failed.", r, r.tally.stages[stage], "stage", stage)
 	}
 	if !r.good && r.event.Kind != store.EventRunError {
 		return

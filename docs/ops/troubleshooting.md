@@ -46,11 +46,20 @@ If someone sends a single packet with its source spoofed as `reflector A:862` an
 - With `reflector.light.rate_limit_pps` set, a loop is capped at the per-source rate.
 - gotwampd does not drop all packets with source port 862. Some senders, such as SONiC, can use 862 as their source port, and dropping them could break interoperability.
 
+TWAMP Full can loop in the same way. A Request-TW-Session names the Sender Address, and by default (`reflector.control.sender_address: any`) the reflector accepts any. A client that the ACL allows can set up one unauthenticated session on reflector A that names B, and one on B that names A. One spoofed packet then bounces between the two sessions at full speed (about 200,000 reflections per second on each side over loopback), and REFWAIT does not end them, because they keep receiving packets. In the same way a client can name a third party as the sender.
+
+- Limit `reflector.control.acl` to trusted clients.
+- With `reflector.control.sender_address: peer`, a client can only name its own address (or 0, which means the same); anything else gets Accept=3. Keep `verify_sender` at `address` or `address_port`: `none` accepts the first source, whatever it is.
+- `peer` breaks clients whose test packets come from another address than their control connection: control and sender on different hosts, multihomed senders, and clients behind NAT that send their private address (with gotwamp as the client, set `zero_addresses: true`). The reflector logs `control server: request refused` with `sender_address: peer` in `err`.
+- Authenticated and encrypted sessions cannot loop, because each reflector rejects the other's replies (`auth`). Offer only those with `modes: [authenticated, encrypted]`. Mixed mode does not help: its test packets are unauthenticated.
+- A loop ends when one of the two sessions does: when the client that set it up disconnects (after the Timeout of the session, at most REFWAIT), or when you restart one of the two daemons. `gotwamp_reflector_*` counters that rise far faster than the measurement rate are the sign of a loop.
+
 ### Resource limits (defaults)
 
 | Setting | Default | When exceeded |
 |------|------|-----------|
 | `reflector.control.max_connections` | 64 | Rejected with a Modes=0 Greeting (`gotwamp_reflector_control_connections_total{result="rejected"}`) |
+| `reflector.control.max_connections_per_source` | 0 (no limit) | Rejected in the same way; the log line `control server: connection refused` has `reason=max_connections_per_source`. Set it (for example to 8) when one host must not be able to take every slot of `max_connections` |
 | `reflector.control.max_sessions_per_connection` | 16 | Accept=4 (permanent resource limitation) in Accept-Session |
 | `reflector.control.max_sessions` | 1024 | Accept=5 (temporary resource limitation) |
 | `reflector.control.test_port_range` | 20000-29999 | Accept=5 if no port is free. A requested Receiver Port below 1024 (except 862 and ports inside this range) is not honored; a port is chosen from this range instead (because the daemon holds CAP_NET_BIND_SERVICE) |
@@ -62,7 +71,8 @@ If someone sends a single packet with its source spoofed as `reflector A:862` an
 
 | Timer | Default | Behavior |
 |----------|------|------|
-| SERVWAIT (`reflector.control.servwait`) | 900s | Closes an idle control connection outside a session (after the Greeting, after Stop-Sessions). Paused while sessions are active |
+| Set-up timeout (`reflector.control.setup_timeout`) | 30s | Closes a control connection whose complete Set-Up-Response has not arrived this long after the accept (log: `setup_timeout expired ...`). Afterwards SERVWAIT applies |
+| SERVWAIT (`reflector.control.servwait`) | 900s | Closes an idle control connection outside a session (after the set-up, after Stop-Sessions). Paused while sessions are active |
 | REFWAIT (`reflector.control.refwait`) | 900s | Releases a Full session that receives no test packets. When all sessions are released, SERVWAIT resumes |
 | Timeout in the Request | Set by the client (gotwamp uses `timeout`, default 2s) | After Stop-Sessions (or after the control connection drops), reflection continues for this long; later packets are dropped as `drained`. **Capped at REFWAIT** (so a huge Timeout cannot hold sessions and sockets indefinitely) |
 | `partial_message_timeout` | 60s | Closes the connection if the rest of a partially received control message does not arrive within this time |
@@ -211,7 +221,7 @@ When `gotwamp ping` exits with code 4 (or `gotwamp_sender_run_errors_total{stage
 | `setup: rejected by server: server-start accept=1 (failure)` (`security` other than unauthenticated) | The peer rejected authentication: the KeyID is not in the peer's keys file, the passphrase is wrong, or the Client-IV was reused | Compare the identity and passphrase in the keys files on both ends. If the peer is gotwampd, the `reason` of `control server: set-up refused` in its log is one of `unknown key id` / `token does not hold the challenge: wrong passphrase` / `client-iv used before` |
 | `greeting: greeting count too small` | The peer offered a PBKDF2 Count below 1024 (a violation of RFC 4656). Rejected in authenticated modes | Set the peer's setting (`pbkdf2_count` in twampd, for example) to 1024 or more |
 | `... control message hmac mismatch` | A control message HMAC did not match (wrong key, modification in transit), so the connection was closed (RFC 4656 §6.10) | Check the keys. Suspect a middlebox rewriting TCP. gotwampd logs Warn `message failed its integrity check` |
-| `request: rejected by server: accept-session accept=3` (with `octets_to_reflect` / `padding_to_reflect` set) | For Reflect Octets (RFC 6038), the padding is too short for the length to be reflected (`padding` must be longer than `padding_to_reflect`, and without Symmetrical Size at least 27 + `padding_to_reflect`, or 64 + in authenticated modes; with `dscp_ecn_monitoring` in unauthenticated and mixed mode 30 +, or 2 + with Symmetrical Size) | Increase `padding`. gotwamp also checks this before sending |
+| `request: rejected by server: accept-session accept=3` (with `octets_to_reflect` / `padding_to_reflect` set) | For Reflect Octets (RFC 6038), the padding is too short for the length to be reflected (`padding` must be longer than `padding_to_reflect`, and without Symmetrical Size at least 27 + `padding_to_reflect`, or 64 + in authenticated modes; with both Symmetrical Size and `dscp_ecn_monitoring` in unauthenticated and mixed mode at least 2 +). gotwampd also answers this when the octets to be reflected would make a reply longer than `max_packet_size` | Increase `padding`. gotwamp also checks the padding before sending. On gotwampd, `dscp_ecn_monitoring` does not raise the 27 +, but other servers may ask for 30 + with it |
 | `request: server did not reflect the octets to be reflected` | The peer did not return Octets to be reflected in Accept-Session. It claims RFC 6038 but does not implement it | Check the peer's implementation. Removing `octets_to_reflect` lets the measurement run |
 | `request: rejected by server: accept-session accept=3` | Part of the request is not acceptable (padding too large, Receiver Port restrictions, and so on) | Review `padding` and `receiver_port`. SR Linux / Junos Evolved accept only 862 or 49152-65535 as the Receiver Port |
 | `accept=4` / `accept=5` | Peer resource limits | Reduce concurrent sessions, or raise the peer's limits |
@@ -235,7 +245,7 @@ When `gotwamp ping` exits with code 4 (or `gotwamp_sender_run_errors_total{stage
 - **NAT**: the address in Request-TW-Session is the one inside the NAT, and the peer discards packets after checking the source. Try `zero_addresses: true`. If gotwampd is the reflector, consider `verify_sender: none` (for PAT).
 - **Start Time**: with `start_time: now` and a peer whose clock is behind, packets are discarded as arriving before the Start Time (SR Linux `enforce-test-session-start-time`). Use the default `zero` (start immediately).
 - **Peer defines sessions by 4-tuple**: Cisco IOS-XE Light, Huawei, SONiC and others require the source port to match as well. Fix `sender_port`.
-- **MTU**: a large `padding` causes fragmentation, and fragments may not be reflected. Keep padding at or below 1458 on IPv4 and 1438 on IPv6 (a warning is printed otherwise).
+- **MTU**: a large `padding` causes fragmentation, and fragments may not be reflected. Keep padding at or below 1458 on IPv4 and 1438 on IPv6, or 1424 and 1404 with `--security auth` / `encrypted` (`gotwamp ping` prints a warning otherwise).
 - **IPv6 UDP checksum**: gotwamp always computes it. Combined with implementations that send 0, packets may be discarded on the peer side (Nokia's default).
 
 ## 5. Packets are not reflected (reflector side)

@@ -2,9 +2,9 @@
 
 | Item | Value |
 |------|------|
-| Version | 0.7 (draft) |
+| Version | 0.8 (draft) |
 | Created | 2026-10-03 |
-| Updated | 2026-12-26 (0.7) |
+| Updated | 2026-12-26 (0.8) |
 | Subject | gotwamp (a TWAMP Sender / Reflector implementation in Go) |
 | Related documents | [docs/PLAN.md](PLAN.md) implementation plan, [docs/research/](research/) research notes |
 
@@ -29,6 +29,7 @@ Version history:
 | 0.5 | 2026-11-15 | §5.6: loss of the control connection ends the `end_delay` wait; the summary of a bounded Full run is reported after Stop-Sessions, and is invalid when the control connection was lost or Stop-Sessions failed (the fixes taken from pull request #1). No other section changes |
 | 0.6 | 2026-12-26 | Reflects the next phase of the plan (N1, N4, N5, N6): `reflector.control.enforce_start_time` is wired, the default padding of the Authenticated / Encrypted modes is 64 (ADR 0015), HMAC mismatches are their own reason `auth` and the sender's discards are counted by reason (ADR 0016), rejected hardware timestamps are exported, OTLP export (ADR 0018), `gotwamp ping --direct` and the `internal/testrun` layer (ADR 0019). The "pending wiring" notes of 0.4 are removed. The changes are listed in the "Changes in 0.6" table |
 | 0.7 | 2026-12-26 | (Second update of the day.) Reflects the follow-ups to the next phase: DSCP and ECN monitoring (RFC 7750) in TWAMP Full with Modes bit 8, the receive buffer settings `reflector.read_buffer` / `sender.read_buffer`, the exporters in `GetStatus` and `gotwamp status`, and the memory target of §12.1 restated as a sizing formula (the default `result_history` stays 1440). The changes are listed in the "Changes in 0.7" table |
+| 0.8 | 2026-12-26 | (Third update of the day.) Reflects the fixes that followed an independent review and a security review of the code merged on 2026-12-26: the padding lower bound of DSCP and ECN Monitoring with Reflect Octets is the 27 + L of RFC 6038 and the reply is never cut into the octets to reflect; `reflector.control.setup_timeout`, `max_connections_per_source` and `sender_address`, with the reflection loop between TWAMP Full reflectors described; an unknown KeyID costs the same as a wrong passphrase; key store errors quote neither column; every OTLP result carries the failure and packet counters; the fragmentation warnings use the header size of the mode. The changes are listed in the "Changes in 0.8" table |
 
 Changes in 0.2:
 
@@ -124,6 +125,15 @@ Changes in 0.7 (2026-12-26, the second update of the day. Reflects the follow-up
 | §6.1 / §8.6 / §9.2 / §9.3 / §9.9 / Appendix A | `reflector.read_buffer` and `sender.read_buffer` (0 = the built-in 1MiB, otherwise 4KiB–512MiB): SO_RCVBUF of the test sockets, the log line when `net.core.rmem_max` caps it (a warning for a written setting, information for the default), and the reload behaviour (the reflector key takes a restart; the sender key applies to sockets opened afterwards) | PLAN §11 #14 |
 | §9.5 / §9.7 / §9.11 / §10.2 | `GetStatusResponse.otlp` (`OTLPStatus`) and `GetStatusResponse.jsonl` (`JSONLStatus`), the exporter lines of `gotwamp status`, and the cutting of OTLP receiver error texts to 512 octets with the header values they repeat blanked | ADR 0018, PLAN §11 #15 |
 | §12.1 | Memory: the target is RSS < 80MiB + sessions × `result_history` × 3KiB once the histories are full, instead of a fixed 200MiB for 100 sessions (measured with the default 1440 and 100 sessions: live heap 211–216MiB, RSS 437–464MiB, against a bound of 502MiB). Startup time: measured by `TestStartupThousandSessions` on the real binary. Reflector throughput: `make load LOAD_RUN=TestLoadFull` measures TWAMP Full as well. The other targets are unchanged | PLAN N7, §11 #13 |
+
+Changes in 0.8 (2026-12-26, the third update of the day. Reflects the fixes that followed an independent review and a security review of the code merged on that day; docs/PLAN.md §11 #19–#23. What is implemented is taken as authoritative):
+
+| Section | Summary of changes | Source |
+|----|----------|------|
+| §5.5 / §5.9 / §6.2 / §6.4 / Appendix B | With DSCP and ECN Monitoring and Reflect Octets (Unauthenticated / Mixed, no Symmetrical Size) the padding lower bound is 27 + L instead of 30 + L, and the reply is max(received, 44 + L) octets, up to 3 more than the request below a padding of 30 + L; a session whose replies would exceed `max_packet_size` is refused with Accept 3. The bound with Symmetrical Size (2 + L) is unchanged | Review, PLAN §11 #19 |
+| §5.4 / §5.5 / §5.7 / §5.10 / §6.4.1 / §6.6 / §9.2 / §9.9 / §12.3 / Appendix A | `reflector.control.setup_timeout` (30s: the Set-Up-Response has to be complete in that time), `max_connections_per_source` (0, no limit) and `sender_address` (`any`, or `peer`: a Sender Address other than the control peer's is refused with Accept 3). The reflection loop between two TWAMP Full reflectors is described, with what prevents it. An unknown KeyID costs the same key derivation as a wrong passphrase. Key store errors quote neither column | Security review, PLAN §11 #20, #21 |
+| §9.11 | OTLP: with cumulative temporality every result carries the failure counts of all stages, and failures carry the packet counters; with delta temporality a result sends only the series it advanced; header values are blanked in escaped form too; `Retry-After` is also read as an HTTP date, and the wait is capped at 5 minutes | Review, ADR 0018 |
+| §9.9 / §10 | The fragmentation warnings of `gotwamp ping` and of the configuration check use the header size of the mode (48 octets for Authenticated / Encrypted, 44 for STAMP, the larger headers with Symmetrical Size) instead of 14 | Review |
 
 ---
 
@@ -500,7 +510,7 @@ Used only on connections that have negotiated Individual Session Control (Modes 
 - Client: among the modes it accepts, selects one offered by the Server in the order **Encrypted > Authenticated > Mixed > Unauthenticated** (same as twping). If there is no common mode, it sends Mode 0, closes the connection, and fails with the error `no common mode`. In an authenticated mode, if Count is less than 1024, it sends Mode 0 and closes the connection (`greeting count too small`). It also closes the connection if Count exceeds 32768 (RFC 5357 §6)
 - In Mixed, the control connection is protected as Encrypted, and test packets are sent in the Unauthenticated format (RFC 5618)
 - Feature bits: of the requested extensions (`extensions`, and `dscp_ecn_monitoring`), the Client sets in the Set-Up-Response Mode, and uses, only those the Server offered. Extensions that were not offered are not used, and the measurement continues (it does not fail); without bit 8 the results have no `dscp_reflected` / `ecn_reflected`. However, if `octets_to_reflect` / `padding_to_reflect` is specified and Reflect Octets is not offered, it is an error before the Request
-- When loading the key store, duplicate identities, non-hexadecimal or empty passphrases, and identities exceeding 80 octets are reported as errors with line numbers. Errors do not include the passphrase
+- When loading the key store, duplicate identities, non-hexadecimal or empty passphrases, and identities exceeding 80 octets are reported as errors with line numbers. Errors quote neither column, since the operator may have swapped them
 
 ### 5.5 Accept Values
 
@@ -509,7 +519,7 @@ Used only on connections that have negotiated Individual Session Control (Modes 
 | 0 | OK | |
 | 1 | Failure, reason unspecified | Invalid Mode (Server-Start), Stop/Start consistency error |
 | 2 | Internal error | Socket creation failure, etc. |
-| 3 | Some aspect of request is not supported | Invalid Command, Conf-* ≠ 0, Slots/Packets ≠ 0, IPVN ∉ {4,6}, IPVN differs from the address family of the control connection, bits other than DSCP in Type-P, Padding Length exceeding the limit (`max_padding`), in Full `header length + Padding Length > max_packet_size` (a length that cannot be reflected; header length is 14 for Unauth and Mixed, 48 for A / E; with Symmetrical Size, 41 (42 with DSCP and ECN Monitoring) / 112 respectively; §6.4), violation of the RFC 6038 padding lower bound (with L as Length of padding to reflect, Padding Length ≤ L; if not Symmetrical Size, additionally Padding Length < 27 + L, or 64 + L for A / E; errata EID 6409. With DSCP and ECN Monitoring in Unauth and Mixed, whose reply header is 44 octets: < 30 + L, or < 2 + L with Symmetrical Size, so that all L octets fit in a reply of the same length) |
+| 3 | Some aspect of request is not supported | Invalid Command, Conf-* ≠ 0, Slots/Packets ≠ 0, IPVN ∉ {4,6}, IPVN differs from the address family of the control connection, with `sender_address: peer` a non-zero Sender Address that is not the control connection's peer (§6.4.1), bits other than DSCP in Type-P, Padding Length exceeding the limit (`max_padding`), in Full `header length + Padding Length > max_packet_size` (a length that cannot be reflected; header length is 14 for Unauth and Mixed, 48 for A / E; with Symmetrical Size, 41 (42 with DSCP and ECN Monitoring) / 112 respectively; §6.4), violation of the RFC 6038 padding lower bound (with L as Length of padding to reflect, Padding Length ≤ L; if not Symmetrical Size, additionally Padding Length < 27 + L, or 64 + L for A / E; errata EID 6409. DSCP and ECN Monitoring does not change these bounds, as RFC 7750 §2.2.2 has only a SHOULD of 28 octets: in Unauth and Mixed the reply grows instead (§6.4 step 5). The exception is both together with Symmetrical Size in Unauth and Mixed: < 2 + L). In Full also, with Reflect Octets, a reply that would exceed `max_packet_size` (44 + L with DSCP and ECN Monitoring in Unauth and Mixed) |
 | 4 | Permanent resource limitation | Configured limit (max_sessions_per_connection) reached |
 | 5 | Temporary resource limitation | No free port, daemon-wide session limit reached |
 
@@ -565,9 +575,10 @@ Client behavior when Individual Session Control (RFC 5938) has been negotiated:
 
 | State | Input | Action | Next state |
 |------|------|------|--------|
-| LISTEN | TCP accept | ACL check (if refused, send a Greeting with Modes=0 and close). Same if the connection limit is reached. Send Greeting. Start SERVWAIT | GREETING_SENT |
+| LISTEN | TCP accept | ACL check (if refused, send a Greeting with Modes=0 and close). Same if a connection limit is reached (`max_connections`, or `max_connections_per_source` for the client address). Send Greeting. Start `setup_timeout` and SERVWAIT | GREETING_SENT |
 | GREETING_SENT | Set-Up-Response (164) | Mode==0 → close. Mode not offered, or A / E / M authentication failure (§5.4) → Server-Start Accept=1 → close. OK → Server-Start Accept=0 (for A / E / M, subsequent control messages are encrypted and HMAC-verified) | REQUEST_WAIT |
-| REQUEST_WAIT | cmd 5 (Request-TW-Session) | Validate (Accept 3 conditions in §5.5). If Sender Address is 0, use the peer address of the control connection. Allocate the Receiver Port (§5.8), bind the UDP socket, generate the SID, send Accept-Session | REQUEST_WAIT |
+| GREETING_SENT | The complete Set-Up-Response has not arrived `setup_timeout` (default 30s) after the accept, or SERVWAIT if that is shorter | close | CLOSED |
+| REQUEST_WAIT | cmd 5 (Request-TW-Session) | Validate (Accept 3 conditions in §5.5). If Sender Address is 0, use the peer address of the control connection. With `sender_address: peer`, any other address than that peer gets Accept 3 (§6.4.1). Allocate the Receiver Port (§5.8), bind the UDP socket, generate the SID, send Accept-Session | REQUEST_WAIT |
 | REQUEST_WAIT | cmd 2 (Start-Sessions) | If there are no accepted sessions, Start-Ack Accept=1. Otherwise, make all sessions ACTIVE and send Start-Ack Accept=0. Stop SERVWAIT, start REFWAIT for each session | ACTIVE |
 | REQUEST_WAIT | cmd 3 (Stop-Sessions) | If Number of Sessions is 0, ignore it and continue. If ≠0, invalid → close | REQUEST_WAIT / CLOSED |
 | REQUEST_WAIT | Other Commands (0,1,4,6,7–10,11,unknown) | Send Accept-Session Accept=3, then close because the length is unknown | CLOSED |
@@ -614,12 +625,13 @@ The bind address is the same address, in the same address family, as the local a
 | Timeout | 2s | `timeout` | Shared with the loss timeout |
 | Type-P | DSCP 0 | `dscp` | 0–63. Names such as `ef`, `af41`, `cs5` are also accepted |
 | Modes feature bits | None | `extensions` (`individual_session_control` / `reflect_octets` / `symmetrical_size`) | Full only. `dscp_ecn_monitoring` requests bit 8. Only those offered by the Server are used (§5.4) |
-| Octets to be reflected / Length of padding to reflect | 0 / 0 | `octets_to_reflect` / `padding_to_reflect` (0–65535) | Full only. If either is non-zero, Reflect Octets is requested. `padding_to_reflect` must be smaller than `padding`, and if not Symmetrical Size, `padding` ≥ 27 + L (64 + L for A / E). For DSCP and ECN Monitoring, see §5.5 Accept 3 |
+| Octets to be reflected / Length of padding to reflect | 0 / 0 | `octets_to_reflect` / `padding_to_reflect` (0–65535) | Full only. If either is non-zero, Reflect Octets is requested. `padding_to_reflect` must be smaller than `padding`, and if not Symmetrical Size, `padding` ≥ 27 + L (64 + L for A / E). With `dscp_ecn_monitoring` in Unauth and Mixed the same bound applies, and 30 + L is recommended: it makes both directions the same length (§6.4 step 5). With Symmetrical Size it needs 2 + L |
 
 ### 5.10 Error Handling and Robustness
 
 - The Server applies `partial_message_timeout` to reads on each connection, and closes the connection immediately on an HMAC check failure (after Auth is introduced) or an invalid length
-- The Server limits the number of connections (`max_connections`, default 64), sessions per connection (`max_sessions_per_connection`, default 16), and daemon-wide sessions (`max_sessions`, default 1024) (the resource-limiting requirement of RFC 4656 §6.5)
+- The Set-Up-Response as a whole must arrive within `setup_timeout` (default 30s) of the accept, however slowly its octets come; `partial_message_timeout` does not extend this. Otherwise a peer that sends nothing after the Greeting would hold a connection slot for SERVWAIT without having authenticated
+- The Server limits the number of connections (`max_connections`, default 64), concurrent connections per client address (`max_connections_per_source`, default 0 = no limit), sessions per connection (`max_sessions_per_connection`, default 16), and daemon-wide sessions (`max_sessions`, default 1024) (the resource-limiting requirement of RFC 4656 §6.5)
 - The upper limit of Padding Length is `max_padding` (default 9000, at least 1). Exceeding it gives Accept=3. In Full, a request with `14 + Padding Length > max_packet_size` is also given Accept=3 (with both at their defaults, 8987–9000 fall into this; if accepted, every packet would be dropped for exceeding the length)
 - Fuzz tests ensure that invalid control messages do not cause a panic. No tests send malformed packets to other vendors' equipment (because of DoS vulnerabilities such as Cisco CVE-2025-20154)
 
@@ -662,7 +674,7 @@ When RFC 6038 extensions are negotiated (§5.4):
 
 - **Symmetrical Size**: 27 octets of MBZ (64 for A / E) are inserted right after the header, followed by Padding Length octets of padding. The sender's packet is 41 + padding (112 + padding for A / E), the same length as the reflector's reply. **Padding Length does not include this MBZ** (RFC 6038 §4.2, errata EID 5549 / 6408 / 6409 / 6410)
 - **Symmetrical Size with DSCP and ECN Monitoring** (RFC 7750 §2.2.2, Figure 4): the Unauthenticated packet has **28** octets of MBZ, and the padding starts at offset 42. The reply header is 44 octets, so the lengths are equal for a Padding Length of 2 or more; with 0 or 1 the reply is 44 octets. The A / E packet does not change. Apart from this, DSCP and ECN Monitoring does not change the sender's packet
-- **Reflect Octets**: the first `padding_to_reflect` octets of the padding are to be reflected. If the Server octets (Accept-Session) are non-zero, those 2 octets are placed at the start of the octets to be reflected. A reply whose padding does not start with the octets to be reflected is counted in `reflected_mismatch` (it is still used for measurement; §7.2)
+- **Reflect Octets**: the first `padding_to_reflect` octets of the padding are to be reflected. If the Server octets (Accept-Session) are non-zero, those 2 octets are placed at the start of the octets to be reflected. A reply whose padding does not start with the octets to be reflected is counted in `reflected_mismatch` (it is still used for measurement; §7.2). Such a reply also comes from a reflector that, with DSCP and ECN Monitoring and a `padding` of 27 + L to 29 + L, truncates the reply to the request's length
 
 ### 6.3 Session-Reflector Packet (Unauthenticated, minimum 41 octets)
 
@@ -698,9 +710,9 @@ The following is done for each received packet. The order is fixed for accuracy.
 
 1. Take T2 at the moment of reception (kernel RX timestamp, or `time.Now()` right after `recvmsg` if unavailable)
 2. Verify the source (Full: §6.4.1, Light: §6.6). On mismatch, drop and increment `dropped_total{reason}`
-3. Verify the length. Unauth drops anything shorter than 14 octets. Authenticated / Encrypted test packets shorter than 48 octets are dropped as `malformed`, and those of a valid length with an HMAC mismatch as `auth` (ADR 0016). Such packets do not count as session reception (they do not extend REFWAIT) and are not used to pin the source under `verify_sender: none` (so forged packets cannot hijack a session). The upper bound is `max_packet_size` (default 9000). Full sessions are refused with Accept=3 at Request-TW-Session time when `header length + Padding Length > max_packet_size` (header length is 14 for Unauth and Mixed, 48 for A / E; with Symmetrical Size, 41 / 112 including the MBZ, 42 instead of 41 with DSCP and ECN Monitoring) (§5.5), so valid packets of an accepted session fit within this bound. All other lengths are accepted, and everything after the first 14 octets is treated as padding (this also lets the 44-octet packets of a STAMP sender be reflected)
+3. Verify the length. Unauth drops anything shorter than 14 octets. Authenticated / Encrypted test packets shorter than 48 octets are dropped as `malformed`, and those of a valid length with an HMAC mismatch as `auth` (ADR 0016). Such packets do not count as session reception (they do not extend REFWAIT) and are not used to pin the source under `verify_sender: none` (so forged packets cannot hijack a session). The upper bound is `max_packet_size` (default 9000). Full sessions are refused with Accept=3 at Request-TW-Session time when `header length + Padding Length > max_packet_size` (header length is 14 for Unauth and Mixed, 48 for A / E; with Symmetrical Size, 41 / 112 including the MBZ, 42 instead of 41 with DSCP and ECN Monitoring), or when the octets to be reflected would make a reply exceed it (step 5) (§5.5), so valid packets of an accepted session fit within this bound. All other lengths are accepted, and everything after the first 14 octets is treated as padding (this also lets the 44-octet packets of a STAMP sender be reflected)
 4. Build the reply in the receive buffer: copy the Sender Sequence Number / Timestamp / Error Estimate, set Sender TTL from the cmsg, and zero the MBZ fields
-5. Padding: copy the sent packet's padding to offset 41 onward and **truncate from the end (the higher-numbered side)** so that the reply length equals the received length (RFC 5357 §4.2.1 SHOULD). If the received length is less than 41, the reply is 41 octets (no padding); i.e. `reply_len = max(recv_len, 41)`. For Authenticated / Encrypted, the padding is moved to offset 112 onward and the last 64 octets are truncated, so `reply_len = max(recv_len, 112)`. Since the received length is at least 48, the amplification factor is at most 112/48 ≈ 2.3×, but only a Sender holding the key can pass the HMAC, so this cannot be used for reflection attacks. In Symmetrical Size (RFC 6038) sessions, the padding after the sender's MBZ (27 / 64) is placed as is at offset 41 (112 for A / E) onward, with no moving or truncation (reply length = received length). With DSCP and ECN Monitoring the Unauthenticated reply header is 44 octets: `reply_len = max(recv_len, 44)`, the padding moves to offset 44, the last 30 octets are truncated, and with Symmetrical Size (28 MBZ octets) the last 2. Reflect Octets is satisfied by this rule of keeping the start and truncating the end, together with the lower-bound length check at Request time (§5.5)
+5. Padding: copy the sent packet's padding to offset 41 onward and **truncate from the end (the higher-numbered side)** so that the reply length equals the received length (RFC 5357 §4.2.1 SHOULD). If the received length is less than 41, the reply is 41 octets (no padding); i.e. `reply_len = max(recv_len, 41)`. For Authenticated / Encrypted, the padding is moved to offset 112 onward and the last 64 octets are truncated, so `reply_len = max(recv_len, 112)`. Since the received length is at least 48, the amplification factor is at most 112/48 ≈ 2.3×, but only a Sender holding the key can pass the HMAC, so this cannot be used for reflection attacks. In Symmetrical Size (RFC 6038) sessions, the padding after the sender's MBZ (27 / 64) is placed as is at offset 41 (112 for A / E) onward, with no moving or truncation (reply length = received length). With DSCP and ECN Monitoring the Unauthenticated reply header is 44 octets: `reply_len = max(recv_len, 44)`, the padding moves to offset 44, the last 30 octets are truncated, and with Symmetrical Size (28 MBZ octets) the last 2. Reflect Octets is satisfied by this rule of keeping the start and truncating the end, together with the lower-bound length check at Request time (§5.5). That check leaves only 27 octets for the 30 truncated with DSCP and ECN Monitoring (Unauth and Mixed, without Symmetrical Size), so there the truncation stops at the L octets to be reflected: `reply_len = max(recv_len, 44 + L)`, up to 3 octets longer than the request for a Padding Length of 27 + L to 29 + L, and equal from 30 + L. A packet that carries fewer than L octets of padding gets back only those it carries
 6. Set the Sequence Number (per-session counter)
 7. Determine the DSCP: in Full, the Type-P from Request-TW-Session (MUST). In Light, `dscp_policy` (default `copy`: read the received packet's DSCP from IP_RECVTOS / IPV6_RECVTCLASS and set it with a per-packet cmsg; `fixed: N` is also possible)
 8. Take T3, write it into Timestamp, and `sendmsg` immediately. No other processing is done between taking T3 and sending
@@ -723,6 +735,17 @@ Other rules:
 | `address` | Source IP matches the Sender Address (the control connection peer if 0) |
 | `address_port` | In addition to the above, the source port matches the Sender Port |
 | `none` | No verification (for PAT environments; thereafter pinned to the first source received) |
+
+`sender_address` decides which Sender Address a Request-TW-Session may name:
+
+| Value | Accepted Sender Address |
+|----|----------|
+| `any` (default) | Any. The client decides which address the reflector takes test packets from and replies to |
+| `peer` | 0, or the address of the control connection's peer. Anything else gets Accept 3 and the connection stays open |
+
+- With `any`, a client the ACL allows can set up two unauthenticated sessions on two reflectors, each naming the other's address and port. One spoofed packet then bounces between them until the sessions end; REFWAIT does not end them, because the looping packets count as received. It can also name a third party, whose spoofed packets are then reflected to it. The reply is no longer than the packet above 41 octets (§6.4), so this does not amplify, but the loop does not stop by itself (§12.3)
+- With `peer`, a client can only name itself. It needs `verify_sender: address` or `address_port`: with `none` the session is pinned to whatever source comes first. `peer` breaks clients whose test packets come from another address than their control connection: control and Session-Sender on different hosts, a multihomed sender, and a client behind NAT that puts its private address in the request (it has to send 0, `zero_addresses`, CMP-01)
+- Sessions in Authenticated and Encrypted mode cannot loop: each has its own test keys, so the reply of one fails the HMAC check of the other. Mixed mode can, because its test packets are unauthenticated
 
 ### 6.5 Session-Sender Behavior Rules
 
@@ -767,6 +790,7 @@ Reflector protection:
 
 - ACL (`acl: [cidr...]`; empty allows all) and a per-source token bucket (`rate_limit_pps`, default 0 = unlimited)
 - The reply length does not exceed the received length (41 only when received length < 41). The amplification factor is at most 41/14 ≈ 2.9×, and the documentation recommends configuring an ACL or rate limit. In STAMP mode (§6.7) the reply length is max(received length, 44), so at most 44/14 ≈ 3.1×
+- Two reflectors that accept each other's address can be made to loop with one spoofed packet (source: one reflector, destination: the other). For Light, the ACL prevents it and `rate_limit_pps` caps it. Full has the same problem when a client may name any Sender Address (§6.4.1), and one Full session can loop with a Light listener as well
 - Binding destination port 862 requires CAP_NET_BIND_SERVICE (§9.10)
 
 Notes for the Light Sender:
@@ -1060,14 +1084,17 @@ reflector:
     listen: ["0.0.0.0:862", "[::]:862"]
     acl: []                              # CIDR allow list. Empty = allow all
     max_connections: 64
+    max_connections_per_source: 0        # Per client address. 0 = no limit but max_connections (§5.10)
     max_sessions_per_connection: 16
     max_sessions: 1024
+    setup_timeout: 30s                   # 1s-1h. For the complete Set-Up-Response, from the accept (§5.7)
     servwait: 900s
     refwait: 900s
     partial_message_timeout: 60s
     test_port_range: "20000-29999"
     honor_requested_port: true
     verify_sender: address               # address | address_port | none
+    sender_address: any                  # any | peer. peer: Accept 3 for a Sender Address other than 0 or the control peer (§6.4.1)
     max_padding: 9000                    # At least 1. Full also returns Accept 3 when 14 + padding > max_packet_size (§5.10)
     pbkdf2_count: 2048                   # Count in the Server Greeting. A power of 2 in 1024-32768
     keys_file: ""                        # Keys for A / E / M (pfs format, 0600 or stricter). Read at startup (changes require a restart)
@@ -1431,9 +1458,12 @@ One record per line. Common fields: `type`, `time` (RFC 3339 with nanoseconds), 
 |-----------|------|------|
 | `control.acl` / `light.acl` | Allow all | CIDR allow list. Rejection is Greeting Modes=0 (control) / drop (light) |
 | `control.max_connections` | 64 | Concurrent control connections (same default as Junos maximum-connections) |
+| `control.max_connections_per_source` | 0 (no limit) | Concurrent control connections per client address, refused like `max_connections`. An IPv6 host with a whole /64 has many addresses, so this does not replace the ACL |
 | `control.max_sessions_per_connection` | 16 | |
 | `control.max_sessions` | 1024 | Daemon-wide |
+| `control.setup_timeout` | 30s | Accept to complete Set-Up-Response. A shorter SERVWAIT still applies |
 | `control.servwait` / `control.refwait` | 900s | RFC 5357 default |
+| `control.sender_address` | any | Sender Address a request may name (§6.4.1) |
 | `control.test_port_range` | 20000-29999 | Range for alternate ports |
 | `light.flow_timeout` | 900s | Expiry of per-flow state |
 | `light.max_flows` | 65536 | |
@@ -1461,11 +1491,11 @@ With `export.otlp.enabled`, the results of the monitoring sessions are sent as O
 - Every run and window summary, failed run and skipped run yields data points. The point's time is the end of the run or window, and its start time the start (for a cumulative sum, the start of counting); a failed or skipped run is an instant
 - The counts of §9.6 are monotonic sums, and the `last_run_*` values are gauges. The names are the Prometheus names with dots for the word boundaries and without the unit and `_total` (`gotwamp.sender.packets.sent`, `gotwamp.sender.last_run.rtt` in `s`); the attributes are the Prometheus labels. The OpenTelemetry-to-Prometheus translation gives the names of §9.6 back. The histograms and `control_setup` are not exported. The full list is in docs/ops/metrics.md
 - As in §9.6, the statistics gauges are sent only for a summary that is neither aborted nor invalid, and the one-way delays only when valid
-- Sums are cumulative from the start of the exporter by default, and restart when a session is deleted or its target, mode or labels change. They count a result even if it is then dropped. `temporality: delta` sends the counts of each run or window instead
+- Sums are cumulative from the start of the exporter by default, and restart when a session is deleted or its target, mode or labels change. They count a result even if it is then dropped, and every result carries all the sums of its session (a skipped run: all but the packet counters), so the next one delivered makes up for it. `temporality: delta` sends the counts of each run or window instead: a result has points only for the sums it advanced, and the time ranges of a series do not overlap
 - Resource attributes: `service.name` (`gotwampd`), `service.version`, `host.name`, `service.instance.id` (the host name). `resource_attributes` adds to or overrides them
 - Sending never holds up a measurement: a result goes into a queue of `queue_size`, and when it is full, the new result is dropped and counted (§9.6)
-- One goroutine sends batches of up to `batch_size` results, `flush_interval` after the first at the latest, one request at a time. A request above 3 MiB is split. Errors that OTLP defines as retryable (gRPC `UNAVAILABLE`, `DEADLINE_EXCEEDED` and the like; HTTP 429, 502, 503, 504; failed connections) are retried after 1 s, doubling up to 30 s, with jitter, and no sooner than the receiver asks for; after 5 minutes the batch counts as failed. Other errors fail the batch at once
-- **Status**: `otlp` in `GetStatus` and the `otlp` line of `gotwamp status` show the counters of §9.6, the queue length, and the error and time of the latest attempt while it is a failure. A receiver's error text is cut to 512 octets, and header values it repeats (words of 4 octets or more) become `***`, there and in the log
+- One goroutine sends batches of up to `batch_size` results, `flush_interval` after the first at the latest, one request at a time. A request above 3 MiB is split. Errors that OTLP defines as retryable (gRPC `UNAVAILABLE`, `DEADLINE_EXCEEDED` and the like; HTTP 429, 502, 503, 504; failed connections) are retried after 1 s, doubling up to 30 s, with jitter, and no sooner than the receiver asks for (gRPC `RetryInfo`; HTTP `Retry-After`, in seconds or as a date), except that a pause it asks for counts for at most 5 minutes; a batch whose attempt fails 5 minutes or more after its first one counts as failed. Other errors fail the batch at once
+- **Status**: `otlp` in `GetStatus` and the `otlp` line of `gotwamp status` show the counters of §9.6, the queue length, and the error and time of the latest attempt while it is a failure. A receiver's error text is cut to 512 octets, and header values it repeats (words of 4 octets or more, also with quoting or JSON escapes) become `***`, there and in the log
 - The start of a failure is logged once at Warn, and the recovery once at Info. An unreachable receiver does not prevent startup; an unreadable certificate or header file does
 - On shutdown the queue is flushed for up to 2 seconds, beside the other steps of §9.1; the rest is dropped and counted
 - TLS 1.2 or later. HTTP redirects are not followed, so that the headers go to the configured host only
@@ -1565,7 +1595,7 @@ When one-way delay is invalid, both the forward and reverse lines get `(unsync: 
 - `--ttl` is 1–255 and `-p` is 1–65535 (0 is not allowed)
 - If a Full-only flag (`--security` other than unauthenticated, `--key-id`, `--isc`, `--symmetrical`, `--reflect-octets`, `--padding-to-reflect`) is used with `--light`, or a Light-only flag (`--stamp`, `--ssid`) is used with Full, the CLI rejects it with exit code 2. `--dscp-ecn` applies to both
 - If `reflected_mismatch` is non-zero, the summary includes a `reflect octets: N replies did not return …` line
-- The CLI warns on stderr for test packets exceeding 1472 (IPv4) / 1452 (IPv6) octets. For ping, it decides based on the resolved padding received in RunStarted and the peer's address family
+- The CLI warns on stderr for test packets exceeding 1472 (IPv4) / 1452 (IPv6) octets. For ping, it decides based on the resolved padding received in RunStarted, the header size of the mode (Appendix B) and the peer's address family. `--symmetrical` counts as in use, although the server may not offer it
 
 ### 10.4 Exit Codes
 
@@ -1680,6 +1710,9 @@ Requirements derived from the research notes (research/oss-implementations.md, r
 
 - External input (control messages, test packets, configuration, gRPC requests) is validated for length and range
 - Reflector's exposed surface: ACL, limits, rate limit, reply length ≤ received length (except below 41; below 44 in STAMP mode, below 112 for A / E. §6.4, §6.6)
+- Control connections: a peer that does not complete the set-up loses its connection after `setup_timeout`, and `max_connections_per_source` keeps one address from taking every slot (§5.10). After an unauthenticated set-up a connection may still idle for SERVWAIT; the per-source limit and the ACL cover that
+- Reflection loops and third parties: with the default `sender_address: any`, a client the ACL allows can make two Full reflectors loop, or point one at a third party. `sender_address: peer`, authenticated or encrypted modes only (not mixed), and an ACL limited to trusted clients each prevent it (§6.4.1)
+- An unknown KeyID costs the same key derivation as a wrong passphrase and gets the same Accept, so neither the reply nor its timing tells which identities exist
 - Dependency vulnerabilities are detected with govulncheck. The cryptography for Auth/Encrypted is limited to the standard library (`crypto/aes`, `crypto/hmac`, `crypto/sha1`, `crypto/pbkdf2`) (M7)
 - TWAMP Light is unauthenticated only (RFC 5357 Appendix I does not define key distribution)
 
@@ -1730,10 +1763,10 @@ Requirements derived from the research notes (research/oss-implementations.md, r
 | Sender | extensions / octets_to_reflect / padding_to_reflect | (none) / 0 / 0 |
 | Sender | stamp / ssid | false / 0 |
 | Sender | padding (A / E) | 64 when not specified (symmetric at 112 octets, §5.9, ADR 0015). Mixed: 27 |
-| Reflector | servwait / refwait / partial_message_timeout | 900s / 900s / 60s |
-| Reflector | max_connections / max_sessions_per_connection / max_sessions | 64 / 16 / 1024 |
+| Reflector | setup_timeout / servwait / refwait / partial_message_timeout | 30s / 900s / 900s / 60s |
+| Reflector | max_connections / max_connections_per_source / max_sessions_per_connection / max_sessions | 64 / 0 (no limit) / 16 / 1024 |
 | Reflector | test_port_range | 20000-29999 |
-| Reflector | verify_sender | address |
+| Reflector | verify_sender / sender_address | address / any |
 | Reflector | light.sequence / flow_timeout / max_flows | per_flow / 900s / 65536 |
 | Reflector | light.dscp_policy / light.dscp_ecn_monitoring | copy / false |
 | Reflector | max_packet_size / max_padding | 9000 / 9000 (Full returns Accept 3 when header length (14 / 48 for A and E) + padding > max_packet_size) |
@@ -1790,6 +1823,7 @@ RFC 6038 Symmetrical Size and STAMP (padding denoted P):
 | Symmetrical Size (Unauth / Mixed) | 41 + P | 41 + P | The 27-octet MBZ is not included in Padding Length. Padding is not moved |
 | Symmetrical Size (A / E) | 112 + P | 112 + P | MBZ 64 |
 | DSCP and ECN Monitoring (Unauth / Mixed / Light) | 14 + P | max(14 + P, 44) | Symmetric from P = 30; the default 27 gives 41 / 44. A / E: as without it |
+| DSCP and ECN Monitoring with Reflect Octets of L (Unauth / Mixed) | 14 + P (P ≥ 27 + L) | max(14 + P, 44 + L) | Symmetric from P = 30 + L; up to 3 octets longer below that |
 | DSCP and ECN Monitoring with Symmetrical Size (Unauth / Mixed) | 42 + P | max(42 + P, 44) | MBZ 28 (RFC 7750 Figure 4) |
 | STAMP (Light, `stamp`) | 44 + P (P is 0 or at least 4, Extra Padding TLV) | 44 + P | A reflector in STAMP mode uses max(received length, 44) |
 

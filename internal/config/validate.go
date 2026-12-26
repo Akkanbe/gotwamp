@@ -66,6 +66,8 @@ const (
 	// maxScheduleDuration bounds the frequency, jitter and window of a session.
 	maxScheduleDuration = 24 * time.Hour
 	maxTxTimestampWait  = time.Second
+	minSetupTimeout     = time.Second
+	maxSetupTimeout     = time.Hour
 	maxHostName         = 253
 	maxLabelValue       = 256
 	maxConcurrency      = 1024
@@ -413,7 +415,16 @@ func (k *checker) params(path string, p *TestParams, checkCount bool) {
 	if p.Padding != paddingUnset {
 		k.between(path+".padding", p.Padding, 0, maxPadding)
 	}
-	if p.Padding > unfragmentedLimit-14 {
+	// The header before the padding (SPEC Appendix B). Symmetrical Size is
+	// left out: it applies only where the server offers it.
+	header := 14
+	switch {
+	case p.STAMP:
+		header = 44
+	case p.Security == "authenticated" || p.Security == "encrypted":
+		header = 48
+	}
+	if p.Padding > unfragmentedLimit-header {
 		k.warnf(path+".padding", "%d makes the packet larger than %d octets, which fragments on a 1500-octet IPv4 path", p.Padding, unfragmentedLimit)
 	}
 	k.oneOf(path+".padding_fill", p.PaddingFill, "auto", "random", "zero")
@@ -553,13 +564,20 @@ func (k *checker) reflector(r *Reflector) {
 	k.addrPorts("reflector.control.listen", c.Listen)
 	k.prefixes("reflector.control.acl", c.ACL)
 	k.between("reflector.control.max_connections", c.MaxConnections, 1, 1_000_000)
+	k.between("reflector.control.max_connections_per_source", c.MaxConnectionsPerSource, 0, 1_000_000)
 	k.between("reflector.control.max_sessions_per_connection", c.MaxSessionsPerConnection, 1, 1_000_000)
 	k.between("reflector.control.max_sessions", c.MaxSessions, 1, 1_000_000)
+	// Not tied to servwait: a configuration that lowered it below the default
+	// of setup_timeout stays valid, and the shorter of the two applies.
+	if d := c.SetupTimeout; d < minSetupTimeout || d > maxSetupTimeout {
+		k.errorf("reflector.control.setup_timeout", "%v is out of range %v-%v", d, minSetupTimeout, maxSetupTimeout)
+	}
 	k.positive("reflector.control.servwait", c.ServWait)
 	k.positive("reflector.control.refwait", c.RefWait)
 	k.positive("reflector.control.partial_message_timeout", c.PartialMessageTimeout)
 	k.portRange("reflector.control.test_port_range", c.TestPortRange)
 	k.oneOf("reflector.control.verify_sender", c.VerifySender, "address", "address_port", "none")
+	k.oneOf("reflector.control.sender_address", c.SenderAddress, "any", "peer")
 	// The control server takes 0 for its default, 9000: 0 cannot mean "no
 	// padding" there, so it is refused rather than silently replaced.
 	k.between("reflector.control.max_padding", c.MaxPadding, 1, maxUDPPayload)

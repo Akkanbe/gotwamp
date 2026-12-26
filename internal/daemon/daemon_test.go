@@ -2,6 +2,7 @@ package daemon
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -25,9 +26,11 @@ import (
 
 	gotwampv1 "github.com/Akkanbe/gotwamp/internal/api/gen/gotwamp/v1"
 	"github.com/Akkanbe/gotwamp/internal/config"
+	"github.com/Akkanbe/gotwamp/internal/schedule"
 	"github.com/Akkanbe/gotwamp/internal/sender"
 	"github.com/Akkanbe/gotwamp/internal/store"
 	"github.com/Akkanbe/gotwamp/internal/testrun"
+	"github.com/Akkanbe/gotwamp/internal/tstamp"
 	"github.com/Akkanbe/gotwamp/internal/twamp/errest"
 	"github.com/Akkanbe/gotwamp/internal/twamp/ntptime"
 	"github.com/Akkanbe/gotwamp/internal/twamp/wire"
@@ -260,6 +263,70 @@ func TestReloadFixedLogLevel(t *testing.T) {
 		case !fixed && (warned || lv.Level() != slog.LevelError || live.get().Daemon.Log.Level != "error"):
 			t.Errorf("not fixed: level %v (%q), warnings %q", lv.Level(), live.get().Daemon.Log.Level, resp.GetWarnings())
 		}
+	}
+}
+
+// TestReloadReadBufferBeforeSessions: a session that a reload starts opens its
+// first socket with the new sender.read_buffer, and a reload that fails leaves
+// the setting alone.
+func TestReloadReadBufferBeforeSessions(t *testing.T) {
+	const older, newer = 64 << 10, 128 << 10
+	cur := config.Default()
+	cur.Sender.Enabled, cur.Sender.ReadBuffer = true, older
+	live := &liveConfig{}
+	live.p.Store(cur)
+	got := make(chan int, 1)
+	open := withReadBuffer(live, func(_ string, _ netip.AddrPort, opts tstamp.Options, _ netip.Addr) (tstamp.Conn, error) {
+		got <- opts.ReadBuffer
+		return nil, errors.New("no socket")
+	})
+	sched := schedule.New(schedule.Config{
+		Logger: slog.New(slog.DiscardHandler),
+		Runner: schedule.RunnerFunc(func(ctx context.Context, spec *schedule.SessionSpec, _ sender.Hooks) (sender.Summary, error) {
+			if spec.Name == "new" {
+				_, _ = open("udp4", netip.AddrPort{}, tstamp.Options{}, netip.Addr{})
+			}
+			<-ctx.Done()
+			return sender.Summary{}, ctx.Err()
+		}),
+	})
+	defer sched.Close()
+	session := func(name string) schedule.SessionSpec {
+		return schedule.SessionSpec{Name: name, Schedule: schedule.Schedule{Type: schedule.Periodic, Frequency: time.Hour}}
+	}
+	if _, err := sched.Update([]schedule.SessionSpec{session("old")}); err != nil {
+		t.Fatal(err)
+	}
+	if err := sched.Add(session("api")); err != nil {
+		t.Fatal(err)
+	}
+
+	path := filepath.Join(t.TempDir(), "gotwampd.yaml")
+	write := func(name string) {
+		writeFile(t, path, "sender: {enabled: true, read_buffer: 128KiB, sessions: [{name: "+name+", target: 192.0.2.1, mode: light, schedule: {frequency: 1h, jitter: 0s}}]}\n")
+	}
+	opened := 0
+	r := &reloader{
+		path: path, cfg: live, sched: sched, log: slog.New(slog.DiscardHandler),
+		// The reload drops "old" after it started "new": holding it here
+		// until the socket opens lets the session win any race.
+		drop: func(string) {
+			select {
+			case opened = <-got:
+			case <-time.After(10 * time.Second):
+			}
+		},
+	}
+	write("api") // taken by the session of the API
+	if _, err := r.reload(); err == nil || live.get() != cur {
+		t.Errorf("a refused reload: %v, configuration replaced: %v", err, live.get() != cur)
+	}
+	write("new")
+	if _, err := r.reload(); err != nil {
+		t.Fatal(err)
+	}
+	if opened != newer || live.get().Sender.ReadBuffer != newer {
+		t.Errorf("the socket opened with %d octets, and %d are in effect; want %d", opened, live.get().Sender.ReadBuffer, newer)
 	}
 }
 

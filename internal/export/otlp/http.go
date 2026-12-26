@@ -111,11 +111,22 @@ func httpError(resp *http.Response) *sendError {
 	switch resp.StatusCode {
 	case http.StatusTooManyRequests, http.StatusBadGateway, http.StatusServiceUnavailable, http.StatusGatewayTimeout:
 		e.retry = true
-		if s, err := strconv.ParseUint(resp.Header.Get("Retry-After"), 10, 31); err == nil {
-			e.after = time.Duration(s) * time.Second //nolint:gosec // G115: 31 bits
-		}
+		e.after = retryAfter(resp.Header.Get("Retry-After"))
 	}
 	return e
+}
+
+// retryAfter returns the pause a Retry-After header asks for: a number of
+// seconds, or the date to wait for (RFC 9110 §10.2.3). It is 0 for a date in
+// the past, and when there is no usable value.
+func retryAfter(v string) time.Duration {
+	if s, err := strconv.ParseUint(v, 10, 31); err == nil {
+		return time.Duration(s) * time.Second //nolint:gosec // G115: 31 bits
+	}
+	if at, err := http.ParseTime(v); err == nil {
+		return max(time.Until(at), 0)
+	}
+	return 0
 }
 
 func (t *httpTransport) close() error {

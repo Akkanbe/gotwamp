@@ -23,6 +23,14 @@ reflector:
   control:
     listen: ["0.0.0.0:862", "[::]:862"]
     acl: []                         # CIDR allow list; empty allows everyone
+    # Control connections per client address (default 0, no limit), and the
+    # time a client has to complete the set-up:
+    #max_connections_per_source: 8
+    #setup_timeout: 30s
+    # Refuse requests that name another sender than the client itself, which
+    # prevents loops between reflectors. Breaks clients behind NAT that do not
+    # send zero addresses, and senders on another host than the control client:
+    #sender_address: peer
   light:
     listeners:
       - listen: "0.0.0.0:862"

@@ -261,6 +261,14 @@ func validate(spec *SessionSpec) error {
 // unchanged ones are not touched. API-defined sessions are left alone; a
 // name that collides with one is an error, and nothing changes.
 func (s *Scheduler) Update(specs []SessionSpec) (Changes, error) {
+	return s.UpdateWith(specs, func() {})
+}
+
+// UpdateWith is Update that calls commit once nothing can fail any more and
+// before any session stops or starts: what the runs read from elsewhere
+// changes there, so that the sessions Update starts see it, and nobody does
+// when Update fails. commit must not call the Scheduler.
+func (s *Scheduler) UpdateWith(specs []SessionSpec, commit func()) (Changes, error) {
 	want := make(map[string]SessionSpec, len(specs))
 	for _, spec := range specs {
 		spec.Source = SourceConfig
@@ -316,6 +324,7 @@ func (s *Scheduler) Update(specs []SessionSpec) (Changes, error) {
 		}
 	}
 	s.mu.Unlock()
+	commit()
 
 	// The runs wind down together: a Full run sends Stop-Sessions on the
 	// way out, and a reload of many sessions should not wait for each in

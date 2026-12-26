@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"io"
 	"net"
+	"net/netip"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -203,7 +204,8 @@ func TestLimitSlotsComeBack(t *testing.T) {
 
 // TestSlowloris checks that idle and half-sent connections, up to the
 // connection limit, do not stop a normal client within the limit, and that
-// SERVWAIT and the partial message timeout reclaim them.
+// SERVWAIT (shorter here than the set-up timeout) and the partial message
+// timeout reclaim them.
 func TestSlowloris(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		hs := newHarness(t, abuseConfig()) // MaxConnections 4
@@ -301,6 +303,165 @@ func TestAuthSeeds(t *testing.T) {
 				}
 				if st := hs.s.Sessions(); len(st) != 1 || st[0].State != server.SessionDraining {
 					t.Errorf("sessions %+v", st)
+				}
+				_ = conn.Close()
+				<-done
+			})
+		})
+	}
+}
+
+// TestSetupTimeout checks that a connection without a complete
+// Set-Up-Response gives its slot back after SetupTimeout, whether it stays
+// silent or trickles octets, and that the timeout ends with the set-up.
+func TestSetupTimeout(t *testing.T) {
+	t.Run("silent", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			hs := newHarness(t, server.Config{MaxConnections: 1}) // the default, 30 s
+			conn, done := hs.dial(clientAddr)
+			raw{t, conn}.recv(wire.ServerGreetingSize)
+			start := time.Now()
+			<-done
+			if d := time.Since(start); d != 30*time.Second {
+				t.Errorf("closed after %v, want 30s", d)
+			}
+			c, _, _ := hs.handshake() // the only slot is free again
+			_ = c.Close()
+		})
+	})
+	t.Run("trickled", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			hs := newHarness(t, server.Config{SetupTimeout: 10 * time.Second}) // partial message timeout 60 s
+			conn, done := hs.dial(clientAddr)
+			raw{t, conn}.recv(wire.ServerGreetingSize)
+			start := time.Now()
+			go func() {
+				for {
+					if _, err := conn.Write([]byte{0}); err != nil {
+						return
+					}
+					time.Sleep(700 * time.Millisecond)
+				}
+			}()
+			<-done
+			if d := time.Since(start); d != 10*time.Second {
+				t.Errorf("closed after %v, want 10s", d)
+			}
+			time.Sleep(time.Second) // the writer notices
+		})
+	})
+	t.Run("not after set-up", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			hs := newHarness(t, server.Config{SetupTimeout: 10 * time.Second})
+			c, _, _ := hs.handshake()
+			time.Sleep(time.Minute)
+			if _, err := c.Request(t.Context(), client.Request{SenderPort: 50000}); err != nil {
+				t.Errorf("request a minute after the set-up: %v", err)
+			}
+			_ = c.Close()
+		})
+	})
+}
+
+// TestMaxConnectionsPerSource checks that one address cannot take every
+// connection slot: it is refused with Modes 0 above its own limit, others
+// still connect, and its slots come back.
+func TestMaxConnectionsPerSource(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		hs := newHarness(t, server.Config{MaxConnections: 4, MaxConnectionsPerSource: 2})
+		modes := func(from string) (wire.Modes, net.Conn, <-chan struct{}) {
+			t.Helper()
+			conn, done := hs.dial(netip.MustParseAddrPort(from))
+			var g wire.ServerGreeting
+			_ = g.Decode(raw{t, conn}.recv(wire.ServerGreetingSize))
+			return g.Modes, conn, done
+		}
+		m1, c1, done1 := modes("192.0.2.1:1001")
+		// The IPv4-mapped form is the same address.
+		m2, c2, done2 := modes("[::ffff:192.0.2.1]:1002")
+		if m1 == 0 || m2 == 0 {
+			t.Fatalf("modes %v, %v within the limit", m1, m2)
+		}
+		m3, _, done3 := modes("192.0.2.1:1003")
+		if m3 != 0 {
+			t.Errorf("third connection of one address: modes %v, want 0", m3)
+		}
+		<-done3
+		m4, c4, done4 := modes("192.0.2.2:1001")
+		if m4 == 0 {
+			t.Error("another address refused")
+		}
+		if st := hs.s.Status(); st.ConnectionsActive != 3 || st.ConnectionsRejected != 1 {
+			t.Errorf("status = %+v", st)
+		}
+		_ = c1.Close()
+		<-done1
+		m5, c5, done5 := modes("192.0.2.1:1004")
+		if m5 == 0 {
+			t.Error("refused after a slot was freed")
+		}
+		m6, _, done6 := modes("192.0.2.1:1005")
+		if m6 != 0 {
+			t.Errorf("over the limit again: modes %v, want 0", m6)
+		}
+		<-done6
+		_, _, _ = c2.Close(), c4.Close(), c5.Close()
+		<-done2
+		<-done4
+		<-done5
+	})
+}
+
+// TestRequirePeerSender checks which Sender Addresses are taken. By default
+// any is; with RequirePeerSender only zero or the control peer's own, so that
+// a client cannot point the reflector at another one, or at a third party.
+func TestRequirePeerSender(t *testing.T) {
+	v4 := func(s string) (a [16]byte) {
+		b := netip.MustParseAddr(s).As4()
+		copy(a[:], b[:])
+		return a
+	}
+	v6 := func(s string) [16]byte { return netip.MustParseAddr(s).As16() }
+	for _, tt := range []struct {
+		name       string
+		peer, to   string
+		ipvn       uint8
+		sender     [16]byte
+		peerOnly   bool
+		wantAccept wire.Accept
+		wantSender string
+	}{
+		{"default takes another address", "192.0.2.1:1", "198.51.100.2:862", 4, v4("203.0.113.9"), false, wire.AcceptOK, "203.0.113.9:50000"},
+		{"another address", "192.0.2.1:1", "198.51.100.2:862", 4, v4("203.0.113.9"), true, wire.AcceptNotSupported, ""},
+		{"own address", "192.0.2.1:1", "198.51.100.2:862", 4, v4("192.0.2.1"), true, wire.AcceptOK, "192.0.2.1:50000"},
+		{"zero", "192.0.2.1:1", "198.51.100.2:862", 4, [16]byte{}, true, wire.AcceptOK, "192.0.2.1:50000"},
+		{"another IPv6 address", "[2001:db8::1]:1", "[2001:db8::2]:862", 6, v6("2001:db8::3"), true, wire.AcceptNotSupported, ""},
+		{"own IPv6 address", "[2001:db8::1]:1", "[2001:db8::2]:862", 6, v6("2001:db8::1"), true, wire.AcceptOK, "[2001:db8::1]:50000"},
+		{"own link-local address", "[fe80::1%eth0]:1", "[fe80::2%eth0]:862", 6, v6("fe80::1"), true, wire.AcceptOK, "[fe80::1]:50000"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				hs := newHarness(t, server.Config{RequirePeerSender: tt.peerOnly})
+				conn, done := hs.dialTo(netip.MustParseAddrPort(tt.peer), netip.MustParseAddrPort(tt.to))
+				r := hs.rawHandshakeOn(conn)
+				req := validRequest()
+				req.IPVN, req.SenderAddress = tt.ipvn, tt.sender
+				if as := r.request(req); as.Accept != tt.wantAccept {
+					t.Errorf("accept %v, want %v", as.Accept, tt.wantAccept)
+				}
+				switch {
+				case tt.wantAccept != wire.AcceptOK:
+					if len(hs.h.tried) != 0 {
+						t.Errorf("a refused request opened a session on ports %v", hs.h.tried)
+					}
+				default:
+					if got := hs.h.session(0).spec.Sender.String(); got != tt.wantSender {
+						t.Errorf("sender %s, want %s", got, tt.wantSender)
+					}
+				}
+				// A refusal keeps the connection open.
+				if as := r.request(func() wire.RequestTWSession { q := validRequest(); q.IPVN = tt.ipvn; return q }()); as.Accept != wire.AcceptOK {
+					t.Errorf("next request: accept %v", as.Accept)
 				}
 				_ = conn.Close()
 				<-done

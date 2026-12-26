@@ -7,6 +7,7 @@ import (
 	"time"
 
 	gotwampv1 "github.com/Akkanbe/gotwamp/internal/api/gen/gotwamp/v1"
+	"github.com/Akkanbe/gotwamp/internal/config"
 	"github.com/Akkanbe/gotwamp/internal/control/client"
 	"github.com/Akkanbe/gotwamp/internal/twamp/errest"
 	"github.com/Akkanbe/gotwamp/internal/twamp/ntptime"
@@ -83,5 +84,25 @@ func TestEnforceStartTime(t *testing.T) {
 				t.Errorf("reflected %d, not_started %d", reflected, notStarted)
 			}
 		})
+	}
+}
+
+// TestControlConfigProtection: setup_timeout, max_connections_per_source and
+// sender_address reach the control server.
+func TestControlConfigProtection(t *testing.T) {
+	c := config.Default().Reflector.Control
+	got, err := controlConfig(c, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.SetupTimeout != 30*time.Second || got.MaxConnectionsPerSource != 0 || got.RequirePeerSender {
+		t.Errorf("defaults: %+v", got)
+	}
+	c.SetupTimeout, c.MaxConnectionsPerSource, c.SenderAddress = 5*time.Second, 8, "peer"
+	if got, err = controlConfig(c, nil); err != nil {
+		t.Fatal(err)
+	}
+	if got.SetupTimeout != 5*time.Second || got.MaxConnectionsPerSource != 8 || !got.RequirePeerSender {
+		t.Errorf("set: %+v", got)
 	}
 }
