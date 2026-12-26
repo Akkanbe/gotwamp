@@ -2,10 +2,10 @@
 
 | Item | Value |
 |------|------|
-| Version | 0.5 |
+| Version | 0.6 |
 | Created | 2026-10-03 |
 | Updated | 2026-12-26 |
-| Target specification | [docs/SPEC.md](SPEC.md) v0.8 |
+| Target specification | [docs/SPEC.md](SPEC.md) v0.9 |
 | Research notes | [docs/research/](research/) (RFC review / OSS implementation survey / vendor implementation survey) |
 
 Version history:
@@ -17,6 +17,7 @@ Version history:
 | 0.3 | 2026-12-26 | Records where the project stands after the first pass over the next phase (N1–N7). §6: dated notes (2026-12-26) on the milestone table and on the Result clauses that changed, M7 items 5 and 6 done, and a Status block for each of N1–N7 that takes its tasks and DoD clause by clause. §11: rows 2, 5, 9, 10, 11 and 12 closed (ADRs 0015–0019), rows 13–17 new. §3 and §5: the deliverables and the layout match the tree (`internal/testrun`, `internal/export/otlp`, `test/load`, `release.yml`, `fuzz.yml`, docs/ops accuracy / performance / release) |
 | 0.4 | 2026-12-26 | Second pass of the day, after the first one was merged. §6: M7 item 2 (RFC 7750 in TWAMP Full) done; N7 status with the TWAMP Full load figures, the memory measurement with full histories, and the startup and SIGTERM measurements on the real binary. §11: rows 13, 14 and 15 closed, rows 18 and 19 new. §3 and §5: the real-binary tests of `cmd/gotwampd`, `make load LOAD_RUN=TestLoadFull`; the older load harness in `internal/reflector` is removed |
 | 0.5 | 2026-12-26 | Third pass of the day: an independent review and a security review of the code merged on 2026-12-26, a release dry run and the staging OTLP run. The status paragraph and the N1 status record them. §11: row 19 decided, rows 20–23 new. Target specification v0.8 |
+| 0.6 | 2026-12-26 | Fourth pass of the day: the two review findings left open (the size of the reflector session list, the number of API-created sessions) are implemented, and a review of the fixes of the third pass found four low-severity defects, fixed. §11: rows 22 and 23 decided, row 20 has a test of the loop, row 24 new. Target specification v0.9 |
 
 Status as of 2026-12-26 in one paragraph: M0–M7 are implemented, OTLP export and `gotwamp ping --direct` included (they were the two
 open M7 items). On `main`, the scheduled `ci.yml` has passed 14 times in a row since 2026-12-12 and `interop.yml` every night since
@@ -26,7 +27,9 @@ A second pass on the same day added RFC 7750 in TWAMP Full, the read-buffer sett
 load test and tests of the real binary (1,000 sessions, SIGTERM), and settled the memory target (§11 #13–#15). A third pass reviewed
 that code: an independent review and a security review found no high-severity defect, and the findings that were fixed are listed in
 the CHANGELOG (§11 #19–#23 hold the decisions and what stays open). A release dry run with the tag name `v0.1.0-rc.1` built every
-artifact locally, with binaries that report the tag and the commit, and the staging OTLP scenario passed. v0.1.0 has not been
+artifact locally, with binaries that report the tag and the commit, and the staging OTLP scenario passed. A fourth pass paged the
+reflector session list, capped the monitoring sessions (§11 #22, #23), and reviewed the fixes of the third pass: four low-severity
+defects, fixed (CHANGELOG). v0.1.0 has not been
 released: the release workflow has not run on a tag. N3 (real devices), the real-NIC part of N6 and the 24-hour soak of N7 are not
 done. The Status block of each item in §6 "Next phase" says what is done, what is unverified and what remains.
 
@@ -765,7 +768,7 @@ Key points:
 
 ## 11. Open Questions / To Be Confirmed
 
-Updated on 2026-12-26 (v0.5 of this plan). Rows 1–8 come from v0.1, rows 9–12 from v0.2, rows 13–17 from v0.3, rows 18 and 19 from v0.4; row 19 was decided and rows 20–23 are new in v0.5.
+Updated on 2026-12-26 (v0.6 of this plan). Rows 1–8 come from v0.1, rows 9–12 from v0.2, rows 13–17 from v0.3, rows 18 and 19 from v0.4, rows 20–23 from v0.5 (which decided row 19); rows 22 and 23 were decided and row 24 is new in v0.6.
 
 | # | Item | Current choice / status | Decision timing |
 |---|------|--------------|----------|
@@ -788,10 +791,11 @@ Updated on 2026-12-26 (v0.5 of this plan). Rows 1–8 come from v0.1, rows 9–1
 | 17 | Signing of the release artifacts | Not signed (ADR 0017) | Before v1.0 |
 | 18 | RFC 7750: the unauthenticated sender packet with Symmetrical Size | 28 MBZ octets, as in the figure of the published RFC; the research notes had recommended 30. Checked on 2026-12-26 against rfc7750.txt from www.rfc-editor.org: bit 8, S-DSCP-ECN at 41 / 81 with 2 / 14 MBZ octets after it, and the 28 MBZ octets of Figure 4 are as implemented. The RFC has no errata, so its inconsistency (a sender packet of 42 octets against a reflector header of 44; "by 4 octets" in the text, 3 in Figure 2) is uncorrected | Check against another implementation (N3) |
 | 19 | RFC 7750 with Reflect Octets (Unauthenticated / Mixed, no Symmetrical Size): the padding lower bound | 27 + L is accepted, as in RFC 6038 (30 + L until 2026-12-26, which refused peers sending 27 + L to 29 + L). The reply is max(received, 44 + L) octets, so that the L octets are never cut: up to 3 octets longer than the request below 30 + L. This is our interpretation, since neither RFC defines the combination; with Symmetrical Size the bound stays 2 + L | Decided (2026-12-26). Check against another implementation (N3) |
-| 20 | Sender Address of TWAMP Full sessions | `reflector.control.sender_address`: `any` (default) or `peer`. With `any`, a client that the ACL allows can name another host as the sender, and can make two unauthenticated Full reflectors reflect to each other without end (SPEC §6.6, §12.3). `peer` refuses such requests but breaks clients behind NAT and clients whose test packets come from another host than the control connection. Whether `peer` becomes the default is open | Before v1.0 |
+| 20 | Sender Address of TWAMP Full sessions | `reflector.control.sender_address`: `any` (default) or `peer`. With `any`, a client that the ACL allows can name another host as the sender, and can make two unauthenticated Full reflectors reflect to each other without end (SPEC §6.6, §12.3). `peer` refuses such requests but breaks clients behind NAT and clients whose test packets come from another host than the control connection. Whether `peer` becomes the default is open. Since 2026-12-26 a test shows the loop on loopback without spoofing (`TestReflectLoop`: more than 1,000 reflections from one packet, ended by ending a session) and the refusal with `peer` (`TestReflectLoopPeer`); `peer` with `verify_sender: none` gives no protection, and the configuration check does not warn of it yet | Before v1.0 |
 | 21 | Limits on control connections before the set-up | `setup_timeout` 30s (a silent client held a slot for SERVWAIT, 900s, before). `max_connections_per_source` 0, no limit, so that existing deployments behave as before | Decided (2026-12-26). Revisit the per-source default before v1.0 |
-| 22 | Size of the `ListReflectorSessions` response | Not paginated. With a full Light flow table (65,536 flows) it is about 4.7MB, above gRPC's default limit of 4MiB, so `gotwamp reflector sessions` can fail while spoofed sources fill the table | Open |
-| 23 | Number of sessions created through the API | No cap: `max_concurrent_tests` covers ad hoc tests only. A member of the socket group or an accepted mTLS client can create any number of sessions (SPEC §9.5: no per-RPC permissions) | Open |
+| 22 | Size of the `ListReflectorSessions` response | Paged: at most 10,000 entries a page (`limit`, `page_token`, totals), oldest first, so that a page stays under 3MiB; `gotwamp reflector sessions --limit N` (default 1000, 0: all). Before, a full Light flow table (65,536 flows) gave about 4.7MB, above gRPC's default limit of 4MiB. An older client gets the first 10,000 entries and no sign that there are more | Decided (2026-12-26) |
+| 23 | Number of sessions created through the API | `daemon.limits.max_sessions`, default 5,000 (1–100,000), counts configured and API-created sessions together: `CreateSession` beyond it gets ResourceExhausted, and a configuration or reload beyond it is refused. 5,000 rather than 10,000 because of row 24. An API client that fills the limit blocks a reload that adds sessions | Decided (2026-12-26) |
+| 24 | Size of the `ListSessions` response | Not paged: about 640 octets per session with a result, so it passes gRPC's 4MiB at about 6,500 sessions. Raising `max_sessions` above that breaks `gotwamp session list` | Open |
 
 ---
 

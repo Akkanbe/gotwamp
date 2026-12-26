@@ -86,6 +86,9 @@ Work in progress toward the first release (v0.1.0).
 - `reflector.control.setup_timeout` (default 30s): closes a control connection whose Set-Up-Response is not complete in time.
 - `reflector.control.max_connections_per_source` (default 0, no limit): caps the concurrent control connections of one client address.
 - `reflector.control.sender_address` (`any` by default, or `peer`): `peer` refuses, with Accept 3, requests that name a sender other than the peer of the control connection.
+- `ListReflectorSessions` answers in pages of at most 10,000 entries (`limit`, `page_token`, `next_page_token`, `full_sessions_total`, `light_flows_total`), oldest first, and `gotwamp reflector sessions` has `--limit N` (default 1000, 0: all).
+- `daemon.limits.max_sessions` (default 5000, 1–100,000) caps the monitoring sessions, configured and API-created together. `CreateSession` beyond it gets `ResourceExhausted`, and a configuration or reload beyond it is refused. The default stays below the about 6,500 sessions at which `ListSessions`, which is not paged, exceeds gRPC's 4MiB message limit.
+- Tests: `TestReflectLoop` shows on loopback, without spoofing, that with `sender_address: any` one packet between two TWAMP Full reflectors that name each other gives more than 1,000 reflections, until a session ends; `TestReflectLoopPeer` shows that `peer` refuses the request with Accept 3 and that the reflector does not answer the other host.
 
 ### Changed
 
@@ -112,8 +115,9 @@ Work in progress toward the first release (v0.1.0).
 - The in-memory result history keeps compact entries: about 1.44KiB per result instead of 1.86KiB (100 sessions × 1,440 results: 197MiB of heap instead of 256MiB).
 - The memory target of SPEC §12.1 is now RSS < 80MiB + sessions × `result_history` × 3KiB once the histories are full, instead of 200MiB for 100 sessions. The default `daemon.limits.result_history` stays 1440: 100 sessions stay below 500MiB (measured 437–464MiB), and below 190MiB with 360. The soak test's default RSS limit follows the formula.
 - The load test names the reason of every drop that is not a receive-buffer overflow.
-- TWAMP Full with DSCP and ECN Monitoring and Reflect Octets, unauthenticated and mixed mode without Symmetrical Size: the reply is `max(request, 44 + L)` octets, up to 3 longer than the request below a padding of 30 + L. Use 30 + L or more for equal lengths. A session whose replies would exceed `max_packet_size` is refused with Accept 3.
+- TWAMP Full with DSCP and ECN Monitoring and Reflect Octets, unauthenticated and mixed mode without Symmetrical Size: the reply is `max(request, 44 + L)` octets, up to 3 longer than the request below a padding of 30 + L (for a test packet of the negotiated length; a shorter one can get up to 30 octets more, the difference of the headers). Use 30 + L or more for equal lengths. A session whose replies would exceed `max_packet_size` is refused with Accept 3.
 - A client that sends nothing after the Server Greeting is disconnected after `setup_timeout` (30s) instead of SERVWAIT (900s).
+- `gotwamp reflector sessions`, JSON output included, shows the first 1,000 entries and says when there are more; use `--limit 0` for all.
 
 ### Removed
 
@@ -163,6 +167,14 @@ Found by an independent review of the code merged on 2026-12-26:
 - `gotwamp ping` warns of fragmentation based on the real header size in authenticated and encrypted mode, with `--stamp` and with `--symmetrical`.
 - The configuration check warns of fragmentation based on the real header size in authenticated and encrypted mode.
 - Errors in a keys file no longer quote the identity or passphrase column, which showed the passphrase when the columns were swapped.
+- `gotwamp reflector sessions` failed with a full Light flow table, because the response exceeded gRPC's 4MiB message limit.
+
+Found by a review of those fixes:
+
+- The Set-Up-Response has to be complete within `setup_timeout` or SERVWAIT, whichever is shorter, also for a client that sends single octets; the shorter SERVWAIT applied to a silent client only.
+- A TWAMP Full session whose Sender Address is the control peer's link-local IPv6 address takes the zone of the peer; its test packets were dropped as `unknown_session`.
+- The fragmentation warnings of `gotwamp ping` and of the configuration check count a reply that DSCP and ECN Monitoring makes longer than the test packet (44 + `padding_to_reflect` octets).
+- OTLP export, cumulative temporality: a skipped run sends only `gotwamp.sender.runs{result="skipped"}`, so the counts of the other results cannot go back in time when the summary of the run in progress follows.
 
 ### Security
 
@@ -181,5 +193,5 @@ Found by an independent review of the code merged on 2026-12-26:
 - Verify hardware timestamping on a NIC with a PHC (ADR 0014); it has run only against a fake ioctl and on loopback
 - Run the 24-hour soak (`make soak SOAK_SESSIONS=100 SOAK_DURATION=24h`, docs/ops/performance.md)
 - Check the RFC 7750 packet layouts against another implementation (docs/PLAN.md §11 #18, #19). They agree with the RFC Editor's text, which has no errata; accepting a padding of 27 + L with Reflect Octets and answering with a longer reply is our interpretation, since neither RFC defines the combination
-- `gotwamp reflector sessions` can exceed the gRPC message limit when the Light flow table is full: paginate or cap the list (docs/PLAN.md §11 #22)
-- Cap the number of sessions created through the API (docs/PLAN.md §11 #23)
+- Page `ListSessions`: its response exceeds the gRPC message limit at about 6,500 sessions, which is why `daemon.limits.max_sessions` defaults to 5000 (docs/PLAN.md §11 #24)
+- Warn when `reflector.control.sender_address: peer` is set with `verify_sender: none`, which gives no protection
