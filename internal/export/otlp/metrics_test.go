@@ -101,7 +101,12 @@ func TestCumulativeCounters(t *testing.T) {
 	runs := func(result string) string {
 		return "gotwamp.sender.runs{link=a,mode=light,result=" + result + ",session=alpha,site=tokyo,target=192.0.2.10}"
 	}
-	intPoint(t, ps, runs("success"), 3, 2, t0, e2.Add(2*time.Minute))
+	// A skipped run advances its own series only: the summary of the run in
+	// progress may still come with an earlier time.
+	intPoint(t, ps, runs("success"), 2, 2, t0, e2.Add(time.Minute))
+	if len(ps[runs("success")]) != 3 || len(ps[runs("error")]) != 3 {
+		t.Errorf("%d points of success and %d of error, want none with the skipped run", len(ps[runs("success")]), len(ps[runs("error")]))
+	}
 	intPoint(t, ps, runs("error"), 1, 0, t0, e2)
 	intPoint(t, ps, runs("error"), 2, 1, t0, e2.Add(time.Minute))
 	intPoint(t, ps, runs("skipped"), 3, 1, t0, e2.Add(2*time.Minute))

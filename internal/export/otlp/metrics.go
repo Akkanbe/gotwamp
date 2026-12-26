@@ -130,7 +130,9 @@ func (b *metricsBuilder) add(r *result) {
 		}
 	}
 	for i, name := range runResults {
-		if b.delta && r.tally.runs[i] == 0 {
+		// Nor do the runs of the other results go out with a skipped run:
+		// the summary of the run in progress may still carry an earlier time.
+		if b.delta && r.tally.runs[i] == 0 || r.event.Kind == store.EventRunSkipped && i != runSkipped {
 			continue
 		}
 		b.sum("gotwamp.sender.runs", "{run}", "Runs and windows, by result.", r, r.tally.runs[i], "result", name)

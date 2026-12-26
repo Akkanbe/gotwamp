@@ -406,6 +406,18 @@ func TestFragmentWarning(t *testing.T) {
 		}
 	}
 
+	// DSCP and ECN Monitoring makes the reply longer than the test packet
+	// where the octets to reflect would not fit: 44 + 1431 > 1472.
+	long := started("192.0.2.1", 1458)
+	long.Spec.DscpEcnMonitoring, long.Spec.PaddingToReflect = proto.Bool(true), proto.Uint32(1431)
+	if fragmentWarning(long) == "" {
+		t.Error("no warning for a reply of 1475 octets")
+	}
+	long.Spec.PaddingToReflect = proto.Uint32(1428)
+	if got := fragmentWarning(long); got != "" {
+		t.Errorf("reply of 1472 octets: %q", got)
+	}
+
 	// The header before the padding depends on the mode (SPEC Appendix B).
 	yes := proto.Bool(true)
 	symmetrical := []gotwampv1.Extension{gotwampv1.Extension_EXTENSION_SYMMETRICAL_SIZE}

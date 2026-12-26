@@ -338,16 +338,21 @@ func (pf *pingFlags) extensions(set func(string) bool, s *gotwampv1.TestSpec) er
 }
 
 // fragmentWarning warns of test packets too large for one packet on a
-// 1500-octet path (SPEC §9.2): the resolved padding is known only now. It
-// need not look at the replies: those longer than the test packets are at
-// most the bare Session-Reflector header, of 112 octets.
+// 1500-octet path (SPEC §9.2): the resolved padding is known only now. Of
+// the replies it looks at those that DSCP and ECN Monitoring makes longer
+// than a large test packet; the others that are longer are at most the bare
+// Session-Reflector header, of 112 octets.
 func fragmentWarning(s *gotwampv1.RunStarted) string {
 	limit := 1472 // IPv4: 1500 - 20 - 8
 	if a, err := netip.ParseAddr(s.GetRemote().GetAddress()); err == nil && a.Is6() && !a.Is4In6() {
 		limit = 1452 // IPv6: 1500 - 40 - 8
 	}
 	header, exact := senderHeaderSize(s.GetSpec())
-	if size := header + int(s.GetSpec().GetPadding()); size > limit {
+	size := header + int(s.GetSpec().GetPadding())
+	if spec := s.GetSpec(); exact && header == wire.SenderHeaderSize && spec.GetDscpEcnMonitoring() && spec.GetMode() != gotwampv1.Mode_MODE_LIGHT {
+		size = max(size, wire.ReflectorDSCPECNHeaderSize+int(spec.GetPaddingToReflect()))
+	}
+	if size > limit {
 		upTo := ""
 		if !exact {
 			upTo = "up to "
