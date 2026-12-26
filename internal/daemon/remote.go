@@ -1,6 +1,7 @@
 package daemon
 
 import (
+	"bytes"
 	"context"
 	"crypto/tls"
 	"crypto/x509"
@@ -10,8 +11,8 @@ import (
 	"net"
 	"os"
 	"slices"
-	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/Akkanbe/gotwamp/internal/config"
@@ -31,11 +32,11 @@ const maxHandshakes = 64
 const maxAcceptDelay = time.Second
 
 // listenRemote binds the API over TCP (daemon.api.tcp): mutual TLS 1.3,
-// a client certificate signed by the configured CA and, when listed, one
-// of the allowed names (ADR 0010).
+// a client certificate signed by the configured CA and, when names are
+// listed, one of them (ADR 0010).
 //
 //declscope:shared // Start serves the API on it
-func listenRemote(t config.APITCP, log *slog.Logger) (net.Listener, error) {
+func listenRemote(t config.APITCP, log *slog.Logger) (*tlsListener, error) {
 	cfg, err := remoteTLS(t)
 	if err != nil {
 		return nil, err
@@ -52,7 +53,7 @@ func listenRemote(t config.APITCP, log *slog.Logger) (net.Listener, error) {
 	if err != nil {
 		return nil, fmt.Errorf("api tcp listen %v: %w", ap, err)
 	}
-	return newTLSListener(ln, cfg, log), nil
+	return newTLSListener(ln, t, cfg, log), nil
 }
 
 // remoteTLS builds the server side of the API's mutual TLS.
@@ -75,41 +76,21 @@ func remoteTLS(t config.APITCP) (*tls.Config, error) {
 		ClientAuth:   tls.RequireAndVerifyClientCert,
 		ClientCAs:    pool,
 		NextProtos:   []string{"h2"}, // gRPC
+		// No resumption, so that nothing of a client's standing before a
+		// reload carries over: every connection does the full handshake
+		// against the CA in effect.
+		SessionTicketsDisabled: true,
 	}
-	if names := t.AllowedNames; len(names) > 0 {
-		cfg.VerifyConnection = func(cs tls.ConnectionState) error {
-			if len(cs.PeerCertificates) == 0 {
-				return errors.New("no client certificate")
-			}
-			leaf := cs.PeerCertificates[0]
-			if !allowedClient(leaf, names) {
-				return fmt.Errorf("client %q is not in daemon.api.tcp.allowed_names", clientName(leaf))
-			}
-			return nil
+	cfg.VerifyConnection = func(cs tls.ConnectionState) error {
+		if len(cs.PeerCertificates) == 0 {
+			return errors.New("no client certificate")
 		}
+		if leaf := cs.PeerCertificates[0]; clientAccess(leaf, t) == accessNone {
+			return fmt.Errorf("client %q is in neither daemon.api.tcp.allowed_names nor read_only_names", clientName(leaf))
+		}
+		return nil
 	}
 	return cfg, nil
-}
-
-// allowedClient reports whether the Common Name or a Subject Alternative
-// Name of c is one of names. DNS names compare without case.
-func allowedClient(c *x509.Certificate, names []string) bool {
-	if c.Subject.CommonName != "" && slices.Contains(names, c.Subject.CommonName) {
-		return true
-	}
-	for _, d := range c.DNSNames {
-		if slices.ContainsFunc(names, func(n string) bool { return strings.EqualFold(n, d) }) {
-			return true
-		}
-	}
-	ids := slices.Clone(c.EmailAddresses)
-	for _, ip := range c.IPAddresses {
-		ids = append(ids, ip.String())
-	}
-	for _, u := range c.URIs {
-		ids = append(ids, u.String())
-	}
-	return slices.ContainsFunc(ids, func(id string) bool { return slices.Contains(names, id) })
 }
 
 // clientName names a client certificate in the logs.
@@ -128,7 +109,10 @@ func clientName(c *x509.Certificate) string {
 // a slow or hostile client delays no one else; refusals are logged.
 type tlsListener struct {
 	net.Listener
-	cfg   *tls.Config
+	// settings are daemon.api.tcp as of the start; a reload keeps them.
+	settings config.APITCP
+	// cfg holds the certificates that new handshakes use.
+	cfg   atomic.Pointer[tls.Config]
 	log   *slog.Logger
 	conns chan net.Conn
 	// slots holds a token for each handshake in progress.
@@ -140,12 +124,13 @@ type tlsListener struct {
 	once   sync.Once
 }
 
-func newTLSListener(ln net.Listener, cfg *tls.Config, log *slog.Logger) *tlsListener {
+func newTLSListener(ln net.Listener, t config.APITCP, cfg *tls.Config, log *slog.Logger) *tlsListener {
 	l := &tlsListener{
-		Listener: ln, cfg: cfg, log: log,
+		Listener: ln, settings: t, log: log,
 		conns: make(chan net.Conn), slots: make(chan struct{}, maxHandshakes),
 		failed: make(chan struct{}), done: make(chan struct{}),
 	}
+	l.cfg.Store(cfg)
 	go l.acceptLoop()
 	return l
 }
@@ -195,7 +180,7 @@ func (l *tlsListener) acceptLoop() {
 // handshake completes the TLS handshake of c and hands it to Accept. It
 // holds one of slots until the handshake ends.
 func (l *tlsListener) handshake(c net.Conn) {
-	tc := tls.Server(c, l.cfg)
+	tc := tls.Server(c, l.cfg.Load())
 	ctx, cancel := context.WithTimeout(context.Background(), handshakeTimeout)
 	err := tc.HandshakeContext(ctx)
 	cancel()
@@ -205,13 +190,51 @@ func (l *tlsListener) handshake(c net.Conn) {
 		_ = c.Close()
 		return
 	}
+	leaf := tc.ConnectionState().PeerCertificates[0]
+	ac := &accessConn{Conn: tc, level: clientAccess(leaf, l.settings)}
 	l.log.Info("API client connected", "remote", c.RemoteAddr().String(),
-		"client", clientName(tc.ConnectionState().PeerCertificates[0]))
+		"client", clientName(leaf), "access", ac.level.String())
 	select {
-	case l.conns <- tc:
+	case l.conns <- ac:
 	case <-l.done:
 		_ = tc.Close()
 	}
+}
+
+// renewal re-reads the certificate files for a reload to next, at the time
+// now. It returns the function that puts them in effect for the handshakes
+// from then on (connections that exist go on), or an error when they cannot
+// replace the ones in use. The function is nil when there is nothing to
+// renew: the files hold what is in use, or next names other files, which a
+// restart applies like every other change of daemon.api.
+//
+//declscope:shared // the reloader renews the certificates with it
+func (l *tlsListener) renewal(next config.APITCP, now time.Time) (func(), error) {
+	t := l.settings
+	if next.Listen == "" || next.CA != t.CA || next.Cert != t.Cert || next.Key != t.Key {
+		return nil, nil //nolint:nilnil // nothing to renew
+	}
+	cfg, err := remoteTLS(t)
+	if err != nil {
+		return nil, err
+	}
+	cur := l.cfg.Load()
+	sameCert := slices.EqualFunc(cur.Certificates[0].Certificate, cfg.Certificates[0].Certificate, bytes.Equal)
+	if sameCert && cur.ClientCAs.Equal(cfg.ClientCAs) {
+		return nil, nil //nolint:nilnil // nothing to renew
+	}
+	// No client would accept such a certificate. One that expired while in
+	// use does not stand in the way of a reload.
+	leaf := cfg.Certificates[0].Leaf
+	if !sameCert && (now.Before(leaf.NotBefore) || now.After(leaf.NotAfter)) {
+		return nil, fmt.Errorf("daemon.api.tcp.cert: %s is valid from %s to %s only",
+			t.Cert, leaf.NotBefore.Format(time.RFC3339), leaf.NotAfter.Format(time.RFC3339))
+	}
+	return func() {
+		l.cfg.Store(cfg)
+		l.log.Info("API certificates reloaded", "cert", t.Cert, "ca", t.CA,
+			"serial", leaf.SerialNumber.String(), "not_after", leaf.NotAfter)
+	}, nil
 }
 
 // Accept implements net.Listener.

@@ -33,3 +33,4 @@ However, many settings involve socket binds (the API UDS, metrics, the reflector
 - Adding or changing monitoring sessions needs only SIGHUP. Measurements of unrelated sessions are not interrupted.
 - The warnings keep operators from missing changes that require a restart.
 - Added on 2026-12-26: `sender.read_buffer` is applied immediately too, to the sockets opened from then on. No session is rebuilt for it. `reflector.read_buffer` needs a restart, like the rest of `reflector`.
+- Added on 2026-12-26: a reload re-reads the certificate files of the API over TCP (`daemon.api.tcp.ca` / `cert` / `key`) while their paths stay the same. The keys of `daemon.api` themselves still need a restart. Files that cannot be used fail the reload as a whole (ADR 0010).

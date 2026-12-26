@@ -3,6 +3,7 @@ package cli
 import (
 	"bytes"
 	"context"
+	"fmt"
 	"net"
 	"strconv"
 	"sync"
@@ -48,6 +49,9 @@ type fakeDaemon struct {
 	// lightFlows, when set, is the size of the Light flow table that
 	// ListReflectorSessions pages through, at most 10,000 at a time.
 	lightFlows int
+	// sessions, when set, is the number of sessions that ListSessions pages
+	// through, at most 400 at a time.
+	sessions int
 	// requests are the last request of each RPC, by method name.
 	//
 	//declscope:private
@@ -158,6 +162,17 @@ func fakeSpec(name string) *gotwampv1.SessionSpec {
 
 func (f *fakeDaemon) ListSessions(_ context.Context, req *gotwampv1.ListSessionsRequest) (*gotwampv1.ListSessionsResponse, error) {
 	f.record("ListSessions", req)
+	if f.sessions > 0 {
+		resp := &gotwampv1.ListSessionsResponse{SessionsTotal: uint32(f.sessions)}
+		i, _ := strconv.Atoi(req.GetPageToken())
+		for ; i < f.sessions && len(resp.GetSessions()) < 400; i++ {
+			resp.Sessions = append(resp.Sessions, fakeSession(fakeSpec(fmt.Sprintf("session-%05d", i))))
+		}
+		if i < f.sessions {
+			resp.NextPageToken = strconv.Itoa(i)
+		}
+		return resp, nil
+	}
 	failed := fakeSession(fakeSpec("osaka"))
 	failed.LastError = &gotwampv1.RunError{Stage: gotwampv1.RunStage_RUN_STAGE_REQUEST, Message: "accept-session accept=5"}
 	return &gotwampv1.ListSessionsResponse{Sessions: []*gotwampv1.Session{fakeSession(fakeSpec("tokyo")), failed}}, nil

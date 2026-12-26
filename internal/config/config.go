@@ -84,8 +84,13 @@ type APITCP struct {
 	Key  string `yaml:"key"`
 	// AllowedNames are the client identities allowed in: the Common Name
 	// or a DNS, IP, URI or email Subject Alternative Name of the client
-	// certificate. Empty allows every certificate CA signed.
+	// certificate. They may call every RPC. Empty, with ReadOnlyNames empty
+	// too, allows every certificate CA signed.
 	AllowedNames []string `yaml:"allowed_names"`
+	// ReadOnlyNames are client identities, matched as AllowedNames are,
+	// that may only call the RPCs that change nothing. They win over
+	// AllowedNames for a certificate that carries names of both.
+	ReadOnlyNames []string `yaml:"read_only_names"`
 }
 
 // Metrics configures the Prometheus endpoint.
@@ -404,7 +409,7 @@ func Default() *Config {
 				Sync: "auto", UserspaceError: 50 * time.Microsecond, KernelError: 5 * time.Microsecond,
 				HardwareError: time.Microsecond,
 			},
-			Limits: Limits{MaxSamplesPerRun: 100_000, ResultHistory: 1440, MaxConcurrentTests: 16, MaxWatchers: 32, MaxSessions: 5000},
+			Limits: Limits{MaxSamplesPerRun: 100_000, ResultHistory: 1440, MaxConcurrentTests: 16, MaxWatchers: 32, MaxSessions: 10_000},
 		},
 		Sender: Sender{
 			Defaults: TestParams{

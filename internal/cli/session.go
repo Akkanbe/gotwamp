@@ -28,7 +28,7 @@ func newSessionCommand(g *globals) *cobra.Command {
 			Args:  cobra.NoArgs,
 			RunE: func(cmd *cobra.Command, _ []string) error {
 				return g.call(cmd, func(ctx context.Context, c gotwampv1.SenderServiceClient) error {
-					resp, err := c.ListSessions(ctx, &gotwampv1.ListSessionsRequest{})
+					resp, err := listSessions(ctx, c)
 					if err != nil {
 						return g.rpcError(err)
 					}
@@ -78,6 +78,25 @@ func newSessionCommand(g *globals) *cobra.Command {
 		newSessionStateCommand(g, "stop", "Pause a session, aborting its run"),
 	)
 	return cmd
+}
+
+// listSessions returns every monitoring session as one response. gotwampd
+// answers in pages; the total is that of the last one.
+func listSessions(ctx context.Context, c gotwampv1.SenderServiceClient) (*gotwampv1.ListSessionsResponse, error) {
+	req := &gotwampv1.ListSessionsRequest{}
+	var all []*gotwampv1.Session
+	for {
+		resp, err := c.ListSessions(ctx, req)
+		if err != nil {
+			return nil, err
+		}
+		all = append(all, resp.GetSessions()...)
+		if resp.GetNextPageToken() == "" {
+			resp.Sessions = all
+			return resp, nil
+		}
+		req.PageToken = resp.GetNextPageToken()
+	}
 }
 
 // call runs f with a SenderService client and the RPC timeout.

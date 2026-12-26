@@ -76,8 +76,9 @@ type Daemon struct {
 	// results is the result store; with sqlite, shutdown writes it out.
 	results *resultStore
 	metrics *metricsServer
-	grpc    *grpc.Server
-	sock    net.Listener
+	//declscope:shared(test) // access_test.go checks the RPCs it serves
+	grpc *grpc.Server
+	sock net.Listener
 	// remote serves the API over TCP with mutual TLS; nil when off.
 	remote net.Listener
 	rl     *reloader
@@ -203,7 +204,6 @@ func Start(ctx context.Context, cfg *config.Config, opts Options) (_ *Daemon, er
 			return nil, err
 		}
 	}
-	d.rl = &reloader{path: opts.ConfigPath, cfg: live, sched: d.sched, drop: drop, level: opts.LogLevel, log: d.log}
 
 	mode, err := cfg.Daemon.API.FileMode()
 	if err != nil {
@@ -213,16 +213,20 @@ func Start(ctx context.Context, cfg *config.Config, opts Options) (_ *Daemon, er
 		return nil, fmt.Errorf("%w: %w", ErrStartup, err)
 	}
 	// The same server answers on both listeners: the API over TCP differs
-	// only in who may reach it (ADR 0010).
+	// only in who may reach it and call what (ADR 0010).
 	listeners := []net.Listener{d.sock}
+	var renewal func(config.APITCP, time.Time) (func(), error)
 	if t := cfg.Daemon.API.TCP; t.Listen != "" {
-		if d.remote, err = listenRemote(t, d.log.With("component", "api-tcp")); err != nil {
+		ln, err := listenRemote(t, d.log.With("component", "api-tcp"))
+		if err != nil {
 			return nil, fmt.Errorf("%w: %w", ErrStartup, err)
 		}
+		d.remote, renewal = ln, ln.renewal
 		listeners = append(listeners, d.remote)
-		d.log.Info("API listening over TCP with mutual TLS", "address", d.remote.Addr().String(), "allowed_names", t.AllowedNames)
+		d.log.Info("API listening over TCP with mutual TLS", "address", d.remote.Addr().String(), "allowed_names", t.AllowedNames, "read_only_names", t.ReadOnlyNames)
 	}
-	d.grpc = grpc.NewServer()
+	d.rl = &reloader{path: opts.ConfigPath, cfg: live, sched: d.sched, renewal: renewal, drop: drop, level: opts.LogLevel, log: d.log}
+	d.grpc = grpc.NewServer(accessServerOptions(d.log.With("component", "api"))...)
 	gotwampv1.RegisterDaemonServiceServer(d.grpc, newDaemonService(live, opts, started, d.clock, d.tsMode, d.sched, d.rl, d.results, open, d.jsonl, d.otlp))
 	gotwampv1.RegisterReflectorServiceServer(d.grpc, reflectorService(d.refl))
 	gotwampv1.RegisterSenderServiceServer(d.grpc, newSenderService(d.runCtx, live, run, d.sched, d.results, drop, d.log))

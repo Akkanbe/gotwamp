@@ -43,13 +43,18 @@ func (c *liveConfig) get() *config.Config { return c.p.Load() }
 
 // reloader re-reads the configuration file and applies what can change
 // without a restart (SPEC §9.3): the monitoring sessions, sender.defaults,
-// sender.read_buffer and the log level.
+// sender.read_buffer, the log level and the certificate files of the API
+// over TCP.
 //
 //declscope:shared // Start builds it; SIGHUP and ReloadConfig use it
 type reloader struct {
 	path  string
 	cfg   *liveConfig
 	sched *schedule.Scheduler // nil when the sender role is off
+	// renewal re-reads the certificate files of the API over TCP and
+	// returns what puts them in effect, nil when nothing changed; the field
+	// is nil when that API is off.
+	renewal func(next config.APITCP, now time.Time) (func(), error)
 	// drop frees the results and the metrics of a removed session.
 	drop func(name string)
 	// level is the daemon's log level, which a reload sets from
@@ -88,6 +93,14 @@ func (r *reloader) apply() (*gotwampv1.ReloadConfigResponse, error) {
 	}
 	cur := r.cfg.get()
 	diff := config.Diff(cur, next)
+	// Read the certificates before anything changes: files that cannot be
+	// used fail the reload as a whole, and the API keeps the ones it has.
+	var renew func()
+	if r.renewal != nil {
+		if renew, err = r.renewal(next.Daemon.API.TCP, time.Now()); err != nil {
+			return nil, err
+		}
+	}
 
 	// Only what applies at once is taken over; the rest waits for a restart.
 	eff := *cur
@@ -132,6 +145,9 @@ func (r *reloader) apply() (*gotwampv1.ReloadConfigResponse, error) {
 		if len(next.Sender.Sessions) > 0 {
 			resp.Warnings = append(resp.Warnings, "the sender role is off; sessions start after it is enabled and gotwampd restarts")
 		}
+	}
+	if renew != nil {
+		renew()
 	}
 	switch {
 	case r.level != nil:

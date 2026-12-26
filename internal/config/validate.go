@@ -252,7 +252,7 @@ func (k *checker) daemon(d *Daemon) {
 func (k *checker) apiTCP(t *APITCP) {
 	const path = "daemon.api.tcp"
 	if t.Listen == "" {
-		if t.CA != "" || t.Cert != "" || t.Key != "" || len(t.AllowedNames) > 0 {
+		if t.CA != "" || t.Cert != "" || t.Key != "" || len(t.AllowedNames) > 0 || len(t.ReadOnlyNames) > 0 {
 			k.warnf(path, "TLS settings are ignored while daemon.api.tcp.listen is empty")
 		}
 		return
@@ -272,7 +272,15 @@ func (k *checker) apiTCP(t *APITCP) {
 			k.errorf(fmt.Sprintf("%s.allowed_names[%d]", path, i), "is empty")
 		}
 	}
-	if len(t.AllowedNames) == 0 {
+	for i, n := range t.ReadOnlyNames {
+		p := fmt.Sprintf("%s.read_only_names[%d]", path, i)
+		if strings.TrimSpace(n) == "" {
+			k.errorf(p, "is empty")
+		} else if slices.ContainsFunc(t.AllowedNames, func(a string) bool { return strings.EqualFold(a, n) }) {
+			k.errorf(p, "%q is in allowed_names too; list a name once", n)
+		}
+	}
+	if len(t.AllowedNames) == 0 && len(t.ReadOnlyNames) == 0 {
 		k.warnf(path+".allowed_names", "is empty: every client certificate the CA signs may manage gotwampd")
 	}
 }
