@@ -19,9 +19,12 @@ and Light, built as two binaries, the daemon `gotwampd` and the CLI `gotwamp`. M
 ## Dependency direction (SPEC §4.3)
 
 ```
-cmd → internal/{daemon,cli} → internal/{schedule,store,export,config} → internal/{control,sender,reflector}
-    → internal/{tstamp,clock,stats} → internal/twamp/{wire,ntptime,errest}
+cmd → internal/{daemon,cli} → internal/testrun → internal/{schedule,store,export,config}
+    → internal/{control,sender,reflector} → internal/{tstamp,clock,stats} → internal/twamp/{wire,ntptime,errest}
 ```
+
+- `internal/daemon` and `internal/cli` do not import each other. What both need to run a measurement is in
+  `internal/testrun` (ADR 0019).
 
 - `internal/twamp/*` and `internal/stats` use the **standard library only**. They do not depend on `net`,
   `time.Now` or randomness (randomness is injected as an `io.Reader`).
