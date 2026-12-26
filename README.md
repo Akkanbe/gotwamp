@@ -45,7 +45,8 @@ sudo setcap cap_net_bind_service=+ep "$(go env GOPATH)/bin/gotwampd"   # to bind
 ### deb / rpm packages (systemd)
 
 The deb and rpm packages (linux amd64 / arm64) on the [releases page](https://github.com/Akkanbe/gotwamp/releases)
-contain `gotwampd`, `gotwamp`, a systemd unit and an example configuration; `checksums.txt` has their SHA-256 sums.
+contain `gotwampd`, `gotwamp`, a systemd unit and an example configuration; `checksums.txt` has their SHA-256 sums
+and is signed, as is the container image ([how to verify](docs/ops/release.md#verifying-a-release)).
 Installing them creates the user `gotwamp`, but does not enable the service. The tar.gz has the same files, to
 install by hand.
 
