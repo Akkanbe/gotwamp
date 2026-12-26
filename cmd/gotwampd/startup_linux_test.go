@@ -68,6 +68,22 @@ func startupConfig(socket string, udp, tcp int, marked string) string {
 	return b.String()
 }
 
+// listedSessions counts the sessions of every page of ListSessions.
+func listedSessions(t *testing.T, c gotwampv1.SenderServiceClient) int {
+	t.Helper()
+	n, req := 0, &gotwampv1.ListSessionsRequest{}
+	for {
+		resp, err := c.ListSessions(t.Context(), req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		n += len(resp.GetSessions())
+		if req.PageToken = resp.GetNextPageToken(); req.PageToken == "" {
+			return n
+		}
+	}
+}
+
 // TestStartupThousandSessions measures the startup time of SPEC §12.1: from
 // the start of the gotwampd process with 1,000 configured sessions to the
 // answers of GetStatus and ListSessions, which gotwampd serves only once its
@@ -101,13 +117,10 @@ func TestStartupThousandSessions(t *testing.T) {
 	}
 	answered := time.Since(p.began)
 	sender := gotwampv1.NewSenderServiceClient(conn)
-	list, err := sender.ListSessions(t.Context(), &gotwampv1.ListSessionsRequest{})
-	if err != nil {
-		t.Fatal(err)
-	}
+	listed := listedSessions(t, sender)
 	startup := time.Since(p.began)
-	if status.GetSessionCount() != startupSessions || len(list.GetSessions()) != startupSessions {
-		t.Errorf("GetStatus counts %d sessions and ListSessions returns %d, want %d", status.GetSessionCount(), len(list.GetSessions()), startupSessions)
+	if status.GetSessionCount() != startupSessions || listed != startupSessions {
+		t.Errorf("GetStatus counts %d sessions and ListSessions returns %d, want %d", status.GetSessionCount(), listed, startupSessions)
 	}
 	if startup > startupLimit {
 		t.Errorf("startup with %d sessions took %v, want at most %v (SPEC §12.1)", startupSessions, startup, startupLimit)

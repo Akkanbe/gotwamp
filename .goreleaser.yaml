@@ -6,6 +6,8 @@
 #
 # The container image is not built here: release.yml builds it from
 # deploy/docker/Dockerfile (docs/adr/0017-release-and-image-publication.md).
+# Nor is anything signed here: "signs" also runs for snapshots, so release.yml
+# signs checksums.txt itself.
 version: 2
 project_name: gotwamp
 
@@ -110,3 +112,4 @@ release:
   footer: |
     Notable changes: [CHANGELOG.md](https://github.com/Akkanbe/gotwamp/blob/{{ .Tag }}/CHANGELOG.md).
     Container image: `ghcr.io/akkanbe/gotwamp:{{ .Version }}` (linux amd64 / arm64).
+    Signatures: [how to verify them](https://github.com/Akkanbe/gotwamp/blob/{{ .Tag }}/docs/ops/release.md#verifying-a-release).

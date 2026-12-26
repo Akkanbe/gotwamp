@@ -591,7 +591,14 @@ func (*StopTestResponse) Descriptor() ([]byte, []int) {
 
 // ListSessionsRequest is the request of ListSessions.
 type ListSessionsRequest struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Maximum number of sessions to return. Zero and values above 400 mean 400,
+	// which keeps the response below the 4 MiB that gRPC clients accept by
+	// default.
+	Limit uint32 `protobuf:"varint,1,opt,name=limit,proto3" json:"limit,omitempty"`
+	// Continue after the page whose next_page_token this is. Empty starts from
+	// the beginning.
+	PageToken     string `protobuf:"bytes,2,opt,name=page_token,json=pageToken,proto3" json:"page_token,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -626,11 +633,34 @@ func (*ListSessionsRequest) Descriptor() ([]byte, []int) {
 	return file_gotwamp_v1_sender_proto_rawDescGZIP(), []int{6}
 }
 
+func (x *ListSessionsRequest) GetLimit() uint32 {
+	if x != nil {
+		return x.Limit
+	}
+	return 0
+}
+
+func (x *ListSessionsRequest) GetPageToken() string {
+	if x != nil {
+		return x.PageToken
+	}
+	return ""
+}
+
 // ListSessionsResponse is the response of ListSessions.
 type ListSessionsResponse struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// All monitoring sessions, ordered by name.
-	Sessions      []*Session `protobuf:"bytes,1,rep,name=sessions,proto3" json:"sessions,omitempty"`
+	// Monitoring sessions, ordered by name. A page can hold fewer than limit
+	// before the last one, when its sessions are unusually large: only an empty
+	// next_page_token marks the end.
+	Sessions []*Session `protobuf:"bytes,1,rep,name=sessions,proto3" json:"sessions,omitempty"`
+	// Number of monitoring sessions at the time of the request, on this page or
+	// not.
+	SessionsTotal uint32 `protobuf:"varint,2,opt,name=sessions_total,json=sessionsTotal,proto3" json:"sessions_total,omitempty"`
+	// The page_token of the next page. Empty when this page is the last. The
+	// pages are not one snapshot: a session that exists all along is listed
+	// once, one that is created or deleted in between may be missing.
+	NextPageToken string `protobuf:"bytes,3,opt,name=next_page_token,json=nextPageToken,proto3" json:"next_page_token,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -670,6 +700,20 @@ func (x *ListSessionsResponse) GetSessions() []*Session {
 		return x.Sessions
 	}
 	return nil
+}
+
+func (x *ListSessionsResponse) GetSessionsTotal() uint32 {
+	if x != nil {
+		return x.SessionsTotal
+	}
+	return 0
+}
+
+func (x *ListSessionsResponse) GetNextPageToken() string {
+	if x != nil {
+		return x.NextPageToken
+	}
+	return ""
 }
 
 // GetSessionRequest is the request of GetSession.
@@ -1417,10 +1461,15 @@ const file_gotwamp_v1_sender_proto_rawDesc = "" +
 	"\x04spec\x18\x01 \x01(\v2\x14.gotwamp.v1.TestSpecR\x04spec\"(\n" +
 	"\x0fStopTestRequest\x12\x15\n" +
 	"\x06run_id\x18\x01 \x01(\tR\x05runId\"\x12\n" +
-	"\x10StopTestResponse\"\x15\n" +
-	"\x13ListSessionsRequest\"G\n" +
+	"\x10StopTestResponse\"J\n" +
+	"\x13ListSessionsRequest\x12\x14\n" +
+	"\x05limit\x18\x01 \x01(\rR\x05limit\x12\x1d\n" +
+	"\n" +
+	"page_token\x18\x02 \x01(\tR\tpageToken\"\x96\x01\n" +
 	"\x14ListSessionsResponse\x12/\n" +
-	"\bsessions\x18\x01 \x03(\v2\x13.gotwamp.v1.SessionR\bsessions\"'\n" +
+	"\bsessions\x18\x01 \x03(\v2\x13.gotwamp.v1.SessionR\bsessions\x12%\n" +
+	"\x0esessions_total\x18\x02 \x01(\rR\rsessionsTotal\x12&\n" +
+	"\x0fnext_page_token\x18\x03 \x01(\tR\rnextPageToken\"'\n" +
 	"\x11GetSessionRequest\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\"C\n" +
 	"\x12GetSessionResponse\x12-\n" +

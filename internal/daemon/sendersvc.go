@@ -237,7 +237,13 @@ func (s *senderService) sessionView(st schedule.Status) *gotwampv1.Session {
 	if st.Spec.Source == schedule.SourceAPI {
 		v.Source = gotwampv1.SessionSource_SESSION_SOURCE_API
 	}
-	events := s.store.Recent(st.Spec.Name, 0)
+	// The latest result does unless it is an error, whose session shows the
+	// last summary too. Copying whole histories would make ListSessions slow
+	// with thousands of sessions.
+	events := s.store.Recent(st.Spec.Name, 1)
+	if len(events) > 0 && events[0].Kind == store.EventRunError {
+		events = s.store.Recent(st.Spec.Name, 0)
+	}
 	for i := len(events) - 1; i >= 0; i-- {
 		e := events[i]
 		if e.Kind == store.EventRunError && v.LastSummary == nil && v.LastError == nil {
@@ -252,16 +258,13 @@ func (s *senderService) sessionView(st schedule.Status) *gotwampv1.Session {
 	return v
 }
 
-func (s *senderService) ListSessions(context.Context, *gotwampv1.ListSessionsRequest) (*gotwampv1.ListSessionsResponse, error) {
+// ListSessions lists the monitoring sessions by name, in pages.
+func (s *senderService) ListSessions(_ context.Context, req *gotwampv1.ListSessionsRequest) (*gotwampv1.ListSessionsResponse, error) {
 	sched, err := s.scheduler()
 	if err != nil {
 		return nil, err
 	}
-	resp := &gotwampv1.ListSessionsResponse{}
-	for _, st := range sched.List() {
-		resp.Sessions = append(resp.Sessions, s.sessionView(st))
-	}
-	return resp, nil
+	return sessionPage(req, sched.List(), s.sessionView)
 }
 
 func (s *senderService) GetSession(_ context.Context, req *gotwampv1.GetSessionRequest) (*gotwampv1.GetSessionResponse, error) {

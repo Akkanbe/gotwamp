@@ -3,6 +3,8 @@ name: release
 # A pushed v* tag publishes a release (docs/ops/release.md): tar.gz, deb, rpm
 # and checksums on GitHub Releases, and the container image on ghcr.io. The
 # release stays a draft until its binaries and the image are verified.
+# checksums.txt and the image are signed with cosign, keyless: the certificate
+# names this workflow and the tag. Renaming this file changes that identity.
 on:
   push:
     tags: ["v*"]
@@ -20,6 +22,7 @@ jobs:
     timeout-minutes: 30
     permissions:
       contents: write # create the draft release
+      id-token: write # sign checksums.txt as this workflow
     steps:
       - uses: actions/checkout@v5
         with:
@@ -55,6 +58,23 @@ jobs:
           }
           check verify/gotwampd --version
           check verify/gotwamp version
+      # Not goreleaser's "signs": it also runs for snapshots, which would then
+      # need cosign (docs/adr/0017-release-and-image-publication.md).
+      - uses: sigstore/cosign-installer@v4.0.0
+      - name: Sign the checksums and add the signature to the draft
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          cd dist
+          cosign sign-blob --yes --bundle checksums.txt.sigstore.json checksums.txt
+          # As in docs/ops/release.md.
+          cosign verify-blob checksums.txt \
+            --bundle checksums.txt.sigstore.json \
+            --certificate-identity "https://github.com/Akkanbe/gotwamp/.github/workflows/release.yml@refs/tags/$TAG" \
+            --certificate-oidc-issuer https://token.actions.githubusercontent.com
+          gh release upload "$TAG" checksums.txt.sigstore.json
 
   image:
     needs: artifacts
@@ -62,7 +82,8 @@ jobs:
     timeout-minutes: 30
     permissions:
       contents: read
-      packages: write # push to ghcr.io
+      packages: write # push to ghcr.io, the image and its signature
+      id-token: write # sign the image as this workflow
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-go@v6
@@ -116,7 +137,9 @@ jobs:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
+      - uses: sigstore/cosign-installer@v4.0.0
       - name: Build and push the multi-arch image
+        id: push
         uses: docker/build-push-action@v7
         with:
           context: .
@@ -129,6 +152,18 @@ jobs:
             GO_VERSION=${{ steps.go.outputs.go-version }}
             VERSION=${{ github.ref_name }}
             COMMIT=${{ steps.commit.outputs.short }}
+      # The digest is that of the index, which covers both architectures and
+      # every tag that points to it.
+      - name: Sign the image
+        env:
+          IMAGE: ghcr.io/akkanbe/gotwamp@${{ steps.push.outputs.digest }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          cosign sign --yes "$IMAGE"
+          # As in docs/ops/release.md.
+          cosign verify "$IMAGE" \
+            --certificate-identity "https://github.com/Akkanbe/gotwamp/.github/workflows/release.yml@refs/tags/$TAG" \
+            --certificate-oidc-issuer https://token.actions.githubusercontent.com
 
   publish:
     needs: [artifacts, image]

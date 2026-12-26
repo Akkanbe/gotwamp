@@ -9,16 +9,16 @@ Pushing a `v*` tag runs `.github/workflows/release.yml`:
 
 | Job | Result |
 |-----|--------|
-| `artifacts` | goreleaser (`.goreleaser.yaml`) builds the files below and uploads them to a **draft** GitHub release. The job then fails unless the amd64 binaries report the tag and the commit |
-| `image` | Builds the image from `deploy/docker/Dockerfile`, checks its version and that `gotwamp status` answers in it, and pushes `ghcr.io/akkanbe/gotwamp` for amd64 and arm64 |
+| `artifacts` | goreleaser (`.goreleaser.yaml`) builds the files below and uploads them to a **draft** GitHub release. The job then fails unless the amd64 binaries report the tag and the commit, signs `checksums.txt` and adds the signature to the draft |
+| `image` | Builds the image from `deploy/docker/Dockerfile`, checks its version and that `gotwamp status` answers in it, pushes `ghcr.io/akkanbe/gotwamp` for amd64 and arm64, and signs it |
 | `publish` | Publishes the draft |
 
 For the tag `v0.1.0-rc.1`:
 
 - `gotwamp_0.1.0-rc.1_linux_{amd64,arm64}.tar.gz`: both binaries, LICENSE, README, CHANGELOG, the systemd unit and the example configuration
 - `gotwamp_0.1.0-rc.1_{amd64,arm64}.deb`, `gotwamp-0.1.0-rc.1-1.{x86_64,aarch64}.rpm`
-- `checksums.txt` (SHA-256)
-- `ghcr.io/akkanbe/gotwamp:0.1.0-rc.1`
+- `checksums.txt` (SHA-256), and its signature `checksums.txt.sigstore.json`
+- `ghcr.io/akkanbe/gotwamp:0.1.0-rc.1`, signed in the registry
 
 A tag with a pre-release part (`-rc.1`) becomes a GitHub pre-release and does not move the image tag `latest`. Any other tag does.
 
@@ -44,21 +44,34 @@ If a run fails, nothing is announced: the release is still a draft. For a transi
 
 ## Verifying a release
 
+The signatures are made with [cosign](https://docs.sigstore.dev/cosign/system_config/installation/) without a stored key (Sigstore keyless signing). The certificate names the workflow and the tag that signed, so a verification must state both, as below. Use cosign v3: the release is signed with v3, and older versions may not read its signature formats.
+
 ```sh
 TAG=v0.1.0-rc.1
+IDENTITY="https://github.com/Akkanbe/gotwamp/.github/workflows/release.yml@refs/tags/$TAG"
+ISSUER=https://token.actions.githubusercontent.com
+
 gh release download "$TAG" --repo Akkanbe/gotwamp --dir "gotwamp-$TAG"
 cd "gotwamp-$TAG"
-sha256sum -c checksums.txt
+cosign verify-blob checksums.txt --bundle checksums.txt.sigstore.json \
+  --certificate-identity "$IDENTITY" --certificate-oidc-issuer "$ISSUER"
+sha256sum -c checksums.txt     # with only some of the files: --ignore-missing
 
 tar -xzf "gotwamp_${TAG#v}_linux_amd64.tar.gz"
 ./gotwampd --version      # gotwampd v0.1.0-rc.1 (commit <short hash of the tag>, go1.27.5)
 ./gotwamp version
 
+cosign verify "ghcr.io/akkanbe/gotwamp:${TAG#v}" \
+  --certificate-identity "$IDENTITY" --certificate-oidc-issuer "$ISSUER"
 docker run --rm "ghcr.io/akkanbe/gotwamp:${TAG#v}" --version
 docker buildx imagetools inspect "ghcr.io/akkanbe/gotwamp:${TAG#v}"   # linux/amd64 and linux/arm64
 ```
 
 The commit must be that of the tag: `git rev-parse --short "$TAG^{commit}"`.
+
+- The signature of `checksums.txt` covers every file it lists: the tar.gz, deb and rpm. The packages themselves carry no GPG signature, so verify the checksums before installing one; `apt` and `dnf` do not.
+- The signature of the image is on its digest, for both architectures. To run exactly what was verified, use the digest `cosign verify` prints (`ghcr.io/akkanbe/gotwamp@sha256:...`).
+- For the image tag `latest`, whose release tag is not known in advance, replace `--certificate-identity` with `--certificate-identity-regexp '^https://github\.com/Akkanbe/gotwamp/\.github/workflows/release\.yml@refs/tags/v'`.
 
 On a host with systemd, install the package and check the service:
 
@@ -71,4 +84,4 @@ journalctl -u gotwampd                                  # no "cannot read the cl
 
 ## Testing the build without a tag
 
-`make release-snapshot` builds the same files into `dist/` without publishing, as version `0.0.1-next` while the repository has no tag. It needs [goreleaser](https://goreleaser.com/install/); the workflows pin the version they use. `goreleaser check` validates the configuration. `make docker` builds the image for the local architecture.
+`make release-snapshot` builds the same files into `dist/` without signing or publishing (cosign is not needed), as version `0.0.1-next` while the repository has no tag. It needs [goreleaser](https://goreleaser.com/install/); the workflows pin the version they use. `goreleaser check` validates the configuration. `make docker` builds the image for the local architecture.

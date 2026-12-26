@@ -4,7 +4,6 @@ import (
 	"encoding/binary"
 	"math"
 	"math/rand/v2"
-	"net/netip"
 	"slices"
 	"strings"
 	"testing"
@@ -19,21 +18,6 @@ import (
 	"github.com/Akkanbe/gotwamp/internal/reflector"
 	"github.com/Akkanbe/gotwamp/internal/twamp/wire"
 )
-
-// pageLimit is what a gRPC client accepts by default.
-const pageLimit = 4 << 20
-
-// pageEpoch is the start of the listed sessions and flows, with nanoseconds so
-// that they are encoded.
-var pageEpoch = time.Unix(1_800_000_000, 999_999_999)
-
-// pageAddr is the i-th of a series of the longest endpoints there are: an IPv6
-// address without zeros and a zone of 15 octets.
-func pageAddr(i int) netip.AddrPort {
-	a := netip.MustParseAddr("fe80:1111:1111:1111:1111:1111:1111:1111").As16()
-	binary.BigEndian.PutUint32(a[12:], 0x11111111+uint32(i))
-	return netip.AddrPortFrom(netip.AddrFrom16(a).WithZone("interface-name0"), 65535)
-}
 
 // pageFlows returns n flows in random order, three of which start at a time.
 func pageFlows(n int) []reflector.Flow {
@@ -82,8 +66,8 @@ func TestReflectorPageSize(t *testing.T) {
 			t.Fatal(err)
 		}
 		pages++
-		if n := proto.Size(resp); n > pageLimit*3/4 {
-			t.Errorf("page %d takes %d octets, too close to %d", pages, n, pageLimit)
+		if n := proto.Size(resp); n > maxPageOctets {
+			t.Errorf("page %d takes %d octets, want at most %d", pages, n, maxPageOctets)
 		}
 		if resp.GetFullSessionsTotal() != nSessions || resp.GetLightFlowsTotal() != nFlows {
 			t.Errorf("page %d: totals %d, %d", pages, resp.GetFullSessionsTotal(), resp.GetLightFlowsTotal())
@@ -163,13 +147,13 @@ func TestReflectorPageChurn(t *testing.T) {
 func TestReflectorPageToken(t *testing.T) {
 	for _, token := range []string{
 		"x", "!", strings.Repeat("A", 4*maxPageToken),
-		encodePageToken("full", pageEpoch),
-		encodePageToken("full", pageEpoch, "0102"),
-		encodePageToken("full", pageEpoch, "not hexadecimal"),
-		encodePageToken("light", pageEpoch, "192.0.2.1:1"),
-		encodePageToken("light", pageEpoch, "192.0.2.1", "192.0.2.5:862"),
-		encodePageToken("light", pageEpoch, "192.0.2.1:1", "x"),
-		encodePageToken("other", pageEpoch, "a", "b"),
+		encodePageToken("full", unixNano(pageEpoch)),
+		encodePageToken("full", unixNano(pageEpoch), "0102"),
+		encodePageToken("full", unixNano(pageEpoch), "not hexadecimal"),
+		encodePageToken("light", unixNano(pageEpoch), "192.0.2.1:1"),
+		encodePageToken("light", unixNano(pageEpoch), "192.0.2.1", "192.0.2.5:862"),
+		encodePageToken("light", unixNano(pageEpoch), "192.0.2.1:1", "x"),
+		encodePageToken("other", unixNano(pageEpoch), "a", "b"),
 	} {
 		if _, err := reflectorPage(&gotwampv1.ListReflectorSessionsRequest{PageToken: token}, nil, nil); status.Code(err) != codes.InvalidArgument {
 			t.Errorf("page_token %.40q: %v, want InvalidArgument", token, err)

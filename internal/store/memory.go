@@ -177,17 +177,21 @@ func (r *sessionResults) addPacket(e Event, limit int) {
 	r.packetsNext = (r.packetsNext + 1) % limit
 }
 
-// ordered returns the ring oldest first.
-func (r *sessionResults) ordered() []Event {
+// latest returns the last n results of the ring, all of them when n is 0 or
+// less, oldest first.
+func (r *sessionResults) latest(n int) []Event {
 	if len(r.ring) == 0 {
 		return nil
 	}
-	out := make([]Event, 0, len(r.ring))
+	if n <= 0 || n > len(r.ring) {
+		n = len(r.ring)
+	}
+	out := make([]Event, 0, n)
 	start := 0
 	if r.full {
 		start = r.next
 	}
-	for i := range r.ring {
+	for i := len(r.ring) - n; i < len(r.ring); i++ {
 		out = append(out, r.ring[(start+i)%len(r.ring)].event())
 	}
 	return out
@@ -285,11 +289,7 @@ func (m *Memory) Recent(session string, n int) []Event {
 	if r == nil {
 		return nil
 	}
-	all := r.ordered()
-	if n > 0 && n < len(all) {
-		all = all[len(all)-n:]
-	}
-	return all
+	return r.latest(n)
 }
 
 // Range implements Store.

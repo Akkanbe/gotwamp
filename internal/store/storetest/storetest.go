@@ -4,6 +4,7 @@
 package storetest
 
 import (
+	"math"
 	"slices"
 	"testing"
 	"time"
@@ -69,6 +70,7 @@ func seqs(ps []store.PacketSample) []uint32 {
 func Run(t *testing.T, newStore Factory) {
 	t.Run("history", func(t *testing.T) { history(t, newStore) })
 	t.Run("range", func(t *testing.T) { timeRange(t, newStore) })
+	t.Run("range bounds", func(t *testing.T) { timeRangeBounds(t, newStore) })
 	t.Run("packets", func(t *testing.T) { packets(t, newStore) })
 	t.Run("watch", func(t *testing.T) { watch(t, newStore) })
 	t.Run("delete", func(t *testing.T) { deleteSession(t, newStore) })
@@ -130,6 +132,42 @@ func timeRange(t *testing.T, newStore Factory) {
 	}
 	if got := s.Range("beta", T0, T0.Add(time.Hour)); len(got) != 0 {
 		t.Errorf("unknown session = %v", got)
+	}
+}
+
+// timeRangeBounds: Range keeps the order of publication between results of
+// one time, and takes bounds that are empty, reversed or outside the times a
+// backend can store.
+func timeRangeBounds(t *testing.T, newStore Factory) {
+	s := newStore(t, 10, 0)
+	at := func(sent int, when time.Time) store.Event {
+		e := SummaryAt(Alpha, sent)
+		e.Time = when
+		return e
+	}
+	last := time.Unix(0, math.MaxInt64) // the last time in nanoseconds since 1970
+	for i, when := range []time.Time{T0.Add(time.Minute), T0, T0, T0, last} {
+		s.Publish(at(i, when))
+	}
+	year := func(y int) time.Time { return time.Date(y, 1, 1, 0, 0, 0, 0, time.UTC) }
+	for _, tc := range []struct {
+		name     string
+		from, to time.Time
+		want     []int
+	}{
+		{"same time, in publication order", T0, T0.Add(time.Second), []int{1, 2, 3}},
+		{"from equals to", T0, T0, nil},
+		{"from after to", T0.Add(time.Minute), T0, nil},
+		{"after every time that can be stored", year(2300), year(2400), nil},
+		{"before every time that can be stored", year(1), T0, nil},
+		{"from year 1", year(1), T0.Add(time.Nanosecond), []int{1, 2, 3}},
+		{"to is exclusive at the last time", T0.Add(time.Second), last, []int{0}},
+		{"past the last time", T0.Add(time.Second), last.Add(time.Nanosecond), []int{0, 4}},
+		{"to year 2300", last, year(2300), []int{4}},
+	} {
+		if got := Sents(s.Range("alpha", tc.from, tc.to)); !slices.Equal(got, tc.want) {
+			t.Errorf("%s: Range = %v, want %v", tc.name, got, tc.want)
+		}
 	}
 }
 

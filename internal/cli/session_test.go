@@ -3,11 +3,14 @@ package cli
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
+
+	"google.golang.org/protobuf/encoding/protojson"
 
 	gotwampv1 "github.com/Akkanbe/gotwamp/internal/api/gen/gotwamp/v1"
 )
@@ -29,6 +32,33 @@ func TestSessionList(t *testing.T) {
 	}
 	if code, out, _ := h.run(t.Context(), "session", "list", "--json"); code != ExitOK || !strings.Contains(compact(t, out), `"name":"osaka"`) {
 		t.Errorf("--json: %d\n%s", code, out)
+	}
+}
+
+// TestSessionListPages: gotwamp session list follows the pages of gotwampd and
+// shows every session once, as one table or one JSON document.
+func TestSessionListPages(t *testing.T) {
+	const sessions = 10_000
+	h := newHarness(t)
+	h.fake.sessions = sessions
+	code, out, errs := h.run(t.Context(), "session", "list")
+	lines := strings.Split(strings.TrimSpace(out), "\n")
+	if code != ExitOK || errs != "" || len(lines) != sessions+1 {
+		t.Fatalf("exit %d (%s), %d lines, want a header and %d sessions", code, errs, len(lines), sessions)
+	}
+	for i, l := range lines[1:] {
+		if want := fmt.Sprintf("session-%05d ", i); !strings.HasPrefix(l, want) {
+			t.Fatalf("line %d is %q, want %s", i+1, l, want)
+		}
+	}
+
+	code, out, errs = h.run(t.Context(), "session", "list", "--output", "jsonl")
+	var resp gotwampv1.ListSessionsResponse
+	if err := protojson.Unmarshal([]byte(out), &resp); code != ExitOK || err != nil {
+		t.Fatalf("exit %d (%s), %v", code, errs, err)
+	}
+	if len(resp.GetSessions()) != sessions || resp.GetSessionsTotal() != sessions || resp.GetNextPageToken() != "" {
+		t.Errorf("JSON of %d sessions, total %d, next page %q", len(resp.GetSessions()), resp.GetSessionsTotal(), resp.GetNextPageToken())
 	}
 }
 

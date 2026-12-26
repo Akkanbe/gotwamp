@@ -15,7 +15,7 @@ service SenderService {
   // StopTest ends an ad-hoc test early. Its RunTest stream delivers the
   // aborted summary and closes, as when the test completes.
   rpc StopTest(StopTestRequest) returns (StopTestResponse);
-  // ListSessions lists the monitoring sessions.
+  // ListSessions lists the monitoring sessions, in pages of at most 400.
   rpc ListSessions(ListSessionsRequest) returns (ListSessionsResponse);
   // GetSession returns one monitoring session.
   rpc GetSession(GetSessionRequest) returns (GetSessionResponse);
@@ -132,12 +132,29 @@ message StopTestRequest {
 message StopTestResponse {}
 
 // ListSessionsRequest is the request of ListSessions.
-message ListSessionsRequest {}
+message ListSessionsRequest {
+  // Maximum number of sessions to return. Zero and values above 400 mean 400,
+  // which keeps the response below the 4 MiB that gRPC clients accept by
+  // default.
+  uint32 limit = 1;
+  // Continue after the page whose next_page_token this is. Empty starts from
+  // the beginning.
+  string page_token = 2;
+}
 
 // ListSessionsResponse is the response of ListSessions.
 message ListSessionsResponse {
-  // All monitoring sessions, ordered by name.
+  // Monitoring sessions, ordered by name. A page can hold fewer than limit
+  // before the last one, when its sessions are unusually large: only an empty
+  // next_page_token marks the end.
   repeated Session sessions = 1;
+  // Number of monitoring sessions at the time of the request, on this page or
+  // not.
+  uint32 sessions_total = 2;
+  // The page_token of the next page. Empty when this page is the last. The
+  // pages are not one snapshot: a session that exists all along is listed
+  // once, one that is created or deleted in between may be missing.
+  string next_page_token = 3;
 }
 
 // GetSessionRequest is the request of GetSession.

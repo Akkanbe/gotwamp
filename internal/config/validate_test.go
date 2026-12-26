@@ -229,6 +229,17 @@ daemon:
 	if err != nil || !hasWarning(c, "daemon.api.tcp") {
 		t.Errorf("TLS without listen: %v, warnings %v", err, c.Warnings())
 	}
+	const tcp = `daemon: {api: {tcp: {listen: "127.0.0.1:9443", ca: /a, cert: /b, key: /c, `
+	c, err = Parse([]byte(tcp + `read_only_names: [viewer]}}}`))
+	if err != nil || hasWarning(c, "daemon.api.tcp.allowed_names") {
+		t.Errorf("read-only names only: %v, warnings %v", err, c.Warnings())
+	}
+	_, err = Parse([]byte(tcp + `allowed_names: [admin, Ops.example], read_only_names: [viewer, " ", ops.example]}}}`))
+	for _, w := range []string{"daemon.api.tcp.read_only_names[1]: is empty", `daemon.api.tcp.read_only_names[2]: "ops.example" is in allowed_names too`} {
+		if err == nil || !strings.Contains(err.Error(), w) {
+			t.Errorf("missing %q in: %v", w, err)
+		}
+	}
 }
 
 // TestSecretFileModes: Load refuses a private key or a keys file others may
@@ -556,8 +567,8 @@ func TestFragmentationWarning(t *testing.T) {
 // TestMaxSessions: a file with more sessions than daemon.limits.max_sessions
 // is refused; the default is 10,000.
 func TestMaxSessions(t *testing.T) {
-	if n := Default().Daemon.Limits.MaxSessions; n != 5000 {
-		t.Errorf("default = %d, want 5000", n)
+	if n := Default().Daemon.Limits.MaxSessions; n != 10_000 {
+		t.Errorf("default = %d, want 10000", n)
 	}
 	const doc = `
 daemon: {limits: {max_sessions: %d}}

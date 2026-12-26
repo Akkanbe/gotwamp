@@ -105,6 +105,39 @@ func mustRunTest(t *testing.T, client gotwampv1.SenderServiceClient, spec *gotwa
 	return s
 }
 
+// TestReloadResponseSize: the answer to a reload that replaces every session
+// of the default daemon.limits.max_sessions stays below the 4 MiB that gRPC
+// clients accept, with the longest names and a warning for each session.
+func TestReloadResponseSize(t *testing.T) {
+	load := func(prefix string) *config.Config {
+		var b strings.Builder
+		b.WriteString("sender:\n  enabled: true\n  sessions:\n")
+		for i := range config.Default().Daemon.Limits.MaxSessions {
+			fmt.Fprintf(&b, "    - {name: %s%08d, target: 192.0.2.1, padding: 9000, schedule: {frequency: 60s}}\n", strings.Repeat(prefix, 55), i)
+		}
+		c, err := config.Parse([]byte(b.String()))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return c
+	}
+	next := load("n")
+	diff := config.Diff(load("c"), next)
+	resp := &gotwampv1.ReloadConfigResponse{SessionsAdded: diff.SessionsAdded, SessionsRemoved: diff.SessionsRemoved}
+	for _, w := range next.Warnings() {
+		resp.Warnings = append(resp.Warnings, w.String())
+	}
+	n := len(next.Sender.Sessions)
+	if len(resp.GetSessionsAdded()) != n || len(resp.GetSessionsRemoved()) != n || len(resp.GetWarnings()) < n {
+		t.Fatalf("%d sessions added, %d removed, %d warnings, want %d of each", len(resp.GetSessionsAdded()), len(resp.GetSessionsRemoved()), len(resp.GetWarnings()), n)
+	}
+	if size := proto.Size(resp); size > maxPageOctets {
+		t.Errorf("the response takes %d octets, want at most %d", size, maxPageOctets)
+	} else {
+		t.Logf("the response takes %d octets", size)
+	}
+}
+
 // TestMaxSessions: daemon.limits.max_sessions covers the configured and the
 // API sessions together. CreateSession beyond it gets ResourceExhausted; a
 // reload beyond it is refused and changes nothing, whether the file breaks its

@@ -3,14 +3,12 @@ package daemon
 import (
 	"bytes"
 	"cmp"
-	"encoding/base64"
 	"encoding/hex"
 	"errors"
 	"fmt"
 	"net/netip"
 	"slices"
 	"strconv"
-	"strings"
 	"time"
 
 	"google.golang.org/protobuf/types/known/durationpb"
@@ -22,16 +20,11 @@ import (
 	"github.com/Akkanbe/gotwamp/internal/testrun"
 )
 
-const (
-	// maxPageEntries caps the entries of one ListReflectorSessions response.
-	// The largest entry, a Full session with IPv6 zones, takes less than 300
-	// octets, so a page stays below 3 MB; gRPC clients refuse more than 4 MiB
-	// by default.
-	maxPageEntries = 10_000
-	// maxPageToken bounds the page_token of a request. The longest one, for a
-	// flow between two IPv6 addresses with zones, is well below it.
-	maxPageToken = 512
-)
+// maxPageEntries caps the entries of one ListReflectorSessions response.
+// The largest entry, a Full session with IPv6 zones, takes less than 300
+// octets, so a page stays below 3 MB; gRPC clients refuse more than 4 MiB
+// by default.
+const maxPageEntries = 10_000
 
 // reflectorPage builds the ListReflectorSessions response to req from all the
 // sessions and flows of the kind it asks for, which it sorts. The order is by
@@ -51,7 +44,7 @@ func reflectorPage(req *gotwampv1.ListReflectorSessionsRequest, sessions []serve
 		session, flow, err := parsePageToken(token)
 		switch {
 		case err != nil:
-			return nil, invalid("page_token is not the next_page_token of a response")
+			return nil, errPageToken()
 		case session != nil:
 			sessions = pageAfter(sessions, *session, compareSessions)
 		default:
@@ -60,10 +53,7 @@ func reflectorPage(req *gotwampv1.ListReflectorSessionsRequest, sessions []serve
 		}
 	}
 
-	limit := maxPageEntries
-	if n := req.GetLimit(); n > 0 && n < maxPageEntries {
-		limit = int(n)
-	}
+	limit := pageLimit(req.GetLimit(), maxPageEntries)
 	left := len(sessions) + len(flows) - limit
 	sessions = sessions[:min(len(sessions), limit)]
 	flows = flows[:min(len(flows), limit-len(sessions))]
@@ -83,16 +73,6 @@ func reflectorPage(req *gotwampv1.ListReflectorSessionsRequest, sessions []serve
 	return resp, nil
 }
 
-// pageAfter returns the entries of the sorted list after last, which need not
-// be in the list any more.
-func pageAfter[E any](list []E, last E, compare func(a, b E) int) []E {
-	i, found := slices.BinarySearchFunc(list, last, compare)
-	if found {
-		i++
-	}
-	return list[i:]
-}
-
 // compareSessions orders sessions by AcceptedAt and SID, neither of which
 // changes.
 func compareSessions(a, b server.SessionInfo) int {
@@ -106,34 +86,26 @@ func compareFlows(a, b reflector.Flow) int {
 		a.Source.Compare(b.Source), a.Destination.Compare(b.Destination))
 }
 
-// A page token is the sort key of the last entry of a page, in base64 since
-// clients are not to read it: full/TIME/SID or light/TIME/SOURCE/DESTINATION,
-// with TIME in Unix nanoseconds.
+// The page tokens: full/TIME/SID or light/TIME/SOURCE/DESTINATION, with TIME
+// in Unix nanoseconds.
 
 func sessionPageToken(s server.SessionInfo) string {
-	return encodePageToken("full", s.AcceptedAt, hex.EncodeToString(s.SID[:]))
+	return encodePageToken("full", unixNano(s.AcceptedAt), hex.EncodeToString(s.SID[:]))
 }
 
 func flowPageToken(f reflector.Flow) string {
-	return encodePageToken("light", f.FirstReceived, f.Source.String(), f.Destination.String())
+	return encodePageToken("light", unixNano(f.FirstReceived), f.Source.String(), f.Destination.String())
 }
 
-func encodePageToken(kind string, at time.Time, key ...string) string {
-	fields := append([]string{kind, strconv.FormatInt(at.UnixNano(), 10)}, key...)
-	return base64.RawURLEncoding.EncodeToString([]byte(strings.Join(fields, "/")))
-}
+func unixNano(t time.Time) string { return strconv.FormatInt(t.UnixNano(), 10) }
 
 // parsePageToken returns the sort key of token as a session or a flow with
 // nothing else set.
 func parsePageToken(token string) (*server.SessionInfo, *reflector.Flow, error) {
-	if len(token) > maxPageToken {
-		return nil, nil, errors.New("too long")
-	}
-	b, err := base64.RawURLEncoding.DecodeString(token)
+	fields, err := decodePageToken(token)
 	if err != nil {
 		return nil, nil, err
 	}
-	fields := strings.Split(string(b), "/")
 	if len(fields) < 3 {
 		return nil, nil, errors.New("too few fields")
 	}

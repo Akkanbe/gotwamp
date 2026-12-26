@@ -7,7 +7,7 @@ Every key and default value of the gotwampd configuration file, derived from the
 - Keys you omit keep their defaults. **Unknown keys are an error** (reported with the line number)
 - Validation errors are reported all at once, each with the key path (example: `sender.sessions[2].interval: 500us is shorter than 1ms`). Problems that do not prevent startup are reported as warnings
 - Checking changes: `gotwamp config validate -f /etc/gotwamp/gotwampd.yaml`
-- Reload: `systemctl reload gotwampd` (SIGHUP). Adding, changing, and removing monitoring sessions, `daemon.log.level`, `sender.defaults`, and `sender.read_buffer` (for the sockets opened from then on) take effect immediately. Changes to keys that open sockets or files (`daemon.api` / `metrics` / `log.format` / `timestamping` / `clock` / `realtime` / `limits`, `sender.enabled`, `sender.keys_file`, all of `reflector`, `export`) do not take effect until restart. If the new configuration fails validation, the running configuration is kept and the error is logged (a failure through `gotwamp config reload` is logged as well)
+- Reload: `systemctl reload gotwampd` (SIGHUP). Adding, changing, and removing monitoring sessions, `daemon.log.level`, `sender.defaults`, and `sender.read_buffer` (for the sockets opened from then on) take effect immediately, and so do renewed certificate files of `daemon.api.tcp` ([below](#renewing-certificates)). Changes to keys that open sockets or files (`daemon.api` / `metrics` / `log.format` / `timestamping` / `clock` / `realtime` / `limits`, `sender.enabled`, `sender.keys_file`, all of `reflector`, `export`) do not take effect until restart. If the new configuration fails validation, the running configuration is kept and the error is logged (a failure through `gotwamp config reload` is logged as well)
 
 ## Value Formats
 
@@ -73,7 +73,8 @@ At least one of `sender.enabled` and `reflector.enabled` must be `true`.
 | `api.tcp.ca` | (empty) | Absolute path. Required when `listen` is set | Certificate(s) of the CA that signed the client certificates (PEM, multiple allowed) |
 | `api.tcp.cert` | (empty) | Absolute path. Required when `listen` is set | gotwampd server certificate (PEM, may include intermediate certificates) |
 | `api.tcp.key` | (empty) | Absolute path. Required when `listen` is set. **Permissions 0600 or stricter** | Private key of the server certificate (PEM). Startup fails if it is readable by group or others |
-| `api.tcp.allowed_names` | `[]` | Empty strings not allowed | Names of client certificates allowed to connect. A match on the Common Name, or on any SAN DNS name (case-insensitive), IP, URI, or email address is enough. If empty, every certificate signed by the CA is allowed (a warning is logged) |
+| `api.tcp.allowed_names` | `[]` | Empty strings not allowed | Names of client certificates allowed to connect. A match on the Common Name, or on any SAN DNS name (case-insensitive), IP, URI, or email address is enough. They may call every RPC. If this and `read_only_names` are empty, every certificate signed by the CA is allowed (a warning is logged) |
+| `api.tcp.read_only_names` | `[]` | Empty strings not allowed. A name must not be in `allowed_names` too (compared without case) | Names of client certificates that may only read (see [Read-Only Clients](#read-only-clients)). Matched as in `allowed_names`. A certificate that matches both lists, by different names, is read-only. If only this list is set, no other certificate is allowed |
 | `metrics.listen` | `127.0.0.1:9862` | `host:port`, port 1–65535 | Prometheus `/metrics` and `/healthz`. Empty disables it |
 | `metrics.rtt_buckets` | `[50us, 100us, 200us, 500us, 1ms, 2ms, 5ms, 10ms, 20ms, 50ms, 100ms, 200ms, 500ms, 1s]` | Positive and strictly increasing | Bucket boundaries of the delay histograms |
 | `log.level` | `info` | `debug` / `info` / `warn` / `error` | Can be overridden with `--log-level`. When overridden, a reload does not revert to the file's value (a warning is logged) |
@@ -86,16 +87,16 @@ At least one of `sender.enabled` and `reflector.enabled` must be `true`.
 | `clock.kernel_error` | `5us` | 0 or greater | Method error of kernel timestamps. Added to the Error Estimate (SPEC §8.4) |
 | `clock.hardware_error` | `1us` | 0 or greater | Method error of hardware timestamps. Added to the Error Estimate (SPEC §8.4). The reflector takes T3 in userspace, so even with `hardware` it uses the larger of this and `userspace_error` |
 | `realtime.lock_os_thread` | `false` | — | Pin the send/receive goroutines to OS threads (SPEC §8.6) |
-| `limits.max_samples_per_run` | `100000` | 1–10,000,000 | Maximum number of values kept per run / window for percentile calculation |
+| `limits.max_samples_per_run` | `100000` | 1–10,000,000 | Maximum number of values kept per run / window for percentile calculation. Also the number of per-packet records kept in memory for the latest run or window of a session |
 | `limits.result_history` | `1440` | 1–1,000,000 | Number of run / window summaries kept in memory per monitoring session. Memory grows with it: allow about 3KiB of RSS per entry, so 100 sessions with the default need up to 500MiB once their histories are full, and 190MiB with `360` (SPEC §12.1, [performance.md](performance.md)). With `store.backend: sqlite` the older results stay readable from the database |
 | `limits.max_concurrent_tests` | `16` | 1–1,024 | Number of ad hoc measurements (`RunTest`) that can run concurrently. Excess requests get `ResourceExhausted` |
 | `limits.max_watchers` | `32` | 1–1,024 | Number of `WatchResults` (`gotwamp watch`) streams that can be open concurrently. Excess requests get `ResourceExhausted` |
-| `limits.max_sessions` | `5000` | 1–100,000 | Number of monitoring sessions, those of `sender.sessions` and those created through the API (`gotwamp session add`) together. `CreateSession` beyond it gets `ResourceExhausted`. A configuration file with more sessions is an error. A reload is refused, and changes nothing, if its sessions and those of the API together exceed the value gotwampd started with: remove API sessions (`gotwamp session remove`), or raise the value and restart |
+| `limits.max_sessions` | `10000` | 1–100,000 | Number of monitoring sessions, those of `sender.sessions` and those created through the API (`gotwamp session add`) together. `CreateSession` beyond it gets `ResourceExhausted`. A configuration file with more sessions is an error. A reload is refused, and changes nothing, if its sessions and those of the API together exceed the value gotwampd started with: remove API sessions (`gotwamp session remove`), or raise the value and restart. The limit reserves nothing: the memory follows `limits.result_history`, and more than 8,192 test sockets open at once, with no `source` or with the same one, need a wider `sender_port_range`. Above the default, the answer to `gotwamp config reload` can exceed the 4MiB of a gRPC message when a reload replaces most sessions; the reload itself is applied, as the log shows |
 
 ### Remote Management (`daemon.api.tcp`)
 
-Exposing the gRPC API over TCP lets you operate gotwampd with `gotwamp` from another host (ADR 0010). TLS 1.3 mutual authentication (mTLS) is required: connections without a client certificate, certificates signed by a different CA, and names not in `allowed_names` are rejected during the handshake, and `API client refused` is logged as a warning.
-The full API is available, the same as over the UDS, so list in `allowed_names` only the parties you trust with management.
+Exposing the gRPC API over TCP lets you operate gotwampd with `gotwamp` from another host (ADR 0010). TLS 1.3 mutual authentication (mTLS) is required: connections without a client certificate, certificates signed by a different CA, and names in neither `allowed_names` nor `read_only_names` are rejected during the handshake, and `API client refused` is logged as a warning.
+A client in `allowed_names` has the full API, the same as over the UDS, so list there only the parties you trust with management, and put those that only watch in `read_only_names`.
 
 ```yaml
 daemon:
@@ -106,7 +107,18 @@ daemon:
       cert: /etc/gotwamp/tls/gotwampd.pem
       key: /etc/gotwamp/tls/gotwampd-key.pem   # chmod 600
       allowed_names: [noc-admin, ops.example.net]
+      read_only_names: [dashboard]
 ```
+
+#### Read-Only Clients
+
+A client in `read_only_names` may call the RPCs that change nothing and send no test packet:
+
+| Allowed | Refused with `PermissionDenied` |
+|------|------|
+| `gotwamp status`, `session list`, `session show`, `stats`, `watch`, `reflector status`, `reflector sessions` | `gotwamp ping` (it makes gotwampd send packets), `session add` / `update` / `remove` / `start` / `stop`, `config reload` |
+
+Refused calls are logged as a warning, `API call refused`, with the peer address and the RPC. A read-only client still sees targets, addresses, key IDs and results, and its `watch` streams count toward `limits.max_watchers`. Clients of the UDS are not affected.
 
 #### Creating Certificates (Example: openssl)
 
@@ -135,7 +147,7 @@ sudo install -o root -g gotwamp -m 644 gotwampd.pem ca.pem /etc/gotwamp/tls/
 
 - Set `daemon.api.tcp.ca` to **the CA that signed the client certificates** (the same `ca.pem` in the example above).
 - Set the CLI's `--tls-ca` to **the CA that signed the gotwampd certificate**.
-- There is no certificate revocation mechanism (CRL / OCSP). For a leaked client certificate, remove it from `allowed_names` and restart, or replace the whole CA.
+- There is no certificate revocation mechanism (CRL / OCSP). For a leaked client certificate, remove its name from `allowed_names` / `read_only_names` and restart, or replace the whole CA. A reload is enough to shut out new connections of the old CA, but connections that are already open stay until gotwampd restarts.
 
 On the CLI side, specify `--server` and the three TLS files (the environment variables `GOTWAMP_SERVER`, `GOTWAMP_TLS_CA`, `GOTWAMP_TLS_CERT`, and `GOTWAMP_TLS_KEY` also work). The gotwampd certificate is verified against the host name in `--server` (an IP SAN for an IP address); use `--tls-server-name` to verify against a different name.
 
@@ -143,7 +155,15 @@ On the CLI side, specify `--server` and the three TLS files (the environment var
 gotwamp --server 192.0.2.10:9443 --tls-ca ca.pem --tls-cert noc-admin.pem --tls-key noc-admin-key.pem status
 ```
 
-Certificate replacement takes effect on restart (changes to `daemon.api` do not take effect on reload).
+#### Renewing Certificates
+
+Replace the files of `ca`, `cert` and `key` in place and reload: `systemctl reload gotwampd` or `gotwamp config reload`, for example from the deploy hook of the renewal tool. New connections use the new files, open ones go on, and `API certificates reloaded` is logged with the serial number and expiry.
+
+- If a file cannot be used (unreadable, not PEM, a key that does not match the certificate or is readable by others, a new server certificate that has expired or is not valid yet), the **whole reload fails**: nothing changes, gotwampd keeps the certificates it has, and the error is logged and returned. Fix the files and reload again.
+- gotwampd does not watch the files. Without a reload it keeps serving the old certificate.
+- To change the client CA without an interruption, put the old and the new CA in the `ca` file, reload, replace the client certificates, then remove the old CA and reload again.
+- In a container, mount the directory of the files rather than each file: a file mounted by itself keeps its old contents when a tool replaces it by renaming.
+- Changes to the keys of `daemon.api` themselves (other paths, `allowed_names`, `read_only_names`, `listen`) take effect on restart. While the configuration file names other paths than the running gotwampd, a reload does not re-read the certificates.
 
 ## `sender`
 
@@ -357,7 +377,7 @@ The result store (run / window summaries and run_error). The default is in memor
 | `sqlite.on_corrupt` | `reset` | `reset` / `fail` | Handling of a corrupt DB. `reset` moves it aside to `<path>.corrupt-<UTC time>` and starts with an empty DB (Warn). `fail` does not start (exit code 2). A DB with a schema from a newer version does not start in either case |
 
 - Right after a restart, the most recent `daemon.limits.result_history` entries per session are loaded from the DB into memory.
-- `gotwamp stats NAME --since 24h` (`since` in the API's `GetSessionStats`) goes back as far as `retention` in the DB with sqlite. With memory, it covers only the `result_history` entries of history. `--since` alone returns everything in the range; `--last N` narrows it to the most recent N entries. Without `--since`, the in-memory history is used (the most recent 10 entries by default).
+- `gotwamp stats NAME --since 24h` (`since` in the API's `GetSessionStats`) goes back as far as `retention` in the DB with sqlite. With memory, it covers only the `result_history` entries of history. `--since` alone returns everything in the range; `--last N` narrows it to the N summaries that ended last; run errors do not count. With `--since`, results are in order of their end time, with either backend. Without `--since`, the in-memory history is used (the most recent 10 entries by default).
 - Writes are asynchronous; entries that overflow are counted in `gotwamp_store_results_dropped_total`. On shutdown, the queue is flushed before closing.
 - The `store` line of `gotwamp status` shows the backend, the path, and the number of entries written.
 - **Capacity estimate**: about **0.6KB** per summary / run_error entry (including the row, the compressed payload, and indexes; in a soak test of 100 sessions × 10pps, 3,000 entries took 1.7MiB).

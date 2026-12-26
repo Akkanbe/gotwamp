@@ -2,9 +2,9 @@
 
 | Item | Value |
 |------|------|
-| Version | 0.9 (draft) |
+| Version | 0.10 (draft) |
 | Created | 2026-10-03 |
-| Updated | 2026-12-26 (0.9) |
+| Updated | 2026-12-26 (0.10) |
 | Subject | gotwamp (a TWAMP Sender / Reflector implementation in Go) |
 | Related documents | [docs/PLAN.md](PLAN.md) implementation plan, [docs/research/](research/) research notes |
 
@@ -31,6 +31,7 @@ Version history:
 | 0.7 | 2026-12-26 | (Second update of the day.) Reflects the follow-ups to the next phase: DSCP and ECN monitoring (RFC 7750) in TWAMP Full with Modes bit 8, the receive buffer settings `reflector.read_buffer` / `sender.read_buffer`, the exporters in `GetStatus` and `gotwamp status`, and the memory target of §12.1 restated as a sizing formula (the default `result_history` stays 1440). The changes are listed in the "Changes in 0.7" table |
 | 0.8 | 2026-12-26 | (Third update of the day.) Reflects the fixes that followed an independent review and a security review of the code merged on 2026-12-26: the padding lower bound of DSCP and ECN Monitoring with Reflect Octets is the 27 + L of RFC 6038 and the reply is never cut into the octets to reflect; `reflector.control.setup_timeout`, `max_connections_per_source` and `sender_address`, with the reflection loop between TWAMP Full reflectors described; an unknown KeyID costs the same as a wrong passphrase; key store errors quote neither column; every OTLP result carries the failure and packet counters; the fragmentation warnings use the header size of the mode. The changes are listed in the "Changes in 0.8" table |
 | 0.9 | 2026-12-26 | (Fourth update of the day.) `ListReflectorSessions` answers in pages and `gotwamp reflector sessions` has `--limit`; `daemon.limits.max_sessions` (5,000) caps the monitoring sessions, configured and API-created together; four corrections to the fixes of 0.8 (set-up deadline, link-local Sender Address, fragmentation warnings, what a skipped run carries over OTLP). The changes are listed under "Changes in 0.9" |
+| 0.10 | 2026-12-26 | (Fifth update of the day.) `ListSessions` answers in pages and `daemon.limits.max_sessions` defaults to 10,000; `daemon.api.tcp.read_only_names` gives client certificates a read-only level, and a reload re-reads the certificate files of `daemon.api.tcp`; OTLP error texts are searched for header values in their first 8KiB only; corrections to §9.4 after a review of the result store. The changes are listed under "Changes in 0.10" |
 
 Changes in 0.2:
 
@@ -147,6 +148,17 @@ Changes in 0.9 (2026-12-26, the fourth update of the day. Reflects the two revie
 | §9.9 / §10 | The fragmentation warnings also count a reply that DSCP and ECN Monitoring makes longer than the test packet (44 + `padding_to_reflect`) | Review of the fixes |
 | §9.11 | OTLP, cumulative temporality: a skipped run sends only `gotwamp.sender.runs{result="skipped"}` (0.8: all sums but the packet counters), so that no series goes back in time when the summary of the run in progress follows with an earlier time | Review of the fixes |
 | §6.4 / Appendix B | Wording: with DSCP and ECN Monitoring and Reflect Octets the reply is up to 3 octets longer than the request for a valid Padding Length; a test packet shorter than the negotiated length can be answered with up to 30 octets more (the 44-octet header against the 14 of the request), as without Reflect Octets | Review of the fixes |
+
+Changes in 0.10 (2026-12-26, the fifth update of the day. Reflects docs/PLAN.md §11 #7, #23 and #24, and a review of the result-store changes merged as #13. What is implemented is taken as authoritative):
+
+| Section | Summary of changes | Source |
+|----|----------|------|
+| §9.5 / §10.2 / §12.3 | `ListSessions` is paged, by name: `limit` (at most 400 sessions a page), `page_token` / `next_page_token` and `sessions_total`. A page also ends before it exceeds 3MiB, so it can hold fewer sessions than `limit`; only an empty `next_page_token` marks the end. `gotwamp session list` follows the pages and shows every session. A gRPC client that does not follow the pages sees the first 400 sessions | PLAN §11 #24 |
+| §9.2 / §12.1 / Appendix A | `daemon.limits.max_sessions` defaults to 10,000 (0.9: 5,000, which stayed below the size at which the unpaged list failed) | PLAN §11 #23 |
+| §9.2 / §9.3 / §9.5 / §12.3 / Appendix A | `daemon.api.tcp.read_only_names`: client certificates that may call only the RPCs that change nothing and send no test packet (GetStatus, ListSessions, GetSession, GetSessionStats, WatchResults, GetReflectorStatus, ListReflectorSessions); every other RPC, and one that is not classified, gets PermissionDenied. A name in both lists is a configuration error. The Unix socket keeps full access | PLAN §11 #7, ADR 0010 |
+| §9.3 / §9.10 / §12.3 | A reload (SIGHUP, `gotwamp config reload`) re-reads the `ca`, `cert` and `key` files of `daemon.api.tcp` and uses them for new handshakes; files that cannot be used fail the whole reload and the certificates in use stay. The keys of `daemon.api` themselves still take a restart. The API over TCP no longer resumes TLS sessions | PLAN §11 #7, ADR 0008, ADR 0010 |
+| §9.11 | OTLP: a receiver's error text is searched for header values in its first 8KiB only, cut at a space; a longer text without a space is not shown | Review |
+| §9.4 | Corrections: `GetSessionStats` returns summaries only (a run_error newer than the last summary is the `last_error` of the session); the per-packet records are those of the most recent run or of the newest window of a continuous run; with `since`, both backends order results by end time; `last` counts summaries only | Review of #13 |
 
 ---
 
@@ -1010,6 +1022,7 @@ daemon:
       cert: /etc/gotwamp/tls/server.pem
       key: /etc/gotwamp/tls/server-key.pem  # Startup fails unless 0600 or stricter
       allowed_names: [admin]             # CN / SAN (DNS, IP, URI, email). Empty = any certificate signed by the CA (warning)
+      read_only_names: []                # Matched the same way; these clients may only read (§9.5)
   metrics:
     listen: "127.0.0.1:9862"             # Prometheus /metrics, /healthz. Disabled if empty
     rtt_buckets: [50us, 100us, 200us, 500us, 1ms, 2ms, 5ms, 10ms, 20ms, 50ms, 100ms, 200ms, 500ms, 1s]
@@ -1031,7 +1044,7 @@ daemon:
     result_history: 1440                 # Number of run/window summaries and run_errors kept per session
     max_concurrent_tests: 16             # Ad hoc measurements (RunTest) that can run concurrently
     max_watchers: 32                     # WatchResults streams that can be open concurrently
-    max_sessions: 5000                   # Monitoring sessions, from this file and from the API together
+    max_sessions: 10000                  # Monitoring sessions, from this file and from the API together
 
 sender:
   enabled: true
@@ -1186,7 +1199,7 @@ Validation rules (excerpt):
 - `reflector.control.max_padding` is at least 1, and `pbkdf2_count` is a power of 2 in 1024–32768
 - `reflector.control.dscp` (the DSCP of control connections) is a reserved key and is not accepted in v0.x (§5.1)
 - DSCP values such as `dscp` are decimal (a leading 0 does not make them octal: `010` is 10), hexadecimal with a `0x` prefix, or a name
-- If `daemon.api.tcp.listen` is specified, `ca` / `cert` / `key` are required and must be absolute paths. A warning if `allowed_names` is empty. A warning if `listen` is empty but TLS items are present
+- If `daemon.api.tcp.listen` is specified, `ca` / `cert` / `key` are required and must be absolute paths. A warning if `allowed_names` and `read_only_names` are both empty. An empty name, or a name in both lists (compared without case), is an error. A warning if `listen` is empty but TLS items are present
 - With `export.otlp.enabled`: `endpoint` is host:port; `tls.insecure` excludes the other `tls` items; `cert` and `key` go together; the paths are absolute; `timeout` and `flush_interval` are at most 5m, `queue_size` 1–1,000,000 and `batch_size` 1–1000. Header names the transport sets itself (`content-type`, `user-agent`, `grpc-*`, ...) are an error. Warnings: a name in `headers` that looks like a secret, and `headers_file` over plaintext
 - Secret files (`daemon.api.tcp.key`, `sender.keys_file`, `reflector.control.keys_file` and, when enabled, `export.otlp.tls.key` and `export.otlp.headers_file`) must exist and be unreadable by anyone other than the owner (0600 or stricter). A violation is a configuration error
 - If `security` is anything other than unauthenticated, `key_id` and `sender.keys_file` are required. If the keys file cannot be read, or the `key_id` in defaults is not in the file, it is a configuration error (exit code 1). If a session in the configuration file has an unknown `key_id`, startup fails, and a reload fails as a whole (InvalidArgument for RunTest / the session API). The keys file read at startup is retained and is not re-read on reload
@@ -1210,14 +1223,15 @@ Validation rules (excerpt):
 - A changed `sender.read_buffer` applies to the sockets opened from then on (ad hoc measurements and the next run of every session, API sessions included) and re-creates no session. A continuous session keeps its socket until its run ends (e.g. `gotwamp session stop` and `start`)
 - `daemon.limits.max_sessions` counts the sessions of both sources. Like the other `daemon.limits` it is read at startup, and a changed value takes a restart. A reload fails as a whole, changing nothing, if the file has more sessions than its own `max_sessions`, or if its sessions and those of the API together exceed the value in effect
 - Reload failures are logged by the daemon whether triggered by SIGHUP or `ReloadConfig` (`gotwamp config reload`). If the level is fixed with `gotwampd --log-level`, a reload does not apply `daemon.log.level` and returns a warning
+- A reload re-reads the files of `daemon.api.tcp.ca` / `cert` / `key` and, if their contents changed, uses them for the TLS handshakes from then on; open connections go on. If they cannot be used (unreadable, not PEM, key and certificate do not match, a new server certificate outside its validity), the reload fails as a whole and the certificates in use stay. The keys of `daemon.api` themselves take a restart; if the file names other paths, the certificates are not re-read (ADR 0010)
 - If the daemon starts without a configuration file (whether at the default location or at the location given with `--config`), it keeps that path and loads a file placed there later on reload
 
 ### 9.4 Result Store
 
-- Per session, run / window summaries and run_errors are kept in a single ring buffer (`result_history` entries) (the failure history is also returned by GetSessionStats). In addition, the per-packet records of the most recent run (`max_samples_per_run` entries) are kept
+- Per session, run / window summaries and run_errors are kept in a single ring buffer (`result_history` entries). GetSessionStats returns the summaries only; a run_error newer than the last summary is shown as `last_error` of the session. In addition, the latest `max_samples_per_run` per-packet records of the most recent run, or of the newest window of a continuous run, are kept in memory. Replies that arrive for an older window are passed to subscribers but not kept
 - Per-packet records use a 64-octet compact format holding seq, Reflector Sequence Number, window, T4, TTL, received DSCP/ECN, the 4 delays, and kind and flags. T1–T3, Error Estimate, clock_offset_hint, and hop counts are not kept (WatchResults per-packet events carry all fields)
 - Subscriptions (`WatchResults`) deliver summaries and, if requested, per-packet events. Slow subscribers drop events and are notified with `dropped`
-- Memory estimate: summaries about 1KiB × 1440 × number of sessions + per-packet 64B × 100,000 (most recent run only)
+- Memory estimate: summaries about 1KiB × 1440 × number of sessions + per-packet 64B × 100,000 (most recent run or window only), per session
 
 `store.backend` selects where results are kept (default `memory`. Changes require a restart).
 
@@ -1230,7 +1244,7 @@ Validation rules (excerpt):
 
 - **What is stored**: run / window summaries and run_errors of named sessions (from the configuration and from the API). Per-packet records and ad hoc measurement results are not stored. Summaries and run_errors are represented as JSON (Go field names; fields added later have zero values in older rows), and in schema version 2 fields equal to their type's zero value are omitted and the result is compressed with DEFLATE using a fixed dictionary (the first octet is the format; about 0.6KB per entry. Version 1 JSON rows are still read as is. The formats are described in the `payload_formats` table. Compressed rows cannot be read directly with `sqlite3`). Session descriptions (target, mode, labels, definition, etc.) are stored as one row when identical, and remain JSON readable with `sqlite3`
 - **Writing**: Publish hands results to memory and subscribers immediately; a dedicated writer writes to the DB in batches of up to 256 entries per transaction. If the queue (4096 entries) overflows, that result is not stored but counted (`results_dropped`), and a Warn is emitted. Measurement does not stop
-- **Reading**: If `GetSessionStats` has `since` (`gotwamp stats --since`), it is answered with the store's time-range query (`Range`). With sqlite, the DB is queried after waiting for the writer to catch up, and can go back as far as `retention` (with memory, the range of the `result_history` history entries). With only `--since`, everything in the range is returned; with `--last N`, the most recent N entries. Without `since`, the most recent `last` entries (CLI default 10) from the most recent `result_history` entries in memory. WatchResults and the session list are answered from memory. At startup, the most recent `result_history` entries per session are loaded from the DB
+- **Reading**: If `GetSessionStats` has `since` (`gotwamp stats --since`), it is answered with the store's time-range query (`Range`). With sqlite, the DB is queried after waiting for the writer to catch up, and can go back as far as `retention` (with memory, the range of the `result_history` history entries). With only `--since`, everything in the range is returned; with `--last N`, the N summaries that ended last (run_errors do not count). With `since`, both backends order results by end time, and results with the same time in the order they were published; without `since`, the order is that of publication. Without `since`, the most recent `last` entries (CLI default 10) from the most recent `result_history` entries in memory. WatchResults and the session list are answered from memory. At startup, the most recent `result_history` entries per session are loaded from the DB
 - **Maintenance**: WAL, `synchronous=NORMAL`. Rows older than `retention` (default 720h = 30 days, 0 = unlimited) are deleted at startup and every hour. A Warn when DB plus WAL exceeds `max_size` (0 = no warning)
 - **Schema**: Has a version table and migrates one version at a time at startup. A DB with a newer version is not opened (startup fails)
 - **Corrupt DB**: `on_corrupt: reset` (default) moves it aside to `<path>.corrupt-<time>` and starts empty. `fail` does not start
@@ -1241,7 +1255,14 @@ Validation rules (excerpt):
 
 ### 9.5 gRPC API
 
-Package `gotwamp.v1`. Connections are over UDS (default) and, when `daemon.api.tcp` is configured, TCP + mTLS (TLS 1.3, client certificates required, ADR 0010). The same gRPC server answers on both listeners. Authorization is by file permissions for UDS, and by the CA signature and `allowed_names` for TCP (there are no per-RPC permissions).
+Package `gotwamp.v1`. Connections are over UDS (default) and, when `daemon.api.tcp` is configured, TCP + mTLS (TLS 1.3, client certificates required, ADR 0010). The same gRPC server answers on both listeners. Authorization is by file permissions for UDS, and by the CA signature and the name lists of `daemon.api.tcp` for TCP.
+
+Clients over the UDS, and those over TCP that `allowed_names` lets in, may call every RPC. Those in `read_only_names` may call only the RPCs that change nothing and send no test packet; the others return `PermissionDenied`. This holds for unary and streaming RPCs alike. An RPC that is not classified needs full access.
+
+| Access | RPCs |
+|------|------|
+| Read-only and full | GetStatus, ListSessions, GetSession, GetSessionStats, WatchResults, GetReflectorStatus, ListReflectorSessions |
+| Full only | ReloadConfig, RunTest (sends test packets), StopTest, CreateSession, UpdateSession, DeleteSession, StartSession, StopSession |
 
 ```proto
 syntax = "proto3";
@@ -1255,7 +1276,7 @@ service DaemonService {
 service SenderService {
   rpc RunTest(RunTestRequest) returns (stream TestEvent);               // Ad hoc measurement (streaming)
   rpc StopTest(StopTestRequest) returns (StopTestResponse);             // Stops an ad hoc measurement by run_id. RunTest streams an aborted summary and closes (ADR 0006)
-  rpc ListSessions(ListSessionsRequest) returns (ListSessionsResponse);
+  rpc ListSessions(ListSessionsRequest) returns (ListSessionsResponse); // By name, in pages
   rpc GetSession(GetSessionRequest) returns (GetSessionResponse);
   rpc CreateSession(CreateSessionRequest) returns (CreateSessionResponse);
   rpc UpdateSession(UpdateSessionRequest) returns (UpdateSessionResponse);
@@ -1379,6 +1400,7 @@ message TestEvent {
 - If `count` in `RunTest` is unspecified (0), `sender.defaults.count` is used. If the resolved value is not 1–100,000, InvalidArgument (continuous is not allowed. ADR 0005). Cancelling the RPC aborts the run and sends Stop-Sessions. Concurrency is limited to `max_concurrent_tests`, and WatchResults to `max_watchers`
 - `CreateSession` fails with ResourceExhausted once `max_sessions` monitoring sessions exist, configured and API-created together (§9.3). `UpdateSession` does not change the number and is not limited
 - `ListReflectorSessions` answers in pages, so that the response stays below the 4 MiB that gRPC clients accept by default even with a full Light flow table. `limit = 2` in the request is the number of entries, Full sessions and Light flows together; 0 and values above 10,000 mean 10,000 (at most about 3 MB). `next_page_token = 5` in the response is empty on the last page; otherwise the client sends it back as `page_token = 3`, with the same `kind`. An unknown token is InvalidArgument. `full_sessions_total = 3` and `light_flows_total = 4` count everything of the requested `kind`, on the page or not. The order is Full sessions by `accepted_at` and `sid`, then Light flows by `first_received_at`, source and destination: flows that existed before a flood of spoofed sources come before it. The pages are not one snapshot: an entry that exists all along is listed once, one that starts or ends in between may be missing. A client that knows neither field gets the first 10,000 entries
+- `ListSessions` answers in pages in the same way, ordered by name. `limit = 1` in the request is the number of sessions; 0 and values above 400 mean 400. `page_token = 2` takes the `next_page_token = 3` of the previous response, and an unknown token is InvalidArgument. `sessions_total = 2` counts every session, on the page or not. A session with a result usually takes about 640 octets, and one with the longest name, target, label values and result about 6.3 KB, so that 400 stay below 3 MiB. Label names, address zones and error messages have no limit of their own: a page also ends before it exceeds 3 MiB, holding fewer sessions than `limit` but at least one. Only an empty `next_page_token` marks the last page. A session that exists all along is listed once; one created or deleted in between may be missing. A client that knows neither field gets the first 400 sessions
 - Failures inside the daemon (recovered panics, etc.) are returned as a RunError with stage `internal`, and the daemon does not stop
 - Specifying an item that applies to only one mode (§9.2) in a request for the other mode is InvalidArgument (Light `security` and extensions, Full `stamp` and `ssid`, etc.)
 - Other additions (0.4): `TIMESTAMPING_MODE_HARDWARE = 3` in `TimestampingMode`. `GetStatusResponse.store = 12` (`StoreStatus{backend, path, results_written, results_dropped, results_failed}`, §9.4). `FullReflectorSession.security = 13` (the SECURITY column of `gotwamp reflector sessions`)
@@ -1495,7 +1517,7 @@ One record per line. Common fields: `type`, `time` (RFC 3339 with nanoseconds), 
 - Binding port 862 (tcp/udp) requires `AmbientCapabilities=CAP_NET_BIND_SERVICE`. SO_TIMESTAMPING, IP_TTL, IP_TOS, IP_RECVTTL, IP_RECVTOS, and adjtimex (read-only) require no privileges
 - The systemd unit sets `NoNewPrivileges=yes`, `ProtectSystem=strict`, `ProtectHome=yes`, `PrivateTmp=yes`, `RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK`, `SystemCallFilter=@system-service` plus `adjtimex` / `clock_adjtime` (which `@system-service` does not include; `ProtectClock=` stays off, as it would forbid them)
 - The UDS is `0660` + group `gotwamp`. Users of the CLI are added to the group
-- gRPC is exposed over TCP only when explicitly configured with `daemon.api.tcp`, and mTLS is mandatory (ADR 0010). TLS 1.3 only, and client certificates must be signed by the CA in `ca`. If `allowed_names` is set, a connection is allowed only when the certificate's CN or any SAN (DNS, IP, URI, email) matches. Certificate revocation (CRL / OCSP) is not checked, so to revoke a client, remove it from `allowed_names` or replace the CA. The `daemon.api.tcp` items (certificate, key, CA, `allowed_names`) are read at startup, and changes require a restart. TLS handshakes must complete within 10 seconds, with up to 64 concurrent (excess connections are closed immediately, with at most one Warn line per second). Transient Accept failures (EMFILE, etc.) are retried with a 5ms–1s backoff. Rejected connections are logged at Warn with the reason
+- gRPC is exposed over TCP only when explicitly configured with `daemon.api.tcp`, and mTLS is mandatory (ADR 0010). TLS 1.3 only, and client certificates must be signed by the CA in `ca`. If `allowed_names` or `read_only_names` is set, a connection is allowed only when the certificate's CN or any SAN (DNS, IP, URI, email) matches one of them; a match in `read_only_names` limits it to the read-only RPCs (§9.5), also if another name of the certificate is in `allowed_names`. Certificate revocation (CRL / OCSP) is not checked, so to revoke a client, remove its name and restart, or replace the CA. The certificate, key and CA files are re-read on reload (§9.3), which does not close open connections; changes of the `daemon.api.tcp` keys require a restart. TLS session resumption is off. TLS handshakes must complete within 10 seconds, with up to 64 concurrent (excess connections are closed immediately, with at most one Warn line per second). Transient Accept failures (EMFILE, etc.) are retried with a 5ms–1s backoff. Rejected connections are logged at Warn with the reason
 - The Prometheus listen address is loopback by default
 - The systemd unit uses `Restart=on-failure` but with `RestartPreventExitStatus=1`, so it does not restart repeatedly on configuration errors
 - The container image uses `gotwamp status --rpc-timeout 3s` as its HEALTHCHECK (healthy if the API responds). The image's configuration uses `socket_group: ""` (because the image has no gotwamp group)
@@ -1513,7 +1535,7 @@ With `export.otlp.enabled`, the results of the monitoring sessions are sent as O
 - Resource attributes: `service.name` (`gotwampd`), `service.version`, `host.name`, `service.instance.id` (the host name). `resource_attributes` adds to or overrides them
 - Sending never holds up a measurement: a result goes into a queue of `queue_size`, and when it is full, the new result is dropped and counted (§9.6)
 - One goroutine sends batches of up to `batch_size` results, `flush_interval` after the first at the latest, one request at a time. A request above 3 MiB is split. Errors that OTLP defines as retryable (gRPC `UNAVAILABLE`, `DEADLINE_EXCEEDED` and the like; HTTP 429, 502, 503, 504; failed connections) are retried after 1 s, doubling up to 30 s, with jitter, and no sooner than the receiver asks for (gRPC `RetryInfo`; HTTP `Retry-After`, in seconds or as a date), except that a pause it asks for counts for at most 5 minutes; a batch whose attempt fails 5 minutes or more after its first one counts as failed. Other errors fail the batch at once
-- **Status**: `otlp` in `GetStatus` and the `otlp` line of `gotwamp status` show the counters of §9.6, the queue length, and the error and time of the latest attempt while it is a failure. A receiver's error text is cut to 512 octets, and header values it repeats (words of 4 octets or more, also with quoting or JSON escapes) become `***`, there and in the log
+- **Status**: `otlp` in `GetStatus` and the `otlp` line of `gotwamp status` show the counters of §9.6, the queue length, and the error and time of the latest attempt while it is a failure. A receiver's error text is cut to 512 octets, and header values it repeats (words of 4 octets or more, also with quoting or JSON escapes) become `***`, there and in the log. Only the first 8KiB of a text are searched for them, up to the last space, which no such word holds; a longer text without a space is not shown
 - The start of a failure is logged once at Warn, and the recovery once at Info. An unreachable receiver does not prevent startup; an unreadable certificate or header file does
 - On shutdown the queue is flushed for up to 2 seconds, beside the other steps of §9.1; the rest is dropped and counted
 - TLS 1.2 or later. HTTP redirects are not followed, so that the headers go to the configured host only
@@ -1535,7 +1557,7 @@ With `export.otlp.enabled`, the results of the monitoring sessions are sent as O
 | Command | Description |
 |---------|------|
 | `gotwamp ping TARGET [flags]` | Ad hoc measurement. Streams per-packet lines and prints a summary at the end. `--direct` needs no daemon (§10.5) |
-| `gotwamp session list` | List monitoring sessions (name, target, mode, schedule, state, last result) |
+| `gotwamp session list` | List monitoring sessions (name, target, mode, schedule, state, last result), all of them, by name. The CLI follows the pages of `ListSessions` (§9.5); JSON output is one document |
 | `gotwamp session show NAME` | Details (spec and the most recent summary) |
 | `gotwamp session add -f FILE.yaml` / `gotwamp session add NAME --target ... [same flags as ping] --frequency 60s` | Add (API-originated) |
 | `gotwamp session update NAME -f FILE.yaml` | Update (recreate). FILE.yaml accepts the same keys as `sender.sessions[]` (including `reflector_sequence`, `dscp_ecn_monitoring`, `security`, `key_id`, `extensions`, `octets_to_reflect`, `padding_to_reflect`, `stamp`, `ssid`). `tx_timestamp_wait` cannot be specified for API sessions (taken from sender.defaults) |
@@ -1716,7 +1738,7 @@ Requirements derived from the research notes (research/oss-implementations.md, r
 | Send interval accuracy | Deviation p99 < 1ms (interval ≥ 10ms, no load) | `make soak` with `-soak.interval-stats`: differences of consecutive T1 (docs/ops/performance.md) |
 | Added error | Median RTT error < 50µs with kernel timestamps | Comparison against a known delay with veth + netem |
 | Memory | RSS < 80MiB + sessions × `result_history` × 3KiB once the result histories are full: a history entry takes about 1.5KiB of heap, and the heap may reach twice its live size before a collection. With the defaults (`result_history` 1440), 100 resident sessions stay below 500MiB; with `result_history: 360`, below 190MiB | `make soak` with `-soak.history` (the bound is its default `-soak.max-rss`; docs/ops/performance.md) |
-| Startup time | Within 5 seconds with 1,000 configured sessions | `TestStartupThousandSessions` (`cmd/gotwampd`, part of `make test`): the real binary, from process start to `GetStatus` and a `ListSessions` of 1,000 (docs/ops/performance.md) |
+| Startup time | Within 5 seconds with 1,000 configured sessions | `TestStartupThousandSessions` (`cmd/gotwampd`, part of `make test`): the real binary, from process start to `GetStatus` and all pages of a `ListSessions` of 1,000 (docs/ops/performance.md) |
 
 ### 12.2 Reliability
 
@@ -1731,7 +1753,7 @@ Requirements derived from the research notes (research/oss-implementations.md, r
 - Control connections: a peer that does not complete the set-up loses its connection after `setup_timeout`, and `max_connections_per_source` keeps one address from taking every slot (§5.10). After an unauthenticated set-up a connection may still idle for SERVWAIT; the per-source limit and the ACL cover that
 - Reflection loops and third parties: with the default `sender_address: any`, a client the ACL allows can make two Full reflectors loop, or point one at a third party. `sender_address: peer`, authenticated or encrypted modes only (not mixed), and an ACL limited to trusted clients each prevent it (§6.4.1)
 - An unknown KeyID costs the same key derivation as a wrong passphrase and gets the same Accept, so neither the reply nor its timing tells which identities exist
-- API clients: there are no per-RPC permissions (§9.5), so what one client can make the daemon hold is bounded by `daemon.limits`: ad hoc tests (`max_concurrent_tests`), watches (`max_watchers`) and monitoring sessions (`max_sessions`)
+- API clients: over TCP, `read_only_names` limits a client to the RPCs that change nothing (§9.5). What one client can make the daemon hold is bounded by `daemon.limits`: ad hoc tests (`max_concurrent_tests`), watches (`max_watchers`) and monitoring sessions (`max_sessions`). Session lists are paged by number and size, so that no set of sessions makes them exceed the gRPC message limit; the one exception is a single session of more than 3 MiB, which is a page of its own
 - Dependency vulnerabilities are detected with govulncheck. The cryptography for Auth/Encrypted is limited to the standard library (`crypto/aes`, `crypto/hmac`, `crypto/sha1`, `crypto/pbkdf2`) (M7)
 - TWAMP Light is unauthenticated only (RFC 5357 Appendix I does not define key distribution)
 
@@ -1801,9 +1823,10 @@ Requirements derived from the research notes (research/oss-implementations.md, r
 | daemon | hardware_interface | (empty. For the Light sender, the interface on the route to the destination) |
 | daemon | UDS / metrics listen | /run/gotwamp/gotwampd.sock / 127.0.0.1:9862 |
 | daemon | api.tcp.listen | (empty = disabled) |
+| daemon | api.tcp.allowed_names / read_only_names | (empty = every certificate the CA signed has full access) |
 | daemon | API over TCP: TLS handshake deadline / concurrency | 10s / 64 |
 | daemon | result_history / max_samples_per_run | 1440 / 100,000 |
-| daemon | max_concurrent_tests / max_watchers / max_sessions | 16 / 32 / 5,000 |
+| daemon | max_concurrent_tests / max_watchers / max_sessions | 16 / 32 / 10,000 |
 | daemon | export.jsonl: path / records / rotate.max_size / rotate.max_files / rotate.daily | /var/lib/gotwamp/results.jsonl / run_summary, window_summary, run_error / 100MiB / 10 / false |
 | daemon | export.otlp: enabled / protocol / url_path / compression / tls.insecure / temporality | false / grpc / /v1/metrics / gzip / false / cumulative |
 | daemon | export.otlp: timeout / queue_size / batch_size / flush_interval | 10s / 2048 / 64 / 5s |
@@ -1814,6 +1837,7 @@ Requirements derived from the research notes (research/oss-implementations.md, r
 | daemon | JSONL reopen wait / shutdown deadline | 1s / remainder of the shutdown budget (4.5s) |
 | daemon | Tolerance between NIC time and software time with timestamping: hardware | ±1ms |
 | daemon | ListReflectorSessions: entries per response, default and maximum | 10,000 (constant) |
+| daemon | ListSessions: sessions per response, default and maximum / size at which a page ends early | 400 / 3 MiB (constants) |
 | CLI | RPC timeout | 30s |
 | CLI | `reflector sessions --limit` | 1000 |
 | CLI | `ping --direct`: timestamping / keys file / other test parameters | auto / (empty) / the Sender rows above |

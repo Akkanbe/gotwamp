@@ -45,7 +45,7 @@ type SenderServiceClient interface {
 	// StopTest ends an ad-hoc test early. Its RunTest stream delivers the
 	// aborted summary and closes, as when the test completes.
 	StopTest(ctx context.Context, in *StopTestRequest, opts ...grpc.CallOption) (*StopTestResponse, error)
-	// ListSessions lists the monitoring sessions.
+	// ListSessions lists the monitoring sessions, in pages of at most 400.
 	ListSessions(ctx context.Context, in *ListSessionsRequest, opts ...grpc.CallOption) (*ListSessionsResponse, error)
 	// GetSession returns one monitoring session.
 	GetSession(ctx context.Context, in *GetSessionRequest, opts ...grpc.CallOption) (*GetSessionResponse, error)
@@ -214,7 +214,7 @@ type SenderServiceServer interface {
 	// StopTest ends an ad-hoc test early. Its RunTest stream delivers the
 	// aborted summary and closes, as when the test completes.
 	StopTest(context.Context, *StopTestRequest) (*StopTestResponse, error)
-	// ListSessions lists the monitoring sessions.
+	// ListSessions lists the monitoring sessions, in pages of at most 400.
 	ListSessions(context.Context, *ListSessionsRequest) (*ListSessionsResponse, error)
 	// GetSession returns one monitoring session.
 	GetSession(context.Context, *GetSessionRequest) (*GetSessionResponse, error)
