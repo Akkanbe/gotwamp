@@ -73,7 +73,7 @@ func TestSeriesDecimation(t *testing.T) {
 func TestSeriesClone(t *testing.T) {
 	s := newSeries(8)
 	s.add(1)
-	c := s.clone()
+	c := s.clone(1)
 	c.add(100)
 	if s.n != 1 || len(s.samples) != 1 || s.max != 1 {
 		t.Errorf("clone shares state: %+v", s)
