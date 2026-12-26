@@ -1,0 +1,63 @@
+name: Bug report
+description: Something does not work as documented
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Do not report a vulnerability here: see [SECURITY.md](https://github.com/Akkanbe/gotwamp/blob/main/SECURITY.md).
+        This issue is public. Remove passphrases, keys, tokens and any address you do not want to publish.
+  - type: input
+    id: version
+    attributes:
+      label: gotwamp version
+      description: The output of `gotwamp version` (and of `gotwampd --version` if it differs), and how it was installed
+      placeholder: gotwamp v0.1.0 (commit 0123abc, go1.27.5), deb package
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you did, what you expected, and what happened instead. Include the exact command and its output.
+    validations:
+      required: true
+  - type: textarea
+    id: direct
+    attributes:
+      label: Result with `gotwamp ping --direct`
+      description: |
+        For a failed measurement: does the same measurement work without the daemon? This tells a problem of the path or
+        the peer from one of the local gotwampd.
+      render: text
+  - type: textarea
+    id: status
+    attributes:
+      label: Output of `gotwamp status`
+      description: If a gotwampd is involved. For a reflector, also `gotwamp reflector status`.
+      render: text
+  - type: input
+    id: peer
+    attributes:
+      label: Peer implementation and version
+      description: What is at the other end
+      placeholder: gotwampd v0.1.0, perfSONAR twampd 5.2.6, Junos 23.4R1 on MX204, ...
+  - type: textarea
+    id: config
+    attributes:
+      label: Configuration
+      description: The relevant part of `gotwampd.yaml`, without secrets
+      render: yaml
+  - type: textarea
+    id: environment
+    attributes:
+      label: Environment
+      description: Distribution, kernel (`uname -r`), architecture, and a container, NAT or firewall in the path
+  - type: textarea
+    id: evidence
+    attributes:
+      label: Logs and capture
+      description: |
+        The log of gotwampd (`journalctl -u gotwampd`; more detail with `daemon.log.level: debug`). For a problem on the
+        wire, a capture helps most: `sudo tcpdump -i any -w twamp.pcap 'tcp port 862 or udp'` on either host, stopped after
+        a short run (`-c 5`). It contains the addresses, and every other UDP packet of the host. Attach it as a .zip file.

@@ -19,8 +19,9 @@ import (
 const _ = grpc.SupportPackageIsVersion9
 
 const (
-	DaemonService_GetStatus_FullMethodName    = "/gotwamp.v1.DaemonService/GetStatus"
-	DaemonService_ReloadConfig_FullMethodName = "/gotwamp.v1.DaemonService/ReloadConfig"
+	DaemonService_GetStatus_FullMethodName       = "/gotwamp.v1.DaemonService/GetStatus"
+	DaemonService_GetCapabilities_FullMethodName = "/gotwamp.v1.DaemonService/GetCapabilities"
+	DaemonService_ReloadConfig_FullMethodName    = "/gotwamp.v1.DaemonService/ReloadConfig"
 )
 
 // DaemonServiceClient is the client API for DaemonService service.
@@ -31,6 +32,9 @@ const (
 type DaemonServiceClient interface {
 	// GetStatus returns the version, uptime, roles, clock and timestamping state.
 	GetStatus(ctx context.Context, in *GetStatusRequest, opts ...grpc.CallOption) (*GetStatusResponse, error)
+	// GetCapabilities returns what this gotwampd supports and which of it is
+	// enabled. It says nothing of any peer.
+	GetCapabilities(ctx context.Context, in *GetCapabilitiesRequest, opts ...grpc.CallOption) (*GetCapabilitiesResponse, error)
 	// ReloadConfig re-reads the configuration file and applies the difference,
 	// like SIGHUP.
 	ReloadConfig(ctx context.Context, in *ReloadConfigRequest, opts ...grpc.CallOption) (*ReloadConfigResponse, error)
@@ -48,6 +52,16 @@ func (c *daemonServiceClient) GetStatus(ctx context.Context, in *GetStatusReques
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(GetStatusResponse)
 	err := c.cc.Invoke(ctx, DaemonService_GetStatus_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *daemonServiceClient) GetCapabilities(ctx context.Context, in *GetCapabilitiesRequest, opts ...grpc.CallOption) (*GetCapabilitiesResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(GetCapabilitiesResponse)
+	err := c.cc.Invoke(ctx, DaemonService_GetCapabilities_FullMethodName, in, out, cOpts...)
 	if err != nil {
 		return nil, err
 	}
@@ -72,6 +86,9 @@ func (c *daemonServiceClient) ReloadConfig(ctx context.Context, in *ReloadConfig
 type DaemonServiceServer interface {
 	// GetStatus returns the version, uptime, roles, clock and timestamping state.
 	GetStatus(context.Context, *GetStatusRequest) (*GetStatusResponse, error)
+	// GetCapabilities returns what this gotwampd supports and which of it is
+	// enabled. It says nothing of any peer.
+	GetCapabilities(context.Context, *GetCapabilitiesRequest) (*GetCapabilitiesResponse, error)
 	// ReloadConfig re-reads the configuration file and applies the difference,
 	// like SIGHUP.
 	ReloadConfig(context.Context, *ReloadConfigRequest) (*ReloadConfigResponse, error)
@@ -87,6 +104,9 @@ type UnimplementedDaemonServiceServer struct{}
 
 func (UnimplementedDaemonServiceServer) GetStatus(context.Context, *GetStatusRequest) (*GetStatusResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method GetStatus not implemented")
+}
+func (UnimplementedDaemonServiceServer) GetCapabilities(context.Context, *GetCapabilitiesRequest) (*GetCapabilitiesResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method GetCapabilities not implemented")
 }
 func (UnimplementedDaemonServiceServer) ReloadConfig(context.Context, *ReloadConfigRequest) (*ReloadConfigResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method ReloadConfig not implemented")
@@ -130,6 +150,24 @@ func _DaemonService_GetStatus_Handler(srv interface{}, ctx context.Context, dec 
 	return interceptor(ctx, in, info, handler)
 }
 
+func _DaemonService_GetCapabilities_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(GetCapabilitiesRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(DaemonServiceServer).GetCapabilities(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: DaemonService_GetCapabilities_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(DaemonServiceServer).GetCapabilities(ctx, req.(*GetCapabilitiesRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 func _DaemonService_ReloadConfig_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
 	in := new(ReloadConfigRequest)
 	if err := dec(in); err != nil {
@@ -158,6 +196,10 @@ var DaemonService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "GetStatus",
 			Handler:    _DaemonService_GetStatus_Handler,
+		},
+		{
+			MethodName: "GetCapabilities",
+			Handler:    _DaemonService_GetCapabilities_Handler,
 		},
 		{
 			MethodName: "ReloadConfig",

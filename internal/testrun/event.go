@@ -12,6 +12,7 @@ import (
 	gotwampv1 "github.com/Akkanbe/gotwamp/internal/api/gen/gotwamp/v1"
 	"github.com/Akkanbe/gotwamp/internal/sender"
 	"github.com/Akkanbe/gotwamp/internal/stats"
+	"github.com/Akkanbe/gotwamp/internal/store"
 	"github.com/Akkanbe/gotwamp/internal/tstamp"
 	"github.com/Akkanbe/gotwamp/internal/twamp/errest"
 	"github.com/Akkanbe/gotwamp/internal/twamp/wire"
@@ -79,6 +80,11 @@ func protoErrest(e errest.Estimate) *gotwampv1.ErrorEstimate {
 	return pe
 }
 
+// discardsProto converts what arrived at the sender and was not measured.
+func discardsProto(s sender.Summary) *gotwampv1.RepliesDiscarded {
+	return &gotwampv1.RepliesDiscarded{Malformed: s.Malformed, Auth: s.AuthFailed, Late: s.Late, Stray: s.Stray, ForeignSource: s.ForeignSource}
+}
+
 // SummaryProto converts the summary of a run or window. session is empty for
 // an ad-hoc test; sid is nil for Light.
 func SummaryProto(s sender.Summary, session, runID string, spec *gotwampv1.TestSpec, sid []byte, kind gotwampv1.SummaryKind) *gotwampv1.RunSummary {
@@ -103,6 +109,7 @@ func SummaryProto(s sender.Summary, session, runID string, spec *gotwampv1.TestS
 		Received:         clamp32(s.Received),
 		Lost:             clamp32(s.Lost),
 		LossRatio:        s.LossRatio,
+		RepliesDiscarded: discardsProto(s),
 		DupForward:       clamp32(s.DupForward),
 		DupReverse:       clamp32(s.DupReverse),
 		Reordered:        clamp32(s.Reordered),
@@ -155,6 +162,8 @@ func SummaryProto(s sender.Summary, session, runID string, spec *gotwampv1.TestS
 		DscpReflected:              dscp,
 		UnsupportedTimestampFormat: s.Unsupported,
 		ReflectedMismatch:          s.ReflectedMismatch,
+		Negotiation:                negotiationProto(s.Negotiation),
+		Timestamps:                 timestampInfoProto(s.Timestamps),
 	}
 }
 
@@ -189,11 +198,13 @@ func LostEvent(l sender.LostPacket) *gotwampv1.TestEvent {
 	return &gotwampv1.TestEvent{Event: &gotwampv1.TestEvent_Lost{Lost: &gotwampv1.PacketLost{Seq: l.Seq, T1: timestamppb.New(l.T1)}}}
 }
 
-// ErrorEvent converts a run failure; stage is a client.Stage name.
-func ErrorEvent(stage, message string, accept int) *gotwampv1.TestEvent {
-	st := gotwampv1.RunStage(gotwampv1.RunStage_value["RUN_STAGE_"+strings.ToUpper(stage)])
+// ErrorEvent converts a run failure.
+func ErrorEvent(e store.RunError) *gotwampv1.TestEvent {
 	return &gotwampv1.TestEvent{Event: &gotwampv1.TestEvent_Error{Error: &gotwampv1.RunError{
-		Stage: st, Message: message, Accept: u32(accept),
+		Stage:   gotwampv1.RunStage(gotwampv1.RunStage_value["RUN_STAGE_"+strings.ToUpper(e.Stage)]),
+		Message: e.Message,
+		Accept:  u32(e.Accept),
+		Reason:  reasonProto(e.Reason),
 	}}}
 }
 

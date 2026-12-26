@@ -35,18 +35,18 @@ func TestPaddingLayout(t *testing.T) {
 		pad              int
 		reflected, extra int
 		header, authHdr  int
-		least, authLeast uint32 // least valid Padding Length, 0 for any
+		least, authLeast uint32 // least Padding Length valid with Reflect Octets
 	}{
-		{"RFC 5357 plain", wire.PaddingLayout{}, 100, 0, 100, 14, 48, 0, 0},
+		{"RFC 5357 plain", wire.PaddingLayout{}, 100, 0, 100, 14, 48, 27, 64},
 		{"reflect octets", wire.PaddingLayout{ReflectLength: 8}, 100, 8, 92, 14, 48, 35, 72},
-		{"symmetrical size", wire.PaddingLayout{SymmetricalSize: true}, 100, 0, 100, 41, 112, 0, 0},
+		{"symmetrical size", wire.PaddingLayout{SymmetricalSize: true}, 100, 0, 100, 41, 112, 1, 1},
 		{"both", wire.PaddingLayout{SymmetricalSize: true, ReflectLength: 8}, 100, 8, 92, 41, 112, 9, 9},
 		// RFC 7750 §2.2: the 44-octet reply header, and 28 MBZ octets in the
 		// sender's; the authenticated headers do not change. Reflect Octets
 		// needs no more padding than without it (the reply grows instead).
-		{"dscp ecn", wire.PaddingLayout{DSCPECN: true}, 100, 0, 100, 14, 48, 0, 0},
+		{"dscp ecn", wire.PaddingLayout{DSCPECN: true}, 100, 0, 100, 14, 48, 27, 64},
 		{"dscp ecn, reflect octets", wire.PaddingLayout{DSCPECN: true, ReflectLength: 8}, 100, 8, 92, 14, 48, 35, 72},
-		{"dscp ecn, symmetrical size", wire.PaddingLayout{DSCPECN: true, SymmetricalSize: true}, 100, 0, 100, 42, 112, 0, 0},
+		{"dscp ecn, symmetrical size", wire.PaddingLayout{DSCPECN: true, SymmetricalSize: true}, 100, 0, 100, 42, 112, 2, 1},
 		{"dscp ecn, both", wire.PaddingLayout{DSCPECN: true, SymmetricalSize: true, ReflectLength: 8}, 100, 8, 92, 42, 112, 10, 9},
 		{"padding shorter than the parts", wire.PaddingLayout{ReflectLength: 8}, 3, 3, 0, 14, 48, 35, 72},
 	}
@@ -73,7 +73,7 @@ func TestPaddingLayout(t *testing.T) {
 				if err := tt.layout.Validate(c.mode, c.least); err != nil {
 					t.Errorf("%v: Validate(%d) = %v", c.mode, c.least, err)
 				}
-				if c.least > 0 && tt.layout.Validate(c.mode, c.least-1) == nil {
+				if tt.layout.Validate(c.mode, c.least-1) == nil {
 					t.Errorf("%v: Validate(%d) accepted", c.mode, c.least-1)
 				}
 			}

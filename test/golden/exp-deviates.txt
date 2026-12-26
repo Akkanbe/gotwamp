@@ -1,0 +1,8 @@
+# RFC 4656 Appendix B: test vectors for the exponential deviates of Section 5.
+# For each seed (the SID), the sum of the first 1,000,000 deviates of mean 1,
+# in units of 2^-32 s.
+# seed                           sum
+2872979303ab47eeac028dab3829dab2 000f4479bd317381
+0102030405060708090a0b0c0d0e0f00 000f433686466a62
+deadbeefdeadbeefdeadbeefdeadbeef 000f416c8884d2d3
+feed0feed1feed2feed3feed4feed5ab 000f3f0b4b416ec8

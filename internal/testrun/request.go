@@ -44,6 +44,7 @@ func CheckSpec(s *gotwampv1.TestSpec) error {
 	}{
 		{"mode", s.GetMode()},
 		{"ipv", s.GetIpv()},
+		{"interval_distribution", s.GetIntervalDistribution()},
 		{"padding_fill", s.GetPaddingFill()},
 		{"security", s.GetSecurity()},
 		{"compat.start_time", s.GetCompat().GetStartTime()},
@@ -63,6 +64,20 @@ func CheckSpec(s *gotwampv1.TestSpec) error {
 		if _, ok := extensionName(e); !ok {
 			return fmt.Errorf("extensions: unknown value %d", e)
 		}
+		switch e {
+		case gotwampv1.Extension_EXTENSION_DSCP_ECN_MONITORING:
+			return errors.New("extensions: set dscp_ecn_monitoring to ask for DSCP and ECN Monitoring")
+		case gotwampv1.Extension_EXTENSION_PTPV2_TIMESTAMP:
+			return errors.New("extensions: set timestamp_format to ask for PTPv2 timestamps")
+		}
+	}
+	for _, e := range s.GetRequireExtensions() {
+		if _, ok := extensionName(e); !ok {
+			return fmt.Errorf("require_extensions: unknown value %d", e)
+		}
+	}
+	if _, err := timestampFormatName(s.GetTimestampFormat()); err != nil {
+		return err
 	}
 	durations := []struct {
 		field string
@@ -81,6 +96,19 @@ func CheckSpec(s *gotwampv1.TestSpec) error {
 	return nil
 }
 
+// requestParams returns the parameters of a request with every default
+// resolved. It does not validate them.
+//
+//declscope:shared // resolve.go compares the defaults of gotwampd with the built-in ones
+func requestParams(defaults config.TestParams, spec *gotwampv1.TestSpec) (config.TestParams, error) {
+	p := defaults
+	if err := Overlay(&p, spec); err != nil {
+		return config.TestParams{}, err
+	}
+	p.Resolve(defaults)
+	return p, nil
+}
+
 // checkRequest validates an ad hoc test request against the sender defaults
 // and settings of cfg and plans it, without touching the network: the target
 // is resolved afterwards.
@@ -93,11 +121,10 @@ func checkRequest(cfg *config.Config, keys keystore.Store, spec *gotwampv1.TestS
 	if err := CheckSpec(spec); err != nil {
 		return Plan{}, config.TestParams{}, err
 	}
-	params := cfg.Sender.Defaults
-	if err := Overlay(&params, spec); err != nil {
+	params, err := requestParams(cfg.Sender.Defaults, spec)
+	if err != nil {
 		return Plan{}, config.TestParams{}, err
 	}
-	params.Resolve(cfg.Sender.Defaults)
 	target, ipv, source := spec.GetTarget(), IPVName(spec.GetIpv()), spec.GetSourceAddress()
 	if err := config.ValidateTest(target, ipv, source, &params); err != nil {
 		return Plan{}, config.TestParams{}, err

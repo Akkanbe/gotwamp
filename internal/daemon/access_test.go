@@ -54,18 +54,21 @@ func TestEveryRPCIsClassified(t *testing.T) {
 			t.Errorf("%s is not classified in rpcAccess", m)
 		}
 	}
-	for m := range rpcAccess {
-		if defined[m] == nil {
-			t.Errorf("rpcAccess lists %s, which does not exist", m)
-		}
-	}
 	r := start(t, testConfig(t), Options{})
 	defer r.stop(t)
+	served := map[string]bool{}
 	for name, s := range r.d.grpc.GetServiceInfo() {
 		for _, m := range s.Methods {
-			if full := "/" + name + "/" + m.Name; rpcAccess[full] == accessNone {
+			full := "/" + name + "/" + m.Name
+			served[full] = true
+			if a := rpcAccess[full]; a != accessReadOnly && a != accessFull {
 				t.Errorf("the daemon serves %s, which is not classified in rpcAccess", full)
 			}
+		}
+	}
+	for m := range rpcAccess {
+		if !served[m] {
+			t.Errorf("rpcAccess lists %s, which the daemon does not serve", m)
 		}
 	}
 }

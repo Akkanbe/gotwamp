@@ -2,10 +2,7 @@
 
 package clock
 
-import (
-	"fmt"
-	"time"
-)
+import "fmt"
 
 // unsupported is the clock source of platforms without adjtimex: the state is
 // never known, so the clock is reported unsynchronized unless configured
@@ -17,6 +14,6 @@ type unsupported struct{}
 //declscope:shared // NewMonitor's default source
 func systemSource() source { return unsupported{} }
 
-func (unsupported) read() (bool, time.Duration, error) {
-	return false, 0, fmt.Errorf("clock: reading the clock state is supported on Linux only")
+func (unsupported) read() (state, error) {
+	return state{}, fmt.Errorf("clock: reading the clock state is supported on Linux only")
 }

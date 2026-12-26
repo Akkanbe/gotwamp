@@ -40,7 +40,7 @@ If you open `metrics.listen` on an external interface, use a firewall to restric
 | `gotwamp_sender_packets_reordered_total` | counter | | Reordering (RFC 4737) |
 | `gotwamp_sender_replies_discarded_total` | counter | `reason` | Datagrams received on the test socket but not used for measurement. See the table below for `reason` |
 
-Values of `reason` (every one is always exported, at 0 too; SPEC §6.5, ADR 0016):
+Values of `reason` (every one is always exported, at 0 too; SPEC §6.5, ADR 0016). `replies_discarded` in the summaries of the API and of JSON Lines has the same counts for one run or window:
 
 | Value | Meaning |
 |----|------|
@@ -62,7 +62,7 @@ These indicate clock or path anomalies. They should stay at `0`.
 | `gotwamp_sender_tx_timestamp_invalid_total` | counter | Responses whose kernel transmit timestamp was discarded as inconsistent: more than 100µs earlier than the user-space T1, or later than T4 |
 | `gotwamp_sender_reflected_mismatch_total` | counter | Responses where, with Reflect Octets (RFC 6038, `padding_to_reflect`), the padding requested for reflection did not come back. Still used for measurement |
 | `gotwamp_store_results_written_total` / `gotwamp_store_results_dropped_total` / `gotwamp_store_results_failed_total` | counter | With `store.backend: sqlite`: results written to the DB, results dropped because the writer could not keep up, and results rejected by the DB |
-| `gotwamp_sender_unsupported_timestamp_format_total` | counter | Responses with a timestamp in a format that cannot be converted (such as the PTPv2 Z bit). Excluded from delay statistics |
+| `gotwamp_sender_unsupported_timestamp_format_total` | counter | Responses whose timestamps could not be converted because the format indicator (Z bit) is inconsistent with them (SPEC §7.6). Excluded from delay statistics. Valid PTPv2 timestamps are converted and not counted |
 
 ### DSCP / ECN (RFC 7750)
 
@@ -113,7 +113,7 @@ No session labels.
 
 | Name | Type | Labels | Description |
 |------|----|-------|------|
-| `gotwamp_reflector_packets_received_total` | counter | `kind` = `full` / `light`, `listener` | Test packets received (including dropped ones) |
+| `gotwamp_reflector_packets_received_total` | counter | `kind` = `full` / `light`, `listener` | Test packets received (including dropped ones). A listener bound to an interface has it in the label: `0.0.0.0%vrf-a:862` |
 | `gotwamp_reflector_packets_reflected_total` | counter | `kind`, `listener` | Packets reflected |
 | `gotwamp_reflector_packets_dropped_total` | counter | `kind`, `reason` | Packets dropped. See the table below for `reason` |
 | `gotwamp_reflector_control_connections_active` | gauge | | Open TWAMP-Control connections |
@@ -133,7 +133,7 @@ Values of `reason`:
 | `drained` | Full | Arrived after Stop-Sessions + Timeout |
 | `auth` | Full | Authenticated / Encrypted sessions: a valid length but an HMAC mismatch (a packet sealed with a different key, or tampered with) |
 
-The security mode of Full sessions (authenticated / encrypted / mixed) and the RFC 6038 / RFC 5938 extensions are not metric labels. Check each session's mode in the SECURITY column of `gotwamp reflector sessions`. The reasons for authentication failures on control connections (unknown KeyID, wrong passphrase, reused Client-IV) and HMAC mismatches are logged (troubleshooting.md §4, §5).
+The security mode of Full sessions (authenticated / encrypted / mixed) and the RFC 6038 / RFC 5938 extensions are not metric labels. The `negotiation` of each result tells what the sender used and what the server did not offer (gRPC, JSON Lines, `gotwamp session show`). On the reflector, check each session's mode in the SECURITY column of `gotwamp reflector sessions`. The reasons for authentication failures on control connections (unknown KeyID, wrong passphrase, reused Client-IV) and HMAC mismatches are logged (troubleshooting.md §4, §5).
 
 ## daemon
 

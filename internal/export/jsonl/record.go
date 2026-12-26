@@ -1,6 +1,7 @@
 package jsonl
 
 import (
+	"cmp"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
@@ -22,12 +23,13 @@ type header struct {
 }
 
 type specRecord struct {
-	Target   string `json:"target"`
-	Mode     string `json:"mode"`
-	Count    uint32 `json:"count"`
-	Interval string `json:"interval"`
-	Padding  int    `json:"padding"`
-	DSCP     int    `json:"dscp"`
+	Target               string `json:"target"`
+	Mode                 string `json:"mode"`
+	Count                uint32 `json:"count"`
+	Interval             string `json:"interval"`
+	IntervalDistribution string `json:"interval_distribution"`
+	Padding              int    `json:"padding"`
+	DSCP                 int    `json:"dscp"`
 }
 
 type localRecord struct {
@@ -96,6 +98,20 @@ type dscpRecord struct {
 	CE       uint64 `json:"ce"`
 }
 
+// discards counts what arrived and was not measured, by reason (SPEC §6.5).
+// The summary has Late and Stray by themselves as well.
+type discards struct {
+	Malformed     uint64 `json:"malformed"`
+	Auth          uint64 `json:"auth"`
+	Late          uint64 `json:"late"`
+	Stray         uint64 `json:"stray"`
+	ForeignSource uint64 `json:"foreign_source"`
+}
+
+func newDiscards(s *sender.Summary) discards {
+	return discards{Malformed: s.Malformed, Auth: s.AuthFailed, Late: s.Late, Stray: s.Stray, ForeignSource: s.ForeignSource}
+}
+
 type summaryRecord struct {
 	header
 	Spec             specRecord   `json:"spec"`
@@ -113,6 +129,7 @@ type summaryRecord struct {
 	Pending          uint64       `json:"pending"`
 	SendErrors       uint64       `json:"send_errors"`
 	LossRatio        float64      `json:"loss_ratio"`
+	RepliesDiscarded discards     `json:"replies_discarded"`
 	DupForward       uint64       `json:"dup_forward"`
 	DupReverse       uint64       `json:"dup_reverse"`
 	Reordered        uint64       `json:"reordered"`
@@ -139,6 +156,10 @@ type summaryRecord struct {
 	Hops              hopsRecord   `json:"hops"`
 	DSCPReflected     *dscpRecord  `json:"dscp_reflected"`
 	Clock             clockRecord  `json:"clock"`
+	// Negotiation is null when it is not known.
+	Negotiation *negotiationRecord `json:"negotiation"`
+	// Timestamps is null when it is not known.
+	Timestamps *timestampsRecord `json:"timestamps"`
 }
 
 type packetRecord struct {
@@ -164,9 +185,12 @@ type packetRecord struct {
 	ReflectorTTL    *uint8   `json:"reflector_ttl"`
 	DSCPReflected   *uint8   `json:"dscp_reflected"`
 	ECNReflected    *uint8   `json:"ecn_reflected"`
-	Kind            string   `json:"kind"`
-	Dup             bool     `json:"dup"`
-	Reordered       bool     `json:"reordered"`
+	// The formats of T1, and of T2 and T3, by the Z bits of the reply.
+	SenderFormat    string `json:"sender_timestamp_format"`
+	ReflectorFormat string `json:"reflector_timestamp_format"`
+	Kind            string `json:"kind"`
+	Dup             bool   `json:"dup"`
+	Reordered       bool   `json:"reordered"`
 }
 
 type errorRecord struct {
@@ -174,6 +198,8 @@ type errorRecord struct {
 	Stage   string `json:"stage"`
 	Message string `json:"message"`
 	Accept  int    `json:"accept"`
+	// Reason is left out when the failure is not classified.
+	Reason string `json:"reason,omitempty"`
 }
 
 // encode returns the record of e followed by a newline.
@@ -188,7 +214,7 @@ func encode(e store.Event, loc *time.Location) ([]byte, error) {
 	case store.EventPacket:
 		v = packet(h, e.Packet, loc)
 	case store.EventRunError:
-		v = errorRecord{header: h, Stage: e.Error.Stage, Message: e.Error.Message, Accept: e.Error.Accept}
+		v = errorRecord{header: h, Stage: e.Error.Stage, Message: e.Error.Message, Accept: e.Error.Accept, Reason: e.Error.Reason}
 	default:
 		return nil, fmt.Errorf("jsonl: no record for %v events", e.Kind)
 	}
@@ -242,7 +268,7 @@ func summary(h header, e store.Event, loc *time.Location) summaryRecord {
 		header: h,
 		Spec: specRecord{
 			Target: info.Target, Mode: info.Mode, Count: info.Count,
-			Interval: info.Interval.String(), Padding: info.Padding, DSCP: info.DSCP,
+			Interval: info.Interval.String(), IntervalDistribution: cmp.Or(info.IntervalDistribution, "fixed"), Padding: info.Padding, DSCP: info.DSCP,
 		},
 		Local:             localRecord{Address: s.Local.Addr().String(), Port: s.Local.Port()},
 		Remote:            remoteRecord{Address: s.Remote.Addr().String(), ControlPort: info.ControlPort, Port: s.Remote.Port()},
@@ -257,6 +283,7 @@ func summary(h header, e store.Event, loc *time.Location) summaryRecord {
 		Pending:           s.Pending,
 		SendErrors:        s.SendErrors,
 		LossRatio:         s.LossRatio,
+		RepliesDiscarded:  newDiscards(s),
 		DupForward:        s.DupForward,
 		DupReverse:        s.DupReverse,
 		Reordered:         s.Reordered,
@@ -297,6 +324,8 @@ func summary(h header, e store.Event, loc *time.Location) summaryRecord {
 			MaxClockError: seconds(s.MaxClockError), MaxClockErrorUnknown: s.MaxClockErrorUnknown,
 			Timestamping: s.Timestamping.String(), TxTimestamps: s.TxTimestamps,
 		},
+		Negotiation: negotiation(s.Negotiation),
+		Timestamps:  timestamps(s.Timestamps),
 	}
 	if s.LossSplitValid {
 		r.LostForward, r.LostReverse = &s.LostForward, &s.LostReverse
@@ -329,6 +358,8 @@ func packet(h header, p sender.PacketResult, loc *time.Location) packetRecord {
 		ClockOffsetHint: optional(m.ClockOffset, m.DelayUsable),
 		OWDValid:        m.OWDValid,
 		T1FromKernel:    p.T1FromKernel,
+		SenderFormat:    packetFormat(p.SenderErrorEstimate),
+		ReflectorFormat: packetFormat(p.ReflectorErrorEstimate),
 		SenderTTL:       p.Record.SenderTTL,
 		Kind:            p.Result.Kind.String(),
 		Dup:             p.Result.Kind == stats.KindDupForward || p.Result.Kind == stats.KindDupReverse,

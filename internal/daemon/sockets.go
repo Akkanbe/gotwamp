@@ -60,15 +60,29 @@ func (o *socketOpener) listenTo(network string, local netip.AddrPort, opts tstam
 // timestamps.
 func (o *socketOpener) hardwareOptions(local netip.AddrPort, opts tstamp.Options, target netip.Addr) tstamp.Options {
 	if opts.Interface == "" && local.Addr().IsUnspecified() {
-		opts.Interface = o.iface
-		if opts.Interface == "" && target.IsValid() {
-			if name, err := tstamp.RouteInterface(target); err == nil {
-				opts.Interface = name
-			}
-		}
+		opts.Interface = o.cardOf(opts.BindInterface, target)
 	}
 	opts.OnHardwareRejected = func(ifname string) { o.rejected.add(o.log, ifname) }
 	return opts
+}
+
+// cardOf names the interface whose card timestamps a socket on the wildcard
+// address that is bound to the interface bind, or to none, and sends to
+// target when that is valid (SPEC §8.1). A bound socket sees that interface's
+// packets only, so the setting counts for it just in a VRF, which has no card
+// of its own, and there after the route.
+func (o *socketOpener) cardOf(bind string, target netip.Addr) string {
+	if bind != "" && !tstamp.IsVRF(bind) {
+		return bind
+	}
+	if bind == "" && o.iface != "" || !target.IsValid() {
+		return o.iface
+	}
+	name, err := tstamp.RouteInterface(target, bind)
+	if err != nil {
+		return o.iface
+	}
+	return name
 }
 
 // report logs the hardware timestamping of c the first time its interface

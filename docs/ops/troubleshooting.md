@@ -84,15 +84,32 @@ Even if a client disappears without sending Stop-Sessions, its sessions are rele
 
 ## 2. Privileges
 
+`gotwamp doctor` tells whether the current user may bind port 862 (check `ports.privileged`).
+
 - `gotwamp ping --direct` (measuring without gotwampd) needs no privileges.
 - Binding port 862 (below 1024) needs `CAP_NET_BIND_SERVICE`. The systemd unit (`deploy/systemd/gotwampd.service`) grants it to the dedicated user `gotwamp` with `AmbientCapabilities=CAP_NET_BIND_SERVICE`.
 - When starting manually: `sudo setcap cap_net_bind_service=+ep /usr/bin/gotwampd`, or use a listen port of 1024 or higher.
 - Containers: Docker by default sets the unprivileged port floor inside the container to 0 (`net.ipv4.ip_unprivileged_port_start=0`), so the image's nonroot user can bind 862. This does not apply with `--network host`; there, run as root with `--cap-add NET_BIND_SERVICE`, or change the port.
 - Timestamping (SO_TIMESTAMPING), setting and reading TTL / TOS, and reading the clock state (adjtimex) need no privileges.
 - The exception is `timestamping: hardware` when NIC timestamping is disabled: for gotwampd to enable it (SIOCSHWTSTAMP) it needs `CAP_NET_ADMIN`. If you enable it with `hwstamp_ctl` before startup, no privilege is needed (see "Hardware timestamping" below).
+- Binding to an interface or a VRF (`interface` keys, `gotwamp ping --interface`; `SO_BINDTODEVICE`) depends on the kernel (`uname -r`):
+
+  | Kernel | Needs |
+  |------|------|
+  | 5.7 and later | Nothing |
+  | Before 5.7 | `CAP_NET_RAW`. Under the systemd unit: `AmbientCapabilities=CAP_NET_BIND_SERVICE CAP_NET_RAW`, and the same in `CapabilityBoundingSet`. For the CLI with `--direct`: root, or `sudo setcap cap_net_raw=+ep /usr/bin/gotwamp`. Distributions may have backported the change |
+
+  - `bind to interface "vrf-a" needs CAP_NET_RAW before Linux 5.7: operation not permitted` -> grant it as above.
+  - `bind to interface "vrf-a": no such device` -> the interface does not exist in the network namespace of the process (`ip link show`; for VRFs `ip vrf show`). A run fails and the next one tries again; gotwampd does not start when it is the interface of a listener. If the VRF is created at boot, order gotwampd after it.
+  - A listener stops receiving after its interface or VRF was deleted and created again -> restart gotwampd: the socket belongs to the old device.
+  - `cannot assign requested address` with `source` -> the address is not in that VRF.
+  - `link-local address fe80::1 cannot be measured in a VRF` -> use a global or unique local address of the target. On an interface outside VRFs, link-local addresses work.
+  - No replies in a VRF although the interface is right -> name the VRF, not a physical port of it that the return path does not use, and look at the routes of the VRF (`ip route show vrf vrf-a`).
 - Symptoms: `bind: permission denied` in the startup log -> do one of the above. `bind: address already in use` -> another process (twampd, for example) is using the same port (`ss -lntup | grep 862`).
 
 ## 3. Timestamps and clocks
+
+`gotwamp doctor` checks the clock and the kernel timestamps on this host, and lists the interfaces that report hardware timestamping. `gotwamp selftest` tells which timestamps a measurement gets.
 
 ### Timestamping fallback
 
@@ -142,6 +159,7 @@ Hardware Receive Filter Modes:
 
 - Sockets bound to a specific address (Full sender and reflector test sessions, Light listeners with listed addresses): the interface that owns that address.
 - Sockets bound to a wildcard: the interface in `daemon.hardware_interface`. If it is empty, a Light sender uses the interface of the route to the destination, and a wildcard Light listener falls back to kernel timestamps.
+- Sockets on a wildcard address that are bound to an interface with an `interface` key: that interface, whatever `daemon.hardware_interface` says. In a VRF, which has no card of its own, a Light sender uses the interface of the route within the VRF and a listener uses `daemon.hardware_interface`. The two settings are different things: `interface` decides where packets go and come from, `hardware_interface` only whose clock stamps them.
 - Packets arriving on any other interface use software timestamps, per packet.
 
 **How to verify**:
@@ -162,8 +180,22 @@ Hardware Receive Filter Modes:
 - One-way delay (forward / reverse) is **valid only when the clocks on both ends are synchronized**. If the S bit of either Error Estimate is 0, `gotwamp_sender_last_run_owd_valid = 0` and metrics such as `..._forward_delay_seconds` are not exported. RTT and IPDV are valid even when the clocks are not synchronized.
 - gotwampd reads the synchronization state with adjtimex (`gotwamp_clock_synchronized`). Even with chrony / ntpd / systemd-timesyncd running, some environments do not reflect it in the kernel. In that case, override it with `daemon.clock.sync: synced` and `daemon.clock.max_error`.
 - For the known bug where the peer reflector returns Multiplier=0 in the Error Estimate (older Cisco NX-OS releases), the default (`tolerate_zero_multiplier: true`) accepts the reply and only invalidates one-way delay.
+- With PTPv2 timestamps on either end, the TAI offset must be known as well (next section).
+
+### PTPv2 timestamps and the TAI offset
+
+PTPv2 timestamps (RFC 8186, `timestamp_format: ptpv2` / `--timestamp-format ptpv2`) count TAI, which is ahead of UTC by a whole number of seconds (37 since 2017). The format says nothing about how good a clock is or how a timestamp was taken: the results report the three apart (`timestamps`, `clock.*_synced`, `clock.timestamping`).
+
+- **`TAI offset unknown: one-way delays not valid`** (`gotwamp ping`), or `timestamps.tai_offset: null` in the results of a PTPv2 test: the sender's kernel does not know the offset. RTT is not affected. If instead the summary shows an offset but `reflector synced: no`, the same may be the case on the reflector: gotwampd then sends PTPv2 timestamps with S=0 and an error of 64 s or more, and answers NTP senders as usual.
+- **Checking the kernel**: `adjtimex --print` (package adjtimex) shows the offset as `tai`; 0 means that nobody set it. gotwampd logs it (`tai_offset`) at startup and when it changes.
+- **Setting it**: chrony with `leapsectz right/UTC` in `chrony.conf` (3.5 and later; needs the `right/` time zones of tzdata) or `leapseclist` with the path of `leap-seconds.list` (4.6 and later), neither with leap-smeared time sources; ntpd with `leapfile`; with PTP, phc2sys sets it when the grandmaster announces its UTC offset as traceable. gotwampd follows a change within a second.
+- **Overriding it**: `daemon.clock.tai_offset: 37s` (restart), or `--direct --tai-offset 37s`. A fixed value must be changed by hand when a leap second is announced.
+- **One-way delays of about ±37 s, `owd_valid` false, `negative_owd` counting**: one end puts UTC, not TAI, into its PTPv2 timestamps while it claims to be synchronized. Set `tai_offset: 0s` on the gotwamp side if all its PTPv2 peers do so, or measure with `timestamp_format: ntp`.
+- **`unsupported_timestamp_format` increases**: the format indicator (Z bit) of the replies is inconsistent, that is, the nanoseconds are not below 10^9, or the reflector did not return the sender's Error Estimate unchanged. Such replies count as received but give no delays. This is a defect of the peer; try `timestamp_format: ntp`.
 
 ### Drops at high packet rates
+
+`gotwamp doctor -f /etc/gotwamp/gotwampd.yaml` checks that the kernel grants the configured receive buffers (check `buffers.receive`).
 
 The reflector receives and replies in one goroutine per listener. Per-packet processing measured over loopback is about 20µs (sendmsg about 13µs, recvmsg about 5µs, gotwampd's own processing about 2µs, no allocations), so a single listener tops out at roughly 50,000 pps.
 
@@ -205,6 +237,8 @@ If a clock step (ntpdate, chrony makestep, a leap second) happens during a run, 
 
 ## 4. Cannot connect / measurement fails (sender side)
 
+Start with `gotwamp selftest`, which measures on loopback and shows whether gotwamp works on this host, and `gotwamp doctor TARGET`, which shows how far a measurement of the target comes and what to look at next.
+
 To tell a problem of the path or the peer from one of the local gotwampd, repeat the measurement without the daemon: `gotwamp ping --direct TARGET` (SPEC §10.5). It needs no configuration and no privileges, and its output, stages and exit codes are the same.
 
 - **It works with `--direct` and fails through gotwampd**: look at what only the daemon has: `sender.defaults` (`--direct` uses the built-in defaults), `sender.keys_file`, `daemon.timestamping`, the sandbox of the systemd unit or container, and firewall rules by user.
@@ -225,16 +259,19 @@ When `gotwamp ping` exits with code 4 (or `gotwamp_sender_run_errors_total{stage
 | `request: rejected by server: accept-session accept=3` (with `octets_to_reflect` / `padding_to_reflect` set) | For Reflect Octets (RFC 6038), the padding is too short for the length to be reflected (`padding` must be longer than `padding_to_reflect`, and without Symmetrical Size at least 27 + `padding_to_reflect`, or 64 + in authenticated modes; with both Symmetrical Size and `dscp_ecn_monitoring` in unauthenticated and mixed mode at least 2 +). gotwampd also answers this when the octets to be reflected would make a reply longer than `max_packet_size` | Increase `padding`. gotwamp also checks the padding before sending. On gotwampd, `dscp_ecn_monitoring` does not raise the 27 +, but other servers may ask for 30 + with it |
 | `request: server did not reflect the octets to be reflected` | The peer did not return Octets to be reflected in Accept-Session. It claims RFC 6038 but does not implement it | Check the peer's implementation. Removing `octets_to_reflect` lets the measurement run |
 | `request: rejected by server: accept-session accept=3` | Part of the request is not acceptable (padding too large, Receiver Port restrictions, and so on) | Review `padding` and `receiver_port`. SR Linux / Junos Evolved accept only 862 or 49152-65535 as the Receiver Port |
+| `request: rejected by server: accept-session accept=3` against a gotwampd behind published container ports or destination NAT | The Receiver Address in the request is the address the client connected to, which is not local to the reflector, so it cannot bind it (its log says `cannot assign requested address`) | Send zero addresses: `gotwamp ping -Z` or `zero_addresses: true`, `twping -Z`. The negotiated UDP port must be reachable too: see "TWAMP Full behind published ports" in the [README](../../README.md#twamp-full-behind-published-ports) |
 | `accept=4` / `accept=5` | Peer resource limits | Reduce concurrent sessions, or raise the peer's limits |
 | `request: server offered an alternate port` | `accept_alternate_port: false` and the peer returned a different port | Revert to the default (`true`), or set a port the peer accepts with `receiver_port` |
 | `... control timeout after 15s` | The peer does not respond. Juniper ACX has a known bug where Start-Ack is delayed by about 10 seconds | Increase `control_timeout` |
 | `test: control connection lost` | The control connection dropped during the measurement (peer restart, NAT timeout) | The result is treated as invalid. Across NAT, check the keepalive interval |
 | Total packet loss (exit code 1) | Test packets do not arrive, or replies do not come back | See "Total loss" below |
 
-### TWAMP extensions (RFC 5938 / RFC 6038 / RFC 7750) and STAMP
+### TWAMP extensions (RFC 5938 / RFC 6038 / RFC 7750 / RFC 8186) and STAMP
 
-- **Extension negotiation**: extensions listed in `extensions` are used only if the peer's Server Greeting offers them. If the peer does not, the measurement silently runs as plain RFC 5357.
-- **No DSCP / ECN in the results of a Full session with `dscp_ecn_monitoring`**: the peer does not offer Modes bit 8 (RFC 7750), and the measurement runs without it. On gotwampd, `reflector.control.extensions` must include `dscp_ecn_monitoring` (the default does).
+- **Extension negotiation**: extensions listed in `extensions` are used only if the peer's Server Greeting offers them. If the peer does not, the measurement runs without them: `gotwamp ping` prints a warning, and `negotiation.skipped` in the results (and the notes of `gotwamp session list` and `gotwamp stats`) names them. To make such a run fail before any test packet is sent, list the extension in `require_extensions` or pass `--require-extension` (reason `extension_not_offered`).
+- **No DSCP / ECN in the results of a Full session with `dscp_ecn_monitoring`**: the peer does not offer Modes bit 8 (RFC 7750), and the measurement runs without it (`negotiation.skipped` lists `dscp_ecn_monitoring`). On gotwampd, `reflector.control.extensions` must include `dscp_ecn_monitoring` (the default does).
+- **A Full session with `timestamp_format: ptpv2` reports `ntp`**: the peer does not offer Modes bit 9 (RFC 8186), and both directions use NTP (`negotiation.skipped` lists `ptpv2_timestamp`). On gotwampd, `reflector.control.extensions` must include `ptpv2_timestamp` (the default does). `--require-extension ptpv2_timestamp` makes such a run fail instead.
+- **A Light session with `timestamp_format: ptpv2` gets `ntp` replies**, or the other way round: Light negotiates nothing. The format of the replies is up to the reflector (`reflector.light.timestamp_format` on gotwampd), and gotwamp reads either.
 - **Stop with ISC**: in runs that use Individual Session Control, Stop-N-Sessions has no Accept field. So even if a socket fails during the measurement, gotwamp cannot send the peer a Stop that "invalidates the results" (gotwamp records that run as failed on its side).
 - **`reflected_mismatch` increases**: the peer accepted Reflect Octets but the reflected padding does not match the request. This is a defect in the peer's implementation; the measurement still runs.
 - **STAMP replies counted as "foreign"**: when sending with `stamp` and `ssid`, the SSID in the reply is neither your own SSID nor 0. These are replies for another sender sharing the same reflector, so pick non-overlapping `ssid` values.
@@ -242,8 +279,10 @@ When `gotwamp ping` exits with code 4 (or `gotwamp_sender_run_errors_total{stage
 
 ### Total loss (control succeeds but no replies come back)
 
+When replies arrive but cannot be used, the summary has a `discarded` line with the reasons. Without that line nothing arrived; `gotwamp doctor TARGET` tries both modes.
+
 - **Firewall**: allow UDP to the peer's reflection port (the Port in Accept-Session; testports for twampd, `test_port_range` for gotwampd) and from your source ports (`sender_port_range`, default 49152-57343).
-- **NAT**: the address in Request-TW-Session is the one inside the NAT, and the peer discards packets after checking the source. Try `zero_addresses: true`. If gotwampd is the reflector, consider `verify_sender: none` (for PAT).
+- **NAT**: the address in Request-TW-Session is the one inside the NAT, and the peer discards packets after checking the source. Try `zero_addresses: true`. If gotwampd is the reflector, consider `verify_sender: none` (for PAT). When the reflector is the one behind the translation (published container ports, destination NAT), the Receiver Address the client names is not local to it and the session is refused with Accept=3; `zero_addresses: true` avoids that as well.
 - **Start Time**: with `start_time: now` and a peer whose clock is behind, packets are discarded as arriving before the Start Time (SR Linux `enforce-test-session-start-time`). Use the default `zero` (start immediately).
 - **Peer defines sessions by 4-tuple**: Cisco IOS-XE Light, Huawei, SONiC and others require the source port to match as well. Fix `sender_port`.
 - **MTU**: a large `padding` causes fragmentation, and fragments may not be reflected. Keep padding at or below 1458 on IPv4 and 1438 on IPv6, or 1424 and 1404 with `--security auth` / `encrypted` (`gotwamp ping` prints a warning otherwise).

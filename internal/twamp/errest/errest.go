@@ -28,6 +28,14 @@ const (
 // implementation does).
 const Unknown Estimate = maxScale<<scaleShift | maxMult
 
+// UnknownPTPv2 is Unknown beside PTPv2 timestamps: Z is set.
+const UnknownPTPv2 = Unknown | zBit
+
+// unknownTAIError is what an unknown TAI offset adds to the error of PTPv2
+// timestamps, which are then written in UTC (SPEC §8.7). It covers the
+// offset: 37 s since 2017, a second more with each leap second.
+const unknownTAIError = 64 * time.Second
+
 // Estimate is an encoded Error Estimate. Encode it with encoding/binary in
 // network byte order.
 type Estimate uint16
@@ -58,6 +66,17 @@ func Compute(maxErr time.Duration, synchronized bool) Estimate {
 	// Scale 63 always fits: 255 × 2^31 s exceeds any time.Duration.
 	m, _ := multiplierAt(ns, maxScale)
 	return New(synchronized, false, maxScale, m)
+}
+
+// ComputePTPv2 is Compute for PTPv2 timestamps (RFC 8186 §2.3): Z is 1. When
+// taiKnown is false the timestamps miss the TAI offset, so that S is 0 and
+// the error 64 s larger (SPEC §8.7).
+func ComputePTPv2(maxErr time.Duration, synchronized, taiKnown bool) Estimate {
+	if !taiKnown {
+		synchronized = false
+		maxErr = min(maxErr, math.MaxInt64-unknownTAIError) + unknownTAIError
+	}
+	return Compute(maxErr, synchronized) | zBit
 }
 
 // multiplierAt returns ceil(ns × 2^(32−scale) / 1e9) and whether it fits in a

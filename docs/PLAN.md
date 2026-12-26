@@ -2,10 +2,10 @@
 
 | Item | Value |
 |------|------|
-| Version | 0.9 |
+| Version | 0.10 |
 | Created | 2026-10-03 |
 | Updated | 2026-12-26 |
-| Target specification | [docs/SPEC.md](SPEC.md) v0.10 |
+| Target specification | [docs/SPEC.md](SPEC.md) v0.11 |
 | Research notes | [docs/research/](research/) (RFC review / OSS implementation survey / vendor implementation survey) |
 
 Version history:
@@ -21,6 +21,7 @@ Version history:
 | 0.7 | 2026-12-26 | Fifth pass of the day: the session list is paged and the default of `max_sessions` is 10,000 again; the API over TCP has a read-only level and re-reads its certificates on a reload; the release workflow signs the checksums and the image (not run yet); the search of OTLP error texts is bounded. The result-store change merged as #13 was reviewed after the merge. §11: rows 7, 17, 23 and 24 updated, row 25 new. Target specification v0.10 |
 | 0.8 | 2026-12-26 | A plan for the phase after N1–N7, from an assessment of the repository for its users (people and AI agents), its generality, its standing among similar software and its coverage of the specifications. §6: the assessment and the new items P1–P5, each with tasks and a DoD; they take over what N1, N2, N3, N6 and N7 leave open. §8: free open-source peers that run in Docker (§8.1) and cases I-13 to I-15 (§8.3). §11: rows 26–29 new. §1.3: a note on the non-goals that P4 and P5 would revisit. No code changed |
 | 0.9 | 2026-12-26 | §6 connects first use, measurement quality, peer profiles and agent access to P1–P5. §8 adds independent Light tests and tracks RFC requirements separately from evidence of interoperability. §11 adds open questions on result quality, delegated measurements, connection reuse and scale. |
+| 0.10 | 2026-12-26 | First pass over the value phase, by agents working in parallel on the items that no open question of §11 gates. §6: Status blocks of P1, P2 and P3 (README and project files; getCUJO/twamp-light interoperability and pinned peers; negotiated features in results, required extensions and reason codes; the JSON Schema of the configuration and gRPC reflection). §8.5: the RFC inventory exists, with its totals. A second pass on the same day: the corrections the inventory called for, discarded replies in summaries with `selftest` and `doctor`, the exponential send schedule and twping's output formats, `capabilities` with the dry run and docs/ops/output.md, interface and VRF binding (P3); the evidence records of getCUJO/twamp-light, the generated compatibility table and captures (P2); RFC 8186 (P4). §11: rows 34–38 new. Target specification v0.11 |
 
 Status as of 2026-12-26 in one paragraph: M0–M7 are implemented, OTLP export and `gotwamp ping --direct` included (they were the two
 open M7 items). On `main`, the scheduled `ci.yml` has passed 14 times in a row since 2026-12-12 and `interop.yml` every night since
@@ -37,7 +38,12 @@ and signing to the release workflow (§11 #7, #17, #24; the signing is unverifie
 merged as #13 was reviewed after the merge, with no medium or high finding (§11 #25 holds what it left open). v0.1.0 has not been
 released: the release workflow has not run on a tag. N3 (real devices), the real-NIC part of N6 and the 24-hour soak of N7 are not
 done. The Status block of each item in §6 "Next phase" says what is done, what is unverified and what remains. What comes after is
-planned in §6 "Value phase" (P1–P5). See [Delivery order](#delivery-order) for the next work and its dependencies.
+planned in §6 "Value phase" (P1–P5). See [Delivery order](#delivery-order) for the next work and its dependencies. A first pass
+over the value phase on 2026-12-26 did the parts of P1, P2 and P3 that need no decision of §11 and no release: their Status blocks
+say what is done, and §8.5 has the totals of the new RFC inventory. A second pass on the same day did the items of P3 that
+need no decision, the first task of P4 (RFC 8186) and the evidence part of P2. Everything was verified in the development container
+only: on loopback, IPv4, without Docker; what a nightly job, IPv6 or another implementation has to confirm is listed in the Status
+blocks.
 
 ---
 
@@ -740,7 +746,20 @@ Takes over the open clauses of N1 and N2 and the 24-hour soak of N7. P2 and P3 c
     an external peer or a pre-existing daemon
   - The 24-hour soak is recorded in docs/ops/performance.md and meets the DoD of M5
   - The files above exist, and the repository has a description and topics
-- **Status (2026-12-26)**: not started. For what N1, N2 and N7 have done, see their Status blocks
+- **Status (2026-12-26)**: the documentation tasks are done; the release itself is not (§11 #26).
+  - Done: the README leads with a one-host example without root (`ping --direct` against a loopback reflector, run as written, with
+    its output), says which installation methods exist before the first release, and has "TWAMP Full behind published ports" and
+    "Before you expose a reflector". CONTRIBUTING.md, SECURITY.md, AGENTS.md, issue and pull-request templates and
+    `.github/dependabot.yml` exist. The duplicate staging link and the comments of `types.proto` are corrected
+  - Found on the way: behind published ports a Full session fails for two reasons, not one. The Receiver Address the client names
+    is not local to the container (Accept 3; the client needs zero addresses), and the negotiated port is the one the client asks
+    for when it is free (`honor_requested_port`), so publishing `test_port_range` is not enough. Reproduced with destination NAT in
+    a network namespace; Docker itself was not available. docs/ops/troubleshooting.md has the case
+  - Open: everything that needs a tag (the release, the clean-install checks, the ghcr.io package), the tag ruleset, the first run
+    of `fuzz.yml`, the 24-hour soak, and the settings only the maintainer can change (description, topics, private vulnerability
+    reporting, which SECURITY.md relies on). The README's "Nothing has been released yet" note and the matching sentence of
+    SECURITY.md are to be deleted at the release
+  - Reported, not decided: gotwampd does not start with its default listeners on a kernel without IPv6 (`[::]:862` cannot be bound)
 
 #### P2: Proof of interoperability
 
@@ -771,7 +790,23 @@ equipment, that table decides whether to try gotwamp.
   - The DoD of N3 is met
   - The compatibility table is published, and SPEC §11.2 says what is verified. Replaying a verified profile reproduces
     its case. Tests cover an explicit override, an invalid port and a security conflict
-- **Status (2026-12-26)**: not started
+- **Status (2026-12-26)**: one independent peer of the three; no NOS yet.
+  - Done: `test/interop/twamplight` runs getCUJO/twamp-light 1.4.4 (pinned by commit) in both directions, case `plan/I-16`, with
+    `make interop-twamplight` and a nightly job. On IPv4 loopback with a native build it found no defect in gotwamp. What the peer
+    cannot do is asserted as observed: its server answers paddings below 27 with replies under 41 octets, which gotwamp discards
+    (CMP-12), and its client sends at least 42 octets. Its server writes the TOS it received at offset 41, and
+    `gotwamp ping --light --dscp-ecn` reads it from padding 30 on; the peer does not claim RFC 7750, so §11 #18 and `plan/I-18` stay
+    open. SPEC §11.1 has the peer. The perfSONAR image is pinned by digest in the interop suite, the staging environment and the
+    containerlab topology
+  - Done: the compatibility table of docs/ops/interop.md is generated from the evidence records of §8.5 and linked from the README;
+    SPEC §11.2 has the column "Verified against"; the perfSONAR items of SPEC §11.3 are closed and others narrowed; captures of the
+    twamp-light runs are in `test/interop/fixtures/`, decoded by a test without build tag
+  - Evidence: nine records for twamp-light. 21 of the 65 TWAMP Light requirement-role pairs are now verified (7 of 21 as
+    Session-Sender, 14 of 44 as Session-Reflector). Six of them rest on two runs made by hand through a router in network
+    namespaces, because on loopback a TTL of 255 cannot be told from the peer's fallback value; no test repeats those runs
+  - Unverified: the Docker image of the peer and the nightly job (no Docker in the development container), every IPv6 case, and the
+    perfSONAR suite with the pinned image
+  - Open: twampy, stamp-suite, teaparty and a Go peer; SR Linux in CI; vJunos; peer profiles; captures of the perfSONAR runs
 
 #### P3: Wider use
 
@@ -838,7 +873,34 @@ inputs are available. New configuration keys, flags and API fields go to SPEC fi
    ConfigMap, a NetworkPolicy covering negotiated UDP ports and the scrape configuration. Add a Helm chart on demand
    - DoD: the manifests are applied to a kind cluster in a CI job, and a measurement between two nodes succeeds
 
-- **Status (2026-12-26)**: not started
+- **Status (2026-12-26)**: done except what §11 gates, the MCP server and Kubernetes.
+  - Measurement results: `Negotiation` in the start event and in run and window summaries (gRPC, JSON, JSON Lines, the text
+    summary's `features` line) has the offered modes, the selected security mode and the extensions in use and skipped; TWAMP
+    Light lists configured assumptions; a stored result of an earlier version reads as not known. A skipped extension gives a
+    warning. `--require-extension` / `require_extensions` end a Full run in the greeting, before a session is requested. Run errors
+    have a reason code (`RunErrorReason`). Case `plan/I-17` runs over both execution paths (`TestExtensionFallback`), and the
+    example of the assessment above now warns and lists the three extensions as skipped
+  - Diagnostics: summaries count the replies that arrived and were not measured, by reason (`replies_discarded`), and the text
+    summary names the usual cause, so a reflector that answers too short no longer looks like plain loss. `gotwamp selftest`
+    measures Full and Light against a reflector in its own process. `gotwamp doctor` checks clock, timestamp sources, ports,
+    buffers, address families and the API socket without external traffic; with a target it makes one bounded probe per mode and
+    reports the last stage reached. Not started: the per-metric quality report and the accuracy budget (§11 #30)
+  - Item 1, thresholds: not started (§11 #30)
+  - Item 2, entry points for AI agents: done are gRPC reflection (v1 and v1alpha, read-only, checked with `grpcurl`), the JSON
+    Schema of the configuration (`gotwamp config schema`), `gotwamp capabilities` (RPC `GetCapabilities`), `gotwamp config resolve`
+    and `gotwamp ping --dry-run` (RPC `ResolveTest`; no socket to the target and no DNS query, tested), docs/ops/output.md with
+    tests that compare its examples with real runs, and AGENTS.md. Open: the MCP server (its active tools await §11 #31), the
+    split of this plan's history, and the stability rule of the JSON output (§11 #38)
+  - Item 3, the public library: not started (§11 #27)
+  - Item 4, interface binding: done for the sender (control connection and test socket), the Full reflector and each Light
+    listener, with `--interface` / `-B` and the `interface` keys. The component test with two VRFs passes on Ubuntu kernels 6.8 and
+    5.4 under QEMU; the development container's kernel has no VRF support, where it skips. `ci.yml` now loads the `vrf` module
+    (unverified until the job runs). Limits, in SPEC §6.1.1: one interface for `reflector.control`, no IPv6 link-local target
+    inside a VRF, and the lookup of the target's name is not bound
+  - Item 5, parity with twping: the exponential schedule is done and matches the vectors of RFC 4656 Appendix B
+    (`interval_distribution`, `ping -i 0.1e`). `ping -M` / `-R` are written from twping's source and **have not been compared with
+    the output of a real twping**: the DoD is open until `TestMachineKeys` and `TestRawFields` pass in `make interop`
+  - Item 6, Kubernetes: not started
 
 #### P4: Protocol depth
 
@@ -872,7 +934,14 @@ source separately in the P3 results. The STAMP work needs the peers of P2 and an
     Error Estimate
   - Two SIDs start and stop independently. Losing a shared connection invalidates the affected runs and releases all sockets
   - The DoD of N6 is met
-- **Status (2026-12-26)**: not started. The STAMP work awaits §11 #28 and connection reuse awaits #32
+- **Status (2026-12-26)**: RFC 8186 is done; the rest is not started. The STAMP work awaits §11 #28 and connection reuse awaits #32
+  - RFC 8186: `internal/twamp/ptptime`; Modes bit 9 negotiated in Full and offered by gotwampd by default, with fallback to NTP
+    and `ptpv2_timestamp` in `require_extensions`; `timestamp_format` for the sender; the Light and STAMP reflector answers in
+    kind by default (CMP-24). The TAI offset comes from the kernel or from `daemon.clock.tai_offset` / `--tai-offset`; when it is
+    not known, round-trip times stay exact and one-way delays are marked invalid. Results report the format of each end. The DoD
+    case passes on loopback (`TestTimestampFormatsAgree`: medians within 0.2 µs between the formats)
+  - Unverified: any other implementation of the format (SR OS, SONiC), a kernel that knows its TAI offset, and PTPv2 in the
+    authenticated modes from the sender's side
 
 #### P5: CLI on other OSes (on demand)
 
@@ -1001,6 +1070,28 @@ for individual requirements, and STAMP has its own scope.
   denominator and unreviewed sections. CI checks IDs, test references and generated tables. A skip, fallback or missing
   peer cannot increase the verified count
 
+Status (2026-12-26): the inventory exists in [docs/conformance](conformance/README.md), checked and regenerated by
+`go test ./test/conformance`. It holds 271 requirements of RFC 4656 (the parts TWAMP uses), 5357, 5618, 5938, 6038 and 7750,
+bound to roles. "Implemented" is a reading of the code; "tested" needs a test that cannot skip; "verified" needs a passed run
+against other software.
+
+| Profile | Applicable | Implemented | Partial | Not implemented | Tested | Verified |
+|---------|-----------:|------------:|--------:|----------------:|-------:|---------:|
+| TWAMP Full | 348 | 320 | 17 | 11 | 292 | 68 (perfSONAR) |
+| TWAMP Light | 65 | 62 | 2 | 1 | 55 | 21 (getCUJO/twamp-light) |
+
+- The first version of the inventory listed eight open requirements at MUST level and places where SPEC disagreed with an RFC or
+  with itself. Each was checked against the RFC text. Fixed: the Server ignores Mode bits other than the security modes
+  (RFC 4656 §3.1), answers every unexpected command with Accept 3 (RFC 5357 §3.5), accepts the Stop-Sessions count after REFWAIT
+  either way, and the Reflect Octets bound and the Server octets follow RFC 6038. Written down as deliberate, with the reason: the
+  Timeout cap at REFWAIT, passphrases of arbitrary octets (as perfSONAR), the short padding without Symmetrical Size, and the
+  conflict between RFC 6038 §4.3 and RFC 7750 §2.2.2. Decisions left to the maintainer: §11 #34–#37
+- Checked by hand against perfSONAR's twampd and twping 5.2.6 built from source, IPv4, four security modes, both directions: no
+  loss in 36 runs. The Docker suite of CI has not run on these changes
+- RFC 5938, 6038, 7750 and STAMP have no independent verification, and no run against a network OS or hardware has passed
+- The two IANA counts above held when they were written; with RFC 8186, Full now supports 9 of the 10 assigned Modes bits (0–6, 8
+  and 9). RFC 7717, 8186, 8545, 8762, 8913, 8972, 9503, 9533 and 9534 have no requirement file
+
 ---
 ## 9. Quality Criteria and Development Process
 
@@ -1079,6 +1170,11 @@ and rows 30–33 in v0.9.
 | 31 | Delegating measurements | ADR 0010 already separates read-only and full clients. Decide how to authorize bounded measurements without granting session writes or reloads. Enforce allowed destinations after resolution and limit rate, concurrency and duration at the daemon across clients | Open before active MCP tools |
 | 32 | Sharing Full connections | Define which peer, source, security identity and negotiated features must match. Specify cancellation, reconnect and failure handling per SID before sharing a connection across runs | Open before P4 reuse |
 | 33 | Multi-site monitoring | Before building a mesh controller, test a small site matrix over existing mTLS APIs. Budget aggregate packets per second, ports, history and exporter capacity. Distinguish the 10,000 configured sessions of #23 from sustained concurrent measurements. Record drops, timing error and memory over a 72-hour follow-up to N7 | On demand after P3 |
+| 34 | A capacity limit for Full sessions | RFC 4656 §6.5 wants a limit on the network capacity a Server lets clients use, on by default. Connections, sessions and sizes are limited; the packet rate of a Full session is not (SPEC §5.10). Proposed: a packets-per-second key under `reflector.control`, off by default, which keeps the requirement at "partial"; on by default would comply and could break high-rate users | Open |
+| 35 | A newline in a passphrase | Since the RFC inventory, a keys file with a text passphrase that contains CR or LF stops gotwampd at startup (RFC 5357 §3.1, MUST NOT). Such a file, shared with perfSONAR, worked before. The alternative is a warning | Implemented as an error; confirm or change before v0.1.0 |
+| 36 | The Reflect Octets bound with nothing to reflect | A session with `extensions: [reflect_octets]` and an explicit padding below the bound of RFC 6038 §4.2 (27; 64 in authenticated and encrypted mode) now fails; the defaults are not affected | Implemented; confirm before v0.1.0 |
+| 37 | The maximum Count | RFC 5357 §6: "SHOULD have a configuration control to limit the maximum Count value". It is fixed at 32768, the default the RFC recommends; a key would meet the requirement | Open |
+| 38 | Stability of the JSON output | docs/ops/output.md describes the output and promises only what the CHANGELOG does (breaking changes are allowed in v0.x and listed). Proposed for v0.1.0: fields are added, not renamed or removed, between minor versions | Open before v0.1.0 |
 
 ---
 

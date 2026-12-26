@@ -1,0 +1,726 @@
+# Normative requirements of RFC 5938. See README.md in this directory for the format and the counting rules.
+rfc: 5938
+title: "Individual Session Control Feature for the Two-Way Active Measurement Protocol (TWAMP)"
+errata:
+  - id: 2478
+    status: verified
+    section: "3.2"
+    effect: >-
+      Editorial: "next session" is "next section" (Sections 3.2 and 3.4).
+sections:
+  - section: "1"
+    review: reviewed
+  - section: "1.1"
+    review: reviewed
+    note: "Requirements language."
+  - section: "2"
+    review: reviewed
+  - section: "3"
+    review: reviewed
+    note: "Introductory."
+  - section: "3.1"
+    review: reviewed
+  - section: "3.2"
+    review: reviewed
+  - section: "3.3"
+    review: reviewed
+  - section: "3.4"
+    review: reviewed
+  - section: "3.5"
+    review: reviewed
+  - section: "3.6"
+    review: reviewed
+  - section: "3.7"
+    review: reviewed
+  - section: "4"
+    review: reviewed
+    note: "Introductory."
+  - section: "4.1"
+    review: reviewed
+  - section: "4.2"
+    review: reviewed
+  - section: "5"
+    review: reviewed
+    note: "Security considerations; no requirement."
+  - section: "6"
+    review: reviewed
+    note: "IANA considerations."
+  - section: "7"
+    review: reviewed
+    note: "Acknowledgements."
+requirements:
+  - id: RFC5938-1-01
+    section: "1"
+    level: MUST
+    text: "the bits marked MBZ (Must Be Zero) MUST be set to zero by senders and MUST be ignored by receivers."
+    when:
+      features: [individual-session-control]
+    full:
+      control-client:
+        status: implemented
+        spec: ["5.2", "5.3"]
+        code:
+          - internal/twamp/wire/isc.go#SessionControl.Append
+          - internal/twamp/wire/isc.go#SessionControl.Decode
+        tests: [internal/twamp/wire.TestGoldenSessionControl]
+      server:
+        status: implemented
+        spec: ["5.2", "5.3"]
+        code:
+          - internal/twamp/wire/isc.go#SessionControl.Append
+          - internal/twamp/wire/isc.go#SessionControl.Decode
+        tests: [internal/twamp/wire.TestGoldenSessionControl]
+
+  - id: RFC5938-1-02
+    section: "1"
+    level: MUST
+    text: >-
+      the HMAC (Hashed Message Authentication Code) MUST be calculated as defined in Section 3.2 of [RFC4656].
+    when:
+      security: [authenticated, encrypted, mixed]
+      features: [individual-session-control]
+    full:
+      control-client:
+        status: implemented
+        spec: ["5.2", "5.3"]
+        code: [internal/control/client/isc.go#Client.exchangeN, internal/twamp/wire/auth.go#ControlCrypto.Seal]
+        tests: [internal/control/client.TestStartNStopN, internal/sender.TestRunFullExtensions]
+      server:
+        status: implemented
+        spec: ["5.2", "5.3"]
+        code:
+          - internal/control/server/isc.go#conn.acknowledge
+          - internal/twamp/wire/auth.go#ControlCrypto.Verify
+        tests: [internal/sender.TestRunFullExtensions]
+
+  - id: RFC5938-2-01
+    section: "2"
+    level: MUST
+    text: >-
+      the Control-Client, the Server, the Session-Sender, and the Session-Reflector MUST all conform to the
+      requirements of that mode, as identified below.
+    when:
+      features: [individual-session-control]
+    full:
+      control-client:
+        status: implemented
+        spec: ["5.4", "5.6"]
+        code: [internal/control/client/isc.go#Client.StartN, internal/control/client/isc.go#Client.StopN]
+        tests: [internal/control/client.TestStartNStopN]
+      server:
+        status: implemented
+        spec: ["5.4", "5.7"]
+        code:
+          - internal/control/server/isc.go#conn.handleStartN
+          - internal/control/server/isc.go#conn.handleStopN
+        tests: [internal/control/server.TestIndividualSessionControl]
+      session-sender:
+        status: implemented
+        spec: ["5.6"]
+        code: [internal/sender/full.go#RunFull]
+        tests: [internal/sender.TestRunFullExtensions]
+      session-reflector:
+        status: implemented
+        spec: ["5.7", "6.4"]
+        code: [internal/control/server/conn.go#conn.drain]
+        tests: [internal/control/server.TestIndividualSessionControl]
+
+  - id: RFC5938-2-02
+    section: "2"
+    level: MUST NOT
+    text: "The original TWAMP-Control Start and Stop commands MUST NOT be used."
+    when:
+      features: [individual-session-control]
+    full:
+      control-client:
+        status: implemented
+        spec: ["5.6"]
+        code: [internal/control/client/client.go#Client.Start, internal/control/client/client.go#Client.Stop]
+        tests: [internal/control/client.TestStartNStopN]
+      server:
+        status: implemented
+        spec: ["5.7"]
+        code: [internal/control/server/conn.go#conn.dispatch]
+        tests: [internal/control/server.TestIndividualSessionControlRaw]
+
+  - id: RFC5938-3.1-01
+    section: "3.1"
+    level: MUST
+    text: >-
+      If the Server sets the new bit position (bit position 4) in the Server Greeting message to indicate its
+      capabilities, then the Server and Session-Reflector MUST comply with the requirements of this memo to
+      control sessions on an individual basis if desired.
+    when:
+      features: [individual-session-control]
+    full:
+      server:
+        status: implemented
+        spec: ["5.4", "5.7"]
+        code:
+          - internal/control/server/isc.go#conn.handleStartN
+          - internal/control/server/isc.go#conn.handleStopN
+        tests: [internal/control/server.TestIndividualSessionControl]
+      session-reflector:
+        status: implemented
+        spec: ["5.7", "6.4"]
+        code: [internal/control/server/conn.go#conn.drain]
+        tests: [internal/control/server.TestIndividualSessionControl]
+
+  - id: RFC5938-3.1-02
+    section: "3.1"
+    level: MUST
+    text: >-
+      If the Control-Client intends to control sessions on an individual basis (according to the requirements in
+      this memo), it MUST set the mode bit (4, corresponding to the new mode) in the Setup Response message.
+    when:
+      features: [individual-session-control]
+    full:
+      control-client:
+        status: implemented
+        spec: ["5.4"]
+        code: [internal/control/client/client.go#Config.choose]
+        tests: [internal/control/client.TestStartNStopN]
+
+  - id: RFC5938-3.1-03
+    section: "3.1"
+    level: MUST
+    text: >-
+      The Control-Client and the Server MUST use the start and stop commands intended for individual session
+      control and the corresponding acknowledgements, as defined in the sections that follow.
+    when:
+      features: [individual-session-control]
+    full:
+      control-client:
+        status: implemented
+        spec: ["5.6"]
+        code: [internal/control/client/isc.go#Client.StartN, internal/control/client/isc.go#Client.StopN]
+        tests: [internal/control/client.TestStartNStopN]
+      server:
+        status: implemented
+        spec: ["5.7"]
+        code: [internal/control/server/isc.go#conn.acknowledge]
+        tests: [internal/control/server.TestIndividualSessionControl]
+
+  - id: RFC5938-3.1-04
+    section: "3.1"
+    level: MUST NOT
+    text: >-
+      The Control-Client and the Server MUST NOT use the start and stop commands (2 and 3) and the acknowledgement
+      defined in [RFC5357].
+    when:
+      features: [individual-session-control]
+    full:
+      control-client:
+        status: implemented
+        spec: ["5.6"]
+        code: [internal/control/client/client.go#Client.Start, internal/control/client/client.go#Client.Stop]
+        tests: [internal/control/client.TestStartNStopN]
+      server:
+        status: implemented
+        spec: ["5.7"]
+        code: [internal/control/server/conn.go#conn.dispatch]
+        tests: [internal/control/server.TestIndividualSessionControlRaw]
+        note: >-
+          The server answers commands 2 and 3 as unexpected ones, with Accept-Session and Accept 3, and closes the
+          connection; see RFC5357-3.5-02.
+
+  - id: RFC5938-3.1-05
+    section: "3.1"
+    level: MUST
+    text: >-
+      The Control-Client MUST also set one mode bit to indicate the chosen security mode (currently bits 0, 1, 2,
+      or 3), consistent with the modes offered by the Server.
+    when:
+      features: [individual-session-control]
+    full:
+      control-client:
+        status: implemented
+        spec: ["5.4"]
+        code: [internal/control/client/client.go#Config.choose]
+        tests: [internal/control/client.TestStartNStopN]
+
+  - id: RFC5938-3.1-06
+    section: "3.1"
+    level: MAY
+    text: >-
+      The Control-Client MAY also set Modes field bit 4 with other features and bit positions (such as the reflect
+      octets feature).
+    when:
+      features: [individual-session-control]
+    full:
+      control-client:
+        status: implemented
+        spec: ["5.4"]
+        code: [internal/control/client/client.go#Config.choose]
+        tests: [internal/sender.TestRunFullExtensions]
+
+  - id: RFC5938-3.2-01
+    section: "3.2"
+    level: MAY
+    text: >-
+      a TWAMP Client MAY start the execution of one or more test sessions by sending a Start-N-Sessions message to
+      the Server
+    when:
+      features: [individual-session-control]
+    full:
+      control-client:
+        status: implemented
+        spec: ["5.6"]
+        code: [internal/control/client/isc.go#Client.StartN]
+        tests: [internal/control/client.TestStartNStopN]
+
+  - id: RFC5938-3.2-02
+    section: "3.2"
+    level: MUST
+    text: >-
+      The Command Number value of 7 indicates that this is a Start-N-Sessions command. The Control-Client MUST
+      compose this command, and the Server MUST interpret this command, according to the field descriptions below.
+    when:
+      features: [individual-session-control]
+    full:
+      control-client:
+        status: implemented
+        spec: ["5.3"]
+        code: [internal/twamp/wire/isc.go#SessionControl.Append]
+        tests: [internal/twamp/wire.TestGoldenSessionControl, internal/control/client.TestStartNStopN]
+      server:
+        status: implemented
+        spec: ["5.3"]
+        code:
+          - internal/twamp/wire/isc.go#SessionControl.Decode
+          - internal/control/server/isc.go#conn.handleStartN
+        tests:
+          - internal/twamp/wire.TestGoldenSessionControl
+          - internal/control/server.TestIndividualSessionControl
+
+  - id: RFC5938-3.2-03
+    section: "3.2"
+    level: MUST
+    text: >-
+      The Number of Sessions field indicates the count of sessions that this Start command applies to, and MUST be
+      one or greater.
+    when:
+      features: [individual-session-control]
+    full:
+      control-client:
+        status: implemented
+        spec: ["5.3"]
+        code: [internal/control/client/isc.go#Client.StartN]
+        tests: [internal/control/client.TestStartNStopN]
+      server:
+        status: implemented
+        spec: ["5.7"]
+        code: [internal/control/server/isc.go#conn.sessionList]
+        tests: [internal/control/server.TestIndividualSessionControlRaw]
+
+  - id: RFC5938-3.2-04
+    section: "3.2"
+    level: MUST
+    text: >-
+      The number of SID fields that follow MUST be equal to the value in the Number of Sessions field (otherwise,
+      the command MUST NOT be affirmed with a zero Accept field in the Start-N-Ack response).
+    when:
+      features: [individual-session-control]
+    full:
+      control-client:
+        status: implemented
+        spec: ["5.3"]
+        code: [internal/twamp/wire/isc.go#SessionControl.Append]
+        tests: [internal/twamp/wire.TestGoldenSessionControl]
+      server:
+        status: implemented
+        spec: ["5.7"]
+        code: [internal/control/server/conn.go#conn.messageSize]
+        tests: [internal/control/server.TestIndividualSessionControlRaw]
+        note: >-
+          The number gives the length of the message, so a mismatch shows as a truncated or an unknown next
+          command; neither is affirmed.
+
+  - id: RFC5938-3.2-05
+    section: "3.2"
+    level: MUST
+    text: >-
+      The Server MUST respond with one or more Start-N-Ack messages (which SHOULD be sent as quickly as possible).
+    when:
+      features: [individual-session-control]
+    full:
+      server:
+        status: implemented
+        spec: ["5.7"]
+        code:
+          - internal/control/server/isc.go#conn.handleStartN
+          - internal/control/server/isc.go#conn.acknowledge
+        tests: [internal/control/server.TestIndividualSessionControl]
+
+  - id: RFC5938-3.2-06
+    section: "3.2"
+    level: MUST
+    text: "Start-N-Ack messages SHALL have the format defined in the next session."
+    errata: [2478]
+    when:
+      features: [individual-session-control]
+    full:
+      server:
+        status: implemented
+        spec: ["5.3"]
+        code: [internal/twamp/wire/isc.go#SessionControl.Append]
+        tests: [internal/twamp/wire.TestGoldenSessionControl]
+
+  - id: RFC5938-3.2-07
+    section: "3.2"
+    level: MAY
+    text: >-
+      multiple Start-N-Sessions commands MAY be sent without waiting for acknowledgement, and the Start-N-sessions
+      commands MAY arrive in any order.
+    when:
+      features: [individual-session-control]
+    full:
+      control-client:
+        status: not-implemented
+        spec: ["5.6"]
+        code: [internal/control/client/isc.go#Client.exchangeN]
+        note: "The client waits for the acknowledgement of each command."
+
+  - id: RFC5938-3.3-01
+    section: "3.3"
+    level: MUST
+    text: >-
+      The Command Number value of 8 indicates that this is a Start-N-Ack message. The Server MUST compose this
+      command, and the Control-Client MUST interpret this command, according to the field descriptions below.
+    when:
+      features: [individual-session-control]
+    full:
+      control-client:
+        status: implemented
+        spec: ["5.3"]
+        code: [internal/control/client/isc.go#Client.receiveN]
+        tests: [internal/control/client.TestStartNStopN]
+      server:
+        status: implemented
+        spec: ["5.3"]
+        code: [internal/control/server/isc.go#conn.acknowledge]
+        tests:
+          - internal/twamp/wire.TestGoldenSessionControl
+          - internal/control/server.TestIndividualSessionControl
+
+  - id: RFC5938-3.3-02
+    section: "3.3"
+    level: MUST
+    text: >-
+      The Number of Sessions field indicates the count of sessions that this Start-N-Ack command applies to, and
+      MUST be one or greater.
+    when:
+      features: [individual-session-control]
+    full:
+      server:
+        status: implemented
+        spec: ["5.3"]
+        code: [internal/control/server/isc.go#conn.acknowledge]
+        tests: [internal/control/server.TestIndividualSessionControl]
+
+  - id: RFC5938-3.3-03
+    section: "3.3"
+    level: MUST
+    text: "The number of SID fields that follow MUST be equal to the value in the Number of Sessions field."
+    when:
+      features: [individual-session-control]
+    full:
+      server:
+        status: implemented
+        spec: ["5.3"]
+        code: [internal/twamp/wire/isc.go#SessionControl.Append]
+        tests:
+          - internal/twamp/wire.TestGoldenSessionControl
+          - internal/control/server.TestIndividualSessionControl
+
+  - id: RFC5938-3.4-01
+    section: "3.4"
+    level: STATED
+    text: "The Stop-N-Sessions command can only be issued by the Control-Client."
+    when:
+      features: [individual-session-control]
+    full:
+      control-client:
+        status: implemented
+        spec: ["5.6"]
+        code: [internal/control/client/isc.go#Client.StopN]
+        tests: [internal/control/client.TestStartNStopN]
+      server:
+        status: implemented
+        spec: ["5.7"]
+        code: [internal/control/server/isc.go#conn.handleStopN]
+        tests: [internal/control/server.TestIndividualSessionControl]
+
+  - id: RFC5938-3.4-02
+    section: "3.4"
+    level: MUST
+    text: "The command MUST contain at least one SID."
+    when:
+      features: [individual-session-control]
+    full:
+      control-client:
+        status: implemented
+        spec: ["5.3"]
+        code: [internal/control/client/isc.go#Client.StopN]
+        tests: [internal/control/client.TestStartNStopN]
+      server:
+        status: implemented
+        spec: ["5.7"]
+        code: [internal/control/server/isc.go#conn.sessionList]
+        tests: [internal/control/server.TestIndividualSessionControlRaw]
+
+  - id: RFC5938-3.4-03
+    section: "3.4"
+    level: MUST
+    text: >-
+      The Command Number value of 9 indicates that this is a Stop-N-Sessions command. The Control-Client MUST
+      compose this command, and the Server MUST interpret this command, according to the field descriptions below.
+    when:
+      features: [individual-session-control]
+    full:
+      control-client:
+        status: implemented
+        spec: ["5.3"]
+        code: [internal/twamp/wire/isc.go#SessionControl.Append]
+        tests: [internal/twamp/wire.TestGoldenSessionControl, internal/control/client.TestStartNStopN]
+      server:
+        status: implemented
+        spec: ["5.3"]
+        code: [internal/control/server/isc.go#conn.handleStopN]
+        tests: [internal/control/server.TestIndividualSessionControl]
+
+  - id: RFC5938-3.4-04
+    section: "3.4"
+    level: MUST
+    text: >-
+      the value MUST be one or greater. The number of SID fields that follow MUST be equal to the value in the
+      Number of Sessions field.
+    note: "The first MUST stands after the SID in the text but can only mean the Number of Sessions."
+    when:
+      features: [individual-session-control]
+    full:
+      control-client:
+        status: implemented
+        spec: ["5.3"]
+        code: [internal/twamp/wire/isc.go#SessionControl.Append]
+        tests: [internal/twamp/wire.TestGoldenSessionControl]
+      server:
+        status: implemented
+        spec: ["5.7"]
+        code: [internal/control/server/isc.go#conn.sessionList]
+        tests: [internal/control/server.TestIndividualSessionControlRaw]
+
+  - id: RFC5938-3.4-05
+    section: "3.4"
+    level: MUST
+    text: >-
+      The Server MUST respond with one or more Stop-N-Ack messages (which SHOULD be sent as quickly as possible).
+    when:
+      features: [individual-session-control]
+    full:
+      server:
+        status: implemented
+        spec: ["5.7"]
+        code: [internal/control/server/isc.go#conn.handleStopN]
+        tests: [internal/control/server.TestIndividualSessionControl]
+
+  - id: RFC5938-3.4-06
+    section: "3.4"
+    level: MUST
+    text: "Stop-N-Ack messages SHALL have the format defined in the next session."
+    errata: [2478]
+    when:
+      features: [individual-session-control]
+    full:
+      server:
+        status: implemented
+        spec: ["5.3"]
+        code: [internal/twamp/wire/isc.go#SessionControl.Append]
+        tests: [internal/twamp/wire.TestGoldenSessionControl]
+
+  - id: RFC5938-3.5-01
+    section: "3.5"
+    level: MUST
+    text: >-
+      the Server MUST reply with one or more Stop-N-Ack commands with Accept fields corresponding to one or more
+      of the SIDs.
+    when:
+      features: [individual-session-control]
+    full:
+      server:
+        status: implemented
+        spec: ["5.7"]
+        code: [internal/control/server/isc.go#conn.handleStopN, internal/control/server/isc.go#conn.acknowledge]
+        tests: [internal/control/server.TestIndividualSessionControl]
+
+  - id: RFC5938-3.5-02
+    section: "3.5"
+    level: MUST
+    text: >-
+      The Command Number value of 10 indicates that this is a Stop-N-Ack message. The Server MUST compose this
+      command, and the Control-Client MUST interpret this command, according to the field descriptions below.
+    when:
+      features: [individual-session-control]
+    full:
+      control-client:
+        status: implemented
+        spec: ["5.3"]
+        code: [internal/control/client/isc.go#Client.receiveN]
+        tests: [internal/control/client.TestStartNStopN]
+      server:
+        status: implemented
+        spec: ["5.3"]
+        code: [internal/control/server/isc.go#conn.acknowledge]
+        tests:
+          - internal/twamp/wire.TestGoldenSessionControl
+          - internal/control/server.TestIndividualSessionControl
+
+  - id: RFC5938-3.5-03
+    section: "3.5"
+    level: MUST
+    text: >-
+      The Number of Sessions field indicates the count of sessions that this Stop-N-Ack command applies to, and
+      MUST be one or greater. The number of SID fields that follow MUST be equal to the value in the Number of
+      Sessions field.
+    when:
+      features: [individual-session-control]
+    full:
+      server:
+        status: implemented
+        spec: ["5.3"]
+        code: [internal/control/server/isc.go#conn.acknowledge]
+        tests:
+          - internal/twamp/wire.TestGoldenSessionControl
+          - internal/control/server.TestIndividualSessionControl
+
+  - id: RFC5938-3.6-01
+    section: "3.6"
+    level: MUST
+    text: >-
+      the Server SHALL suspend monitoring control connection activity after receiving any Start-N-Sessions command
+    when:
+      features: [individual-session-control]
+    full:
+      server:
+        status: implemented
+        spec: ["5.7"]
+        code: [internal/control/server/conn.go#conn.onTimer]
+        tests: [internal/control/server.TestServWaitSuspendedWhileActive]
+        note: "One timer serves both kinds of session control; the test uses Start-Sessions."
+
+  - id: RFC5938-3.6-02
+    section: "3.6"
+    level: MUST
+    text: >-
+      OR when REFWAIT expires on ALL test sessions initiated by a TWAMP-Control connection, then the SERVWAIT
+      monitoring SHALL resume (as though a Stop-N-Sessions command had been received).
+    when:
+      features: [individual-session-control]
+    full:
+      server:
+        status: implemented
+        spec: ["5.7"]
+        code: [internal/control/server/conn.go#conn.onTimer]
+        tests: [internal/control/server.TestRefWait]
+        note: "One timer serves both kinds of session control; the test uses Start-Sessions."
+
+  - id: RFC5938-3.6-03
+    section: "3.6"
+    level: SHOULD
+    text: >-
+      An implementation that supports the SERVWAIT timeout option SHOULD also implement the REFWAIT timeout
+      option.
+    when:
+      features: [individual-session-control]
+    full:
+      server:
+        status: implemented
+        spec: ["5.7"]
+        code: [internal/control/server/conn.go#conn.onTimer]
+        tests: [internal/control/server.TestRefWait]
+
+  - id: RFC5938-3.7-01
+    section: "3.7"
+    level: MAY
+    text: >-
+      A Control-Client MAY ignore bit positions greater than 2 in the Modes field, or it MAY support OPTIONAL
+      features that are communicated in bit positions 3 and higher.
+    full:
+      control-client:
+        status: implemented
+        spec: ["5.4"]
+        code: [internal/control/client/client.go#Config.choose]
+        tests: [internal/control/client.TestFullExchange, internal/control/client.TestStartNStopN]
+
+  - id: RFC5938-4.1-01
+    section: "4.1"
+    level: MUST
+    text: "the sender MUST manage test sessions according to their SID."
+    when:
+      features: [individual-session-control]
+    full:
+      session-sender:
+        status: implemented
+        spec: ["5.6"]
+        code: [internal/sender/full.go#RunFull]
+        tests: [internal/sender.TestRunFullExtensions]
+        note: "RunFull runs one session per connection."
+
+  - id: RFC5938-4.2-01
+    section: "4.2"
+    level: MUST
+    text: "The Session-Reflector MUST manage all test sessions accepted according to their SID."
+    when:
+      features: [individual-session-control]
+    full:
+      session-reflector:
+        status: implemented
+        spec: ["5.7"]
+        code:
+          - internal/control/server/isc.go#conn.handleStartN
+          - internal/control/server/isc.go#conn.handleStopN
+        tests: [internal/control/server.TestIndividualSessionControl]
+
+  - id: RFC5938-4.2-02
+    section: "4.2"
+    level: MUST
+    text: >-
+      the Session-Reflector MUST ignore TWAMP-Test packets (in the same session/SID) that arrive at the current
+      time plus the Timeout
+    when:
+      features: [individual-session-control]
+    full:
+      session-reflector:
+        status: implemented
+        spec: ["5.7", "6.4"]
+        code: [internal/control/server/conn.go#conn.drain, internal/reflector/full.go#fullSession.admit]
+        tests: [internal/control/server.TestIndividualSessionControl, internal/reflector.TestFullLifecycle]
+
+  - id: RFC5938-4.2-03
+    section: "4.2"
+    level: MUST NOT
+    text: >-
+      The Session-Reflector MUST NOT generate a test packet to the Session-Sender for packets that are ignored.
+    when:
+      features: [individual-session-control]
+    full:
+      session-reflector:
+        status: implemented
+        spec: ["6.4"]
+        code: [internal/reflector/full.go#fullSession.admit]
+        tests: [internal/reflector.TestFullLifecycle]
+
+  - id: RFC5938-4.2-04
+    section: "4.2"
+    level: SHOULD
+    text: >-
+      If the REFWAIT timer is implemented, it SHOULD be enforced when any test session is in progress (started and
+      not stopped).
+    when:
+      features: [individual-session-control]
+    full:
+      session-reflector:
+        status: implemented
+        spec: ["5.7"]
+        code: [internal/control/server/conn.go#conn.onTimer]
+        tests: [internal/control/server.TestRefWait]

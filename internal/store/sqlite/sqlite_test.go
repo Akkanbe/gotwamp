@@ -114,7 +114,7 @@ func TestRestart(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "results.db")
 	info := &store.SessionInfo{
 		Name: "alpha", Target: "192.0.2.10", Mode: "full", Labels: map[string]string{"site": "osaka"}, Count: 100,
-		Interval: 10 * time.Millisecond, Padding: 27, DSCP: 46, ControlPort: 862,
+		Interval: 10 * time.Millisecond, IntervalDistribution: "exponential", Padding: 27, DSCP: 46, ControlPort: 862,
 		Definition: definition{Target: "192.0.2.10", Interval: 10 * time.Millisecond},
 	}
 	var published []store.Event
@@ -375,6 +375,14 @@ func TestVersion1Database(t *testing.T) {
 	// What a gotwampd of version 1 leaves: no payload_formats, JSON rows.
 	old := richSummary(1)
 	payload, _ := json.Marshal(old)
+	// A row written before the negotiation and the reason were kept: neither
+	// key is in it.
+	payload = withoutKey(t, payload, "Negotiation")
+	// Nor were the replies that fail the HMAC counted by themselves; those
+	// discarded for the other reasons were.
+	payload = withoutKey(t, payload, "AuthFailed")
+	failure, _ := json.Marshal(store.RunError{Stage: "request", Message: "accept=5", Accept: 5})
+	failure = withoutKey(t, failure, "Reason")
 	info, _ := json.Marshal(map[string]any{"name": "old", "target": "192.0.2.10", "mode": "full", "interval": 10_000_000, "padding": 27, "dscp": 0})
 	for _, q := range []struct {
 		sql  string
@@ -383,9 +391,14 @@ func TestVersion1Database(t *testing.T) {
 		{"DROP TABLE payload_formats", nil},
 		{"UPDATE schema_version SET version = 1", nil},
 		{"INSERT INTO infos (id, digest, data) VALUES (1, x'01', ?)", []any{info}},
+		{"INSERT INTO infos (id, digest, data) VALUES (2, x'02', ?)", []any{bytes.Replace(info, []byte(`"old"`), []byte(`"failed"`), 1)}},
 		{
 			"INSERT INTO results (session, kind, time_ns, run_id, sid, info_id, data) VALUES ('old', ?, ?, '01OLD', NULL, 1, ?)",
 			[]any{int(store.EventRunSummary), storetest.T0.UnixNano(), payload},
+		},
+		{
+			"INSERT INTO results (session, kind, time_ns, run_id, sid, info_id, data) VALUES ('failed', ?, ?, '01ERR', NULL, 2, ?)",
+			[]any{int(store.EventRunError), storetest.T0.UnixNano(), failure},
 		},
 	} {
 		if err := sqlite.ExecSQL(path, q.sql, q.args...); err != nil {
@@ -403,6 +416,16 @@ func TestVersion1Database(t *testing.T) {
 	if !bytes.Equal(back, want) {
 		t.Errorf("version 1 summary:\n got  %s\n want %s", back, want)
 	}
+	// What the row does not say is unknown, not "nothing negotiated".
+	if n := got[0].Summary.Negotiation; n != (sender.Negotiation{}) || n.State != sender.NegotiationUnknown {
+		t.Errorf("negotiation of a version 1 summary: %+v", n)
+	}
+	if sum := got[0].Summary; sum.Malformed != 1 || sum.ForeignSource != 2 || sum.AuthFailed != 0 {
+		t.Errorf("discards of a version 1 summary: malformed %d, auth %d, foreign %d", sum.Malformed, sum.AuthFailed, sum.ForeignSource)
+	}
+	if e := s.Range("failed", storetest.T0, storetest.T0.Add(time.Hour)); len(e) != 1 || *e[0].Error != (store.RunError{Stage: "request", Message: "accept=5", Accept: 5}) {
+		t.Errorf("version 1 error: %+v", e)
+	}
 	if r := s.Recent("old", 0); len(r) != 1 {
 		t.Errorf("Recent of version 1 rows: %d", len(r))
 	}
@@ -414,6 +437,24 @@ func TestVersion1Database(t *testing.T) {
 	if err := sqlite.ExecSQL(path, "SELECT 1 FROM payload_formats WHERE first_octet = 1"); err != nil {
 		t.Errorf("payload_formats: %v", err)
 	}
+}
+
+// withoutKey returns the JSON object data without key, which it must have.
+func withoutKey(t *testing.T, data []byte, key string) []byte {
+	t.Helper()
+	var m map[string]json.RawMessage
+	if err := json.Unmarshal(data, &m); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := m[key]; !ok {
+		t.Fatalf("no %s in %s", key, data)
+	}
+	delete(m, key)
+	out, err := json.Marshal(m)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return out
 }
 
 // realisticSummary is a summary of 100 packets with every delay statistic

@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/binary"
 	"errors"
+	"io"
 	"net"
 	"net/netip"
 	"os"
@@ -17,6 +18,7 @@ import (
 
 	"github.com/Akkanbe/gotwamp/internal/stats"
 	"github.com/Akkanbe/gotwamp/internal/tstamp"
+	"github.com/Akkanbe/gotwamp/internal/twamp/deviate"
 	"github.com/Akkanbe/gotwamp/internal/twamp/errest"
 	"github.com/Akkanbe/gotwamp/internal/twamp/ntptime"
 	"github.com/Akkanbe/gotwamp/internal/twamp/wire"
@@ -60,6 +62,11 @@ type link struct {
 	dscpecn func(seq uint32) wire.DSCPECN
 	// replySSID, when set, is written into the replies as a STAMP SSID.
 	replySSID uint16
+	// replyFormat is the format the reflector writes T2 and T3 in. Its Error
+	// Estimate is reflectorEst, whose Z bit may contradict it.
+	replyFormat wire.TimeFormat
+	// tamper, when set, changes a reply before it is delivered.
+	tamper func(reply []byte)
 
 	in   chan datagram
 	wake chan struct{}
@@ -122,9 +129,9 @@ func (l *link) reflect(b []byte, t2 time.Time, bh behavior) {
 	l.mu.Unlock()
 	rp := wire.ReflectorPacket{
 		Seq:              rseq,
-		Timestamp:        ntptime.FromTime(t3),
+		Timestamp:        l.replyFormat.Encode(t3),
 		ErrorEstimate:    l.reflectorEst,
-		ReceiveTimestamp: ntptime.FromTime(t2),
+		ReceiveTimestamp: l.replyFormat.Encode(t2),
 		SenderTTL:        250,
 	}
 	if l.dscpecn != nil {
@@ -138,6 +145,9 @@ func (l *link) reflect(b []byte, t2 time.Time, bh behavior) {
 	}
 	if l.replySSID != 0 {
 		binary.BigEndian.PutUint16(buf[14:], l.replySSID)
+	}
+	if l.tamper != nil {
+		l.tamper(buf[:n])
 	}
 	l.deliver(buf[:n], reflectorAddr, t3.Add(bh.rev))
 	if bh.reverseDup {
@@ -294,6 +304,137 @@ func TestCountRun(t *testing.T) {
 		if p.Record.SenderSeq != 3 || p.Record.ReflectorSeq != 3 || p.Result.Metrics.RTTRaw != 11*time.Millisecond ||
 			p.Record.ReplyTTL != 252 || p.Record.SenderTTL != 250 || p.TOS != 0 || p.ReflectorErrorEstimate != l.reflectorEst {
 			t.Errorf("packet 3 = %+v", p)
+		}
+	})
+}
+
+// TestExponentialRun checks the send times of an exponential schedule: those
+// of the generator of RFC 4656 §5 with the SID as its seed, the first packet
+// included, and that the timeout and the summary go by them.
+func TestExponentialRun(t *testing.T) {
+	sid := wire.SID{0xc0, 0, 2, 1, 0xee, 0x6c, 0x15, 0x80, 0x80, 15: 1}
+	synctest.Test(t, func(t *testing.T) {
+		l := newLink()
+		l.behave = func(seq uint32) behavior {
+			if seq == 49 {
+				return behavior{drop: true}
+			}
+			return normal
+		}
+		cfg := testConfig(50)
+		cfg.Poisson = true
+		cfg.PaddingFill = PaddingRandom
+		cfg.Timeout = time.Second
+		t0 := time.Now()
+		sum, rec, err := startRun(t.Context(), t, cfg, l, withFull(), withScheduleSeed(sid))
+		if err != nil {
+			t.Fatalf("Run: %v", err)
+		}
+		src, err := deviate.New(bytes.NewReader(sid[:]))
+		if err != nil {
+			t.Fatal(err)
+		}
+		sent := l.sentPackets()
+		if len(sent) != 50 {
+			t.Fatalf("sent %d packets", len(sent))
+		}
+		var at ntptime.Timestamp
+		for i, p := range sent {
+			at += src.Next(ntptime.FromDuration(cfg.Interval))
+			if got := p.at.Sub(t0); got != at.Duration() || p.pkt.Seq != uint32(i) {
+				t.Errorf("packet %d: seq %d at %v, want %v", i, p.pkt.Seq, got, at.Duration())
+			}
+		}
+		if sum.Sent != 50 || sum.Received != 49 || sum.Lost != 1 || len(rec.lost) != 1 || rec.lost[0].Seq != 49 {
+			t.Errorf("summary = %+v, lost %+v", sum, rec.lost)
+		}
+		// The run starts with its first packet, and the lost last one is
+		// decided its timeout after it was sent.
+		if !sum.StartedAt.Equal(sent[0].at) || !sum.StartedAt.After(t0) {
+			t.Errorf("started at %v, first packet at %v", sum.StartedAt.Sub(t0), sent[0].at.Sub(t0))
+		}
+		if wait := sum.EndedAt.Sub(sent[49].at); wait < cfg.Timeout || wait > cfg.Timeout+maxExpirePeriod {
+			t.Errorf("ended %v after the last packet", wait)
+		}
+	})
+}
+
+// TestExponentialSeed checks where the seed of a Light run comes from: the
+// injected source of randomness, after the padding.
+func TestExponentialSeed(t *testing.T) {
+	octets := func(padding byte) []byte {
+		return append(bytes.Repeat([]byte{padding}, DefaultPadding), "0123456789abcdef"...)
+	}
+	var first []time.Duration
+	for _, padding := range []byte{1, 2} {
+		synctest.Test(t, func(t *testing.T) {
+			l := newLink()
+			cfg := testConfig(5)
+			cfg.Poisson = true
+			cfg.PaddingFill = PaddingRandom
+			t0 := time.Now()
+			if _, _, err := startRun(t.Context(), t, cfg, l, withRand(bytes.NewReader(octets(padding)))); err != nil {
+				t.Fatal(err)
+			}
+			for i, p := range l.sentPackets() {
+				at := p.at.Sub(t0)
+				if padding == 1 {
+					first = append(first, at)
+				} else if at != first[i] {
+					t.Errorf("packet %d at %v, with the same seed at %v", i, at, first[i])
+				}
+			}
+		})
+	}
+	cfg := testConfig(5)
+	cfg.Poisson = true
+	if _, err := New(cfg, WithConn(newLink()), withRand(bytes.NewReader(make([]byte, 15)))); !errors.Is(err, io.ErrUnexpectedEOF) {
+		t.Errorf("New with a short seed: %v", err)
+	}
+	if _, err := New(cfg, WithConn(newLink())); err != nil {
+		t.Errorf("New with crypto/rand: %v", err)
+	}
+}
+
+// TestExponentialWindows checks that a window of an exponential schedule
+// holds as many packets as one of a fixed schedule, and starts with its
+// first.
+func TestExponentialWindows(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		l := newLink()
+		cfg := testConfig(0)
+		cfg.Poisson = true
+		cfg.Window = 2 * time.Second
+		ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
+		defer cancel()
+		_, rec, err := startRun(ctx, t, cfg, l)
+		if !errors.Is(err, context.DeadlineExceeded) || len(rec.summaries) < 5 {
+			t.Fatalf("err %v, %d windows", err, len(rec.summaries))
+		}
+		sent := l.sentPackets()
+		for i, s := range rec.summaries[:len(rec.summaries)-1] {
+			if s.Window != i || s.Sent != 20 || s.Received != 20 || !s.StartedAt.Equal(sent[20*i].at) {
+				t.Errorf("window %d: %d sent, %d received, started at %v, its first packet at %v", s.Window, s.Sent, s.Received, s.StartedAt, sent[20*i].at)
+			}
+		}
+	})
+}
+
+// TestExponentialAborted checks a run canceled ahead of its first packet.
+func TestExponentialAborted(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		cfg := testConfig(5)
+		cfg.Poisson = true
+		cfg.Interval = time.Hour
+		ctx, cancel := context.WithTimeout(t.Context(), time.Millisecond)
+		defer cancel()
+		l := newLink()
+		sum, _, err := startRun(ctx, t, cfg, l, withRand(bytes.NewReader([]byte("0123456789abcdef"))))
+		if !errors.Is(err, context.DeadlineExceeded) || !sum.Aborted || sum.Sent != 0 || len(l.sentPackets()) != 0 {
+			t.Fatalf("err %v, summary %+v", err, sum)
+		}
+		if sum.StartedAt.After(sum.EndedAt) {
+			t.Errorf("run %v → %v", sum.StartedAt, sum.EndedAt)
 		}
 	})
 }
@@ -782,12 +923,17 @@ func (wildcardConn) LocalAddr() netip.AddrPort { return netip.MustParseAddrPort(
 
 func TestLocalAddr(t *testing.T) {
 	c := wildcardConn{newLink()}
-	got := localAddr(c, netip.MustParseAddrPort("127.0.0.1:9"))
+	got := localAddr(c, netip.MustParseAddrPort("127.0.0.1:9"), "")
 	if got != netip.MustParseAddrPort("127.0.0.1:5000") {
 		t.Errorf("localAddr = %v", got)
 	}
-	if got := localAddr(newLink(), netip.MustParseAddrPort("127.0.0.1:9")); got != senderAddr {
+	if got := localAddr(newLink(), netip.MustParseAddrPort("127.0.0.1:9"), ""); got != senderAddr {
 		t.Errorf("bound address replaced: %v", got)
+	}
+	// The route is that of the interface the socket is bound to: without one
+	// to ask, the address stays as it is, and is not that of another route.
+	if got := localAddr(c, netip.MustParseAddrPort("127.0.0.1:9"), "nosuchif0"); got != c.LocalAddr() {
+		t.Errorf("localAddr on an interface that does not exist = %v, want %v", got, c.LocalAddr())
 	}
 }
 
@@ -939,6 +1085,10 @@ func TestDSCPECNMonitoring(t *testing.T) {
 		if sum.DSCPReflected != want || sum.Malformed != 0 {
 			t.Errorf("summary DSCPReflected %+v, malformed %d", sum.DSCPReflected, sum.Malformed)
 		}
+		assumed := Negotiation{State: NegotiationConfigured, AssumesDSCPECN: true}
+		if sum.Negotiation != assumed {
+			t.Errorf("negotiation %+v, want %+v", sum.Negotiation, assumed)
+		}
 		if p := rec.packets[1]; !p.Record.HasDSCPECN || p.Record.DSCPECN != 10<<2|3 {
 			t.Errorf("packet 1 = %+v", p.Record)
 		}
@@ -950,7 +1100,7 @@ func TestDSCPECNMonitoring(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if sum.Malformed != 3 || sum.Received != 0 || sum.DSCPReflected.Count != 0 {
+		if sum.Malformed != 3 || sum.Received != 0 || sum.DSCPReflected.Count != 0 || sum.Negotiation != assumed {
 			t.Errorf("summary = %+v", sum)
 		}
 	})

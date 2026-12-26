@@ -37,6 +37,9 @@ type Deps struct {
 	// Clock reports the clock state for the Error Estimate; nil sends
 	// errest.Unknown.
 	Clock ClockState
+	// TAIOffset reports TAI − UTC and whether it is known, for the replies
+	// with PTPv2 timestamps (SPEC §8.7); nil means unknown.
+	TAIOffset func() (offset time.Duration, known bool)
 	// Logger receives operational messages; nil discards them.
 	Logger *slog.Logger
 	// Hook takes part in every Light reply, for STAMP (SPEC §13); nil
@@ -50,6 +53,9 @@ type Deps struct {
 type ListenerStatus struct {
 	// Address is the bound address and port.
 	Address netip.AddrPort
+	// Interface is the network interface or VRF the listener is bound to, or
+	// empty.
+	Interface string
 	// Timestamping is the receive timestamping in effect.
 	Timestamping tstamp.Mode
 	// Counters are the packet counters of the listener.
@@ -73,6 +79,7 @@ type Status struct {
 type Light struct {
 	cfg       Config
 	clock     ClockState
+	taiOffset func() (time.Duration, bool)
 	log       *slog.Logger
 	listeners []*listener
 	flows     *flowTable
@@ -95,6 +102,7 @@ type Light struct {
 type listener struct {
 	conn     tstamp.Conn
 	addr     netip.AddrPort
+	ifname   string // the interface it is bound to, or empty
 	counters counters
 }
 
@@ -110,12 +118,13 @@ func ListenLight(cfg Config, deps Deps) (*Light, error) {
 		listen = tstamp.Listen
 	}
 	l := &Light{
-		cfg:   cfg,
-		clock: deps.Clock,
-		log:   deps.Logger,
-		flows: newFlowTable(cfg.FlowTimeout, cfg.MaxFlows),
-		acl:   make([]netip.Prefix, len(cfg.ACL)),
-		hook:  deps.Hook,
+		cfg:       cfg,
+		clock:     deps.Clock,
+		taiOffset: deps.TAIOffset,
+		log:       deps.Logger,
+		flows:     newFlowTable(cfg.FlowTimeout, cfg.MaxFlows),
+		acl:       make([]netip.Prefix, len(cfg.ACL)),
+		hook:      deps.Hook,
 	}
 	if l.log == nil {
 		l.log = slog.New(slog.DiscardHandler)
@@ -130,18 +139,19 @@ func ListenLight(cfg Config, deps Deps) (*Light, error) {
 	if cfg.DSCPPolicy == DSCPFixed {
 		opts.TOS = int(cfg.DSCPFixed) << 2
 	}
-	for _, addr := range cfg.Listeners {
+	for i, addr := range cfg.Listeners {
 		network := "udp6"
 		if addr.Addr().Unmap().Is4() {
 			network = "udp4"
 			addr = netip.AddrPortFrom(addr.Addr().Unmap(), addr.Port())
 		}
+		opts.BindInterface = cfg.listenerInterface(i)
 		conn, err := listen(network, addr, opts)
 		if err != nil {
 			err = fmt.Errorf("light reflector: listen %v: %w", addr, err)
 			return nil, errors.Join(err, l.Close())
 		}
-		l.listeners = append(l.listeners, &listener{conn: conn, addr: conn.LocalAddr()})
+		l.listeners = append(l.listeners, &listener{conn: conn, addr: conn.LocalAddr(), ifname: opts.BindInterface})
 	}
 	return l, nil
 }
@@ -234,7 +244,7 @@ func (l *Light) Status() Status {
 	var s Status
 	for _, ln := range l.listeners {
 		c := ln.counters.snapshot()
-		s.Listeners = append(s.Listeners, ListenerStatus{Address: ln.addr, Timestamping: ln.conn.Mode(), Counters: c})
+		s.Listeners = append(s.Listeners, ListenerStatus{Address: ln.addr, Interface: ln.ifname, Timestamping: ln.conn.Mode(), Counters: c})
 		s.Counters.add(c)
 	}
 	s.FlowsActive, s.FlowsOverflow = l.flows.stats()
@@ -269,7 +279,7 @@ func (l *Light) serveListener(ln *listener) {
 	// One octet more than the largest accepted packet detects longer ones;
 	// the buffer must also hold the longest reply header.
 	buf := make([]byte, max(l.cfg.MaxPacketSize+1, wire.ReflectorDSCPECNHeaderSize))
-	est := estimator{clock: l.clock, methodError: reflectorMethodError(l.cfg.UserspaceError, l.cfg.KernelError)}
+	est := estimator{clock: l.clock, taiOffset: l.taiOffset, methodError: reflectorMethodError(l.cfg.UserspaceError, l.cfg.KernelError)}
 	errs := readErrors{log: l.log}
 	for {
 		n, from, rx, err := ln.conn.ReadFrom(buf)
@@ -297,7 +307,7 @@ func (l *Light) handle(ln *listener, est *estimator, buf []byte, n int, from net
 		ln.counters.dropped[DropACL].Add(1)
 		return
 	}
-	if l.limiter != nil && !l.limiter.allow(src, rx.At) {
+	if l.limiter != nil && !l.limiter.allow(src, ln.ifname, rx.At) {
 		ln.counters.dropped[DropRateLimit].Add(1)
 		return
 	}
@@ -320,9 +330,10 @@ func (l *Light) handle(ln *listener, est *estimator, buf []byte, n int, from net
 		in = &HookPacket{From: from, To: local, Len: n, RX: rx}
 		in.Head = append(in.headBuf[:0], buf[:min(n, len(in.headBuf))]...)
 	}
-	seq, stateful := l.flows.receive(from, local, rx.At, sp.Seq, l.cfg.Sequence == SequenceCopySender)
+	seq, stateful := l.flows.receive(flowKey{from, local, ln.ifname}, rx.At, sp.Seq, l.cfg.Sequence == SequenceCopySender)
+	clk := est.replyClock(rx.At, l.replyPTPv2(sp.ErrorEstimate.PTP()))
 	// Reflect cannot fail: n ≥ 14 was checked and buf holds any reply header.
-	m, _ := buildReply(buf, n, seq, est.estimate(rx.At), rx, replyFormat{dscpecn: l.cfg.DSCPECNMonitoring, stamp: l.cfg.STAMP})
+	m, _ := buildReply(buf, n, seq, clk, rx, replyFormat{dscpecn: l.cfg.DSCPECNMonitoring, stamp: l.cfg.STAMP})
 	if in != nil {
 		var ok bool
 		if m, ok = l.hook.Reply(in, buf[:m]); !ok || m < wire.SenderHeaderSize || m > len(buf) {
@@ -330,14 +341,14 @@ func (l *Light) handle(ln *listener, est *estimator, buf []byte, n int, from net
 			return
 		}
 	}
-	if err := sendReply(ln.conn, buf[:m], from, replyFrom, l.replyTOS(rx), nil); err != nil {
+	if err := sendReply(ln.conn, buf[:m], from, replyFrom, l.replyTOS(rx), clk, nil); err != nil {
 		ln.counters.sendErrors.Add(1)
 		l.log.Debug("light reflector: send failed", "listener", ln.addr, "to", from, "err", err)
 		return
 	}
 	ln.counters.reflected.Add(1)
 	if stateful {
-		l.flows.reflected(from, local)
+		l.flows.reflected(flowKey{from, local, ln.ifname})
 	}
 }
 
@@ -352,6 +363,19 @@ func (l *Light) allowed(src netip.Addr) bool {
 		}
 	}
 	return false
+}
+
+// replyPTPv2 reports whether to answer in PTPv2 timestamps a packet whose
+// timestamp is PTPv2 when ptpv2 is set (CMP-24).
+func (l *Light) replyPTPv2(ptpv2 bool) bool {
+	switch l.cfg.TimestampFormat {
+	case TimestampNTP:
+		return false
+	case TimestampPTPv2:
+		return true
+	default:
+		return ptpv2
+	}
 }
 
 // replyTOS returns the per-packet TOS of a reply (SPEC §6.4 step 7). DSCP

@@ -37,10 +37,17 @@ func TestCheckRequest(t *testing.T) {
 		{"target too long", mod(func(s *gotwampv1.TestSpec) { s.Target = strings.Repeat("a", 300) }), "neither"},
 		{"mode", mod(func(s *gotwampv1.TestSpec) { s.Mode = 9 }), "mode: unknown value 9"},
 		{"ipv", mod(func(s *gotwampv1.TestSpec) { s.Ipv = 7 }), "ipv: unknown value 7"},
+		{"interval distribution", mod(func(s *gotwampv1.TestSpec) { s.IntervalDistribution = 3 }), "interval_distribution: unknown"},
 		{"padding fill", mod(func(s *gotwampv1.TestSpec) { s.PaddingFill = 8 }), "padding_fill: unknown"},
+		{"timestamp format unknown", mod(func(s *gotwampv1.TestSpec) { s.TimestampFormat = 9 }), "timestamp_format: 9 is not a format to send"},
+		{"timestamp format mixed", mod(func(s *gotwampv1.TestSpec) { s.TimestampFormat = gotwampv1.TimestampFormat_TIMESTAMP_FORMAT_MIXED }), "timestamp_format: TIMESTAMP_FORMAT_MIXED"},
+		{"ptpv2 as an extension", mod(func(s *gotwampv1.TestSpec) {
+			s.Mode, s.Extensions = gotwampv1.Mode_MODE_FULL, []gotwampv1.Extension{gotwampv1.Extension_EXTENSION_PTPV2_TIMESTAMP}
+		}), "set timestamp_format"},
 		{"security unknown", mod(func(s *gotwampv1.TestSpec) { s.Security = 77 }), "security: unknown"},
 		{"start time", mod(func(s *gotwampv1.TestSpec) { s.Compat = &gotwampv1.CompatOptions{StartTime: 5} }), "start_time: unknown"},
 		{"source", mod(func(s *gotwampv1.TestSpec) { s.SourceAddress = "nope" }), "source"},
+		{"interface", mod(func(s *gotwampv1.TestSpec) { s.Interface = proto.String("a/b") }), `interface: "a/b" is not an interface name`},
 		{"control port", mod(func(s *gotwampv1.TestSpec) { s.ControlPort = 70000 }), "control_port"},
 		{"receiver port", mod(func(s *gotwampv1.TestSpec) { s.ReceiverPort = proto.Uint32(65536) }), "receiver_port"},
 		{"sender port", mod(func(s *gotwampv1.TestSpec) { s.SenderPort = proto.Uint32(1 << 31) }), "sender_port"},
@@ -84,18 +91,36 @@ func TestExtensionRequests(t *testing.T) {
 		"light with an extension": {Target: "x", Mode: gotwampv1.Mode_MODE_LIGHT, Extensions: []gotwampv1.Extension{gotwampv1.Extension_EXTENSION_SYMMETRICAL_SIZE}},
 		"full with stamp":         {Target: "x", Mode: gotwampv1.Mode_MODE_FULL, Stamp: proto.Bool(true)},
 		"unknown extension":       {Target: "x", Mode: gotwampv1.Mode_MODE_FULL, Extensions: []gotwampv1.Extension{9}},
-		"ssid without stamp":      {Target: "x", Mode: gotwampv1.Mode_MODE_LIGHT, Ssid: proto.Uint32(3)},
+		"light requiring an extension": {
+			Target: "x", Mode: gotwampv1.Mode_MODE_LIGHT, RequireExtensions: []gotwampv1.Extension{gotwampv1.Extension_EXTENSION_DSCP_ECN_MONITORING},
+		},
+		"unknown required extension": {Target: "x", Mode: gotwampv1.Mode_MODE_FULL, RequireExtensions: []gotwampv1.Extension{9}},
+		"DSCP and ECN as an extension": {
+			Target: "x", Mode: gotwampv1.Mode_MODE_FULL, Extensions: []gotwampv1.Extension{gotwampv1.Extension_EXTENSION_DSCP_ECN_MONITORING},
+		},
+		"ssid without stamp": {Target: "x", Mode: gotwampv1.Mode_MODE_LIGHT, Ssid: proto.Uint32(3)},
 	} {
 		if _, _, err := checkRequest(cfg, nil, spec); err == nil {
 			t.Errorf("%s: accepted", name)
 		}
 	}
+	// A required extension is asked for too.
+	plan, params, err := checkRequest(cfg, nil, &gotwampv1.TestSpec{
+		Target: "x", Mode: gotwampv1.Mode_MODE_FULL, Extensions: []gotwampv1.Extension{gotwampv1.Extension_EXTENSION_INDIVIDUAL_SESSION_CONTROL},
+		RequireExtensions: []gotwampv1.Extension{gotwampv1.Extension_EXTENSION_DSCP_ECN_MONITORING, gotwampv1.Extension_EXTENSION_SYMMETRICAL_SIZE},
+	})
+	if err != nil || !params.DSCPECNMonitoring || !plan.Test.DSCPECNMonitoring ||
+		plan.fc.Features != wire.ModeIndividualSessionControl|wire.ModeSymmetricalSize || plan.fc.Required != wire.ModeDSCPECNMonitoring|wire.ModeSymmetricalSize {
+		t.Errorf("required extensions: %v, %+v, plan %+v", err, params, plan.fc)
+	}
 	// The defaults' extensions do not reach a Light test.
 	cfg.Sender.Defaults.Extensions = []string{"reflect_octets"}
-	plan, params, err := checkRequest(cfg, nil, &gotwampv1.TestSpec{Target: "x", Mode: gotwampv1.Mode_MODE_LIGHT})
-	if err != nil || len(params.Extensions) != 0 || plan.fc.Features != 0 {
+	cfg.Sender.Defaults.RequireExtensions = []string{"symmetrical_size"}
+	plan, params, err = checkRequest(cfg, nil, &gotwampv1.TestSpec{Target: "x", Mode: gotwampv1.Mode_MODE_LIGHT})
+	if err != nil || len(params.Extensions) != 0 || len(params.RequireExtensions) != 0 || plan.fc.Features != 0 || plan.fc.Required != 0 {
 		t.Errorf("light inheriting extensions: %v, %+v", err, params)
 	}
+	cfg.Sender.Defaults.RequireExtensions = nil
 	// Either Reflect Octets field asks for the extension: the echo value
 	// and the length of padding to reflect.
 	plan, _, err = checkRequest(cfg, nil, &gotwampv1.TestSpec{Target: "x", Mode: gotwampv1.Mode_MODE_FULL, OctetsToReflect: proto.Uint32(4)})

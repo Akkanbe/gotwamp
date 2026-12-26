@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"slices"
 	"sync/atomic"
 	"time"
 
@@ -35,6 +36,27 @@ const (
 	ExitProtocol    = 4   // protocol or control error
 	ExitInterrupted = 130 // SIGINT
 )
+
+// exitStatuses explains the exit statuses for "gotwamp capabilities".
+//
+//declscope:shared // capabilities lists them
+var exitStatuses = []struct {
+	Code    int    `json:"code"`
+	Name    string `json:"name"`
+	Meaning string `json:"meaning"`
+}{
+	{ExitOK, "ok", "success; for ping, at least one reply arrived"},
+	{ExitFailure, "failure", "every packet of a ping was lost, or a general error"},
+	{ExitUsage, "usage", "invalid arguments or configuration"},
+	{ExitUnavailable, "unavailable", "gotwampd cannot be reached"},
+	{ExitProtocol, "protocol", "protocol or control error: refused, timed out, no common mode, a required extension not offered"},
+	{ExitInterrupted, "interrupted", "interrupted (SIGINT)"},
+}
+
+// outputFormats are the values of --output.
+//
+//declscope:shared // capabilities lists them
+var outputFormats = []string{"table", "json", "jsonl"}
 
 // DefaultSocket is the gotwampd API socket used without --socket or
 // GOTWAMP_SOCKET.
@@ -66,11 +88,32 @@ func (e *exitError) Error() string { return e.err.Error() }
 
 func (e *exitError) Unwrap() error { return e.err }
 
+// isUsageError reports whether err makes gotwamp exit with ExitUsage.
+//
+//declscope:shared // capabilities tells a wrong flag from an unreachable gotwampd
+func isUsageError(err error) bool {
+	ee, ok := errors.AsType[*exitError](err)
+	return ok && ee.code == ExitUsage
+}
+
 // exitf returns an error that makes gotwamp exit with code.
 //
 //declscope:shared // every subcommand reports its failures through it
 func exitf(code int, format string, args ...any) error {
 	return &exitError{code: code, err: fmt.Errorf(format, args...)}
+}
+
+// exitCode returns the exit status that err makes gotwamp exit with.
+//
+//declscope:shared // the outcome of a probe is one of several of its command
+func exitCode(err error) int {
+	if err == nil {
+		return ExitOK
+	}
+	if ee, ok := errors.AsType[*exitError](err); ok {
+		return ee.code
+	}
+	return ExitFailure
 }
 
 // globals are the global flags and the environment of one invocation.
@@ -202,12 +245,10 @@ func newRootCommand(g *globals) *cobra.Command {
 			if g.json {
 				g.output = "json"
 			}
-			switch g.output {
-			case "table", "json", "jsonl":
-				return nil
-			default:
+			if !slices.Contains(outputFormats, g.output) {
 				return exitf(ExitUsage, "--output %q is not table, json or jsonl", g.output)
 			}
+			return nil
 		},
 	}
 	root.SetVersionTemplate("gotwamp {{.Version}}\n")
@@ -221,8 +262,9 @@ func newRootCommand(g *globals) *cobra.Command {
 	// there; --rpc-timeout reaches the same setting from every command.
 	f.DurationVar(&g.timeout, "rpc-timeout", 30*time.Second, "RPC timeout (the same as --timeout, which ping uses for the loss timeout)")
 	f.BoolVar(&g.noColor, "no-color", false, "disable colors (output is never colored yet)")
-	root.AddCommand(newVersionCommand(g), newStatusCommand(g), newConfigCommand(g), newPingCommand(g),
+	root.AddCommand(newVersionCommand(g), newStatusCommand(g), newCapabilitiesCommand(g), newConfigCommand(g), newPingCommand(g),
 		newSessionCommand(g), newStatsCommand(g), newWatchCommand(g), newReflectorCommand(g))
+	root.AddCommand(newSelftestCommand(g), newDoctorCommand(g))
 	return root
 }
 
@@ -244,6 +286,14 @@ func (g *globals) conn() (*grpc.ClientConn, error) {
 		return nil, exitf(ExitUnavailable, "cannot connect to gotwampd at %s: %w", g.socket, err)
 	}
 	return c, nil
+}
+
+// localAPI returns the socket of gotwampd, or false when --server names an
+// API over TCP instead.
+//
+//declscope:shared // the doctor checks the socket, and does not connect to other hosts
+func (g *globals) localAPI() (socket string, ok bool) {
+	return g.socket, g.remote.server == ""
 }
 
 // warn prints a warning on the standard error.

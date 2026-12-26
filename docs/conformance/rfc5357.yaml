@@ -1,0 +1,1846 @@
+# Normative requirements of RFC 5357. See README.md in this directory for the format and the counting rules.
+rfc: 5357
+title: "A Two-Way Active Measurement Protocol (TWAMP)"
+errata:
+  - id: 1587
+    status: verified
+    section: "3.5"
+    effect: >-
+      The Server uses the Accept field to convey rejection to the Control-Client; then it MUST NOT suggest an
+      alternate port and Port MUST be zero (role wording). RFC 8545 Section 5.1 repeats the corrected text.
+  - id: 1589
+    status: verified
+    section: "4.2.1"
+    effect: "The figure of the authenticated and encrypted reflector packet shows the plaintext format."
+  - id: 1590
+    status: verified
+    section: "4.2.1"
+    effect: "The Session-Reflector sequence number counts per TWAMP-Test session."
+  - id: 1593
+    status: verified
+    section: "8"
+    effect: "The Command Number registry holds 256 values, not 16."
+  - id: 5045
+    status: verified
+    section: "4.2.1"
+    effect: "The minimum authenticated and encrypted reflector packet is 112 octets, not 104."
+  - id: 5046
+    status: verified
+    section: "4.1.2"
+    effect: "The Session-Sender pads at least 64 octets in authenticated and encrypted modes, not 56."
+  - id: 1591
+    status: held
+    section: "6"
+    effect: "The largest value of the 32-bit Count is 2^32 - 1."
+  - id: 1594
+    status: held
+    section: "3.8"
+    effect: >-
+      Wording of the "single block HMAC" that ends Stop-Sessions.
+  - id: 4429
+    status: held
+    section: I
+    effect: "Arrow direction in the TWAMP Light figure."
+  - id: 1586
+    status: held
+    section: "2"
+    effect: "Editorial."
+  - id: 1588
+    status: held
+    section: "4"
+    effect: "Editorial."
+  - id: 1592
+    status: held
+    section: "8"
+    effect: "Editorial."
+  - id: 8003
+    status: held
+    section: "3.8"
+    effect: "Editorial."
+  - id: 3511
+    status: rejected
+    section: I
+    effect: "Proposed own sequence numbers for a TWAMP Light reflector that keeps state."
+sections:
+  - section: "1"
+    review: reviewed
+    note: "Introduction with 1.1 to 1.3. No normative statement of its own."
+  - section: "2"
+    review: reviewed
+  - section: "3"
+    review: reviewed
+    note: "Introductory. It takes over Section 3 of RFC 4656; see rfc4656.yaml."
+  - section: "3.1"
+    review: reviewed
+  - section: "3.2"
+    review: reviewed
+  - section: "3.3"
+    review: reviewed
+    note: "Takes over Section 3.3 of RFC 4656; see rfc4656.yaml."
+  - section: "3.4"
+    review: reviewed
+    note: "Takes over Section 3.4 of RFC 4656; see rfc4656.yaml."
+  - section: "3.5"
+    review: reviewed
+  - section: "3.6"
+    review: reviewed
+  - section: "3.7"
+    review: reviewed
+    note: "Takes over Section 3.7 of RFC 4656; see rfc4656.yaml."
+  - section: "3.8"
+    review: reviewed
+  - section: "3.9"
+    review: reviewed
+    note: "Fetch-Session is not used in TWAMP."
+  - section: "4"
+    review: reviewed
+    note: "Introductory."
+  - section: "4.1"
+    review: reviewed
+    note: "What the Session-Sender records is implementation dependent."
+  - section: "4.1.1"
+    review: reviewed
+  - section: "4.1.2"
+    review: reviewed
+  - section: "4.2"
+    review: reviewed
+  - section: "4.2.1"
+    review: reviewed
+  - section: "5"
+    review: reviewed
+    note: >-
+      Guidance: the example architecture is "not a requirement".
+  - section: "6"
+    review: reviewed
+  - section: "7"
+    review: reviewed
+    note: "Acknowledgements."
+  - section: "8"
+    review: reviewed
+    note: "Registry rules with 8.1 to 8.4; they bind IANA, not an implementation."
+  - section: "9"
+    review: reviewed
+    note: "Refers to Section 9 of RFC 4656, which is not reviewed."
+  - section: I
+    review: reviewed
+    note: >-
+      Informative appendix. Its capitalized statements are recorded because the TWAMP Light profile depends on
+      them.
+requirements:
+  - id: RFC5357-2-01
+    section: "2"
+    level: MUST
+    text: "the bits marked MBZ (Must Be Zero) MUST be set to zero by senders and MUST be ignored by receivers."
+    full:
+      control-client:
+        status: implemented
+        spec: ["5.2", "5.3"]
+        code:
+          - internal/twamp/wire/setup.go#SetUpResponse.Append
+          - internal/twamp/wire/request.go#RequestTWSession.Append
+          - internal/twamp/wire/greeting.go#ServerGreeting.Decode
+        tests: [internal/twamp/wire.TestGolden, internal/twamp/wire.TestGoldenIgnoresMBZ]
+      server:
+        status: implemented
+        spec: ["5.2", "5.3"]
+        code:
+          - internal/twamp/wire/greeting.go#ServerGreeting.Append
+          - internal/twamp/wire/acceptsession.go#AcceptSession.Append
+          - internal/twamp/wire/request.go#RequestTWSession.Decode
+        tests: [internal/twamp/wire.TestGolden, internal/twamp/wire.TestGoldenIgnoresMBZ]
+      session-sender:
+        status: implemented
+        spec: ["5.2", "6.2"]
+        code:
+          - internal/twamp/wire/security.go#AuthSenderPacket.PutHeader
+          - internal/twamp/wire/reflector.go#ReflectorPacket.Decode
+        tests: [internal/twamp/wire.TestGoldenIgnoresMBZ, internal/twamp/wire.TestAuthVectorsTestPackets]
+      session-reflector:
+        status: implemented
+        spec: ["5.2", "6.3"]
+        code:
+          - internal/twamp/wire/reflector.go#ReflectorPacket.Reflect
+          - internal/twamp/wire/security.go#AuthReflectorPacket.Reflect
+        tests: [internal/twamp/wire.TestGoldenReflect, internal/twamp/wire.TestGolden]
+    light:
+      session-sender:
+        status: implemented
+        spec: ["6.3"]
+        code: [internal/twamp/wire/reflector.go#ReflectorPacket.Decode]
+        tests: [internal/twamp/wire.TestGoldenIgnoresMBZ]
+      session-reflector:
+        status: implemented
+        spec: ["6.3"]
+        code: [internal/twamp/wire/reflector.go#ReflectorPacket.Reflect]
+        tests: [internal/reflector.TestReplyFields]
+
+  - id: RFC5357-3.1-01
+    section: "3.1"
+    level: STATED
+    text: "A Client opens a TCP connection to the Server on well-known port 862."
+    full:
+      control-client:
+        status: implemented
+        spec: ["5.1"]
+        code: [internal/sender/full.go#RunFull, internal/sender/full.go#FullConfig.dial]
+        tests: [internal/sender.TestRunFull]
+        note: "The port is configurable (control_port); 862 is the default."
+
+  - id: RFC5357-3.1-02
+    section: "3.1"
+    level: MAY
+    text: >-
+      The Control-Client MAY set a desired code point in the Diffserv Code Point (DSCP) field in the IP header for
+      ALL packets of a specific control connection.
+    full:
+      control-client:
+        status: implemented
+        spec: ["5.1"]
+        code: [internal/sender/full.go#FullConfig.dial]
+        tests: [internal/sender.TestControlDSCP]
+        note: "control_dscp. The test reads the TOS of the SYN and of the socket, over IPv4 only."
+
+  - id: RFC5357-3.1-03
+    section: "3.1"
+    level: SHOULD
+    text: >-
+      The Server SHOULD use the DSCP of the Control-Client's TCP SYN in ALL subsequent packets on that connection
+      (avoiding any ambiguity in case of re-marking).
+    full:
+      server:
+        status: not-implemented
+        spec: ["5.1"]
+        note: >-
+          gotwampd answers with DSCP 0. SPEC 5.1 says so, names the sysctl that makes the kernel do it
+          (net.ipv4.tcp_reflect_tos), and reserves reflector.control.dscp.
+
+  - id: RFC5357-3.1-04
+    section: "3.1"
+    level: MAY
+    text: >-
+      The Server MAY discontinue any established control connection when no packet associated with that connection
+      has been received within SERVWAIT seconds.
+    full:
+      server:
+        status: implemented
+        spec: ["5.7"]
+        code: [internal/control/server/conn.go#conn.onTimer]
+        tests: [internal/control/server.TestServWait, internal/control/server.TestServWaitBeforeSetup]
+
+  - id: RFC5357-3.1-05
+    section: "3.1"
+    level: MUST
+    text: >-
+      The Server SHALL suspend monitoring control connection activity after receiving a Start-Sessions command,
+      and SHALL resume after receiving a Stop-Sessions command (IF the SERVWAIT option is supported).
+    full:
+      server:
+        status: implemented
+        spec: ["5.7"]
+        code: [internal/control/server/conn.go#conn.onTimer, internal/control/server/conn.go#conn.handleStop]
+        tests: [internal/control/server.TestServWaitSuspendedWhileActive]
+        note: "The test covers the suspension. No test waits for SERVWAIT to expire after a Stop-Sessions."
+
+  - id: RFC5357-3.1-06
+    section: "3.1"
+    level: MUST
+    text: >-
+      if REFWAIT expires on ALL test sessions initiated by a TWAMP-Control connection, then the SERVWAIT
+      monitoring SHALL resume (as though a Stop-Sessions command had been received).
+    full:
+      server:
+        status: implemented
+        spec: ["5.7"]
+        code: [internal/control/server/conn.go#conn.onTimer]
+        tests: [internal/control/server.TestRefWait, internal/control/server.TestStopAfterRefWait]
+        note: >-
+          A client that afterwards sends Stop-Sessions may count the expired sessions, as Section 3.8 has it, or not.
+
+  - id: RFC5357-3.1-07
+    section: "3.1"
+    level: SHOULD
+    text: "An implementation that supports the SERVWAIT timeout SHOULD also implement the REFWAIT timeout."
+    full:
+      server:
+        status: implemented
+        spec: ["5.7"]
+        code: [internal/control/server/conn.go#conn.onTimer]
+        tests: [internal/control/server.TestRefWait]
+
+  - id: RFC5357-3.1-08
+    section: "3.1"
+    level: MUST
+    text: "The default value of SERVWAIT SHALL be 900 seconds"
+    full:
+      server:
+        status: implemented
+        spec: ["5.7", "9.9", A]
+        code: [internal/control/server/server.go#Config.WithDefaults]
+        tests: [internal/control/server.TestConfig]
+
+  - id: RFC5357-3.1-09
+    section: "3.1"
+    level: MAY
+    text: >-
+      this waiting time MAY be configurable. This timeout allows the Server to free up resources in case of
+      failure.
+    full:
+      server:
+        status: implemented
+        spec: ["9.2", "9.9"]
+        code: [internal/control/server/server.go#Config]
+        tests: [internal/control/server.TestServWait]
+
+  - id: RFC5357-3.1-10
+    section: "3.1"
+    level: MUST
+    text: >-
+      the passphrase character set MUST be encoded using Appendix B of [RFC5198] (the ASCII Network Virtual
+      Terminal Definition).
+    when:
+      security: [authenticated, encrypted, mixed]
+    full:
+      control-client:
+        status: not-implemented
+        spec: ["5.4", "9.2"]
+        code: [internal/control/keystore/keystore.go#LoadPFS]
+        tests: [internal/control/keystore.TestLoadPFS]
+        note: >-
+          The keys file holds the passphrase as hexadecimal octets, and octets outside ASCII are accepted without a
+          report, as in perfSONAR. SPEC 5.4 gives the reasons.
+      server:
+        status: not-implemented
+        spec: ["5.4", "9.2"]
+        code: [internal/control/keystore/keystore.go#LoadPFS]
+        tests: [internal/control/keystore.TestLoadPFS]
+        note: >-
+          The keys file holds the passphrase as hexadecimal octets, and octets outside ASCII are accepted without a
+          report, as in perfSONAR. SPEC 5.4 gives the reasons.
+
+  - id: RFC5357-3.1-11
+    section: "3.1"
+    level: MUST NOT
+    text: >-
+      It MUST not contain newlines (any combination of Carriage-Return (CR) and/or Line-Feed (LF) characters)
+    when:
+      security: [authenticated, encrypted, mixed]
+    full:
+      control-client:
+        status: partial
+        spec: ["5.4", "9.2"]
+        code: [internal/control/keystore/keystore.go#LoadPFS]
+        tests: [internal/control/keystore.TestLoadPFS, internal/control/keystore.TestLoadPFSErrors]
+        note: >-
+          A passphrase that is printable text but for a CR or LF is refused when the keys file is loaded. A key of
+          other octets, such as a random one, is accepted with a CR or LF in it, as in perfSONAR (SPEC 5.4).
+      server:
+        status: partial
+        spec: ["5.4", "9.2"]
+        code: [internal/control/keystore/keystore.go#LoadPFS]
+        tests: [internal/control/keystore.TestLoadPFS, internal/control/keystore.TestLoadPFSErrors]
+        note: >-
+          A passphrase that is printable text but for a CR or LF is refused when the keys file is loaded. A key of
+          other octets, such as a random one, is accepted with a CR or LF in it, as in perfSONAR (SPEC 5.4).
+
+  - id: RFC5357-3.1-12
+    section: "3.1"
+    level: SHOULD NOT
+    text: "control characters SHOULD be avoided."
+    when:
+      security: [authenticated, encrypted, mixed]
+    full:
+      control-client:
+        status: not-implemented
+        spec: ["5.4", "9.2"]
+        code: [internal/control/keystore/keystore.go#LoadPFS]
+        tests: [internal/control/keystore.TestLoadPFS]
+        note: >-
+          The keys file holds the passphrase as hexadecimal octets, and control characters other than a CR or LF in a
+          text are accepted without a report, as in perfSONAR. SPEC 5.4 gives the reasons.
+      server:
+        status: not-implemented
+        spec: ["5.4", "9.2"]
+        code: [internal/control/keystore/keystore.go#LoadPFS]
+        tests: [internal/control/keystore.TestLoadPFS]
+        note: >-
+          The keys file holds the passphrase as hexadecimal octets, and control characters other than a CR or LF in a
+          text are accepted without a report, as in perfSONAR. SPEC 5.4 gives the reasons.
+
+  - id: RFC5357-3.2-01
+    section: "3.2"
+    level: STATED
+    text: >-
+      each HMAC (Hashed Message Authentication Code) sent covers everything sent in a given direction between the
+      previous HMAC (but not including it) and the start of the new HMAC.
+    when:
+      security: [authenticated, encrypted, mixed]
+    full:
+      control-client:
+        status: implemented
+        spec: ["5.2"]
+        code: [internal/twamp/wire/auth.go#ControlCrypto.Seal, internal/twamp/wire/auth.go#ControlCrypto.Verify]
+        tests:
+          - internal/twamp/wire.TestAuthVectorsControl
+          - internal/twamp/wire.TestControlCryptoStream
+          - internal/control/client.TestEncryptedExchange
+      server:
+        status: implemented
+        spec: ["5.2"]
+        code: [internal/twamp/wire/auth.go#ControlCrypto.Seal, internal/twamp/wire/auth.go#ControlCrypto.Verify]
+        tests:
+          - internal/twamp/wire.TestAuthVectorsControl
+          - internal/twamp/wire.TestControlCryptoStream
+          - internal/control/server.TestAuthModes
+
+  - id: RFC5357-3.2-02
+    section: "3.2"
+    level: STATED
+    text: >-
+      the HMAC in the first Accept-Session message also covers the Server-Start message and includes the
+      Start-Time field in the HMAC calculation.
+    when:
+      security: [authenticated, encrypted, mixed]
+    full:
+      control-client:
+        status: implemented
+        spec: ["5.2"]
+        code: [internal/control/client/client.go#Client.handshake]
+        tests: [internal/twamp/wire.TestAuthVectorsControl, internal/control/client.TestEncryptedExchange]
+        note: >-
+          The covered part is the encrypted block of Server-Start (octets 32 to 47), as in the reference
+          implementation.
+      server:
+        status: implemented
+        spec: ["5.2"]
+        code: [internal/control/server/conn.go#conn.run]
+        tests: [internal/twamp/wire.TestAuthVectorsControl, internal/control/server.TestAuthModes]
+        note: >-
+          The covered part is the encrypted block of Server-Start (octets 32 to 47), as in the reference
+          implementation.
+
+  - id: RFC5357-3.2-03
+    section: "3.2"
+    level: STATED
+    text: "in authenticated and encrypted modes, the HMAC in TWAMP-Control packets is encrypted."
+    when:
+      security: [authenticated, encrypted, mixed]
+    full:
+      control-client:
+        status: implemented
+        spec: ["5.2"]
+        code: [internal/twamp/wire/auth.go#ControlCrypto.Seal]
+        tests: [internal/twamp/wire.TestAuthVectorsControl]
+      server:
+        status: implemented
+        spec: ["5.2"]
+        code: [internal/twamp/wire/auth.go#ControlCrypto.Seal]
+        tests: [internal/twamp/wire.TestAuthVectorsControl]
+
+  - id: RFC5357-3.5-01
+    section: "3.5"
+    level: MUST
+    text: >-
+      The Command Number value of 5 indicates a Request-TW-Session command, and the Server MUST interpret this
+      command as a request for a two-way test session using the TWAMP-Test protocol.
+    full:
+      server:
+        status: implemented
+        spec: ["5.7"]
+        code:
+          - internal/control/server/conn.go#conn.dispatch
+          - internal/control/server/conn.go#conn.handleRequest
+        tests: [internal/control/server.TestSessionLifecycle]
+
+  - id: RFC5357-3.5-02
+    section: "3.5"
+    level: MUST
+    text: >-
+      If a TWAMP Server receives an unexpected Command Number, it MUST respond with the Accept field set to 3
+      (meaning "Some aspect of request is not supported") in the Accept-Session message.
+    full:
+      server:
+        status: implemented
+        spec: ["5.7"]
+        code: [internal/control/server/conn.go#conn.unexpected, internal/control/server/conn.go#conn.dispatch]
+        tests:
+          - internal/control/server.TestCommandHandling
+          - internal/control/server.TestIndividualSessionControlRaw
+          - internal/twamp/wire.TestUnexpectedCommand
+        note: >-
+          In every state after the set-up. The server then closes the connection, which the RFC does not ask for:
+          after an unknown command the length of the message is unknown.
+
+  - id: RFC5357-3.5-03
+    section: "3.5"
+    level: MUST
+    text: "Both the Conf-Sender field and Conf-Receiver field MUST be set to 0"
+    full:
+      control-client:
+        status: implemented
+        spec: ["5.3"]
+        code: [internal/control/client/client.go#Client.buildRequest]
+        tests: [internal/control/client.TestFullExchange]
+
+  - id: RFC5357-3.5-04
+    section: "3.5"
+    level: MUST
+    text: >-
+      The Server MUST interpret any non-zero value as an improperly formatted command, and MUST respond with the
+      Accept field set to 3 (meaning "Some aspect of request is not supported") in the Accept-Session message.
+    full:
+      server:
+        status: implemented
+        spec: ["5.5", "5.7"]
+        code: [internal/control/server/conn.go#conn.validate]
+        tests: [internal/control/server.TestRequestValidation]
+
+  - id: RFC5357-3.5-05
+    section: "3.5"
+    level: MUST
+    text: "the Number of Scheduled Slots and Number of Packets MUST be set to 0."
+    full:
+      control-client:
+        status: implemented
+        spec: ["5.3"]
+        code: [internal/control/client/client.go#Client.buildRequest]
+        tests: [internal/control/client.TestFullExchange]
+
+  - id: RFC5357-3.5-06
+    section: "3.5"
+    level: STATED
+    text: "the Session-Sender will use the same UDP port to send and receive packets"
+    full:
+      session-sender:
+        status: implemented
+        spec: ["5.9", "6.1"]
+        code: [internal/sender/full.go#FullConfig.bindSender]
+        tests: [internal/sender.TestRunFullFixedPorts, internal/sender.TestRunFull]
+    light:
+      session-sender:
+        status: implemented
+        spec: ["6.1"]
+        code: [internal/sender/sender.go#New]
+        tests: [internal/sender.TestLoopback]
+
+  - id: RFC5357-3.5-07
+    section: "3.5"
+    level: STATED
+    text: "the Session-Reflector will use the same UDP port to send and receive packets"
+    full:
+      session-reflector:
+        status: implemented
+        spec: ["6.1"]
+        code: [internal/reflector/full.go#Full.Open]
+        tests: [internal/reflector.TestFullLoopback]
+    light:
+      session-reflector:
+        status: implemented
+        spec: ["6.1"]
+        code: [internal/reflector/light.go#Light.serveListener]
+        tests: [internal/reflector.TestLoopback]
+
+  - id: RFC5357-3.5-08
+    section: "3.5"
+    level: MAY
+    text: "They MAY be set to 0"
+    when:
+      settings: [zero-addresses]
+    full:
+      control-client:
+        status: implemented
+        spec: ["5.9"]
+        code: [internal/control/client/client.go#Client.buildRequest]
+        tests: [internal/control/client.TestRequestFields]
+
+  - id: RFC5357-3.5-09
+    section: "3.5"
+    level: MUST
+    text: >-
+      in which case the IP addresses used for the Control-Client to Server TWAMP-Control message exchange MUST be
+      used in the test packets.
+    when:
+      settings: [zero-addresses]
+    full:
+      server:
+        status: implemented
+        spec: ["5.7", "5.8"]
+        code: [internal/control/server/conn.go#conn.accept]
+        tests:
+          - internal/control/server.TestSessionLifecycle
+          - internal/control/server.TestIPv4MappedControlConnection
+      session-sender:
+        status: implemented
+        spec: ["5.9"]
+        code: [internal/sender/full.go#RunFull]
+        tests: [internal/sender.TestRunFullFixedPorts]
+
+  - id: RFC5357-3.5-10
+    section: "3.5"
+    level: MUST
+    text: "the SID in the Request-TW-Session message MUST be set to 0."
+    full:
+      control-client:
+        status: implemented
+        spec: ["5.3"]
+        code: [internal/control/client/client.go#Client.buildRequest]
+        tests: [internal/control/client.TestFullExchange]
+
+  - id: RFC5357-3.5-11
+    section: "3.5"
+    level: MUST
+    text: >-
+      In TWAMP, Timeout is the interval that the Session-Reflector MUST wait after receiving a Stop-Sessions
+      message. In case there are test packets still in transit, the Session-Reflector MUST reflect them if they
+      arrive within the Timeout interval following the reception of the Stop-Sessions message.
+    full:
+      session-reflector:
+        status: partial
+        spec: ["5.7", "6.4"]
+        code:
+          - internal/control/server/conn.go#conn.drain
+          - internal/reflector/full.go#fullSession.Stop
+          - internal/reflector/full.go#fullSession.admit
+        tests:
+          - internal/control/server.TestSessionLifecycle
+          - internal/reflector.TestFullLifecycle
+          - internal/control/server.TestHugeTimeoutIsCappedAtRefWait
+        note: >-
+          A Timeout longer than REFWAIT (900 s by default) is cut to REFWAIT, so that a client cannot hold a session
+          for ever. SPEC 5.7 records the deviation.
+
+  - id: RFC5357-3.5-12
+    section: "3.5"
+    level: MUST NOT
+    text: "The Session-Reflector MUST NOT reflect packets that are received beyond the timeout."
+    full:
+      session-reflector:
+        status: implemented
+        spec: ["6.4"]
+        code: [internal/reflector/full.go#fullSession.admit]
+        tests: [internal/reflector.TestFullLifecycle]
+
+  - id: RFC5357-3.5-13
+    section: "3.5"
+    level: MUST
+    text: "The same value of DSCP MUST be used in test packets reflected by the Session-Reflector."
+    full:
+      session-reflector:
+        status: implemented
+        spec: ["6.4"]
+        code: [internal/reflector/full.go#Full.Open]
+        tests: [internal/reflector.TestFullLifecycle]
+    light:
+      session-reflector:
+        status: implemented
+        spec: ["6.4", "6.6"]
+        code: [internal/reflector/light.go#Light.replyTOS]
+        tests: [internal/reflector.TestDSCPPolicy]
+        note: >-
+          Light has no Type-P: the default policy copies the DSCP received. dscp_policy fixed sends a configured
+          one instead.
+
+  - id: RFC5357-3.5-14
+    section: "3.5"
+    level: MUST
+    text: >-
+      The Session-Reflector MUST respond to each Request-TW-Session command with an Accept-Session message as
+      defined in OWAMP [RFC4656].
+    full:
+      server:
+        status: implemented
+        spec: ["5.7"]
+        code: [internal/control/server/conn.go#conn.handleRequest]
+        tests:
+          - internal/control/server.TestSessionLifecycle
+          - internal/control/server.TestPortAllocation
+          - internal/control/server.TestRequestValidation
+        note: "The RFC text says Session-Reflector; the message is the Server's."
+
+  - id: RFC5357-3.5-15
+    section: "3.5"
+    level: STATED
+    text: >-
+      When the Accept field = 0, the Port field confirms (repeats) the port to which TWAMP-Test packets are sent
+      by the Session-Sender toward the Session-Reflector.
+    full:
+      server:
+        status: implemented
+        spec: ["5.8"]
+        code: [internal/control/server/ports.go#Server.openSession]
+        tests: [internal/control/server.TestPortAllocation]
+
+  - id: RFC5357-3.5-16
+    section: "3.5"
+    level: MAY
+    text: >-
+      When the requested Receiver Port is not available (e.g., port in use), the Server at the Session-Reflector
+      MAY suggest an alternate and available port for this session in the Port field.
+    full:
+      server:
+        status: implemented
+        spec: ["5.8"]
+        code: [internal/control/server/ports.go#Server.openSession]
+        tests: [internal/control/server.TestPortAllocation, internal/control/server.TestPrivilegedRequestedPort]
+
+  - id: RFC5357-3.5-17
+    section: "3.5"
+    level: STATED
+    text: >-
+      The Session-Sender either accepts the alternate port, or composes a new Session-Request message with
+      suitable parameters.
+    errata: [1587]
+    corrected: >-
+      The Control-Client either accepts the alternate port or composes a new Request-TW-Session (RFC 8545 Section
+      5.1).
+    when:
+      settings: [alternate-port]
+    full:
+      control-client:
+        status: implemented
+        spec: ["5.6", "5.9"]
+        code: [internal/control/client/client.go#Client.Request]
+        tests: [internal/control/client.TestFullExchange, internal/control/client.TestFailures]
+        note: "Accepted by default. With accept_alternate_port false the run ends instead of asking again."
+
+  - id: RFC5357-3.5-18
+    section: "3.5"
+    level: MUST NOT
+    text: >-
+      the Server at the Control-Client uses the Accept field to convey other forms of session rejection or failure
+      and MUST NOT suggest an alternate port; in this case, the Port field MUST be set to zero.
+    errata: [1587]
+    corrected: >-
+      The Server uses the Accept field to convey rejection to the Control-Client; then it MUST NOT suggest an
+      alternate port and Port MUST be zero.
+    full:
+      server:
+        status: implemented
+        spec: ["5.8"]
+        code: [internal/control/server/conn.go#conn.handleRequest]
+        tests: [internal/control/server.TestPortAllocation, internal/control/server.TestRequestValidation]
+
+  - id: RFC5357-3.6-01
+    section: "3.6"
+    level: MAY
+    text: "The Control-Client and Session-Sender MAY autonomously decide the send schedule."
+    full:
+      session-sender:
+        status: implemented
+        spec: ["6.5"]
+        code: [internal/sender/run.go#run.transmit]
+        tests: [internal/sender.TestCountRun]
+    light:
+      session-sender:
+        status: implemented
+        spec: ["6.5"]
+        code: [internal/sender/run.go#run.transmit]
+        tests: [internal/sender.TestCountRun]
+
+  - id: RFC5357-3.6-02
+    section: "3.6"
+    level: SHOULD
+    text: "The Session-Reflector SHOULD return each test packet to the Session-Sender as quickly as possible."
+    full:
+      session-reflector:
+        status: implemented
+        spec: ["6.4"]
+        code: [internal/reflector/full.go#fullSession.serve]
+        tests: [internal/reflector.TestFullLoopback]
+    light:
+      session-reflector:
+        status: implemented
+        spec: ["6.4"]
+        code: [internal/reflector/light.go#Light.handle]
+        tests: [internal/reflector.TestLoopback]
+
+  - id: RFC5357-3.8-01
+    section: "3.8"
+    level: STATED
+    text: "The Stop-Sessions command can only be issued by the Control-Client."
+    full:
+      control-client:
+        status: implemented
+        spec: ["5.6"]
+        code: [internal/control/client/client.go#Client.Stop]
+        tests: [internal/control/client.TestFullExchange]
+      server:
+        status: implemented
+        spec: ["5.7"]
+        code: [internal/control/server/conn.go#conn.handleStop]
+        tests: [internal/control/server.TestCommandHandling]
+        note: >-
+          The server never sends one: the raw client of the test sees the connection continue without a reply.
+
+  - id: RFC5357-3.8-02
+    section: "3.8"
+    level: MUST NOT
+    text: "The message MUST NOT contain any session description records or skip ranges."
+    full:
+      control-client:
+        status: implemented
+        spec: ["5.3"]
+        code: [internal/twamp/wire/startstop.go#StopSessions.Append]
+        tests: [internal/control/client.TestFullExchange, internal/twamp/wire.TestGolden]
+
+  - id: RFC5357-3.8-03
+    section: "3.8"
+    level: SHOULD
+    text: >-
+      If Accept has a non-zero value, results of all TWAMP-Test sessions spawned by this TWAMP-Control session
+      SHOULD be considered invalid.
+    full:
+      control-client:
+        status: implemented
+        spec: ["5.6"]
+        code: [internal/sender/full.go#RunFull]
+        tests: [internal/sender.TestFullTerminalState, internal/sender.TestRunFullStopAfterSocketError]
+
+  - id: RFC5357-3.8-04
+    section: "3.8"
+    level: MAY
+    text: >-
+      (for whatever reason, including failure of the TCP connection used for TWAMP-Control), the results of all
+      TWAMP-Test sessions spawned by this TWAMP-Control session MAY be considered invalid.
+    full:
+      control-client:
+        status: implemented
+        spec: ["5.6"]
+        code: [internal/sender/full.go#RunFull]
+        tests: [internal/sender.TestRunFullControlLostIsInvalid]
+
+  - id: RFC5357-3.8-05
+    section: "3.8"
+    level: MUST
+    text: >-
+      Number of Sessions MUST contain the number of send sessions started by the Control-Client that have not been
+      previously terminated by a Stop-Sessions command (i.e., the Control-Client MUST account for each accepted
+      Request-Session).
+    full:
+      control-client:
+        status: implemented
+        spec: ["5.3", "5.6"]
+        code: [internal/control/client/client.go#Client.Stop]
+        tests: [internal/control/client.TestFullExchange, internal/control/client.TestReuseAfterStop]
+
+  - id: RFC5357-3.8-06
+    section: "3.8"
+    level: SHOULD
+    text: >-
+      If the Stop-Sessions message does not account for exactly the number of sessions in progress, then it is to
+      be considered invalid, the TWAMP-Control connection SHOULD be closed, and any results obtained considered
+      invalid.
+    full:
+      server:
+        status: implemented
+        spec: ["5.7"]
+        code: [internal/control/server/conn.go#conn.handleStop]
+        tests: [internal/control/server.TestCommandHandling, internal/control/server.TestStopAfterRefWait]
+        note: >-
+          The reflector keeps no results to invalidate. Sessions that REFWAIT ended may be counted or not, because the
+          client does not know of them (SPEC 5.7).
+
+  - id: RFC5357-3.8-07
+    section: "3.8"
+    level: MUST
+    text: >-
+      Upon receipt of a TWAMP-Control Stop-Sessions command, the Session-Reflector MUST discard any TWAMP-Test
+      packets that arrive at the current time plus the Timeout (in the Request-TW-Session command).
+    full:
+      session-reflector:
+        status: implemented
+        spec: ["5.7", "6.4"]
+        code: [internal/control/server/conn.go#conn.drain, internal/reflector/full.go#fullSession.admit]
+        tests: [internal/control/server.TestSessionLifecycle, internal/reflector.TestFullLifecycle]
+
+  - id: RFC5357-4.1.1-01
+    section: "4.1.1"
+    level: MUST
+    text: >-
+      Regardless of any scheduling delays, each packet that is actually sent MUST have the best possible
+      approximation of its real time of departure as its timestamp (in the packet).
+    full:
+      session-sender:
+        status: implemented
+        spec: ["6.2", "6.5", "8.6"]
+        code: [internal/sender/run.go#run.stamp, internal/sender/run.go#run.send]
+        tests: [internal/sender.TestCountRun]
+    light:
+      session-sender:
+        status: implemented
+        spec: ["6.2", "6.5", "8.6"]
+        code: [internal/sender/run.go#run.stamp, internal/sender/run.go#run.send]
+        tests: [internal/sender.TestCountRun]
+
+  - id: RFC5357-4.1.2-01
+    section: "4.1.2"
+    level: MAY
+    text: >-
+      The Session-Sender MAY append sufficient Packet Padding to allow the same IP packet payload lengths to be
+      used in each direction of transmission (this is usually desirable).
+    full:
+      session-sender:
+        status: implemented
+        spec: ["5.9", "6.2"]
+        code: [internal/config/config.go#TestParams.Resolve]
+        tests: [internal/config.TestDefaultPadding, internal/sender.TestCountRun]
+    light:
+      session-sender:
+        status: implemented
+        spec: ["5.9", "6.2"]
+        code: [internal/sender/sender.go#DefaultConfig]
+        tests: [internal/sender.TestDefaultConfig, internal/sender.TestCountRun]
+
+  - id: RFC5357-4.1.2-02
+    section: "4.1.2"
+    level: STATED
+    text: >-
+      To compensate for the Reflector's larger test packet format, the Sender appends at least 27 octets of
+      padding in unauthenticated mode, and at least 56 octets in authenticated and encrypted modes.
+    errata: [5046]
+    corrected: "At least 64 octets in authenticated and encrypted modes."
+    full:
+      session-sender:
+        status: implemented
+        spec: ["5.9", "6.2"]
+        code: [internal/config/config.go#TestParams.Resolve]
+        tests: [internal/config.TestDefaultPadding, internal/twamp/wire.TestSecurityMode]
+        note: "27 and 64 by default; any configured padding is used as it is, also a shorter one."
+    light:
+      session-sender:
+        status: implemented
+        spec: ["5.9", "6.2"]
+        code: [internal/sender/sender.go#DefaultConfig]
+        tests: [internal/sender.TestDefaultConfig]
+
+  - id: RFC5357-4.2-01
+    section: "4.2"
+    level: MUST
+    text: >-
+      Each packet that is actually received MUST have the best possible approximation of its real time of arrival
+      entered as its Received Timestamp (in the packet).
+    full:
+      session-reflector:
+        status: implemented
+        spec: ["6.4", "8.1"]
+        code: [internal/reflector/full.go#fullSession.serve, internal/reflector/core.go#buildReply]
+        tests: [internal/reflector.TestReplyFields, internal/tstamp.TestKernelRxTimestamps]
+        note: "The reply is built by the code Light shares; the kernel timestamp is used where there is one."
+    light:
+      session-reflector:
+        status: implemented
+        spec: ["6.4", "8.1"]
+        code: [internal/reflector/light.go#Light.handle, internal/reflector/core.go#buildReply]
+        tests: [internal/reflector.TestReplyFields, internal/tstamp.TestKernelRxTimestamps]
+
+  - id: RFC5357-4.2-02
+    section: "4.2"
+    level: STATED
+    text: >-
+      In authenticated or encrypted mode, decrypt the appropriate sections of the packet body (first block (16
+      octets) for authenticated, 96 octets for encrypted), and then check integrity of sections covered by the
+      HMAC.
+    note: >-
+      For encrypted packets the text cannot be followed: the Session-Sender packet of RFC 4656 Section 4.1.2,
+      which Section 4.1.2 of this RFC takes over, protects 32 octets, and its header has only 48. gotwamp uses 32,
+      as perfSONAR does; SPEC 6.2 records it.
+    when:
+      security: [authenticated, encrypted]
+    full:
+      session-reflector:
+        status: implemented
+        spec: ["6.2", "6.4"]
+        code:
+          - internal/reflector/full.go#fullSession.authenticate
+          - internal/twamp/wire/testcrypto.go#TestCrypto.OpenSender
+        tests: [internal/reflector.TestFullAuthenticated, internal/twamp/wire.TestAuthVectorsTestPackets]
+
+  - id: RFC5357-4.2-03
+    section: "4.2"
+    level: STATED
+    text: "Copy the packet sequence number into the corresponding reflected packet to the Session-Sender."
+    full:
+      session-reflector:
+        status: implemented
+        spec: ["6.3", "6.4"]
+        code: [internal/reflector/core.go#buildReply, internal/twamp/wire/reflector.go#ReflectorPacket.Reflect]
+        tests: [internal/reflector.TestFullLifecycle, internal/twamp/wire.TestGoldenReflect]
+    light:
+      session-reflector:
+        status: implemented
+        spec: ["6.3", "6.4"]
+        code: [internal/reflector/core.go#buildReply, internal/twamp/wire/reflector.go#ReflectorPacket.Reflect]
+        tests: [internal/reflector.TestReplyFields]
+
+  - id: RFC5357-4.2-04
+    section: "4.2"
+    level: SHOULD
+    text: >-
+      Session-Reflector implementations SHOULD fetch the TTL/Hop Limit value from the IP header of the packet,
+      replacing the value of 255 set by the Session-Sender.
+    note: >-
+      An interoperability run counts only over a path with a hop: on loopback the value read is 255, the same as
+      the fallback.
+    when:
+      settings: [routed-path]
+    full:
+      session-reflector:
+        status: implemented
+        spec: ["6.3"]
+        code: [internal/reflector/core.go#senderTTL]
+        tests: [internal/reflector.TestFullAuthenticated]
+    light:
+      session-reflector:
+        status: implemented
+        spec: ["6.3"]
+        code: [internal/reflector/core.go#senderTTL]
+        tests: [internal/reflector.TestReplyFields]
+
+  - id: RFC5357-4.2-05
+    section: "4.2"
+    level: MUST
+    text: >-
+      If an implementation does not fetch the actual TTL value (the only good reason not to do so is an inability
+      to access the TTL field of arriving packets), it MUST set the Sender TTL value as 255.
+    full:
+      session-reflector:
+        status: implemented
+        spec: ["6.3"]
+        code: [internal/reflector/core.go#senderTTL]
+        tests: [internal/reflector.TestReplyFields]
+    light:
+      session-reflector:
+        status: implemented
+        spec: ["6.3"]
+        code: [internal/reflector/core.go#senderTTL]
+        tests: [internal/reflector.TestReplyFields]
+
+  - id: RFC5357-4.2-06
+    section: "4.2"
+    level: MUST
+    text: >-
+      In authenticated and encrypted modes, the HMAC MUST be calculated first, then the appropriate portion of the
+      packet body is encrypted.
+    when:
+      security: [authenticated, encrypted]
+    full:
+      session-reflector:
+        status: implemented
+        spec: ["6.3"]
+        code: [internal/twamp/wire/testcrypto.go#TestCrypto.SealReflector]
+        tests: [internal/twamp/wire.TestAuthVectorsTestPackets]
+
+  - id: RFC5357-4.2-07
+    section: "4.2"
+    level: STATED
+    text: "Transmit a test packet to the Session-Sender in response to every received packet."
+    full:
+      session-reflector:
+        status: implemented
+        spec: ["6.4"]
+        code: [internal/reflector/full.go#fullSession.serve]
+        tests: [internal/reflector.TestFullLifecycle]
+        note: >-
+          Packets that are malformed, fail their HMAC, come from another source or arrive outside the session are
+          dropped and counted.
+    light:
+      session-reflector:
+        status: implemented
+        spec: ["6.4", "6.6"]
+        code: [internal/reflector/light.go#Light.handle]
+        tests: [internal/reflector.TestReflectLengths]
+        note: "An ACL and a rate limit can drop packets."
+
+  - id: RFC5357-4.2-08
+    section: "4.2"
+    level: MUST
+    text: "The response MUST be generated as immediately as possible."
+    full:
+      session-reflector:
+        status: implemented
+        spec: ["6.4"]
+        code: [internal/reflector/full.go#fullSession.serve]
+        tests: [internal/reflector.TestFullLoopback]
+    light:
+      session-reflector:
+        status: implemented
+        spec: ["6.4"]
+        code: [internal/reflector/light.go#Light.handle]
+        tests: [internal/reflector.TestLoopback]
+
+  - id: RFC5357-4.2-09
+    section: "4.2"
+    level: MUST
+    text: >-
+      Prior to the transmission of the test packet, the Session-Reflector MUST enter the best possible
+      approximation of its actual sending time as its Timestamp (in the packet).
+    full:
+      session-reflector:
+        status: implemented
+        spec: ["6.3", "6.4"]
+        code: [internal/reflector/core.go#sendReply]
+        tests: [internal/reflector.TestReplyFields]
+        note: "The tests drive Light; the function is shared."
+    light:
+      session-reflector:
+        status: implemented
+        spec: ["6.3", "6.4"]
+        code: [internal/reflector/core.go#sendReply]
+        tests: [internal/reflector.TestReplyFields]
+
+  - id: RFC5357-4.2-10
+    section: "4.2"
+    level: MUST
+    text: >-
+      Packets not received within the Timeout (following the Stop-Sessions command) MUST be ignored by the
+      Reflector.
+    full:
+      session-reflector:
+        status: implemented
+        spec: ["6.4"]
+        code: [internal/reflector/full.go#fullSession.admit]
+        tests: [internal/reflector.TestFullLifecycle]
+
+  - id: RFC5357-4.2-11
+    section: "4.2"
+    level: MUST NOT
+    text: >-
+      The Session-Reflector MUST NOT generate a test packet to the Session-Sender for packets that are ignored.
+    full:
+      session-reflector:
+        status: implemented
+        spec: ["6.4"]
+        code: [internal/reflector/full.go#fullSession.admit]
+        tests: [internal/reflector.TestFullLifecycle]
+
+  - id: RFC5357-4.2-12
+    section: "4.2"
+    level: MAY
+    text: >-
+      The Session-Reflector MAY discontinue any session that has been started when no packet associated with that
+      session has been received for REFWAIT seconds.
+    full:
+      session-reflector:
+        status: implemented
+        spec: ["5.7", "6.4"]
+        code: [internal/control/server/conn.go#conn.onTimer]
+        tests: [internal/control/server.TestRefWait]
+    light:
+      session-reflector:
+        status: implemented
+        spec: ["6.6"]
+        code: [internal/reflector/flows.go#flowTable.expire]
+        tests: [internal/reflector.TestFlowExpiry]
+        note: "A flow without packets for flow_timeout is forgotten; its next packet starts a new one."
+
+  - id: RFC5357-4.2-13
+    section: "4.2"
+    level: MUST
+    text: "The default value of REFWAIT SHALL be 900 seconds"
+    full:
+      session-reflector:
+        status: implemented
+        spec: ["5.7", "9.9", A]
+        code: [internal/control/server/server.go#Config.WithDefaults]
+        tests: [internal/control/server.TestConfig]
+    light:
+      session-reflector:
+        status: implemented
+        spec: ["6.6", A]
+        code: [internal/reflector/config.go#Config.WithDefaults]
+        tests: [internal/config.TestSpecExample]
+        note: "flow_timeout, the REFWAIT of Light."
+
+  - id: RFC5357-4.2-14
+    section: "4.2"
+    level: MAY
+    text: >-
+      this waiting time MAY be configurable. This timeout allows a Session-Reflector to free up resources in case
+      of failure.
+    full:
+      session-reflector:
+        status: implemented
+        spec: ["9.2", "9.9"]
+        code: [internal/control/server/server.go#Config]
+        tests: [internal/control/server.TestRefWait]
+    light:
+      session-reflector:
+        status: implemented
+        spec: ["9.2"]
+        code: [internal/reflector/config.go#Config]
+        tests: [internal/reflector.TestFlowExpiry]
+
+  - id: RFC5357-4.2.1-01
+    section: "4.2.1"
+    level: MUST
+    text: >-
+      The Session-Reflector MUST transmit a packet to the Session-Sender in response to each packet received.
+    full:
+      session-reflector:
+        status: implemented
+        spec: ["6.4"]
+        code: [internal/reflector/full.go#fullSession.serve]
+        tests: [internal/reflector.TestFullLifecycle, internal/sender.TestRunFull]
+    light:
+      session-reflector:
+        status: implemented
+        spec: ["6.4"]
+        code: [internal/reflector/light.go#Light.handle]
+        tests: [internal/reflector.TestReflectLengths, internal/reflector.TestLoopback]
+
+  - id: RFC5357-4.2.1-02
+    section: "4.2.1"
+    level: SHOULD
+    text: "The Session-Reflector SHOULD transmit the packets as immediately as possible."
+    full:
+      session-reflector:
+        status: implemented
+        spec: ["6.4"]
+        code: [internal/reflector/full.go#fullSession.serve]
+        tests: [internal/reflector.TestFullLoopback]
+    light:
+      session-reflector:
+        status: implemented
+        spec: ["6.4"]
+        code: [internal/reflector/light.go#Light.handle]
+        tests: [internal/reflector.TestLoopback]
+
+  - id: RFC5357-4.2.1-03
+    section: "4.2.1"
+    level: SHOULD
+    text: "The Session-Reflector SHOULD set the TTL in IPv4 (or Hop Limit in IPv6) in the UDP packet to 255."
+    full:
+      session-reflector:
+        status: implemented
+        spec: ["6.1"]
+        code: [internal/reflector/full.go#FullConfig.WithDefaults]
+        tests: [internal/reflector.TestFullLifecycle, internal/tstamp.TestDefaultTTL]
+    light:
+      session-reflector:
+        status: implemented
+        spec: ["6.1"]
+        code: [internal/reflector/config.go#Config.WithDefaults]
+        tests: [internal/reflector.TestListenDefaults, internal/tstamp.TestDefaultTTL]
+
+  - id: RFC5357-4.2.1-04
+    section: "4.2.1"
+    level: STATED
+    text: >-
+      The test packet will have the necessary information for calculating two-way metrics by the Session-Sender.
+      The format of the test packet depends on the mode being used. The two formats are presented below. For
+      unauthenticated mode:
+    note: "The figure of the unauthenticated reflector packet, 41 octets and padding."
+    when:
+      security: [unauthenticated, mixed]
+    full:
+      session-sender:
+        status: implemented
+        spec: ["6.3"]
+        code: [internal/twamp/wire/reflector.go#ReflectorPacket.Decode]
+        tests: [internal/twamp/wire.TestGolden]
+      session-reflector:
+        status: implemented
+        spec: ["6.3"]
+        code: [internal/twamp/wire/reflector.go#ReflectorPacket.Reflect]
+        tests: [internal/twamp/wire.TestGolden, internal/twamp/wire.TestGoldenReflect]
+    light:
+      session-sender:
+        status: implemented
+        spec: ["6.3"]
+        code: [internal/twamp/wire/reflector.go#ReflectorPacket.Decode]
+        tests: [internal/twamp/wire.TestGolden]
+      session-reflector:
+        status: implemented
+        spec: ["6.3"]
+        code: [internal/twamp/wire/reflector.go#ReflectorPacket.Reflect]
+        tests: [internal/twamp/wire.TestGoldenReflect, internal/reflector.TestReplyFields]
+
+  - id: RFC5357-4.2.1-05
+    section: "4.2.1"
+    level: STATED
+    text: "For authenticated and encrypted modes:"
+    errata: [1589, 5045]
+    corrected: "The figure is the plaintext format; the packet is 112 octets and padding."
+    note: "The figure of the authenticated and encrypted reflector packet."
+    when:
+      security: [authenticated, encrypted]
+    full:
+      session-sender:
+        status: implemented
+        spec: ["6.3"]
+        code: [internal/twamp/wire/security.go#AuthReflectorPacket.Decode]
+        tests: [internal/twamp/wire.TestAuthVectorsTestPackets]
+      session-reflector:
+        status: implemented
+        spec: ["6.3"]
+        code: [internal/twamp/wire/security.go#AuthReflectorPacket.Reflect]
+        tests: [internal/twamp/wire.TestAuthVectorsTestPackets, internal/twamp/wire.TestAuthReflect]
+
+  - id: RFC5357-4.2.1-06
+    section: "4.2.1"
+    level: STATED
+    text: >-
+      It starts with zero and is incremented by one for each subsequent packet. The Sequence Number generated by
+      the Session-Reflector is independent from the sequence number of the arriving packets.
+    errata: [1590]
+    corrected: "The Sequence Number is that of the test session."
+    full:
+      session-reflector:
+        status: implemented
+        spec: ["6.3", "6.4"]
+        code: [internal/reflector/full.go#fullSession.serve]
+        tests: [internal/reflector.TestFullLifecycle]
+    light:
+      session-reflector:
+        status: implemented
+        spec: ["6.6"]
+        code: [internal/reflector/flows.go#flowTable.receive]
+        tests: [internal/reflector.TestSequencePerFlow]
+        note: "Per flow by default; sequence copy_sender is the stateless mode of Appendix I."
+
+  - id: RFC5357-4.2.1-07
+    section: "4.2.1"
+    level: STATED
+    text: >-
+      The format of all timestamp and error estimate fields follow the definition and formats defined by OWAMP,
+      Section 4.1.2 in [RFC4656].
+    full:
+      session-reflector:
+        status: implemented
+        spec: ["8.4", "8.5"]
+        code: [internal/reflector/core.go#estimator.replyClock]
+        tests:
+          - internal/reflector.TestErrorEstimate
+          - internal/twamp/ntptime.TestFromTimeKnownValues
+          - internal/twamp/errest.TestCompute
+    light:
+      session-reflector:
+        status: implemented
+        spec: ["8.4", "8.5"]
+        code: [internal/reflector/core.go#estimator.replyClock]
+        tests:
+          - internal/reflector.TestErrorEstimate
+          - internal/twamp/ntptime.TestFromTimeKnownValues
+          - internal/twamp/errest.TestCompute
+
+  - id: RFC5357-4.2.1-08
+    section: "4.2.1"
+    level: STATED
+    text: >-
+      Sender Timestamp and Sender Error Estimate are exact copies of the timestamp and error estimate from the
+      Session-Sender test packet that corresponds to this test packet.
+    full:
+      session-reflector:
+        status: implemented
+        spec: ["6.3"]
+        code:
+          - internal/twamp/wire/reflector.go#ReflectorPacket.Reflect
+          - internal/twamp/wire/security.go#AuthReflectorPacket.Reflect
+        tests: [internal/twamp/wire.TestGoldenReflect, internal/reflector.TestFullAuthenticated]
+    light:
+      session-reflector:
+        status: implemented
+        spec: ["6.3"]
+        code: [internal/twamp/wire/reflector.go#ReflectorPacket.Reflect]
+        tests: [internal/reflector.TestReplyFields]
+
+  - id: RFC5357-4.2.1-09
+    section: "4.2.1"
+    level: STATED
+    text: >-
+      Sender TTL is set to the Time To Live (or Hop Count) value of the received packet from the IP packet header
+      when transmitted by the Session-Reflector.
+    when:
+      settings: [routed-path]
+    full:
+      session-reflector:
+        status: implemented
+        spec: ["6.3"]
+        code: [internal/reflector/core.go#senderTTL]
+        tests: [internal/reflector.TestFullAuthenticated]
+    light:
+      session-reflector:
+        status: implemented
+        spec: ["6.3"]
+        code: [internal/reflector/core.go#senderTTL]
+        tests: [internal/reflector.TestReplyFields]
+
+  - id: RFC5357-4.2.1-10
+    section: "4.2.1"
+    level: STATED
+    text: "The Error Estimate associated with the Timestamp field also applies to the Receive Timestamp."
+    full:
+      session-reflector:
+        status: implemented
+        spec: ["6.3", "8.4"]
+        code: [internal/reflector/core.go#estimator.replyClock, internal/reflector/core.go#reflectorMethodError]
+        tests: [internal/reflector.TestErrorEstimate, internal/reflector.TestErrorEstimateKernel]
+    light:
+      session-reflector:
+        status: implemented
+        spec: ["6.3", "8.4"]
+        code: [internal/reflector/core.go#estimator.replyClock, internal/reflector/core.go#reflectorMethodError]
+        tests: [internal/reflector.TestErrorEstimate, internal/reflector.TestErrorEstimateKernel]
+
+  - id: RFC5357-4.2.1-11
+    section: "4.2.1"
+    level: STATED
+    text: >-
+      in authenticated mode, HMAC covers the first block (16 octets); in encrypted mode, HMAC covers the first six
+      blocks (96 octets).
+    when:
+      security: [authenticated, encrypted]
+    full:
+      session-sender:
+        status: implemented
+        spec: ["6.3"]
+        code: [internal/twamp/wire/testcrypto.go#TestCrypto.OpenReflector]
+        tests: [internal/twamp/wire.TestAuthVectorsTestPackets]
+      session-reflector:
+        status: implemented
+        spec: ["6.3"]
+        code: [internal/twamp/wire/testcrypto.go#TestCrypto.SealReflector]
+        tests: [internal/twamp/wire.TestAuthVectorsTestPackets]
+
+  - id: RFC5357-4.2.1-12
+    section: "4.2.1"
+    level: MUST NOT
+    text: "In TWAMP-Test, the HMAC field MUST NOT be encrypted."
+    when:
+      security: [authenticated, encrypted]
+    full:
+      session-sender:
+        status: implemented
+        spec: ["6.2"]
+        code: [internal/twamp/wire/testcrypto.go#TestCrypto.SealSender]
+        tests: [internal/twamp/wire.TestAuthVectorsTestPackets]
+      session-reflector:
+        status: implemented
+        spec: ["6.3"]
+        code: [internal/twamp/wire/testcrypto.go#TestCrypto.SealReflector]
+        tests: [internal/twamp/wire.TestAuthVectorsTestPackets]
+
+  - id: RFC5357-4.2.1-13
+    section: "4.2.1"
+    level: SHOULD
+    text: "Packet Padding in TWAMP-Test SHOULD be pseudo-random"
+    full:
+      session-sender:
+        status: implemented
+        spec: ["6.2"]
+        code: [internal/sender/sender.go#Sender.fillPadding]
+        tests: [internal/sender.TestPadding, internal/sender.TestRandomPadding]
+    light:
+      session-sender:
+        status: partial
+        spec: ["6.2"]
+        code: [internal/sender/sender.go#Sender.fillPadding]
+        tests: [internal/sender.TestPadding]
+        note: >-
+          Light pads with zeros by default (padding_fill auto), because a STAMP reflector may read random octets
+          as TLVs. padding_fill random gives pseudo-random octets. SPEC 6.2 records the choice.
+
+  - id: RFC5357-4.2.1-14
+    section: "4.2.1"
+    level: MUST
+    text: "it MUST be generated independently of any other pseudo-random numbers mentioned in this document"
+    full:
+      session-sender:
+        status: implemented
+        spec: ["6.2"]
+        code: [internal/sender/sender.go#Sender.fillPadding]
+        tests: [internal/sender.TestRandomPadding]
+        note: >-
+          The padding has a generator of its own, seeded from the operating system. The test shows it is random,
+          not that it is independent.
+    light:
+      session-sender:
+        status: implemented
+        spec: ["6.2"]
+        code: [internal/sender/sender.go#Sender.fillPadding]
+        tests: [internal/sender.TestRandomPadding]
+
+  - id: RFC5357-4.2.1-15
+    section: "4.2.1"
+    level: MUST
+    text: >-
+      implementations MUST provide a configuration parameter, an option, or a different means of making Packet
+      Padding consist of all zeros.
+    full:
+      session-sender:
+        status: implemented
+        spec: ["6.2", "9.2"]
+        code: [internal/sender/sender.go#Sender.fillPadding]
+        tests: [internal/sender.TestPadding]
+        note: "padding_fill zero."
+    light:
+      session-sender:
+        status: implemented
+        spec: ["6.2", "9.2"]
+        code: [internal/sender/sender.go#Sender.fillPadding]
+        tests: [internal/sender.TestPadding]
+
+  - id: RFC5357-4.2.1-16
+    section: "4.2.1"
+    level: MUST NOT
+    text: "Packet Padding MUST NOT be covered by the HMAC and MUST NOT be encrypted."
+    when:
+      security: [authenticated, encrypted]
+      settings: [padding]
+    full:
+      session-sender:
+        status: implemented
+        spec: ["6.2"]
+        code: [internal/twamp/wire/testcrypto.go#TestCrypto.SealSender]
+        tests: [internal/twamp/wire.TestTestCryptoRejects]
+      session-reflector:
+        status: implemented
+        spec: ["6.3"]
+        code: [internal/twamp/wire/testcrypto.go#TestCrypto.SealReflector]
+        tests: [internal/twamp/wire.TestTestCryptoRejects, internal/twamp/wire.TestAuthReflect]
+
+  - id: RFC5357-4.2.1-17
+    section: "4.2.1"
+    level: STATED
+    text: >-
+      The minimum data segment length of TWAMP-Test packets in unauthenticated mode is 41 octets, and 104 octets
+      in both authenticated mode and encrypted modes.
+    errata: [5045]
+    corrected: "112 octets in authenticated and encrypted modes."
+    full:
+      session-reflector:
+        status: implemented
+        spec: ["6.3", "6.4"]
+        code: [internal/twamp/wire/security.go#SecurityMode.ReflectorHeaderSize]
+        tests: [internal/twamp/wire.TestReflectLengths, internal/twamp/wire.TestAuthReflect]
+    light:
+      session-reflector:
+        status: implemented
+        spec: ["6.3", "6.4"]
+        code: [internal/twamp/wire/security.go#SecurityMode.ReflectorHeaderSize]
+        tests: [internal/reflector.TestReflectLengths]
+
+  - id: RFC5357-4.2.1-18
+    section: "4.2.1"
+    level: SHOULD
+    text: >-
+      The Session-Reflector SHOULD reduce the length of the Sender's Packet Padding to achieve equal IP packet
+      payload lengths in each direction of transmission, when sufficient padding is present.
+    full:
+      session-reflector:
+        status: implemented
+        spec: ["6.4"]
+        code:
+          - internal/twamp/wire/reflector.go#ReflectorPacket.Reflect
+          - internal/twamp/wire/security.go#AuthReflectorPacket.Reflect
+        tests: [internal/twamp/wire.TestReflectLengths, internal/twamp/wire.TestAuthReflect]
+    light:
+      session-reflector:
+        status: implemented
+        spec: ["6.4"]
+        code: [internal/twamp/wire/reflector.go#ReflectorPacket.Reflect]
+        tests: [internal/reflector.TestReflectLengths]
+
+  - id: RFC5357-4.2.1-19
+    section: "4.2.1"
+    level: MAY
+    text: "The Session-Reflector MAY re-use the Sender's Packet Padding"
+    full:
+      session-reflector:
+        status: implemented
+        spec: ["6.4"]
+        code: [internal/twamp/wire/reflector.go#ReflectorPacket.Reflect]
+        tests: [internal/twamp/wire.TestReflectLengths]
+    light:
+      session-reflector:
+        status: implemented
+        spec: ["6.4"]
+        code: [internal/twamp/wire/reflector.go#ReflectorPacket.Reflect]
+        tests: [internal/reflector.TestReflectLengths]
+
+  - id: RFC5357-4.2.1-20
+    section: "4.2.1"
+    level: SHOULD
+    text: >-
+      in this case the Session-Reflector SHOULD truncate the padding such that the highest-number octets are
+      discarded.
+    full:
+      session-reflector:
+        status: implemented
+        spec: ["6.4"]
+        code: [internal/twamp/wire/reflector.go#ReflectorPacket.Reflect]
+        tests: [internal/twamp/wire.TestReflectLengths, internal/twamp/wire.TestAuthReflect]
+    light:
+      session-reflector:
+        status: implemented
+        spec: ["6.4"]
+        code: [internal/twamp/wire/reflector.go#ReflectorPacket.Reflect]
+        tests: [internal/reflector.TestReflectLengths]
+
+  - id: RFC5357-4.2.1-21
+    section: "4.2.1"
+    level: MUST NOT
+    text: "In unauthenticated mode, encryption or authentication MUST NOT be applied."
+    when:
+      security: [unauthenticated, mixed]
+    full:
+      session-sender:
+        status: implemented
+        spec: ["6.2"]
+        code: [internal/sender/run.go#run.stamp]
+        tests: [internal/sender.TestCountRun, internal/twamp/wire.TestUnauthenticatedIsIdentity]
+      session-reflector:
+        status: implemented
+        spec: ["6.3"]
+        code: [internal/reflector/core.go#buildReply]
+        tests: [internal/reflector.TestFullLifecycle, internal/twamp/wire.TestGoldenReflect]
+    light:
+      session-sender:
+        status: implemented
+        spec: ["6.2"]
+        code: [internal/sender/run.go#run.stamp]
+        tests: [internal/sender.TestCountRun]
+      session-reflector:
+        status: implemented
+        spec: ["6.3"]
+        code: [internal/reflector/core.go#buildReply]
+        tests: [internal/reflector.TestReplyFields]
+
+  - id: RFC5357-4.2.1-22
+    section: "4.2.1"
+    level: MUST
+    text: >-
+      In encrypted mode, the reflector MUST fetch the timestamps, generate the HMAC, and encrypt the packet, then
+      send it.
+    when:
+      security: [encrypted]
+    full:
+      session-reflector:
+        status: implemented
+        spec: ["6.3"]
+        code: [internal/reflector/core.go#replySealer.stamp, internal/reflector/core.go#sendReply]
+        tests: [internal/reflector.TestFullAuthenticated]
+
+  - id: RFC5357-4.2.1-23
+    section: "4.2.1"
+    level: STATED
+    text: >-
+      the TWAMP-Control AES Session-key (the same AES Session-key as used for the corresponding TWAMP-Control
+      session) is encrypted with the 16-octet session identifier (SID) as the key, using a single-block AES-ECB
+      encryption.
+    when:
+      security: [authenticated, encrypted]
+    full:
+      session-sender:
+        status: implemented
+        spec: ["6.2"]
+        code: [internal/twamp/wire/testcrypto.go#DeriveTestKeys]
+        tests: [internal/twamp/wire.TestAuthVectorsKeys, internal/control/client.TestEncryptedExchange]
+      session-reflector:
+        status: implemented
+        spec: ["6.2"]
+        code: [internal/twamp/wire/testcrypto.go#DeriveTestKeys]
+        tests: [internal/twamp/wire.TestAuthVectorsKeys, internal/control/server.TestAuthModes]
+
+  - id: RFC5357-4.2.1-24
+    section: "4.2.1"
+    level: STATED
+    text: >-
+      the TWAMP-Control HMAC Session-key (the same HMAC Session-key as used for the corresponding TWAMP-Control
+      session) is encrypted using AES-CBC (Cipher Block Chaining) with the 16-octet session identifier (SID) as
+      the key. This is a two-block CBC encryption that is always performed with IV=0.
+    when:
+      security: [authenticated, encrypted]
+    full:
+      session-sender:
+        status: implemented
+        spec: ["6.2"]
+        code: [internal/twamp/wire/testcrypto.go#DeriveTestKeys]
+        tests: [internal/twamp/wire.TestAuthVectorsKeys, internal/control/client.TestEncryptedExchange]
+      session-reflector:
+        status: implemented
+        spec: ["6.2"]
+        code: [internal/twamp/wire/testcrypto.go#DeriveTestKeys]
+        tests: [internal/twamp/wire.TestAuthVectorsKeys, internal/control/server.TestAuthModes]
+
+  - id: RFC5357-4.2.1-25
+    section: "4.2.1"
+    level: STATED
+    text: >-
+      In authenticated mode, the first block (16 octets) of each TWAMP-Test packet is encrypted using the AES
+      Electronic Codebook (ECB) mode.
+    when:
+      security: [authenticated]
+    full:
+      session-sender:
+        status: implemented
+        spec: ["6.2"]
+        code: [internal/twamp/wire/testcrypto.go#TestCrypto.SealSender]
+        tests: [internal/twamp/wire.TestAuthVectorsTestPackets, internal/sender.TestAuthenticatedRun]
+      session-reflector:
+        status: implemented
+        spec: ["6.3"]
+        code: [internal/twamp/wire/testcrypto.go#TestCrypto.SealReflector]
+        tests: [internal/twamp/wire.TestAuthVectorsTestPackets, internal/reflector.TestFullAuthenticated]
+
+  - id: RFC5357-4.2.1-26
+    section: "4.2.1"
+    level: STATED
+    text: "In encrypted mode, the first six blocks (96 octets) are encrypted using AES-CBC mode."
+    when:
+      security: [encrypted]
+    full:
+      session-reflector:
+        status: implemented
+        spec: ["6.3"]
+        code: [internal/twamp/wire/testcrypto.go#TestCrypto.SealReflector]
+        tests: [internal/twamp/wire.TestAuthVectorsTestPackets, internal/reflector.TestFullAuthenticated]
+
+  - id: RFC5357-4.2.1-27
+    section: "4.2.1"
+    level: STATED
+    text: >-
+      Each TWAMP-Test packet is encrypted as a separate stream, with just one chaining operation; chaining does
+      not span multiple packets so that lost, duplicated, or reordered packets do not cause problems. The
+      initialization vector for the CBC encryption is a value with all bits equal to zero.
+    when:
+      security: [encrypted]
+    full:
+      session-sender:
+        status: implemented
+        spec: ["6.2"]
+        code: [internal/twamp/wire/testcrypto.go#TestCrypto.SealSender]
+        tests: [internal/twamp/wire.TestAuthVectorsTestPackets, internal/sender.TestAuthenticatedRun]
+      session-reflector:
+        status: implemented
+        spec: ["6.3"]
+        code: [internal/twamp/wire/testcrypto.go#TestCrypto.SealReflector]
+        tests: [internal/twamp/wire.TestAuthVectorsTestPackets, internal/reflector.TestFullAuthenticated]
+
+  - id: RFC5357-4.2.1-28
+    section: "4.2.1"
+    level: MUST
+    text: >-
+      the key schedule for each TWAMP-Test session MUST be set up at most once per session, not once per packet.
+    when:
+      security: [authenticated, encrypted]
+    full:
+      session-sender:
+        status: implemented
+        spec: ["6.2"]
+        code: [internal/twamp/wire/testcrypto.go#NewTestCrypto]
+        tests: [internal/twamp/wire.TestTestCryptoAllocations]
+        note: >-
+          The test shows that sealing and opening packets allocates nothing, so no cipher is built per packet.
+      session-reflector:
+        status: implemented
+        spec: ["6.2"]
+        code: [internal/twamp/wire/testcrypto.go#NewTestCrypto]
+        tests: [internal/twamp/wire.TestTestCryptoAllocations]
+
+  - id: RFC5357-6-01
+    section: "6"
+    level: SHOULD
+    text: "TWAMP-compliant systems SHOULD have a configuration control to limit the maximum Count value."
+    full:
+      control-client:
+        status: partial
+        spec: ["5.4", "5.6"]
+        code: [internal/control/client/client.go#Config]
+        tests: [internal/control/client.TestFailures]
+        note: >-
+          The limit exists as client.Config.MaxCount, but no configuration key, API field or CLI flag sets it: it is
+          always 32768. SPEC 5.4 gives the reasons.
+
+  - id: RFC5357-6-02
+    section: "6"
+    level: SHOULD
+    text: "The default maximum Count value SHOULD be 32768."
+    full:
+      control-client:
+        status: implemented
+        spec: ["5.6"]
+        code: [internal/control/client/client.go#Config, internal/twamp/wire/greeting.go#GreetingCountMax]
+        tests: [internal/control/client.TestFailures]
+
+  - id: RFC5357-6-03
+    section: "6"
+    level: MAY
+    text: "As suggested in OWAMP, this value MAY be increased when greater computing power becomes common."
+    full:
+      control-client:
+        status: not-implemented
+        spec: ["5.6"]
+        note: "Follows from the missing configuration key."
+
+  - id: RFC5357-6-04
+    section: "6"
+    level: SHOULD
+    text: >-
+      If a Control-Client receives a Server-Greeting message with Count greater that its maximum configured value,
+      it SHOULD close the control connection.
+    full:
+      control-client:
+        status: implemented
+        spec: ["5.6"]
+        code: [internal/control/client/client.go#Client.handshake]
+        tests: [internal/control/client.TestFailures]
+
+  - id: RFC5357-I-01
+    section: I
+    level: MUST
+    text: >-
+      IF the Session-Reflector does not have knowledge of the session state, THEN the Session-Reflector MUST copy
+      the Sequence Number of the received packet to the Sequence Number field of the reflected packet.
+    light:
+      session-reflector:
+        status: implemented
+        spec: ["6.6"]
+        code: [internal/reflector/flows.go#flowTable.receive, internal/reflector/light.go#Light.handle]
+        tests: [internal/reflector.TestSequenceCopySender, internal/reflector.TestMaxFlows]
+        note: "With sequence copy_sender, and for flows beyond max_flows."
+
+  - id: RFC5357-I-02
+    section: I
+    level: SHOULD
+    text: "The non-standard responder control protocol SHOULD have an authenticated mode of operation."
+    light:
+      session-reflector:
+        status: not-applicable
+        note: >-
+          gotwamp configures the Light reflector from its own configuration file and offers no responder control
+          protocol.
+
+  - id: RFC5357-I-03
+    section: I
+    level: SHOULD
+    text: "The responder SHOULD be configurable to accept only authenticated control sessions."
+    light:
+      session-reflector:
+        status: not-applicable
+        note: >-
+          gotwamp configures the Light reflector from its own configuration file and offers no responder control
+          protocol.
+
+  - id: RFC5357-I-04
+    section: I
+    level: SHOULD
+    text: >-
+      The non-standard responder control protocol SHOULD have a means to activate the authenticated and encrypted
+      modes of the TWAMP-Test protocol.
+    light:
+      session-reflector:
+        status: not-applicable
+        note: >-
+          gotwamp configures the Light reflector from its own configuration file and offers no responder control
+          protocol.
+
+  - id: RFC5357-I-05
+    section: I
+    level: MUST
+    text: >-
+      When the TWAMP Light test sessions operate in authenticated or encrypted mode, the Session-Reflector MUST
+      have some mechanism for generating keys
+    light:
+      session-reflector:
+        status: not-applicable
+        note: "gotwamp runs TWAMP Light in unauthenticated mode only (SPEC 6.6)."

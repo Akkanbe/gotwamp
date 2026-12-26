@@ -69,6 +69,9 @@ message ReflectorListener {
   uint64 packets_received = 3;
   // Test packets reflected from this listener (Light only).
   uint64 packets_reflected = 4;
+  // Network interface or VRF device the listener is bound to. Empty when it
+  // is bound to none.
+  string interface = 5;
 }
 
 // ReflectorCounters are the packet counters of one kind of reflector.
@@ -175,14 +178,17 @@ message LightFlow {
   google.protobuf.Timestamp first_received_at = 6;
   // Arrival time of the last test packet.
   google.protobuf.Timestamp last_received_at = 7;
+  // Network interface or VRF device the listener is bound to. Empty when it
+  // is bound to none.
+  string interface = 8;
 }
 
 // ListReflectorSessionsResponse is the response of ListReflectorSessions.
 message ListReflectorSessionsResponse {
   // Full test sessions, ordered by accepted_at, then sid.
   repeated FullReflectorSession full_sessions = 1;
-  // Light flows, ordered by first_received_at, then source and destination.
-  // They follow the last Full session.
+  // Light flows, ordered by first_received_at, then source, destination and
+  // interface. They follow the last Full session.
   repeated LightFlow light_flows = 2;
   // Number of Full test sessions at the time of the request, on this page or
   // not. Zero when the request is for Light flows only.

@@ -2,13 +2,11 @@ package testrun
 
 import (
 	"fmt"
-	"slices"
 
 	"google.golang.org/protobuf/types/known/durationpb"
 
 	gotwampv1 "github.com/Akkanbe/gotwamp/internal/api/gen/gotwamp/v1"
 	"github.com/Akkanbe/gotwamp/internal/config"
-	"github.com/Akkanbe/gotwamp/internal/twamp/wire"
 )
 
 // Overlay applies the fields a request sets onto p, which holds the
@@ -43,11 +41,23 @@ func Overlay(p *config.TestParams, s *gotwampv1.TestSpec) error {
 	if s.SenderPort != nil {
 		p.SenderPort = int(s.GetSenderPort())
 	}
+	if s.Interface != nil {
+		p.Interface = s.GetInterface()
+	}
 	if s.Count != nil {
 		p.Count = int(s.GetCount())
 	}
 	if s.Interval != nil {
 		p.Interval = s.GetInterval().AsDuration()
+	}
+	switch s.GetIntervalDistribution() {
+	case gotwampv1.IntervalDistribution_INTERVAL_DISTRIBUTION_UNSPECIFIED:
+	case gotwampv1.IntervalDistribution_INTERVAL_DISTRIBUTION_FIXED:
+		p.IntervalDistribution = "fixed"
+	case gotwampv1.IntervalDistribution_INTERVAL_DISTRIBUTION_EXPONENTIAL:
+		p.IntervalDistribution = "exponential"
+	default:
+		return fmt.Errorf("unknown interval distribution %v", s.GetIntervalDistribution())
 	}
 	if s.Timeout != nil {
 		p.Timeout = s.GetTimeout().AsDuration()
@@ -82,15 +92,11 @@ func Overlay(p *config.TestParams, s *gotwampv1.TestSpec) error {
 	if s.DscpEcnMonitoring != nil {
 		p.DSCPECNMonitoring = s.GetDscpEcnMonitoring()
 	}
-	if len(s.GetExtensions()) > 0 {
-		p.Extensions = nil
-		for _, e := range s.GetExtensions() {
-			name, ok := extensionName(e)
-			if !ok {
-				return fmt.Errorf("unknown extension %v", e)
-			}
-			p.Extensions = append(p.Extensions, name)
-		}
+	if err := overlayExtensions(&p.Extensions, s.GetExtensions()); err != nil {
+		return err
+	}
+	if err := overlayExtensions(&p.RequireExtensions, s.GetRequireExtensions()); err != nil {
+		return err
 	}
 	if s.OctetsToReflect != nil {
 		p.OctetsToReflect = int(s.GetOctetsToReflect())
@@ -104,44 +110,14 @@ func Overlay(p *config.TestParams, s *gotwampv1.TestSpec) error {
 	if s.Ssid != nil {
 		p.SSID = int(s.GetSsid())
 	}
+	format, err := timestampFormatName(s.GetTimestampFormat())
+	if err != nil {
+		return err
+	}
+	if format != "" {
+		p.TimestampFormat = format
+	}
 	return overlayCompat(p, s.GetCompat())
-}
-
-// extensionNames are the configuration names of the TWAMP extensions.
-var extensionNames = map[gotwampv1.Extension]string{
-	gotwampv1.Extension_EXTENSION_INDIVIDUAL_SESSION_CONTROL: "individual_session_control",
-	gotwampv1.Extension_EXTENSION_REFLECT_OCTETS:             "reflect_octets",
-	gotwampv1.Extension_EXTENSION_SYMMETRICAL_SIZE:           "symmetrical_size",
-}
-
-// extensionName converts an extension of the API.
-//
-//declscope:shared // requests check the extensions they name with it
-func extensionName(e gotwampv1.Extension) (string, bool) {
-	name, ok := extensionNames[e]
-	return name, ok
-}
-
-// extensionModes are the Modes bits of the TWAMP extensions.
-var extensionModes = map[string]wire.Modes{
-	"individual_session_control": wire.ModeIndividualSessionControl,
-	"reflect_octets":             wire.ModeReflectOctets,
-	"symmetrical_size":           wire.ModeSymmetricalSize,
-	"dscp_ecn_monitoring":        wire.ModeDSCPECNMonitoring, // offered only: a test has its own field
-}
-
-// FeatureModes converts the extensions of a Full test, or those that
-// reflector.control offers. reflect, set when the test fills a Reflect Octets
-// field, asks for Reflect Octets too.
-func FeatureModes(names []string, reflect bool) wire.Modes {
-	var m wire.Modes
-	for _, n := range names {
-		m |= extensionModes[n]
-	}
-	if reflect {
-		m |= wire.ModeReflectOctets
-	}
-	return m
 }
 
 func overlayCompat(p *config.TestParams, c *gotwampv1.CompatOptions) error {
@@ -237,22 +213,16 @@ func SpecProto(target, ipv, source string, p config.TestParams) *gotwampv1.TestS
 	if p.ReflectorSequence == "copy_sender" {
 		seq = gotwampv1.ReflectorSequence_REFLECTOR_SEQUENCE_COPY_SENDER
 	}
-	var exts []gotwampv1.Extension
-	for e, name := range extensionNames {
-		if slices.Contains(p.Extensions, name) {
-			exts = append(exts, e)
-		}
-	}
-	slices.Sort(exts)
 	var portRange *gotwampv1.PortRange
 	if r, err := config.ParsePortRange(p.SenderPortRange); err == nil {
 		portRange = &gotwampv1.PortRange{First: uint32(r.First), Last: uint32(r.Last)}
 	}
-	return &gotwampv1.TestSpec{
+	spec := &gotwampv1.TestSpec{
 		Target:            target,
 		Mode:              mode,
 		Ipv:               fam,
 		SourceAddress:     source,
+		Interface:         ptr(p.Interface),
 		ControlPort:       u32(p.ControlPort),
 		ReceiverPort:      ptr(u32(p.ReceiverPort)),
 		SenderPort:        ptr(u32(p.SenderPort)),
@@ -267,11 +237,13 @@ func SpecProto(target, ipv, source string, p config.TestParams) *gotwampv1.TestS
 		KeyId:             p.KeyID,
 		ControlTimeout:    durationpb.New(p.ControlTimeout),
 		DscpEcnMonitoring: ptr(p.DSCPECNMonitoring),
-		Extensions:        exts,
+		Extensions:        extensionsProto(FeatureModes(p.Extensions, false)),
+		RequireExtensions: extensionsProto(FeatureModes(p.RequireExtensions, false)),
 		OctetsToReflect:   ptr(u32(p.OctetsToReflect)),
 		PaddingToReflect:  ptr(u32(p.PaddingToReflect)),
 		Stamp:             ptr(p.STAMP),
 		Ssid:              ptr(u32(p.SSID)),
+		TimestampFormat:   timestampFormatProto(p.TimestampFormat),
 		Compat: &gotwampv1.CompatOptions{
 			ZeroAddresses:          ptr(p.ZeroAddresses),
 			StartTime:              start,
@@ -283,6 +255,11 @@ func SpecProto(target, ipv, source string, p config.TestParams) *gotwampv1.TestS
 			ReflectorSequence:      seq,
 		},
 	}
+	spec.IntervalDistribution = gotwampv1.IntervalDistribution_INTERVAL_DISTRIBUTION_FIXED
+	if p.IntervalDistribution == "exponential" {
+		spec.IntervalDistribution = gotwampv1.IntervalDistribution_INTERVAL_DISTRIBUTION_EXPONENTIAL
+	}
+	return spec
 }
 
 // protoSecurity converts a security mode of the configuration.

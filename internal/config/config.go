@@ -114,6 +114,9 @@ type Clock struct {
 	KernelError time.Duration `yaml:"kernel_error"`
 	// HardwareError is the method error of a network card's timestamps.
 	HardwareError time.Duration `yaml:"hardware_error"`
+	// TAIOffset is TAI − UTC for PTPv2 timestamps (SPEC §8.7): auto takes
+	// the kernel's, a duration of whole seconds overrides it.
+	TAIOffset string `yaml:"tai_offset"`
 }
 
 // Realtime holds scheduling knobs of the hot paths.
@@ -158,8 +161,10 @@ type TestParams struct {
 	ReceiverPort           int           `yaml:"receiver_port"`
 	SenderPort             int           `yaml:"sender_port"`
 	SenderPortRange        string        `yaml:"sender_port_range"` // "first-last"
+	Interface              string        `yaml:"interface"`         // the sockets are bound to it; empty: to none
 	Count                  int           `yaml:"count"`
 	Interval               time.Duration `yaml:"interval"`
+	IntervalDistribution   string        `yaml:"interval_distribution"` // fixed | exponential, with mean Interval
 	Timeout                time.Duration `yaml:"timeout"`
 	Padding                int           `yaml:"padding"`      // paddingUnset in sender.defaults that set none
 	PaddingFill            string        `yaml:"padding_fill"` // auto | random | zero
@@ -195,6 +200,10 @@ type TestParams struct {
 	// offers them: individual_session_control (RFC 5938), reflect_octets
 	// and symmetrical_size (RFC 6038).
 	Extensions []string `yaml:"extensions"`
+	// RequireExtensions are the TWAMP extensions a Full test fails without:
+	// those of Extensions, dscp_ecn_monitoring (RFC 7750) and
+	// ptpv2_timestamp (RFC 8186). Resolve asks for them too.
+	RequireExtensions []string `yaml:"require_extensions"`
 	// OctetsToReflect and PaddingToReflect are the Reflect Octets fields of
 	// a Full test's request (RFC 6038 §4.2): two octets the server echoes
 	// in Accept-Session, and the length of padding the reflector returns
@@ -205,6 +214,10 @@ type TestParams struct {
 	// with the Session-Sender Identifier SSID (RFC 8972; 0 sends none).
 	STAMP bool `yaml:"stamp"`
 	SSID  int  `yaml:"ssid"`
+	// TimestampFormat is the format of the timestamps of the test packets
+	// (RFC 8186). ptpv2 in a Full test asks the server for it, and falls
+	// back to ntp both ways where it is not offered.
+	TimestampFormat string `yaml:"timestamp_format"` // ntp | ptpv2
 }
 
 // Session is a monitoring session (sender.sessions[]).
@@ -242,6 +255,7 @@ type Reflector struct {
 // ControlServer configures the TWAMP-Control server (Full mode).
 type ControlServer struct {
 	Listen                   []string      `yaml:"listen"`
+	Interface                string        `yaml:"interface"` // Listen and the Full test sockets are bound to it; empty: to none
 	ACL                      []string      `yaml:"acl"`
 	MaxConnections           int           `yaml:"max_connections"`
 	MaxConnectionsPerSource  int           `yaml:"max_connections_per_source"` // 0 = no limit
@@ -290,11 +304,18 @@ type LightReflector struct {
 	// STAMP answers in the STAMP layout (RFC 8762, RFC 8972 SSID); TWAMP
 	// Light senders are answered as before, their padding untouched.
 	STAMP bool `yaml:"stamp"`
+	// TimestampFormat is the format of the timestamps in the replies:
+	// match_sender answers each packet in the format of its own timestamp
+	// (CMP-24).
+	TimestampFormat string `yaml:"timestamp_format"` // match_sender | ntp | ptpv2
 }
 
 // LightListener is one UDP address the Light reflector listens on.
 type LightListener struct {
 	Listen string `yaml:"listen"`
+	// Interface is the network interface or VRF the listener is bound to;
+	// empty binds to none.
+	Interface string `yaml:"interface"`
 }
 
 // Store configures the result store: in memory, or kept in a SQLite
@@ -407,7 +428,7 @@ func Default() *Config {
 			Timestamping: "auto",
 			Clock: Clock{
 				Sync: "auto", UserspaceError: 50 * time.Microsecond, KernelError: 5 * time.Microsecond,
-				HardwareError: time.Microsecond,
+				HardwareError: time.Microsecond, TAIOffset: "auto",
 			},
 			Limits: Limits{MaxSamplesPerRun: 100_000, ResultHistory: 1440, MaxConcurrentTests: 16, MaxWatchers: 32, MaxSessions: 10_000},
 		},
@@ -418,6 +439,7 @@ func Default() *Config {
 				SenderPortRange:        "49152-57343",
 				Count:                  100,
 				Interval:               100 * time.Millisecond,
+				IntervalDistribution:   "fixed",
 				Timeout:                2 * time.Second,
 				Padding:                paddingUnset,
 				PaddingFill:            "auto",
@@ -429,6 +451,7 @@ func Default() *Config {
 				TxTimestampWait:        time.Millisecond,
 				ReflectorSequence:      "stateful",
 				Security:               "unauthenticated",
+				TimestampFormat:        "ntp",
 			},
 		},
 		Reflector: Reflector{
@@ -451,11 +474,12 @@ func Default() *Config {
 				Extensions:               slices.Clone(offeredExtensions),
 			},
 			Light: LightReflector{
-				Listeners:   []LightListener{{Listen: "0.0.0.0:862"}, {Listen: "[::]:862"}},
-				Sequence:    "per_flow",
-				FlowTimeout: 900 * time.Second,
-				MaxFlows:    65536,
-				DSCPPolicy:  "copy",
+				Listeners:       []LightListener{{Listen: "0.0.0.0:862"}, {Listen: "[::]:862"}},
+				Sequence:        "per_flow",
+				FlowTimeout:     900 * time.Second,
+				MaxFlows:        65536,
+				DSCPPolicy:      "copy",
+				TimestampFormat: "match_sender",
 			},
 			TTL:           255,
 			MaxPacketSize: 9000,
@@ -556,6 +580,8 @@ const paddingUnset = math.MinInt
 
 // The padding of a test that sets none: the shortest with which the
 // reflector's packets are as long as the sender's (SPEC §5.9, ADR 0015).
+//
+//declscope:shared // resolve.go tells them where no padding is set
 const (
 	defaultPadding     = 27 // 41 octets both ways
 	defaultAuthPadding = 64 // 112 octets both ways, authenticated and encrypted
@@ -569,8 +595,9 @@ const (
 // It clears the values p inherited that do not apply to its mode: the Full
 // extensions of a Light test, and STAMP of a Full one. So a Light session
 // may inherit sender.defaults written for Full tests; a value the session
-// sets itself stays, and Validate refuses it. And it gives a test without a
-// padding the default of its security mode.
+// sets itself stays, and Validate refuses it. It gives a test without a
+// padding the default of its security mode. And a Full test asks for the
+// extensions it requires.
 func (p *TestParams) Resolve(defaults TestParams) {
 	if p.Padding == paddingUnset {
 		p.Padding = defaultPadding
@@ -585,6 +612,9 @@ func (p *TestParams) Resolve(defaults TestParams) {
 		if slices.Equal(p.Extensions, defaults.Extensions) {
 			p.Extensions = nil
 		}
+		if slices.Equal(p.RequireExtensions, defaults.RequireExtensions) {
+			p.RequireExtensions = nil
+		}
 		if p.OctetsToReflect == defaults.OctetsToReflect {
 			p.OctetsToReflect = 0
 		}
@@ -594,6 +624,17 @@ func (p *TestParams) Resolve(defaults TestParams) {
 	case "full":
 		if p.STAMP == defaults.STAMP && p.SSID == defaults.SSID {
 			p.STAMP, p.SSID = false, 0
+		}
+		for _, name := range p.RequireExtensions {
+			switch {
+			case name == "dscp_ecn_monitoring": // which has a key of its own
+				p.DSCPECNMonitoring = true
+			case name == "ptpv2_timestamp": // likewise
+				p.TimestampFormat = "ptpv2"
+			case !slices.Contains(p.Extensions, name):
+				// Extensions may share its array with the defaults.
+				p.Extensions = append(slices.Clone(p.Extensions), name)
+			}
 		}
 	}
 }

@@ -1,0 +1,101 @@
+package testrun
+
+import (
+	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/reflect/protoreflect"
+
+	gotwampv1 "github.com/Akkanbe/gotwamp/internal/api/gen/gotwamp/v1"
+	"github.com/Akkanbe/gotwamp/internal/config"
+	"github.com/Akkanbe/gotwamp/internal/control/keystore"
+)
+
+// Resolve checks the request spec and resolves its parameters exactly as
+// NewAdHoc does for a run, and tells where they come from. It has no Runner,
+// so it cannot reach the network: the target stays a name. An error means that
+// the request is invalid.
+func Resolve(cfg *config.Config, keys keystore.Store, spec *gotwampv1.TestSpec) (*gotwampv1.ResolveTestResponse, error) {
+	test, err := NewAdHoc(cfg, keys, spec)
+	if err != nil {
+		return nil, err
+	}
+	// What the request gives over the built-in defaults, and what a request
+	// for the same target and mode without any parameter does.
+	requested, err := builtInSpec(spec)
+	if err != nil {
+		return nil, err
+	}
+	bare, err := builtInSpec(&gotwampv1.TestSpec{Target: spec.GetTarget(), Mode: spec.GetMode()})
+	if err != nil {
+		return nil, err
+	}
+	return &gotwampv1.ResolveTestResponse{
+		Spec:    test.spec,
+		Sources: parameterSources("", spec.ProtoReflect(), test.spec.ProtoReflect(), requested.ProtoReflect(), bare.ProtoReflect()),
+	}, nil
+}
+
+// builtInSpec resolves a request over the built-in defaults.
+func builtInSpec(spec *gotwampv1.TestSpec) (*gotwampv1.TestSpec, error) {
+	p, err := requestParams(config.Default().Sender.Defaults, spec)
+	if err != nil {
+		return nil, err
+	}
+	return SpecProto(spec.GetTarget(), IPVName(spec.GetIpv()), spec.GetSourceAddress(), p), nil
+}
+
+// parameterSources lists where the fields of the test resolved come from:
+// from the request, or by comparison with the request resolved over the
+// built-in defaults (requested) and with these defaults alone (bare). It looks
+// into the compat options, whose names it prefixes.
+func parameterSources(prefix string, request, resolved, requested, bare protoreflect.Message) []*gotwampv1.ParameterSource {
+	var sources []*gotwampv1.ParameterSource
+	fields := resolved.Descriptor().Fields()
+	for i := range fields.Len() {
+		f := fields.Get(i)
+		if f.Message() != nil && f.Message().FullName() == (&gotwampv1.CompatOptions{}).ProtoReflect().Descriptor().FullName() {
+			sources = append(sources, parameterSources(prefix+string(f.Name())+".",
+				request.Get(f).Message(), resolved.Get(f).Message(), requested.Get(f).Message(), bare.Get(f).Message())...)
+			continue
+		}
+		var origin gotwampv1.ParameterOrigin
+		switch {
+		case request.Has(f) && sameField(f, request, resolved):
+			origin = gotwampv1.ParameterOrigin_PARAMETER_ORIGIN_REQUEST
+		case !sameField(f, resolved, requested):
+			origin = gotwampv1.ParameterOrigin_PARAMETER_ORIGIN_SENDER_DEFAULTS
+		case !sameField(f, resolved, bare):
+			origin = gotwampv1.ParameterOrigin_PARAMETER_ORIGIN_DERIVED
+		default:
+			continue // the built-in default
+		}
+		sources = append(sources, &gotwampv1.ParameterSource{Parameter: prefix + string(f.Name()), Origin: origin})
+	}
+	return sources
+}
+
+// sameField reports whether a and b have the same value in f. A value that is
+// set to its zero is that zero, and the lists (of extensions) are sets.
+func sameField(f protoreflect.FieldDescriptor, a, b protoreflect.Message) bool {
+	switch {
+	case f.IsList():
+		return subset(a.Get(f).List(), b.Get(f).List()) && subset(b.Get(f).List(), a.Get(f).List())
+	case f.Message() != nil:
+		return proto.Equal(a.Get(f).Message().Interface(), b.Get(f).Message().Interface())
+	default:
+		return a.Get(f).Equal(b.Get(f))
+	}
+}
+
+// subset reports whether b holds every value of a.
+func subset(a, b protoreflect.List) bool {
+	for i := range a.Len() {
+		found := false
+		for j := range b.Len() {
+			found = found || a.Get(i).Equal(b.Get(j))
+		}
+		if !found {
+			return false
+		}
+	}
+	return true
+}

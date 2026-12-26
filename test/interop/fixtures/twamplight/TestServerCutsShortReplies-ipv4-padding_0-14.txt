@@ -1,0 +1,27 @@
+# Peer: twamp-light-server, Twamp Light Version 1.4.4 Commit ID fcda9cb, git describe: fcda9cb, submodules: qoo-c (575e194) t-digest-c (ef4c40f)
+# Case: TestServerCutsShortReplies/ipv4/padding_0
+# Date: 2026-12-26
+
+# datagram 1, 14 octets
+O
+0000  00 00 00 00 ee da 62 a6 e2 05 94 6e 3f ff
+
+# datagram 2, 14 octets
+I ttl=255 tos=0
+0000  00 00 00 00 ee da 62 a6 e2 0c 10 ab 80 01
+
+# datagram 3, 14 octets
+O
+0000  00 00 00 01 ee da 62 a6 e4 ac fc 96 3f ff
+
+# datagram 4, 14 octets
+I ttl=255 tos=0
+0000  00 00 00 01 ee da 62 a6 e4 b0 bf bf 80 01
+
+# datagram 19, 14 octets
+O
+0000  00 00 00 09 ee da 62 a6 f9 12 3c cc 3f ff
+
+# datagram 20, 14 octets
+I ttl=255 tos=0
+0000  00 00 00 09 ee da 62 a6 f9 17 4b 4b 80 01

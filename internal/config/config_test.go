@@ -46,6 +46,7 @@ sender:
     sender_port_range: "49152-57343"
     count: 100
     interval: 100ms
+    interval_distribution: fixed
     timeout: 2s
     padding_fill: auto
     dscp: 0
@@ -63,6 +64,7 @@ sender:
       target: 192.0.2.10
       ipv: auto
       source: ""
+      interface: ""
       mode: full
       schedule:
         type: periodic
@@ -87,6 +89,7 @@ reflector:
   enabled: true
   control:
     listen: ["0.0.0.0:862", "[::]:862"]
+    interface: ""
     acl: []
     max_connections: 64
     max_connections_per_source: 0
@@ -106,6 +109,7 @@ reflector:
   light:
     listeners:
       - listen: "0.0.0.0:862"
+        interface: ""
       - listen: "[::]:862"
     acl: []
     sequence: per_flow
@@ -278,6 +282,7 @@ sender:
     mode: half
     count: 0
     interval: 500us
+    interval_distribution: poisson
     ttl: 0
     padding: 9001
     sender_port_range: "60000-50000"
@@ -285,6 +290,7 @@ sender:
     start_time: later
 `, []string{
 			"sender.defaults.mode:", "sender.defaults.count:", "sender.defaults.interval:", "sender.defaults.ttl:",
+			`sender.defaults.interval_distribution: "poisson" is not one of fixed, exponential`,
 			"sender.defaults.padding:", "sender.defaults.sender_port_range:", "sender.defaults.padding_fill:", "sender.defaults.start_time:",
 		}},
 		{"sessions", `

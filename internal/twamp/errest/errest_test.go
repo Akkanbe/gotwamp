@@ -193,3 +193,25 @@ func FuzzEstimate(f *testing.F) {
 		}
 	})
 }
+
+func TestComputePTPv2(t *testing.T) {
+	const e = 55 * time.Microsecond
+	known := errest.ComputePTPv2(e, true, true)
+	if want := errest.Compute(e, true); !known.PTP() || !known.Synchronized() || known.Duration() != want.Duration() {
+		t.Errorf("known TAI offset: %v, want %v with Z", known, want)
+	}
+	if got := errest.ComputePTPv2(e, false, true); got.Synchronized() || !got.PTP() {
+		t.Errorf("unsynchronized: %v", got)
+	}
+	// An unknown offset is announced: S clear, and an error that covers it.
+	unknown := errest.ComputePTPv2(e, true, false)
+	if unknown.Synchronized() || !unknown.PTP() || unknown.Duration() < 64*time.Second+e || unknown.Duration() > 65*time.Second {
+		t.Errorf("unknown TAI offset: %v (%v)", unknown, unknown.Duration())
+	}
+	if got := errest.ComputePTPv2(math.MaxInt64, true, false); !got.Valid() || got.Duration() < math.MaxInt64/2 {
+		t.Errorf("the largest error overflows: %v", got)
+	}
+	if !errest.UnknownPTPv2.PTP() || errest.UnknownPTPv2.Synchronized() || errest.UnknownPTPv2.Duration() != errest.Unknown.Duration() {
+		t.Errorf("UnknownPTPv2 = %v", errest.UnknownPTPv2)
+	}
+}

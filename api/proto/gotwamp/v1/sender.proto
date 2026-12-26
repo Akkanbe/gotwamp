@@ -15,6 +15,10 @@ service SenderService {
   // StopTest ends an ad-hoc test early. Its RunTest stream delivers the
   // aborted summary and closes, as when the test completes.
   rpc StopTest(StopTestRequest) returns (StopTestResponse);
+  // ResolveTest checks a request as RunTest does and returns the parameters
+  // RunTest would use. It runs nothing: it sends no packet, opens no
+  // connection and does not look up the name of the target.
+  rpc ResolveTest(ResolveTestRequest) returns (ResolveTestResponse);
   // ListSessions lists the monitoring sessions, in pages of at most 400.
   rpc ListSessions(ListSessionsRequest) returns (ListSessionsResponse);
   // GetSession returns one monitoring session.
@@ -130,6 +134,42 @@ message StopTestRequest {
 
 // StopTestResponse is the response of StopTest.
 message StopTestResponse {}
+
+// ResolveTestRequest is the request of ResolveTest.
+message ResolveTestRequest {
+  // Test parameters, as in RunTestRequest.
+  TestSpec spec = 1;
+}
+
+// ResolveTestResponse is the response of ResolveTest.
+message ResolveTestResponse {
+  // The test with every default resolved, as RunStarted.spec reports it.
+  TestSpec spec = 1;
+  // Where the parameters come from, in the order of the fields of TestSpec.
+  // A parameter that is not listed has its built-in default.
+  repeated ParameterSource sources = 2;
+}
+
+// ParameterSource tells where the value of one test parameter comes from.
+message ParameterSource {
+  // The field of TestSpec, such as "count" or "compat.start_time".
+  string parameter = 1;
+  // Where its value comes from.
+  ParameterOrigin origin = 2;
+}
+
+// ParameterOrigin is where the value of a test parameter comes from.
+enum ParameterOrigin {
+  // Not known.
+  PARAMETER_ORIGIN_UNSPECIFIED = 0;
+  // The request sets it.
+  PARAMETER_ORIGIN_REQUEST = 1;
+  // It follows from another parameter that the request sets: the padding from
+  // the security mode, the extensions from those required.
+  PARAMETER_ORIGIN_DERIVED = 2;
+  // sender.defaults of gotwampd's configuration.
+  PARAMETER_ORIGIN_SENDER_DEFAULTS = 3;
+}
 
 // ListSessionsRequest is the request of ListSessions.
 message ListSessionsRequest {

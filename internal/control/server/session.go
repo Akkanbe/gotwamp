@@ -32,6 +32,11 @@ type SessionSpec struct {
 	// modes). It is set when DSCP and ECN Monitoring (Modes bit 8) is
 	// negotiated, as is Layout.DSCPECN.
 	DSCPECNMonitoring bool
+	// PTPv2Timestamps selects truncated PTPv2 timestamps for the replies
+	// instead of NTP ones (RFC 8186 §2.2). It is set when PTPv2 Timestamp
+	// (Modes bit 9) is negotiated, and holds whatever format the sender's
+	// packets have.
+	PTPv2Timestamps bool
 	// Security is the mode of the test packets: unauthenticated (also for a
 	// connection in mixed mode), authenticated or encrypted.
 	Security wire.SecurityMode

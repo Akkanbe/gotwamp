@@ -387,6 +387,33 @@ func TestFailures(t *testing.T) {
 			msg: "greeting: no common mode: server offers authenticated|encrypted, client accepts unauthenticated",
 		},
 		{
+			name: "required extension not offered",
+			cfg:  client.Config{Features: wire.ModeReflectOctets, Required: wire.ModeSymmetricalSize | wire.ModeIndividualSessionControl},
+			server: func(s script) {
+				s.send(&wire.ServerGreeting{Modes: wire.ModeUnauthenticated | wire.ModeIndividualSessionControl, Count: 2048})
+				var setup wire.SetUpResponse
+				_ = setup.Decode(s.recv(wire.SetUpResponseSize))
+				if setup.Mode != 0 {
+					s.t.Errorf("Set-Up-Response mode = %v, want 0", setup.Mode)
+				}
+			},
+			stage: client.StageGreeting, cause: client.ErrExtensionNotOffered,
+			msg: "greeting: extension not offered: test requires symmetrical-size, server offers unauthenticated|individual-session-control",
+		},
+		{
+			name: "octets to reflect without reflect octets",
+			cfg:  client.Config{Features: wire.ModeReflectOctets},
+			server: func(s script) {
+				s.handshake()
+			},
+			run: func(ctx context.Context, c *client.Client) error {
+				_, err := c.Request(ctx, client.Request{SenderPort: 1, OctetsToReflect: 2})
+				_ = c.Close() // the connection stays open: nothing was sent
+				return err
+			},
+			stage: client.StageRequest, cause: client.ErrExtensionNotOffered,
+		},
+		{
 			name:   "count too large",
 			server: func(s script) { s.send(&wire.ServerGreeting{Modes: 1, Count: 65536}) },
 			stage:  client.StageGreeting, cause: client.ErrCountTooLarge,
@@ -857,6 +884,7 @@ func TestAuthFailures(t *testing.T) {
 		{"no key id", client.Config{Modes: wire.ModeAuthenticated, Passphrase: []byte("x")}, "need a key id"},
 		{"no passphrase", client.Config{Modes: wire.ModeMixed, KeyID: "alice"}, "need a passphrase"},
 		{"feature bit", client.Config{Modes: wire.ModeUnauthenticated | wire.ModeReflectOctets}, "only the security modes"},
+		{"required security mode", client.Config{Required: wire.ModeEncrypted}, "are implemented"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			cc, sc := pipe(clientAddr, serverAddr)
@@ -899,8 +927,85 @@ func TestReflectedOctetsMismatch(t *testing.T) {
 		t.Errorf("err = %v", err)
 	}
 	wait()
-	if _, err := client.Handshake(t.Context(), cc, client.Config{Features: wire.ModePTPv2Timestamp}); err == nil || !strings.Contains(err.Error(), "only individual session control") {
+	if _, err := client.Handshake(t.Context(), cc, client.Config{Features: wire.ModeIKEv2Derived}); err == nil || !strings.Contains(err.Error(), "only individual session control") {
 		t.Errorf("unsupported feature: %v", err)
+	}
+}
+
+// TestServerOctets: the octets a Server asks for in Accept-Session (RFC 6038
+// §4.3) reach the session, whatever the Length of padding to reflect. Without
+// Reflect Octets the field is MBZ and ignored, and a padding with no room for
+// them fails the request.
+func TestServerOctets(t *testing.T) {
+	const octets = 0xcafe
+	for _, tt := range []struct {
+		name     string
+		features wire.Modes
+		padding  uint32
+		want     uint16
+		wantErr  string
+	}{
+		{"nothing to reflect", wire.ModeReflectOctets, 27, octets, ""},
+		{"smallest padding", wire.ModeReflectOctets | wire.ModeSymmetricalSize, 2, octets, ""},
+		{"no room", wire.ModeReflectOctets | wire.ModeSymmetricalSize, 1, 0, "server asks for 2 octets"},
+		{"without reflect octets", wire.ModeSymmetricalSize, 0, 0, ""},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			cc, sc := pipe(clientAddr, serverAddr)
+			wait := serve(t, sc, func(s script) {
+				s.send(&wire.ServerGreeting{Modes: wire.ModeUnauthenticated | tt.features, Count: 2048})
+				s.recv(wire.SetUpResponseSize)
+				s.send(&wire.ServerStart{StartTime: ntptime.New(100, 0)})
+				s.recv(wire.RequestTWSessionSize)
+				s.send(&wire.AcceptSession{Port: 50000, ServerOctets: octets})
+			})
+			c, err := client.Handshake(t.Context(), cc, client.Config{Features: client.FeatureModes})
+			if err != nil {
+				t.Fatal(err)
+			}
+			s, err := c.Request(t.Context(), client.Request{SenderPort: 50000, PaddingLength: tt.padding})
+			wait()
+			if tt.wantErr != "" {
+				if err == nil || !strings.Contains(err.Error(), tt.wantErr) || stageOf(err) != client.StageRequest {
+					t.Errorf("err = %v, want %q at request", err, tt.wantErr)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if s.ServerOctets != tt.want {
+				t.Errorf("server octets %#x, want %#x", s.ServerOctets, tt.want)
+			}
+			_ = c.Close()
+		})
+	}
+}
+
+// TestClientIVsDiffer: the Client-IV never repeats under one secret (RFC 4656
+// §3.1), nor do the session keys in the Token, when the client uses its own
+// random source.
+func TestClientIVsDiffer(t *testing.T) {
+	ivs, tokens := map[[wire.IVSize]byte]bool{}, map[[64]byte]bool{}
+	const connections = 20
+	for range connections {
+		cc, sc := pipe(clientAddr, serverAddr)
+		wait := serve(t, sc, func(sp script) {
+			// The same Challenge and Salt every time: only the client varies.
+			s := newSecureScript(t, sp.conn, wire.ModeEncrypted, 1024)
+			s.send(&s.g)
+			s.accept("secretpass", wire.AcceptOK)
+			ivs[s.setup.ClientIV], tokens[s.setup.Token] = true, true
+		})
+		c, err := client.Handshake(t.Context(), cc, encrypted)
+		if err != nil {
+			t.Fatal(err)
+		}
+		wait()
+		_ = c.Close()
+	}
+	if len(ivs) != connections || len(tokens) != connections || ivs[[wire.IVSize]byte{}] {
+		t.Errorf("%d Client-IVs and %d Tokens in %d connections", len(ivs), len(tokens), connections)
 	}
 }
 

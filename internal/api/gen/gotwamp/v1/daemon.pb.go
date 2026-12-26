@@ -76,6 +76,124 @@ func (ClockSyncSource) EnumDescriptor() ([]byte, []int) {
 	return file_gotwamp_v1_daemon_proto_rawDescGZIP(), []int{0}
 }
 
+// TwampRole is a role of RFC 5357 §1.2.
+type TwampRole int32
+
+const (
+	// Not known.
+	TwampRole_TWAMP_ROLE_UNSPECIFIED TwampRole = 0
+	// Opens the control connection and requests the test.
+	TwampRole_TWAMP_ROLE_CONTROL_CLIENT TwampRole = 1
+	// Sends the test packets.
+	TwampRole_TWAMP_ROLE_SESSION_SENDER TwampRole = 2
+	// Answers control connections.
+	TwampRole_TWAMP_ROLE_SERVER TwampRole = 3
+	// Returns the test packets.
+	TwampRole_TWAMP_ROLE_SESSION_REFLECTOR TwampRole = 4
+)
+
+// Enum value maps for TwampRole.
+var (
+	TwampRole_name = map[int32]string{
+		0: "TWAMP_ROLE_UNSPECIFIED",
+		1: "TWAMP_ROLE_CONTROL_CLIENT",
+		2: "TWAMP_ROLE_SESSION_SENDER",
+		3: "TWAMP_ROLE_SERVER",
+		4: "TWAMP_ROLE_SESSION_REFLECTOR",
+	}
+	TwampRole_value = map[string]int32{
+		"TWAMP_ROLE_UNSPECIFIED":       0,
+		"TWAMP_ROLE_CONTROL_CLIENT":    1,
+		"TWAMP_ROLE_SESSION_SENDER":    2,
+		"TWAMP_ROLE_SERVER":            3,
+		"TWAMP_ROLE_SESSION_REFLECTOR": 4,
+	}
+)
+
+func (x TwampRole) Enum() *TwampRole {
+	p := new(TwampRole)
+	*p = x
+	return p
+}
+
+func (x TwampRole) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (TwampRole) Descriptor() protoreflect.EnumDescriptor {
+	return file_gotwamp_v1_daemon_proto_enumTypes[1].Descriptor()
+}
+
+func (TwampRole) Type() protoreflect.EnumType {
+	return &file_gotwamp_v1_daemon_proto_enumTypes[1]
+}
+
+func (x TwampRole) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use TwampRole.Descriptor instead.
+func (TwampRole) EnumDescriptor() ([]byte, []int) {
+	return file_gotwamp_v1_daemon_proto_rawDescGZIP(), []int{1}
+}
+
+// Availability tells whether something works on this host.
+type Availability int32
+
+const (
+	// Not set.
+	Availability_AVAILABILITY_UNSPECIFIED Availability = 0
+	// It works.
+	Availability_AVAILABILITY_AVAILABLE Availability = 1
+	// It does not work.
+	Availability_AVAILABILITY_UNAVAILABLE Availability = 2
+	// It cannot be told without using it.
+	Availability_AVAILABILITY_UNKNOWN Availability = 3
+)
+
+// Enum value maps for Availability.
+var (
+	Availability_name = map[int32]string{
+		0: "AVAILABILITY_UNSPECIFIED",
+		1: "AVAILABILITY_AVAILABLE",
+		2: "AVAILABILITY_UNAVAILABLE",
+		3: "AVAILABILITY_UNKNOWN",
+	}
+	Availability_value = map[string]int32{
+		"AVAILABILITY_UNSPECIFIED": 0,
+		"AVAILABILITY_AVAILABLE":   1,
+		"AVAILABILITY_UNAVAILABLE": 2,
+		"AVAILABILITY_UNKNOWN":     3,
+	}
+)
+
+func (x Availability) Enum() *Availability {
+	p := new(Availability)
+	*p = x
+	return p
+}
+
+func (x Availability) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (Availability) Descriptor() protoreflect.EnumDescriptor {
+	return file_gotwamp_v1_daemon_proto_enumTypes[2].Descriptor()
+}
+
+func (Availability) Type() protoreflect.EnumType {
+	return &file_gotwamp_v1_daemon_proto_enumTypes[2]
+}
+
+func (x Availability) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use Availability.Descriptor instead.
+func (Availability) EnumDescriptor() ([]byte, []int) {
+	return file_gotwamp_v1_daemon_proto_rawDescGZIP(), []int{2}
+}
+
 // ClockStatus is the state of the local clock.
 type ClockStatus struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -624,6 +742,668 @@ func (x *JSONLStatus) GetLastError() string {
 	return ""
 }
 
+// GetCapabilitiesRequest is the request of GetCapabilities.
+type GetCapabilitiesRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *GetCapabilitiesRequest) Reset() {
+	*x = GetCapabilitiesRequest{}
+	mi := &file_gotwamp_v1_daemon_proto_msgTypes[6]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *GetCapabilitiesRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*GetCapabilitiesRequest) ProtoMessage() {}
+
+func (x *GetCapabilitiesRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_gotwamp_v1_daemon_proto_msgTypes[6]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use GetCapabilitiesRequest.ProtoReflect.Descriptor instead.
+func (*GetCapabilitiesRequest) Descriptor() ([]byte, []int) {
+	return file_gotwamp_v1_daemon_proto_rawDescGZIP(), []int{6}
+}
+
+// GetCapabilitiesResponse is the response of GetCapabilities.
+type GetCapabilitiesResponse struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// What gotwampd supports.
+	Capabilities  *Capabilities `protobuf:"bytes,1,opt,name=capabilities,proto3" json:"capabilities,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *GetCapabilitiesResponse) Reset() {
+	*x = GetCapabilitiesResponse{}
+	mi := &file_gotwamp_v1_daemon_proto_msgTypes[7]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *GetCapabilitiesResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*GetCapabilitiesResponse) ProtoMessage() {}
+
+func (x *GetCapabilitiesResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_gotwamp_v1_daemon_proto_msgTypes[7]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use GetCapabilitiesResponse.ProtoReflect.Descriptor instead.
+func (*GetCapabilitiesResponse) Descriptor() ([]byte, []int) {
+	return file_gotwamp_v1_daemon_proto_rawDescGZIP(), []int{7}
+}
+
+func (x *GetCapabilitiesResponse) GetCapabilities() *Capabilities {
+	if x != nil {
+		return x.Capabilities
+	}
+	return nil
+}
+
+// Capabilities is what one program supports, gotwampd or gotwamp. What a peer
+// supports is known only once a run has negotiated it (Negotiation).
+type Capabilities struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Release version.
+	Version string `protobuf:"bytes,1,opt,name=version,proto3" json:"version,omitempty"`
+	// VCS revision the program was built from.
+	Commit string `protobuf:"bytes,2,opt,name=commit,proto3" json:"commit,omitempty"`
+	// Go version the program was built with.
+	GoVersion string `protobuf:"bytes,3,opt,name=go_version,json=goVersion,proto3" json:"go_version,omitempty"`
+	// Operating system and architecture, such as "linux/amd64".
+	Platform string `protobuf:"bytes,4,opt,name=platform,proto3" json:"platform,omitempty"`
+	// The protobuf package of the gRPC API: "gotwamp.v1".
+	ApiVersion string `protobuf:"bytes,5,opt,name=api_version,json=apiVersion,proto3" json:"api_version,omitempty"`
+	// The TWAMP roles the program can take.
+	Roles []*RoleCapability `protobuf:"bytes,6,rep,name=roles,proto3" json:"roles,omitempty"`
+	// The security modes of TWAMP-Control.
+	SecurityModes []*SecurityModeCapability `protobuf:"bytes,7,rep,name=security_modes,json=securityModes,proto3" json:"security_modes,omitempty"`
+	// The TWAMP extensions.
+	Extensions []*ExtensionCapability `protobuf:"bytes,8,rep,name=extensions,proto3" json:"extensions,omitempty"`
+	// The parts of STAMP.
+	Stamp *StampCapability `protobuf:"bytes,9,opt,name=stamp,proto3" json:"stamp,omitempty"`
+	// The timestamp sources.
+	Timestamping []*TimestampingCapability `protobuf:"bytes,10,rep,name=timestamping,proto3" json:"timestamping,omitempty"`
+	// The result stores (store.backend). Empty in gotwamp, which has none.
+	Stores []*ComponentCapability `protobuf:"bytes,11,rep,name=stores,proto3" json:"stores,omitempty"`
+	// The exporters of results. Empty in gotwamp, which has none.
+	Exporters []*ComponentCapability `protobuf:"bytes,12,rep,name=exporters,proto3" json:"exporters,omitempty"`
+	// Every reason a run error can carry.
+	RunErrorReasons []RunErrorReason `protobuf:"varint,13,rep,packed,name=run_error_reasons,json=runErrorReasons,proto3,enum=gotwamp.v1.RunErrorReason" json:"run_error_reasons,omitempty"`
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
+}
+
+func (x *Capabilities) Reset() {
+	*x = Capabilities{}
+	mi := &file_gotwamp_v1_daemon_proto_msgTypes[8]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *Capabilities) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*Capabilities) ProtoMessage() {}
+
+func (x *Capabilities) ProtoReflect() protoreflect.Message {
+	mi := &file_gotwamp_v1_daemon_proto_msgTypes[8]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use Capabilities.ProtoReflect.Descriptor instead.
+func (*Capabilities) Descriptor() ([]byte, []int) {
+	return file_gotwamp_v1_daemon_proto_rawDescGZIP(), []int{8}
+}
+
+func (x *Capabilities) GetVersion() string {
+	if x != nil {
+		return x.Version
+	}
+	return ""
+}
+
+func (x *Capabilities) GetCommit() string {
+	if x != nil {
+		return x.Commit
+	}
+	return ""
+}
+
+func (x *Capabilities) GetGoVersion() string {
+	if x != nil {
+		return x.GoVersion
+	}
+	return ""
+}
+
+func (x *Capabilities) GetPlatform() string {
+	if x != nil {
+		return x.Platform
+	}
+	return ""
+}
+
+func (x *Capabilities) GetApiVersion() string {
+	if x != nil {
+		return x.ApiVersion
+	}
+	return ""
+}
+
+func (x *Capabilities) GetRoles() []*RoleCapability {
+	if x != nil {
+		return x.Roles
+	}
+	return nil
+}
+
+func (x *Capabilities) GetSecurityModes() []*SecurityModeCapability {
+	if x != nil {
+		return x.SecurityModes
+	}
+	return nil
+}
+
+func (x *Capabilities) GetExtensions() []*ExtensionCapability {
+	if x != nil {
+		return x.Extensions
+	}
+	return nil
+}
+
+func (x *Capabilities) GetStamp() *StampCapability {
+	if x != nil {
+		return x.Stamp
+	}
+	return nil
+}
+
+func (x *Capabilities) GetTimestamping() []*TimestampingCapability {
+	if x != nil {
+		return x.Timestamping
+	}
+	return nil
+}
+
+func (x *Capabilities) GetStores() []*ComponentCapability {
+	if x != nil {
+		return x.Stores
+	}
+	return nil
+}
+
+func (x *Capabilities) GetExporters() []*ComponentCapability {
+	if x != nil {
+		return x.Exporters
+	}
+	return nil
+}
+
+func (x *Capabilities) GetRunErrorReasons() []RunErrorReason {
+	if x != nil {
+		return x.RunErrorReasons
+	}
+	return nil
+}
+
+// RoleCapability is one role the program can take.
+type RoleCapability struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The role.
+	Role TwampRole `protobuf:"varint,1,opt,name=role,proto3,enum=gotwamp.v1.TwampRole" json:"role,omitempty"`
+	// The modes it exists in: TWAMP Light has no TWAMP-Control.
+	Modes []Mode `protobuf:"varint,2,rep,packed,name=modes,proto3,enum=gotwamp.v1.Mode" json:"modes,omitempty"`
+	// Whether the configuration enables it. Always true in gotwamp, where
+	// "ping --direct" takes it.
+	Enabled       bool `protobuf:"varint,3,opt,name=enabled,proto3" json:"enabled,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *RoleCapability) Reset() {
+	*x = RoleCapability{}
+	mi := &file_gotwamp_v1_daemon_proto_msgTypes[9]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *RoleCapability) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*RoleCapability) ProtoMessage() {}
+
+func (x *RoleCapability) ProtoReflect() protoreflect.Message {
+	mi := &file_gotwamp_v1_daemon_proto_msgTypes[9]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use RoleCapability.ProtoReflect.Descriptor instead.
+func (*RoleCapability) Descriptor() ([]byte, []int) {
+	return file_gotwamp_v1_daemon_proto_rawDescGZIP(), []int{9}
+}
+
+func (x *RoleCapability) GetRole() TwampRole {
+	if x != nil {
+		return x.Role
+	}
+	return TwampRole_TWAMP_ROLE_UNSPECIFIED
+}
+
+func (x *RoleCapability) GetModes() []Mode {
+	if x != nil {
+		return x.Modes
+	}
+	return nil
+}
+
+func (x *RoleCapability) GetEnabled() bool {
+	if x != nil {
+		return x.Enabled
+	}
+	return false
+}
+
+// SecurityModeCapability is one security mode of TWAMP-Control.
+type SecurityModeCapability struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The mode.
+	Mode SecurityMode `protobuf:"varint,1,opt,name=mode,proto3,enum=gotwamp.v1.SecurityMode" json:"mode,omitempty"`
+	// Its name in the configuration.
+	Name string `protobuf:"bytes,2,opt,name=name,proto3" json:"name,omitempty"`
+	// Its bit in the Modes field, 0 for the least significant.
+	ModesBit uint32 `protobuf:"varint,3,opt,name=modes_bit,json=modesBit,proto3" json:"modes_bit,omitempty"`
+	// The number of the RFC that defines it.
+	Rfc uint32 `protobuf:"varint,4,opt,name=rfc,proto3" json:"rfc,omitempty"`
+	// Whether the TWAMP-Control server of this gotwampd offers it. Unset in
+	// gotwamp, which has no server.
+	Offered       *bool `protobuf:"varint,5,opt,name=offered,proto3,oneof" json:"offered,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *SecurityModeCapability) Reset() {
+	*x = SecurityModeCapability{}
+	mi := &file_gotwamp_v1_daemon_proto_msgTypes[10]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SecurityModeCapability) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SecurityModeCapability) ProtoMessage() {}
+
+func (x *SecurityModeCapability) ProtoReflect() protoreflect.Message {
+	mi := &file_gotwamp_v1_daemon_proto_msgTypes[10]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SecurityModeCapability.ProtoReflect.Descriptor instead.
+func (*SecurityModeCapability) Descriptor() ([]byte, []int) {
+	return file_gotwamp_v1_daemon_proto_rawDescGZIP(), []int{10}
+}
+
+func (x *SecurityModeCapability) GetMode() SecurityMode {
+	if x != nil {
+		return x.Mode
+	}
+	return SecurityMode_SECURITY_MODE_UNSPECIFIED
+}
+
+func (x *SecurityModeCapability) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+func (x *SecurityModeCapability) GetModesBit() uint32 {
+	if x != nil {
+		return x.ModesBit
+	}
+	return 0
+}
+
+func (x *SecurityModeCapability) GetRfc() uint32 {
+	if x != nil {
+		return x.Rfc
+	}
+	return 0
+}
+
+func (x *SecurityModeCapability) GetOffered() bool {
+	if x != nil && x.Offered != nil {
+		return *x.Offered
+	}
+	return false
+}
+
+// ExtensionCapability is one TWAMP extension.
+type ExtensionCapability struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The extension.
+	Extension Extension `protobuf:"varint,1,opt,name=extension,proto3,enum=gotwamp.v1.Extension" json:"extension,omitempty"`
+	// Its name in the configuration.
+	Name string `protobuf:"bytes,2,opt,name=name,proto3" json:"name,omitempty"`
+	// Its bit in the Modes field, 0 for the least significant.
+	ModesBit uint32 `protobuf:"varint,3,opt,name=modes_bit,json=modesBit,proto3" json:"modes_bit,omitempty"`
+	// The number of the RFC that defines it.
+	Rfc uint32 `protobuf:"varint,4,opt,name=rfc,proto3" json:"rfc,omitempty"`
+	// Whether the TWAMP-Control server of this gotwampd offers it. Unset in
+	// gotwamp, which has no server.
+	Offered       *bool `protobuf:"varint,5,opt,name=offered,proto3,oneof" json:"offered,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ExtensionCapability) Reset() {
+	*x = ExtensionCapability{}
+	mi := &file_gotwamp_v1_daemon_proto_msgTypes[11]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ExtensionCapability) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ExtensionCapability) ProtoMessage() {}
+
+func (x *ExtensionCapability) ProtoReflect() protoreflect.Message {
+	mi := &file_gotwamp_v1_daemon_proto_msgTypes[11]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ExtensionCapability.ProtoReflect.Descriptor instead.
+func (*ExtensionCapability) Descriptor() ([]byte, []int) {
+	return file_gotwamp_v1_daemon_proto_rawDescGZIP(), []int{11}
+}
+
+func (x *ExtensionCapability) GetExtension() Extension {
+	if x != nil {
+		return x.Extension
+	}
+	return Extension_EXTENSION_UNSPECIFIED
+}
+
+func (x *ExtensionCapability) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+func (x *ExtensionCapability) GetModesBit() uint32 {
+	if x != nil {
+		return x.ModesBit
+	}
+	return 0
+}
+
+func (x *ExtensionCapability) GetRfc() uint32 {
+	if x != nil {
+		return x.Rfc
+	}
+	return 0
+}
+
+func (x *ExtensionCapability) GetOffered() bool {
+	if x != nil && x.Offered != nil {
+		return *x.Offered
+	}
+	return false
+}
+
+// StampCapability tells which parts of STAMP are supported. STAMP goes
+// without a control connection, as TWAMP Light does.
+type StampCapability struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The unauthenticated base packets (RFC 8762 §4.2.1, §4.3.1).
+	Base bool `protobuf:"varint,1,opt,name=base,proto3" json:"base,omitempty"`
+	// The Session-Sender Identifier (RFC 8972 §3).
+	Ssid bool `protobuf:"varint,2,opt,name=ssid,proto3" json:"ssid,omitempty"`
+	// The authenticated mode (RFC 8762 §4.2.2, §4.3.2).
+	Authenticated bool `protobuf:"varint,3,opt,name=authenticated,proto3" json:"authenticated,omitempty"`
+	// The processing of TLVs (RFC 8972 §4).
+	Tlvs          bool `protobuf:"varint,4,opt,name=tlvs,proto3" json:"tlvs,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *StampCapability) Reset() {
+	*x = StampCapability{}
+	mi := &file_gotwamp_v1_daemon_proto_msgTypes[12]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *StampCapability) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*StampCapability) ProtoMessage() {}
+
+func (x *StampCapability) ProtoReflect() protoreflect.Message {
+	mi := &file_gotwamp_v1_daemon_proto_msgTypes[12]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use StampCapability.ProtoReflect.Descriptor instead.
+func (*StampCapability) Descriptor() ([]byte, []int) {
+	return file_gotwamp_v1_daemon_proto_rawDescGZIP(), []int{12}
+}
+
+func (x *StampCapability) GetBase() bool {
+	if x != nil {
+		return x.Base
+	}
+	return false
+}
+
+func (x *StampCapability) GetSsid() bool {
+	if x != nil {
+		return x.Ssid
+	}
+	return false
+}
+
+func (x *StampCapability) GetAuthenticated() bool {
+	if x != nil {
+		return x.Authenticated
+	}
+	return false
+}
+
+func (x *StampCapability) GetTlvs() bool {
+	if x != nil {
+		return x.Tlvs
+	}
+	return false
+}
+
+// TimestampingCapability is one source of packet timestamps.
+type TimestampingCapability struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The source.
+	Mode TimestampingMode `protobuf:"varint,1,opt,name=mode,proto3,enum=gotwamp.v1.TimestampingMode" json:"mode,omitempty"`
+	// Whether it works on this host.
+	Availability Availability `protobuf:"varint,2,opt,name=availability,proto3,enum=gotwamp.v1.Availability" json:"availability,omitempty"`
+	// Why it is unavailable or unknown. Empty when it is available.
+	Detail        string `protobuf:"bytes,3,opt,name=detail,proto3" json:"detail,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *TimestampingCapability) Reset() {
+	*x = TimestampingCapability{}
+	mi := &file_gotwamp_v1_daemon_proto_msgTypes[13]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *TimestampingCapability) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*TimestampingCapability) ProtoMessage() {}
+
+func (x *TimestampingCapability) ProtoReflect() protoreflect.Message {
+	mi := &file_gotwamp_v1_daemon_proto_msgTypes[13]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use TimestampingCapability.ProtoReflect.Descriptor instead.
+func (*TimestampingCapability) Descriptor() ([]byte, []int) {
+	return file_gotwamp_v1_daemon_proto_rawDescGZIP(), []int{13}
+}
+
+func (x *TimestampingCapability) GetMode() TimestampingMode {
+	if x != nil {
+		return x.Mode
+	}
+	return TimestampingMode_TIMESTAMPING_MODE_UNSPECIFIED
+}
+
+func (x *TimestampingCapability) GetAvailability() Availability {
+	if x != nil {
+		return x.Availability
+	}
+	return Availability_AVAILABILITY_UNSPECIFIED
+}
+
+func (x *TimestampingCapability) GetDetail() string {
+	if x != nil {
+		return x.Detail
+	}
+	return ""
+}
+
+// ComponentCapability is a result store or an exporter of gotwampd.
+type ComponentCapability struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Its name: "memory" and "sqlite"; "prometheus", "jsonl" and "otlp".
+	Name string `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
+	// Whether the configuration enables it.
+	Enabled       bool `protobuf:"varint,2,opt,name=enabled,proto3" json:"enabled,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ComponentCapability) Reset() {
+	*x = ComponentCapability{}
+	mi := &file_gotwamp_v1_daemon_proto_msgTypes[14]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ComponentCapability) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ComponentCapability) ProtoMessage() {}
+
+func (x *ComponentCapability) ProtoReflect() protoreflect.Message {
+	mi := &file_gotwamp_v1_daemon_proto_msgTypes[14]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ComponentCapability.ProtoReflect.Descriptor instead.
+func (*ComponentCapability) Descriptor() ([]byte, []int) {
+	return file_gotwamp_v1_daemon_proto_rawDescGZIP(), []int{14}
+}
+
+func (x *ComponentCapability) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+func (x *ComponentCapability) GetEnabled() bool {
+	if x != nil {
+		return x.Enabled
+	}
+	return false
+}
+
 // ReloadConfigRequest is the request of ReloadConfig.
 type ReloadConfigRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
@@ -633,7 +1413,7 @@ type ReloadConfigRequest struct {
 
 func (x *ReloadConfigRequest) Reset() {
 	*x = ReloadConfigRequest{}
-	mi := &file_gotwamp_v1_daemon_proto_msgTypes[6]
+	mi := &file_gotwamp_v1_daemon_proto_msgTypes[15]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -645,7 +1425,7 @@ func (x *ReloadConfigRequest) String() string {
 func (*ReloadConfigRequest) ProtoMessage() {}
 
 func (x *ReloadConfigRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_gotwamp_v1_daemon_proto_msgTypes[6]
+	mi := &file_gotwamp_v1_daemon_proto_msgTypes[15]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -658,7 +1438,7 @@ func (x *ReloadConfigRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ReloadConfigRequest.ProtoReflect.Descriptor instead.
 func (*ReloadConfigRequest) Descriptor() ([]byte, []int) {
-	return file_gotwamp_v1_daemon_proto_rawDescGZIP(), []int{6}
+	return file_gotwamp_v1_daemon_proto_rawDescGZIP(), []int{15}
 }
 
 // ReloadConfigResponse summarizes what a reload changed.
@@ -680,7 +1460,7 @@ type ReloadConfigResponse struct {
 
 func (x *ReloadConfigResponse) Reset() {
 	*x = ReloadConfigResponse{}
-	mi := &file_gotwamp_v1_daemon_proto_msgTypes[7]
+	mi := &file_gotwamp_v1_daemon_proto_msgTypes[16]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -692,7 +1472,7 @@ func (x *ReloadConfigResponse) String() string {
 func (*ReloadConfigResponse) ProtoMessage() {}
 
 func (x *ReloadConfigResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_gotwamp_v1_daemon_proto_msgTypes[7]
+	mi := &file_gotwamp_v1_daemon_proto_msgTypes[16]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -705,7 +1485,7 @@ func (x *ReloadConfigResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ReloadConfigResponse.ProtoReflect.Descriptor instead.
 func (*ReloadConfigResponse) Descriptor() ([]byte, []int) {
-	return file_gotwamp_v1_daemon_proto_rawDescGZIP(), []int{7}
+	return file_gotwamp_v1_daemon_proto_rawDescGZIP(), []int{16}
 }
 
 func (x *ReloadConfigResponse) GetSessionsAdded() []string {
@@ -797,7 +1577,61 @@ const file_gotwamp_v1_daemon_proto_rawDesc = "" +
 	"\x0frecords_written\x18\x02 \x01(\x04R\x0erecordsWritten\x12'\n" +
 	"\x0frecords_dropped\x18\x03 \x01(\x04R\x0erecordsDropped\x12\x1d\n" +
 	"\n" +
-	"last_error\x18\x04 \x01(\tR\tlastError\"\x15\n" +
+	"last_error\x18\x04 \x01(\tR\tlastError\"\x18\n" +
+	"\x16GetCapabilitiesRequest\"W\n" +
+	"\x17GetCapabilitiesResponse\x12<\n" +
+	"\fcapabilities\x18\x01 \x01(\v2\x18.gotwamp.v1.CapabilitiesR\fcapabilities\"\x95\x05\n" +
+	"\fCapabilities\x12\x18\n" +
+	"\aversion\x18\x01 \x01(\tR\aversion\x12\x16\n" +
+	"\x06commit\x18\x02 \x01(\tR\x06commit\x12\x1d\n" +
+	"\n" +
+	"go_version\x18\x03 \x01(\tR\tgoVersion\x12\x1a\n" +
+	"\bplatform\x18\x04 \x01(\tR\bplatform\x12\x1f\n" +
+	"\vapi_version\x18\x05 \x01(\tR\n" +
+	"apiVersion\x120\n" +
+	"\x05roles\x18\x06 \x03(\v2\x1a.gotwamp.v1.RoleCapabilityR\x05roles\x12I\n" +
+	"\x0esecurity_modes\x18\a \x03(\v2\".gotwamp.v1.SecurityModeCapabilityR\rsecurityModes\x12?\n" +
+	"\n" +
+	"extensions\x18\b \x03(\v2\x1f.gotwamp.v1.ExtensionCapabilityR\n" +
+	"extensions\x121\n" +
+	"\x05stamp\x18\t \x01(\v2\x1b.gotwamp.v1.StampCapabilityR\x05stamp\x12F\n" +
+	"\ftimestamping\x18\n" +
+	" \x03(\v2\".gotwamp.v1.TimestampingCapabilityR\ftimestamping\x127\n" +
+	"\x06stores\x18\v \x03(\v2\x1f.gotwamp.v1.ComponentCapabilityR\x06stores\x12=\n" +
+	"\texporters\x18\f \x03(\v2\x1f.gotwamp.v1.ComponentCapabilityR\texporters\x12F\n" +
+	"\x11run_error_reasons\x18\r \x03(\x0e2\x1a.gotwamp.v1.RunErrorReasonR\x0frunErrorReasons\"}\n" +
+	"\x0eRoleCapability\x12)\n" +
+	"\x04role\x18\x01 \x01(\x0e2\x15.gotwamp.v1.TwampRoleR\x04role\x12&\n" +
+	"\x05modes\x18\x02 \x03(\x0e2\x10.gotwamp.v1.ModeR\x05modes\x12\x18\n" +
+	"\aenabled\x18\x03 \x01(\bR\aenabled\"\xb4\x01\n" +
+	"\x16SecurityModeCapability\x12,\n" +
+	"\x04mode\x18\x01 \x01(\x0e2\x18.gotwamp.v1.SecurityModeR\x04mode\x12\x12\n" +
+	"\x04name\x18\x02 \x01(\tR\x04name\x12\x1b\n" +
+	"\tmodes_bit\x18\x03 \x01(\rR\bmodesBit\x12\x10\n" +
+	"\x03rfc\x18\x04 \x01(\rR\x03rfc\x12\x1d\n" +
+	"\aoffered\x18\x05 \x01(\bH\x00R\aoffered\x88\x01\x01B\n" +
+	"\n" +
+	"\b_offered\"\xb8\x01\n" +
+	"\x13ExtensionCapability\x123\n" +
+	"\textension\x18\x01 \x01(\x0e2\x15.gotwamp.v1.ExtensionR\textension\x12\x12\n" +
+	"\x04name\x18\x02 \x01(\tR\x04name\x12\x1b\n" +
+	"\tmodes_bit\x18\x03 \x01(\rR\bmodesBit\x12\x10\n" +
+	"\x03rfc\x18\x04 \x01(\rR\x03rfc\x12\x1d\n" +
+	"\aoffered\x18\x05 \x01(\bH\x00R\aoffered\x88\x01\x01B\n" +
+	"\n" +
+	"\b_offered\"s\n" +
+	"\x0fStampCapability\x12\x12\n" +
+	"\x04base\x18\x01 \x01(\bR\x04base\x12\x12\n" +
+	"\x04ssid\x18\x02 \x01(\bR\x04ssid\x12$\n" +
+	"\rauthenticated\x18\x03 \x01(\bR\rauthenticated\x12\x12\n" +
+	"\x04tlvs\x18\x04 \x01(\bR\x04tlvs\"\xa0\x01\n" +
+	"\x16TimestampingCapability\x120\n" +
+	"\x04mode\x18\x01 \x01(\x0e2\x1c.gotwamp.v1.TimestampingModeR\x04mode\x12<\n" +
+	"\favailability\x18\x02 \x01(\x0e2\x18.gotwamp.v1.AvailabilityR\favailability\x12\x16\n" +
+	"\x06detail\x18\x03 \x01(\tR\x06detail\"C\n" +
+	"\x13ComponentCapability\x12\x12\n" +
+	"\x04name\x18\x01 \x01(\tR\x04name\x12\x18\n" +
+	"\aenabled\x18\x02 \x01(\bR\aenabled\"\x15\n" +
 	"\x13ReloadConfigRequest\"\xde\x01\n" +
 	"\x14ReloadConfigResponse\x12%\n" +
 	"\x0esessions_added\x18\x01 \x03(\tR\rsessionsAdded\x12)\n" +
@@ -808,9 +1642,21 @@ const file_gotwamp_v1_daemon_proto_rawDesc = "" +
 	"\x0fClockSyncSource\x12!\n" +
 	"\x1dCLOCK_SYNC_SOURCE_UNSPECIFIED\x10\x00\x12\x1c\n" +
 	"\x18CLOCK_SYNC_SOURCE_KERNEL\x10\x01\x12\x1c\n" +
-	"\x18CLOCK_SYNC_SOURCE_CONFIG\x10\x022\xac\x01\n" +
+	"\x18CLOCK_SYNC_SOURCE_CONFIG\x10\x02*\x9e\x01\n" +
+	"\tTwampRole\x12\x1a\n" +
+	"\x16TWAMP_ROLE_UNSPECIFIED\x10\x00\x12\x1d\n" +
+	"\x19TWAMP_ROLE_CONTROL_CLIENT\x10\x01\x12\x1d\n" +
+	"\x19TWAMP_ROLE_SESSION_SENDER\x10\x02\x12\x15\n" +
+	"\x11TWAMP_ROLE_SERVER\x10\x03\x12 \n" +
+	"\x1cTWAMP_ROLE_SESSION_REFLECTOR\x10\x04*\x80\x01\n" +
+	"\fAvailability\x12\x1c\n" +
+	"\x18AVAILABILITY_UNSPECIFIED\x10\x00\x12\x1a\n" +
+	"\x16AVAILABILITY_AVAILABLE\x10\x01\x12\x1c\n" +
+	"\x18AVAILABILITY_UNAVAILABLE\x10\x02\x12\x18\n" +
+	"\x14AVAILABILITY_UNKNOWN\x10\x032\x88\x02\n" +
 	"\rDaemonService\x12H\n" +
-	"\tGetStatus\x12\x1c.gotwamp.v1.GetStatusRequest\x1a\x1d.gotwamp.v1.GetStatusResponse\x12Q\n" +
+	"\tGetStatus\x12\x1c.gotwamp.v1.GetStatusRequest\x1a\x1d.gotwamp.v1.GetStatusResponse\x12Z\n" +
+	"\x0fGetCapabilities\x12\".gotwamp.v1.GetCapabilitiesRequest\x1a#.gotwamp.v1.GetCapabilitiesResponse\x12Q\n" +
 	"\fReloadConfig\x12\x1f.gotwamp.v1.ReloadConfigRequest\x1a .gotwamp.v1.ReloadConfigResponseB\xa8\x01\n" +
 	"\x0ecom.gotwamp.v1B\vDaemonProtoP\x01Z@github.com/Akkanbe/gotwamp/internal/api/gen/gotwamp/v1;gotwampv1\xa2\x02\x03GXX\xaa\x02\n" +
 	"Gotwamp.V1\xca\x02\n" +
@@ -828,42 +1674,74 @@ func file_gotwamp_v1_daemon_proto_rawDescGZIP() []byte {
 	return file_gotwamp_v1_daemon_proto_rawDescData
 }
 
-var file_gotwamp_v1_daemon_proto_enumTypes = make([]protoimpl.EnumInfo, 1)
-var file_gotwamp_v1_daemon_proto_msgTypes = make([]protoimpl.MessageInfo, 8)
+var file_gotwamp_v1_daemon_proto_enumTypes = make([]protoimpl.EnumInfo, 3)
+var file_gotwamp_v1_daemon_proto_msgTypes = make([]protoimpl.MessageInfo, 17)
 var file_gotwamp_v1_daemon_proto_goTypes = []any{
-	(ClockSyncSource)(0),          // 0: gotwamp.v1.ClockSyncSource
-	(*ClockStatus)(nil),           // 1: gotwamp.v1.ClockStatus
-	(*GetStatusRequest)(nil),      // 2: gotwamp.v1.GetStatusRequest
-	(*GetStatusResponse)(nil),     // 3: gotwamp.v1.GetStatusResponse
-	(*StoreStatus)(nil),           // 4: gotwamp.v1.StoreStatus
-	(*OTLPStatus)(nil),            // 5: gotwamp.v1.OTLPStatus
-	(*JSONLStatus)(nil),           // 6: gotwamp.v1.JSONLStatus
-	(*ReloadConfigRequest)(nil),   // 7: gotwamp.v1.ReloadConfigRequest
-	(*ReloadConfigResponse)(nil),  // 8: gotwamp.v1.ReloadConfigResponse
-	(*durationpb.Duration)(nil),   // 9: google.protobuf.Duration
-	(*timestamppb.Timestamp)(nil), // 10: google.protobuf.Timestamp
-	(TimestampingMode)(0),         // 11: gotwamp.v1.TimestampingMode
+	(ClockSyncSource)(0),            // 0: gotwamp.v1.ClockSyncSource
+	(TwampRole)(0),                  // 1: gotwamp.v1.TwampRole
+	(Availability)(0),               // 2: gotwamp.v1.Availability
+	(*ClockStatus)(nil),             // 3: gotwamp.v1.ClockStatus
+	(*GetStatusRequest)(nil),        // 4: gotwamp.v1.GetStatusRequest
+	(*GetStatusResponse)(nil),       // 5: gotwamp.v1.GetStatusResponse
+	(*StoreStatus)(nil),             // 6: gotwamp.v1.StoreStatus
+	(*OTLPStatus)(nil),              // 7: gotwamp.v1.OTLPStatus
+	(*JSONLStatus)(nil),             // 8: gotwamp.v1.JSONLStatus
+	(*GetCapabilitiesRequest)(nil),  // 9: gotwamp.v1.GetCapabilitiesRequest
+	(*GetCapabilitiesResponse)(nil), // 10: gotwamp.v1.GetCapabilitiesResponse
+	(*Capabilities)(nil),            // 11: gotwamp.v1.Capabilities
+	(*RoleCapability)(nil),          // 12: gotwamp.v1.RoleCapability
+	(*SecurityModeCapability)(nil),  // 13: gotwamp.v1.SecurityModeCapability
+	(*ExtensionCapability)(nil),     // 14: gotwamp.v1.ExtensionCapability
+	(*StampCapability)(nil),         // 15: gotwamp.v1.StampCapability
+	(*TimestampingCapability)(nil),  // 16: gotwamp.v1.TimestampingCapability
+	(*ComponentCapability)(nil),     // 17: gotwamp.v1.ComponentCapability
+	(*ReloadConfigRequest)(nil),     // 18: gotwamp.v1.ReloadConfigRequest
+	(*ReloadConfigResponse)(nil),    // 19: gotwamp.v1.ReloadConfigResponse
+	(*durationpb.Duration)(nil),     // 20: google.protobuf.Duration
+	(*timestamppb.Timestamp)(nil),   // 21: google.protobuf.Timestamp
+	(TimestampingMode)(0),           // 22: gotwamp.v1.TimestampingMode
+	(RunErrorReason)(0),             // 23: gotwamp.v1.RunErrorReason
+	(Mode)(0),                       // 24: gotwamp.v1.Mode
+	(SecurityMode)(0),               // 25: gotwamp.v1.SecurityMode
+	(Extension)(0),                  // 26: gotwamp.v1.Extension
 }
 var file_gotwamp_v1_daemon_proto_depIdxs = []int32{
-	9,  // 0: gotwamp.v1.ClockStatus.max_error:type_name -> google.protobuf.Duration
+	20, // 0: gotwamp.v1.ClockStatus.max_error:type_name -> google.protobuf.Duration
 	0,  // 1: gotwamp.v1.ClockStatus.source:type_name -> gotwamp.v1.ClockSyncSource
-	10, // 2: gotwamp.v1.GetStatusResponse.started_at:type_name -> google.protobuf.Timestamp
-	9,  // 3: gotwamp.v1.GetStatusResponse.uptime:type_name -> google.protobuf.Duration
-	11, // 4: gotwamp.v1.GetStatusResponse.timestamping_mode:type_name -> gotwamp.v1.TimestampingMode
-	1,  // 5: gotwamp.v1.GetStatusResponse.clock:type_name -> gotwamp.v1.ClockStatus
-	4,  // 6: gotwamp.v1.GetStatusResponse.store:type_name -> gotwamp.v1.StoreStatus
-	5,  // 7: gotwamp.v1.GetStatusResponse.otlp:type_name -> gotwamp.v1.OTLPStatus
-	6,  // 8: gotwamp.v1.GetStatusResponse.jsonl:type_name -> gotwamp.v1.JSONLStatus
-	10, // 9: gotwamp.v1.OTLPStatus.last_error_at:type_name -> google.protobuf.Timestamp
-	2,  // 10: gotwamp.v1.DaemonService.GetStatus:input_type -> gotwamp.v1.GetStatusRequest
-	7,  // 11: gotwamp.v1.DaemonService.ReloadConfig:input_type -> gotwamp.v1.ReloadConfigRequest
-	3,  // 12: gotwamp.v1.DaemonService.GetStatus:output_type -> gotwamp.v1.GetStatusResponse
-	8,  // 13: gotwamp.v1.DaemonService.ReloadConfig:output_type -> gotwamp.v1.ReloadConfigResponse
-	12, // [12:14] is the sub-list for method output_type
-	10, // [10:12] is the sub-list for method input_type
-	10, // [10:10] is the sub-list for extension type_name
-	10, // [10:10] is the sub-list for extension extendee
-	0,  // [0:10] is the sub-list for field type_name
+	21, // 2: gotwamp.v1.GetStatusResponse.started_at:type_name -> google.protobuf.Timestamp
+	20, // 3: gotwamp.v1.GetStatusResponse.uptime:type_name -> google.protobuf.Duration
+	22, // 4: gotwamp.v1.GetStatusResponse.timestamping_mode:type_name -> gotwamp.v1.TimestampingMode
+	3,  // 5: gotwamp.v1.GetStatusResponse.clock:type_name -> gotwamp.v1.ClockStatus
+	6,  // 6: gotwamp.v1.GetStatusResponse.store:type_name -> gotwamp.v1.StoreStatus
+	7,  // 7: gotwamp.v1.GetStatusResponse.otlp:type_name -> gotwamp.v1.OTLPStatus
+	8,  // 8: gotwamp.v1.GetStatusResponse.jsonl:type_name -> gotwamp.v1.JSONLStatus
+	21, // 9: gotwamp.v1.OTLPStatus.last_error_at:type_name -> google.protobuf.Timestamp
+	11, // 10: gotwamp.v1.GetCapabilitiesResponse.capabilities:type_name -> gotwamp.v1.Capabilities
+	12, // 11: gotwamp.v1.Capabilities.roles:type_name -> gotwamp.v1.RoleCapability
+	13, // 12: gotwamp.v1.Capabilities.security_modes:type_name -> gotwamp.v1.SecurityModeCapability
+	14, // 13: gotwamp.v1.Capabilities.extensions:type_name -> gotwamp.v1.ExtensionCapability
+	15, // 14: gotwamp.v1.Capabilities.stamp:type_name -> gotwamp.v1.StampCapability
+	16, // 15: gotwamp.v1.Capabilities.timestamping:type_name -> gotwamp.v1.TimestampingCapability
+	17, // 16: gotwamp.v1.Capabilities.stores:type_name -> gotwamp.v1.ComponentCapability
+	17, // 17: gotwamp.v1.Capabilities.exporters:type_name -> gotwamp.v1.ComponentCapability
+	23, // 18: gotwamp.v1.Capabilities.run_error_reasons:type_name -> gotwamp.v1.RunErrorReason
+	1,  // 19: gotwamp.v1.RoleCapability.role:type_name -> gotwamp.v1.TwampRole
+	24, // 20: gotwamp.v1.RoleCapability.modes:type_name -> gotwamp.v1.Mode
+	25, // 21: gotwamp.v1.SecurityModeCapability.mode:type_name -> gotwamp.v1.SecurityMode
+	26, // 22: gotwamp.v1.ExtensionCapability.extension:type_name -> gotwamp.v1.Extension
+	22, // 23: gotwamp.v1.TimestampingCapability.mode:type_name -> gotwamp.v1.TimestampingMode
+	2,  // 24: gotwamp.v1.TimestampingCapability.availability:type_name -> gotwamp.v1.Availability
+	4,  // 25: gotwamp.v1.DaemonService.GetStatus:input_type -> gotwamp.v1.GetStatusRequest
+	9,  // 26: gotwamp.v1.DaemonService.GetCapabilities:input_type -> gotwamp.v1.GetCapabilitiesRequest
+	18, // 27: gotwamp.v1.DaemonService.ReloadConfig:input_type -> gotwamp.v1.ReloadConfigRequest
+	5,  // 28: gotwamp.v1.DaemonService.GetStatus:output_type -> gotwamp.v1.GetStatusResponse
+	10, // 29: gotwamp.v1.DaemonService.GetCapabilities:output_type -> gotwamp.v1.GetCapabilitiesResponse
+	19, // 30: gotwamp.v1.DaemonService.ReloadConfig:output_type -> gotwamp.v1.ReloadConfigResponse
+	28, // [28:31] is the sub-list for method output_type
+	25, // [25:28] is the sub-list for method input_type
+	25, // [25:25] is the sub-list for extension type_name
+	25, // [25:25] is the sub-list for extension extendee
+	0,  // [0:25] is the sub-list for field type_name
 }
 
 func init() { file_gotwamp_v1_daemon_proto_init() }
@@ -872,13 +1750,15 @@ func file_gotwamp_v1_daemon_proto_init() {
 		return
 	}
 	file_gotwamp_v1_types_proto_init()
+	file_gotwamp_v1_daemon_proto_msgTypes[10].OneofWrappers = []any{}
+	file_gotwamp_v1_daemon_proto_msgTypes[11].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_gotwamp_v1_daemon_proto_rawDesc), len(file_gotwamp_v1_daemon_proto_rawDesc)),
-			NumEnums:      1,
-			NumMessages:   8,
+			NumEnums:      3,
+			NumMessages:   17,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

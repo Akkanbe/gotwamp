@@ -99,6 +99,34 @@ func TestRunLengthSaturates(t *testing.T) {
 	}
 }
 
+// TestExponentialFrequency: a periodic run with an exponential schedule takes
+// count × interval on average only, and the frequency leaves it room.
+func TestExponentialFrequency(t *testing.T) {
+	const doc = `
+sender:
+  enabled: true
+  defaults: {interval_distribution: %s}
+  sessions:
+    - {name: a, target: x, count: 100, interval: 100ms, timeout: 2s, schedule: {frequency: %s}}
+`
+	for _, tt := range []struct{ distribution, frequency, want string }{
+		{"fixed", "13s", ""},
+		{"exponential", "20800ms", ""},
+		{"exponential", "20799ms", "20.799s is shorter than (count + 6√count + 18) × interval + timeout + 1s = 20.8s"},
+		{"exponential", "13s", "13s is shorter than"},
+	} {
+		c, err := Parse(fmt.Appendf(nil, doc, tt.distribution, tt.frequency))
+		switch {
+		case tt.want == "" && err != nil:
+			t.Errorf("%s every %s: %v", tt.distribution, tt.frequency, err)
+		case tt.want == "" && c.Sender.Sessions[0].IntervalDistribution != tt.distribution:
+			t.Errorf("the session did not inherit %s", tt.distribution)
+		case tt.want != "" && (err == nil || !strings.Contains(err.Error(), "sender.sessions[0].schedule.frequency: "+tt.want)):
+			t.Errorf("%s every %s: %v, want %q", tt.distribution, tt.frequency, err, tt.want)
+		}
+	}
+}
+
 func TestLoadWarnsWorldWritable(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "gotwampd.yaml")
 	if err := os.WriteFile(path, nil, 0o600); err != nil {
@@ -388,6 +416,72 @@ func TestHardwareKeys(t *testing.T) {
 	}
 }
 
+// TestInterfaceKeys: every interface key takes an interface name, a session
+// inherits that of sender.defaults unless it names its own, "" included, and
+// one address takes a Light listener per interface.
+func TestInterfaceKeys(t *testing.T) {
+	c, err := Parse([]byte(`
+sender:
+  enabled: true
+  defaults: {interface: vrf-a}
+  sessions:
+    - {name: inherits, target: x, schedule: {frequency: 60s}}
+    - {name: own, target: x, interface: eth0.100, schedule: {frequency: 60s}}
+    - {name: none, target: x, interface: "", schedule: {frequency: 60s}}
+reflector:
+  control: {interface: fifteen-octets_}
+  light:
+    listeners:
+      - {listen: "0.0.0.0:862", interface: vrf-a}
+      - {listen: "0.0.0.0:862", interface: vrf-b}
+      - {listen: "0.0.0.0:863"}
+`))
+	if err != nil || len(c.Warnings()) != 0 {
+		t.Fatalf("%v, %v", err, c.Warnings())
+	}
+	for i, want := range []string{"vrf-a", "eth0.100", ""} {
+		if s := c.Sender.Sessions[i]; s.Interface != want {
+			t.Errorf("session %s has interface %q, want %q", s.Name, s.Interface, want)
+		}
+	}
+
+	_, err = Parse([]byte(`
+sender:
+  enabled: true
+  defaults: {interface: a/b}
+  sessions:
+    - {name: a, target: x, interface: "a b", schedule: {frequency: 60s}}
+    - {name: b, target: x, interface: "a\0b", schedule: {frequency: 60s}}
+reflector:
+  control: {interface: sixteen-octets__}
+  light:
+    listeners:
+      - {listen: "0.0.0.0:862", interface: vrf-a}
+      - {listen: "0.0.0.0:862", interface: vrf-a}
+      - {listen: "0.0.0.0:862"}
+      - {listen: "0.0.0.0:863"}
+      - {listen: "0.0.0.0:863", interface: vrf-a}
+      - {listen: "0.0.0.0:864", interface: "a\tb"}
+`))
+	if err == nil {
+		t.Fatal("Parse accepted bad interface keys")
+	}
+	for _, want := range []string{
+		`sender.defaults.interface: "a/b" is not an interface name`,
+		`sender.sessions[0].interface: "a b" is not an interface name`,
+		`sender.sessions[1].interface: "a\x00b" is not an interface name`,
+		`reflector.control.interface: "sixteen-octets__" is not an interface name`,
+		"reflector.light.listeners[1]: 0.0.0.0:862 is listed twice",
+		"reflector.light.listeners[2]: 0.0.0.0:862 is listed with and without an interface",
+		"reflector.light.listeners[4]: 0.0.0.0:863 is listed with and without an interface",
+		`reflector.light.listeners[5].interface: "a\tb" is not an interface name`,
+	} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("missing %q in:\n%v", want, err)
+		}
+	}
+}
+
 func hasWarning(c *Config, path string) bool {
 	if c == nil {
 		return false
@@ -432,7 +526,27 @@ reflector: {light: {stamp: true}}
 		!light.STAMP || light.SSID != 7 || !c.Reflector.Light.STAMP {
 		t.Errorf("parsed: full %+v, light %+v", full.TestParams, light.TestParams)
 	}
-	if got := Default().Reflector.Control.Extensions; !slices.Equal(got, []string{"individual_session_control", "reflect_octets", "symmetrical_size", "dscp_ecn_monitoring"}) {
+	// Required extensions are asked for too, in Full tests only, and leave
+	// the defaults alone.
+	c, err = Parse([]byte(`
+sender:
+  enabled: true
+  defaults: {extensions: [reflect_octets], require_extensions: [reflect_octets, dscp_ecn_monitoring]}
+  sessions:
+    - {name: inherits, target: x, schedule: {frequency: 1m}}
+    - {name: own, target: x, require_extensions: [symmetrical_size], schedule: {frequency: 1m}}
+    - {name: light, target: x, mode: light, schedule: {frequency: 1m}}
+`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	inherits, own, light := c.Sender.Sessions[0], c.Sender.Sessions[1], c.Sender.Sessions[2]
+	if !slices.Equal(inherits.Extensions, []string{"reflect_octets"}) || !inherits.DSCPECNMonitoring || len(inherits.RequireExtensions) != 2 ||
+		!slices.Equal(own.Extensions, []string{"reflect_octets", "symmetrical_size"}) || own.DSCPECNMonitoring ||
+		len(light.RequireExtensions) != 0 || light.DSCPECNMonitoring || len(c.Sender.Defaults.Extensions) != 1 {
+		t.Errorf("required extensions: inherited %+v, own %+v, light %+v", inherits.TestParams, own.TestParams, light.TestParams)
+	}
+	if got := Default().Reflector.Control.Extensions; !slices.Equal(got, []string{"individual_session_control", "reflect_octets", "symmetrical_size", "dscp_ecn_monitoring", "ptpv2_timestamp"}) {
 		t.Errorf("offered by default: %v", got)
 	}
 	_, err = Parse([]byte(`
@@ -446,6 +560,8 @@ sender:
     - {name: d, target: x, mode: full, extensions: [tls, tls], octets_to_reflect: 70000, schedule: {frequency: 1m}}
     - {name: e, target: x, mode: light, stamp: true, padding: 2, schedule: {frequency: 1m}}
     - {name: f, target: x, mode: light, stamp: true, dscp_ecn_monitoring: true, schedule: {frequency: 1m}}
+    - {name: g, target: x, mode: light, require_extensions: [symmetrical_size], schedule: {frequency: 1m}}
+    - {name: h, target: x, mode: full, require_extensions: [stamp], schedule: {frequency: 1m}}
 reflector: {control: {extensions: [stamp]}, light: {stamp: true, dscp_ecn_monitoring: true}}
 `))
 	for _, w := range []string{
@@ -453,6 +569,7 @@ reflector: {control: {extensions: [stamp]}, light: {stamp: true, dscp_ecn_monito
 		"sender.sessions[2].ssid: needs stamp", `sender.sessions[3].extensions[0]: "tls" is not one of`,
 		`sender.sessions[3].extensions[1]: "tls" is listed twice`, "sender.sessions[3].octets_to_reflect: 70000 is out of range",
 		"sender.sessions[4].padding: 2 is shorter than the 4-octet STAMP", "sender.sessions[5].stamp: excludes dscp_ecn_monitoring",
+		"sender.sessions[6].require_extensions: does not apply to light mode", `sender.sessions[7].require_extensions[0]: "stamp" is not one of`,
 		`reflector.control.extensions[0]: "stamp" is not one of`, "reflector.light.stamp: excludes dscp_ecn_monitoring",
 	} {
 		if err == nil || !strings.Contains(err.Error(), w) {

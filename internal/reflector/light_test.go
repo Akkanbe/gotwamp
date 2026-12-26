@@ -676,6 +676,43 @@ func TestListenOptions(t *testing.T) {
 	})
 }
 
+// TestListenerInterfaces: two listeners on one address in different VRFs keep
+// the flows and the rate limit of the same source address apart.
+func TestListenerInterfaces(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		h := start(t, reflector.Config{
+			Listeners:          []netip.AddrPort{listenerA, listenerA, listenerB},
+			ListenerInterfaces: []string{"vrf-a", "vrf-b"},
+			RateLimitPPS:       1,
+		}, reflector.Deps{})
+		names := []string{"vrf-a", "vrf-b", ""}
+		for i, want := range names {
+			if got := h.conns[i].opts.BindInterface; got != want {
+				t.Errorf("listener %d is bound to %q, want %q", i, got, want)
+			}
+			if got := h.light.Status().Listeners[i].Interface; got != want {
+				t.Errorf("status of listener %d: %q, want %q", i, got, want)
+			}
+		}
+		for i := range names[:2] {
+			if p, _ := h.reflect(i, senderPacket(5, 41), senderA, tstamp.RxMeta{TTL: 64, TOS: -1}); p.Seq != 0 {
+				t.Errorf("listener %d replies with sequence number %d, want 0 of a flow of its own", i, p.Seq)
+			}
+		}
+		flows := h.light.Flows()
+		var got []string
+		for _, f := range flows {
+			if f.Source != senderA || f.Destination != listenerA || f.Received != 1 || f.Reflected != 1 {
+				t.Errorf("flow %+v", f)
+			}
+			got = append(got, f.Interface)
+		}
+		if slices.Sort(got); !slices.Equal(got, names[:2]) {
+			t.Errorf("flows on %q, want %q", got, names[:2])
+		}
+	})
+}
+
 func TestListenFailureClosesOpened(t *testing.T) {
 	var opened []*fakeConn
 	listen := func(_ string, local netip.AddrPort, _ tstamp.Options) (tstamp.Conn, error) {
@@ -810,6 +847,8 @@ func TestConfigValidation(t *testing.T) {
 	bad := []reflector.Config{
 		{Listeners: []netip.AddrPort{{}}},
 		{Listeners: []netip.AddrPort{listenerA, listenerA}},
+		{Listeners: []netip.AddrPort{listenerA, listenerA}, ListenerInterfaces: []string{"vrf-a", "vrf-a"}},
+		{Listeners: []netip.AddrPort{listenerA}, ListenerInterfaces: []string{"vrf-a", "vrf-b"}},
 		{ACL: []netip.Prefix{{}}},
 		{Sequence: 2},
 		{FlowTimeout: -time.Second},

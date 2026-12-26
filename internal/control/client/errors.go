@@ -40,15 +40,16 @@ func (s Stage) String() string {
 	return fmt.Sprintf("Stage(%d)", uint8(s))
 }
 
-// Reasons a control exchange fails, wrapped in an *Error.
-//
-//declscope:ignore overexported // sentinels for errors.Is, each one matched by the tests
+// Reasons a control exchange fails, wrapped in an *Error, for errors.Is.
 var (
 	// ErrServerRefused means the Server Greeting offered no mode (Modes 0).
 	ErrServerRefused = errors.New("server refused the connection (Modes 0)")
 	// ErrNoCommonMode means the server offers none of the security modes the
 	// client accepts.
 	ErrNoCommonMode = errors.New("no common mode")
+	// ErrExtensionNotOffered means the Server Greeting lacks an extension
+	// that Config.Required names or the session request depends on.
+	ErrExtensionNotOffered = errors.New("extension not offered")
 	// ErrCountTooLarge means the greeting's PBKDF2 count exceeds the limit.
 	ErrCountTooLarge = errors.New("greeting count too large")
 	// ErrCountTooSmall means the greeting's PBKDF2 count is below the 1024

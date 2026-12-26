@@ -1,0 +1,112 @@
+name: Interoperability report
+description: A run against another TWAMP or STAMP implementation, whether it worked or not
+title: "interop: "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Reports of runs that worked are as useful as failures: most settings for vendor equipment come from documentation
+        and have not been checked against a device
+        ([docs/ops/interop.md](https://github.com/Akkanbe/gotwamp/blob/main/docs/ops/interop.md)).
+        One report per peer version and direction. This issue is public: remove secrets and private addresses.
+  - type: input
+    id: peer
+    attributes:
+      label: Peer and version
+      description: Vendor or project, product, and the exact software release or commit
+      placeholder: Nokia SR Linux 24.10.1
+    validations:
+      required: true
+  - type: dropdown
+    id: platform
+    attributes:
+      label: Kind of peer
+      options:
+        - Hardware
+        - Virtual network OS
+        - Software on a host or in a container
+    validations:
+      required: true
+  - type: input
+    id: platform-detail
+    attributes:
+      label: Platform or image
+      description: The hardware model, or the image and its digest
+  - type: input
+    id: version
+    attributes:
+      label: gotwamp version
+      description: The output of `gotwamp version`
+    validations:
+      required: true
+  - type: dropdown
+    id: direction
+    attributes:
+      label: Direction
+      options:
+        - gotwamp sends, the peer reflects
+        - The peer sends, gotwampd reflects
+    validations:
+      required: true
+  - type: dropdown
+    id: protocol
+    attributes:
+      label: Protocol
+      options:
+        - TWAMP Full
+        - TWAMP Light
+        - STAMP
+    validations:
+      required: true
+  - type: dropdown
+    id: family
+    attributes:
+      label: Address family
+      multiple: true
+      options:
+        - IPv4
+        - IPv6
+    validations:
+      required: true
+  - type: dropdown
+    id: result
+    attributes:
+      label: Result
+      options:
+        - Works with the default settings
+        - Works with the settings below
+        - Works in part
+        - Does not work
+    validations:
+      required: true
+  - type: textarea
+    id: settings
+    attributes:
+      label: Settings
+      description: |
+        The `gotwamp ping` command or the part of `gotwampd.yaml`, and the configuration of the peer. Include the security
+        mode and the extensions requested.
+    validations:
+      required: true
+  - type: textarea
+    id: observed
+    attributes:
+      label: Observed behavior
+      description: |
+        The summary of the run or the error with its stage, and the extensions that were in use, if you know them. With the peer
+        as the sender, its own statistics and `gotwamp reflector sessions`.
+      render: text
+    validations:
+      required: true
+  - type: input
+    id: date
+    attributes:
+      label: Date of the run
+      placeholder: YYYY-MM-DD
+  - type: textarea
+    id: evidence
+    attributes:
+      label: Evidence
+      description: |
+        Logs, and a capture of the control connection and a few test packets if you can share one
+        (`sudo tcpdump -i any -w twamp.pcap 'tcp port 862 or udp'`, attached as a .zip file).

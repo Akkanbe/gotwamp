@@ -243,7 +243,7 @@ func (f *fakeDaemon) GetReflectorStatus(context.Context, *gotwampv1.GetReflector
 	return &gotwampv1.GetReflectorStatusResponse{
 		Enabled: true,
 		Listeners: []*gotwampv1.ReflectorListener{
-			{Kind: gotwampv1.ReflectorKind_REFLECTOR_KIND_LIGHT, Address: "0.0.0.0:862", PacketsReceived: 7, PacketsReflected: 6},
+			{Kind: gotwampv1.ReflectorKind_REFLECTOR_KIND_LIGHT, Address: "0.0.0.0:862", Interface: "vrf-a", PacketsReceived: 7, PacketsReflected: 6},
 			{Kind: gotwampv1.ReflectorKind_REFLECTOR_KIND_FULL, Address: "0.0.0.0:862"},
 		},
 		ControlConnectionsActive: 1, ControlConnectionsAccepted: 4, FullSessionsActive: 1, LightFlowsActive: 2,
@@ -278,7 +278,7 @@ func (f *fakeDaemon) ListReflectorSessions(_ context.Context, req *gotwampv1.Lis
 			Reflector: ep("192.0.2.5", 50000), State: gotwampv1.FullSessionState_FULL_SESSION_STATE_ACTIVE, PacketsReceived: 3, PacketsReflected: 3,
 			Security: gotwampv1.SecurityMode_SECURITY_MODE_ENCRYPTED,
 		}},
-		LightFlows: []*gotwampv1.LightFlow{{Source: ep("2001:db8::1", 64374), Destination: ep("2001:db8::5", 862), NextSeq: 9, PacketsReceived: 9, PacketsReflected: 9, LastReceivedAt: timestamppb.Now()}},
+		LightFlows: []*gotwampv1.LightFlow{{Source: ep("2001:db8::1", 64374), Destination: ep("2001:db8::5", 862), Interface: "vrf-b", NextSeq: 9, PacketsReceived: 9, PacketsReflected: 9, LastReceivedAt: timestamppb.Now()}},
 	}, nil
 }
 

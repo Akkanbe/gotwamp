@@ -65,11 +65,32 @@ const (
 	DSCPFixed
 )
 
+// TimestampFormat selects the format of the timestamps in Light replies
+// (SPEC §6.6, CMP-24).
+type TimestampFormat uint8
+
+// TimestampFormat values.
+const (
+	// TimestampMatchSender answers each packet in the format its Z bit
+	// names, the default.
+	TimestampMatchSender TimestampFormat = iota
+	// TimestampNTP answers every packet with NTP timestamps.
+	TimestampNTP
+	// TimestampPTPv2 answers every packet with truncated PTPv2 timestamps
+	// (RFC 8186).
+	TimestampPTPv2
+)
+
 // Config configures the Light reflector. Zero values take the defaults
-// above; Sequence and DSCPPolicy default to their zero values.
+// above; Sequence, DSCPPolicy and TimestampFormat default to their zero
+// values.
 type Config struct {
 	// Listeners are the UDP addresses to listen on; empty means DefaultListeners.
 	Listeners []netip.AddrPort
+	// ListenerInterfaces are the network interfaces or VRFs the Listeners of
+	// the same index are bound to (SPEC §6.1.1). An empty name, and a
+	// missing one at the end, binds to none.
+	ListenerInterfaces []string
 	// ACL lists the source prefixes allowed; empty allows every source.
 	ACL []netip.Prefix
 	// Sequence selects per-flow counters or copying the sender's number.
@@ -96,6 +117,8 @@ type Config struct {
 	// left alone. A TWAMP sender is answered too. It excludes
 	// DSCPECNMonitoring, whose octet STAMP keeps MBZ.
 	STAMP bool
+	// TimestampFormat selects the format of T2 and T3, in STAMP replies too.
+	TimestampFormat TimestampFormat
 	// TTL is the TTL or Hop Limit of replies (1–255).
 	TTL int
 	// MaxPacketSize drops longer UDP payloads.
@@ -138,18 +161,37 @@ func (c Config) WithDefaults() Config {
 	return c
 }
 
+// listenerInterface returns the interface that Listeners[i] is bound to, or
+// "".
+//
+//declscope:shared // ListenLight binds each listener with it
+func (c Config) listenerInterface(i int) string {
+	if i < len(c.ListenerInterfaces) {
+		return c.ListenerInterfaces[i]
+	}
+	return ""
+}
+
 // Validate checks a configuration that already has its defaults.
 func (c Config) Validate() error {
 	var errs []error
-	seen := make(map[netip.AddrPort]bool, len(c.Listeners))
-	for _, l := range c.Listeners {
+	if n := len(c.ListenerInterfaces); n > len(c.Listeners) {
+		errs = append(errs, fmt.Errorf("%d listener interfaces for %d listeners", n, len(c.Listeners)))
+	}
+	type bound struct {
+		addr   netip.AddrPort
+		ifname string
+	}
+	seen := make(map[bound]bool, len(c.Listeners))
+	for i, l := range c.Listeners {
 		if !l.IsValid() {
 			errs = append(errs, fmt.Errorf("listener %v is not an address and port", l))
 		}
-		if seen[l] {
+		b := bound{l, c.listenerInterface(i)}
+		if seen[b] {
 			errs = append(errs, fmt.Errorf("listener %v is listed twice", l))
 		}
-		seen[l] = true
+		seen[b] = true
 	}
 	for _, p := range c.ACL {
 		if !p.IsValid() {
@@ -170,6 +212,9 @@ func (c Config) Validate() error {
 	}
 	if c.STAMP && c.DSCPECNMonitoring {
 		errs = append(errs, errors.New("stamp and dscp_ecn_monitoring exclude each other: STAMP keeps offset 41 MBZ (RFC 8762 §4.3.1)"))
+	}
+	if c.TimestampFormat > TimestampPTPv2 {
+		errs = append(errs, fmt.Errorf("unknown timestamp format %d", c.TimestampFormat))
 	}
 	if c.DSCPPolicy > DSCPFixed {
 		errs = append(errs, fmt.Errorf("unknown dscp policy %d", c.DSCPPolicy))

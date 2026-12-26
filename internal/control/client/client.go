@@ -59,12 +59,18 @@ type Config struct {
 	// those the server offers are used, the others not (see
 	// Client.Features).
 	Features wire.Modes
+	// Required are the extensions the client cannot do without, of
+	// FeatureModes: it asks for them as for Features, and Handshake fails
+	// with ErrExtensionNotOffered when the server lacks one.
+	Required wire.Modes
 }
 
 // FeatureModes are the Modes bits beyond the security modes that the client
 // implements: Individual Session Control (RFC 5938), Reflect Octets and
-// Symmetrical Size (RFC 6038), and DSCP and ECN Monitoring (RFC 7750).
-const FeatureModes = wire.ModeIndividualSessionControl | wire.ModeReflectOctets | wire.ModeSymmetricalSize | wire.ModeDSCPECNMonitoring
+// Symmetrical Size (RFC 6038), DSCP and ECN Monitoring (RFC 7750), and PTPv2
+// Timestamp (RFC 8186).
+const FeatureModes = wire.ModeIndividualSessionControl | wire.ModeReflectOctets | wire.ModeSymmetricalSize | wire.ModeDSCPECNMonitoring |
+	wire.ModePTPv2Timestamp
 
 // preference is the order in which the client chooses a security mode.
 var preference = []wire.SecurityMode{wire.SecurityEncrypted, wire.SecurityAuthenticated, wire.SecurityMixed, wire.SecurityUnauthenticated}
@@ -86,8 +92,8 @@ func (cfg Config) Validate() error {
 	if cfg.Modes&^wire.SecurityModes != 0 {
 		return fmt.Errorf("modes %v: only the security modes can be chosen", cfg.Modes)
 	}
-	if cfg.Features&^FeatureModes != 0 {
-		return fmt.Errorf("features %v: only individual session control, reflect octets, symmetrical size and dscp ecn monitoring are implemented", cfg.Features)
+	if f := cfg.Features | cfg.Required; f&^FeatureModes != 0 {
+		return fmt.Errorf("features %v: only individual session control, reflect octets, symmetrical size, dscp ecn monitoring and ptpv2 timestamp are implemented", f)
 	}
 	if cfg.Modes&^wire.ModeUnauthenticated == 0 {
 		return nil
@@ -164,7 +170,7 @@ type Session struct {
 	// Layout is the RFC 6038 and RFC 7750 layout of the test packets.
 	Layout wire.PaddingLayout
 	// ServerOctets are the octets the server asked for at the start of the
-	// padding to be reflected (RFC 6038 §4.3); 0 for none.
+	// padding (RFC 6038 §4.3); 0 for none. The padding has room for them.
 	ServerOctets uint16
 }
 
@@ -207,6 +213,7 @@ func Handshake(ctx context.Context, conn net.Conn, cfg Config) (*Client, error) 
 	if cfg.Rand == nil {
 		cfg.Rand = rand.Reader
 	}
+	cfg.Features |= cfg.Required
 	if err := cfg.Validate(); err != nil {
 		_ = conn.Close()
 		return nil, &Error{Stage: StageSetup, Err: err}
@@ -256,12 +263,15 @@ func (c *Client) handshake(ctx context.Context) error {
 		return &Error{Stage: StageGreeting, Err: fmt.Errorf("%w: %d > %d", ErrCountTooLarge, c.greeting.Count, c.cfg.MaxCount)}
 	}
 	mode, ok := c.cfg.choose(c.greeting.Modes)
+	missing := c.cfg.Required &^ c.greeting.Modes
 	var fail error
 	switch {
 	case !ok:
 		fail = fmt.Errorf("%w: server offers %v, client accepts %v", ErrNoCommonMode, c.greeting.Modes, c.cfg.Modes)
 	case mode != wire.SecurityUnauthenticated && c.greeting.Count < wire.GreetingCountMin:
 		fail = fmt.Errorf("%w: %d < %d", ErrCountTooSmall, c.greeting.Count, wire.GreetingCountMin)
+	case missing != 0:
+		fail = fmt.Errorf("%w: test requires %v, server offers %v", ErrExtensionNotOffered, missing, c.greeting.Modes)
 	}
 	// Mode 0 tells the server the client will not continue (RFC 4656 §3.1).
 	setup := wire.SetUpResponse{}
@@ -394,7 +404,13 @@ func (c *Client) Request(ctx context.Context, r Request) (*Session, error) {
 	}
 	s := &Session{
 		SID: as.SID, Reflector: netip.AddrPortFrom(reflectorAddr, as.Port), Request: req, Security: c.mode.TestMode(),
-		Layout: c.layout(&req), ServerOctets: as.ServerOctets,
+		Layout: c.layout(&req),
+	}
+	if c.features.Has(wire.ModeReflectOctets) { // else the field is MBZ
+		if as.ServerOctets != 0 && req.PaddingLength < 2 {
+			return nil, c.fail(&Error{Stage: StageRequest, Err: fmt.Errorf("server asks for 2 octets in the padding of the test packets, which is %d long", req.PaddingLength)})
+		}
+		s.ServerOctets = as.ServerOctets
 	}
 	if s.Security != wire.SecurityUnauthenticated {
 		s.TestKeys = wire.DeriveTestKeys(c.keys, as.SID)
@@ -451,12 +467,14 @@ func (c *Client) buildRequest(r Request) (wire.RequestTWSession, netip.Addr, err
 	}
 	if r.OctetsToReflect != 0 || r.PaddingToReflect != 0 {
 		if !c.features.Has(wire.ModeReflectOctets) {
-			return wire.RequestTWSession{}, netip.Addr{}, errors.New("octets to reflect need reflect octets mode, which was not negotiated")
+			return wire.RequestTWSession{}, netip.Addr{}, fmt.Errorf("%w: octets to reflect need reflect octets mode, server offers %v", ErrExtensionNotOffered, c.greeting.Modes)
 		}
 		req.OctetsToReflect, req.PaddingToReflect = r.OctetsToReflect, r.PaddingToReflect
 	}
-	if err := c.layout(&req).Validate(c.mode.TestMode(), req.PaddingLength); err != nil {
-		return wire.RequestTWSession{}, netip.Addr{}, err
+	if c.features.Has(wire.ModeReflectOctets) {
+		if err := c.layout(&req).Validate(c.mode.TestMode(), req.PaddingLength); err != nil {
+			return wire.RequestTWSession{}, netip.Addr{}, err
+		}
 	}
 	if !r.ZeroAddresses {
 		// IPv4 goes in the first 4 octets; the rest stays zero (CMP-19).

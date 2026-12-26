@@ -161,8 +161,8 @@ func TestRunFull(t *testing.T) {
 		}
 	}()
 
-	var opened, local, remote netip.AddrPort
-	var sid []byte
+	var opened netip.AddrPort
+	var started Start
 	var setup time.Duration
 	r := &Runner{
 		Clock: func() (bool, time.Duration) { return true, time.Millisecond },
@@ -176,7 +176,7 @@ func TestRunFull(t *testing.T) {
 	}
 	plan := fullPlan(t, ln.Addr().(*net.TCPAddr).Port)
 	sum, err := r.Run(t.Context(), &plan, plan.Test, sender.Hooks{}, Observer{
-		Started:      func(l, rem netip.AddrPort, s []byte) { local, remote, sid = l, rem, s },
+		Started:      func(s Start) { started = s },
 		ControlSetup: func(d time.Duration) { setup = d },
 	})
 	if err != nil {
@@ -184,6 +184,10 @@ func TestRunFull(t *testing.T) {
 	}
 	if sum.Sent != 3 || sum.Received != 3 || !sum.SenderSynced {
 		t.Errorf("summary = %+v", sum)
+	}
+	local, remote, sid := started.Local, started.Remote, started.SID
+	if n := started.Negotiation; n.State != sender.NegotiationNegotiated || n != sum.Negotiation {
+		t.Errorf("started with %+v, the summary has %+v", n, sum.Negotiation)
 	}
 	if !opened.IsValid() || local != opened || remote != sum.Remote || string(sid) != string(sum.SID[:]) || len(sid) != 16 {
 		t.Errorf("started from %v to %v with SID %x; the socket is %v and the summary has %v and %x", local, remote, sid, opened, sum.Remote, sum.SID)
@@ -222,6 +226,13 @@ func TestRunStages(t *testing.T) {
 		{"no socket", light, sender.Config{}, Runner{
 			Listen: func(string, netip.AddrPort, tstamp.Options, netip.Addr) (tstamp.Conn, error) { return nil, noSocket },
 		}, "test", noSocket},
+		{"no such interface, Full", refused, func() sender.Config {
+			c := refused.Test
+			c.Interface = "absent0"
+			return c
+		}(), Runner{}, "connect", syscall.ENODEV},
+		{"no such interface, Light", light, sender.Config{Interface: "absent0"}, Runner{}, "test", syscall.ENODEV},
+		{"link-local target of another interface", Plan{host: "h", addr: netip.MustParseAddr("fe80::1%eth1")}, sender.Config{Interface: "eth0"}, Runner{}, "connect", nil},
 		{"invalid test", invalid, sender.Config{Interval: -1}, Runner{}, "test", nil},
 	} {
 		_, err := tc.r.Run(t.Context(), &tc.plan, tc.cfg, sender.Hooks{}, Observer{})
@@ -234,7 +245,7 @@ func TestRunStages(t *testing.T) {
 
 // TestOpenLightPorts: a Light run tries every port of its range while they
 // are taken, gives up at once on another failure, and a fixed Sender Port is
-// the only one tried. All of it goes from the configured source.
+// the only one tried. All of it goes from the configured source and interface.
 func TestOpenLightPorts(t *testing.T) {
 	source := netip.MustParseAddr("192.0.2.1")
 	target := netip.MustParseAddrPort("192.0.2.10:862")
@@ -249,15 +260,17 @@ func TestOpenLightPorts(t *testing.T) {
 		{50001, syscall.EADDRINUSE, 1},
 	} {
 		tried := map[uint16]bool{}
-		r := &Runner{Listen: func(network string, local netip.AddrPort, _ tstamp.Options, to netip.Addr) (tstamp.Conn, error) {
-			if network != "udp4" || local.Addr() != source || to != target.Addr() {
-				t.Errorf("opens %s %v towards %v", network, local, to)
+		r := &Runner{Listen: func(network string, local netip.AddrPort, o tstamp.Options, to netip.Addr) (tstamp.Conn, error) {
+			if network != "udp4" || local.Addr() != source || to != target.Addr() || o.BindInterface != "vrf-a" {
+				t.Errorf("opens %s %v on %q towards %v", network, local, o.BindInterface, to)
 			}
 			tried[local.Port()] = true
 			return nil, fmt.Errorf("bind: %w", tc.err)
 		}}
 		p := &Plan{source: source, senderPort: tc.fixed, senderPorts: config.PortRange{First: 50000, Last: 50003}}
-		if _, err := r.openLight(p, target, sender.DefaultConfig(target)); !errors.Is(err, tc.err) {
+		cfg := sender.DefaultConfig(target)
+		cfg.Interface = "vrf-a"
+		if _, err := r.openLight(p, target, cfg); !errors.Is(err, tc.err) {
 			t.Errorf("fixed port %d: %v, want %v", tc.fixed, err, tc.err)
 		}
 		if len(tried) != tc.tries || (tc.fixed != 0 && !tried[tc.fixed]) {

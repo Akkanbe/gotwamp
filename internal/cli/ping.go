@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"net/netip"
 	"slices"
 	"strconv"
@@ -27,13 +28,14 @@ type pingFlags struct {
 	receiverPort   uint32
 	senderPort     uint32
 	count          uint32
-	interval       seconds
+	interval       intervalFlag
 	timeout        seconds
 	padding        uint32
 	paddingFill    string
 	dscp           string
 	ttl            uint32
 	source         string
+	iface          string
 	ipv4, ipv6     bool
 	zeroAddresses  bool
 	startTime      string
@@ -46,20 +48,28 @@ type pingFlags struct {
 	isc, symmetrical bool
 	reflectOctets    uint32
 	paddingToReflect uint32
+	requireExtension []string
 	stamp            bool
 	ssid             uint32
+	timestampFormat  string
 	quiet            bool
 }
 
 // seconds is a duration flag that also takes plain seconds, as twping does:
 // "0.1", "100ms" and "1s" are all accepted.
+//
+//declscope:shared // the interval flag takes a suffix after them
 type seconds time.Duration
 
 func (s *seconds) String() string { return time.Duration(*s).String() }
 
 func (s *seconds) Set(v string) error {
 	if f, err := strconv.ParseFloat(v, 64); err == nil {
-		*s = seconds(f * float64(time.Second))
+		f *= float64(time.Second)
+		if !(math.Abs(f) < math.MaxInt64) { // nor a NaN
+			return fmt.Errorf("%q is out of range", v)
+		}
+		*s = seconds(f)
 		return nil
 	}
 	d, err := time.ParseDuration(v)
@@ -85,7 +95,9 @@ func newPingCommand(g *globals) *cobra.Command {
 	var (
 		pf     pingFlags
 		direct directFlags
+		dryRun bool
 	)
+	twping := newTwpingFlags()
 	cmd := &cobra.Command{
 		Use:   "ping TARGET",
 		Short: "Run an ad-hoc measurement through gotwampd, or without it (--direct)",
@@ -102,16 +114,29 @@ func newPingCommand(g *globals) *cobra.Command {
 			if err := direct.check(cmd.Flags().Changed); err != nil {
 				return err
 			}
+			if err := twping.check(g.output, pf.quiet); err != nil {
+				return err
+			}
+			if dryRun {
+				resolve := g.resolveTest
+				if direct.on {
+					resolve = direct.resolveTest
+				}
+				return printDryRun(cmd.Context(), g, cmd.OutOrStdout(), resolve, spec)
+			}
 			open := g.runTest
 			if direct.on {
 				open = direct.runTest
 			}
-			return runPing(cmd.Context(), g, cmd.OutOrStdout(), open, spec, pf.quiet)
+			w := cmd.OutOrStdout()
+			return runPing(cmd.Context(), g, w, open, spec, pf.quiet, twping.printer(w, g.warn))
 		},
 	}
 	pf.register(cmd.Flags())
 	direct.register(cmd.Flags(), g.getenv)
+	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "check the test and print its parameters with every default resolved; send nothing, not even a DNS query")
 	cmd.Flags().BoolVarP(&pf.quiet, "quiet", "q", false, "print the summary only")
+	twping.register(cmd.Flags())
 	return cmd
 }
 
@@ -125,8 +150,8 @@ func (pf *pingFlags) register(f *pflag.FlagSet) {
 	f.Uint32Var(&pf.receiverPort, "receiver-port", 0, "same as --port")
 	f.Uint32Var(&pf.senderPort, "sender-port", 0, "sender UDP port (0 picks one from 49152-57343)")
 	f.Uint32VarP(&pf.count, "count", "c", 100, "number of packets")
-	pf.interval = seconds(100 * time.Millisecond)
-	f.VarP(&pf.interval, "interval", "i", "interval between packets (0.1, 100ms, 1s)")
+	pf.interval = defaultInterval()
+	f.VarP(&pf.interval, "interval", "i", "interval between packets (0.1, 100ms, 1s), or 0.1e: exponentially distributed with this mean, 0.1f: fixed")
 	pf.timeout = seconds(2 * time.Second)
 	f.VarP(&pf.timeout, "timeout", "L", "loss timeout")
 	f.Uint32VarP(&pf.padding, "padding", "s", 0, "padding octets (default 27, or 64 with --security auth or encrypted)")
@@ -134,6 +159,7 @@ func (pf *pingFlags) register(f *pflag.FlagSet) {
 	f.StringVarP(&pf.dscp, "dscp", "D", "0", "DSCP value or name (ef, af41, cs5, ...)")
 	f.Uint32Var(&pf.ttl, "ttl", 255, "TTL / Hop Limit")
 	f.StringVarP(&pf.source, "source", "S", "", "source address")
+	f.StringVarP(&pf.iface, "interface", "B", "", "network interface or VRF to bind the control connection and the test socket to")
 	f.BoolVarP(&pf.ipv4, "ipv4", "4", false, "use IPv4")
 	f.BoolVarP(&pf.ipv6, "ipv6", "6", false, "use IPv6")
 	f.BoolVarP(&pf.zeroAddresses, "zero-addresses", "Z", false, "send zero addresses in Request-TW-Session (NAT)")
@@ -152,8 +178,13 @@ func (pf *pingFlags) register(f *pflag.FlagSet) {
 		"two octets, 0-65535 (0x... too), the server must echo in Accept-Session: RFC 6038 \"Octets to be reflected\" (Full)")
 	f.Uint32Var(&pf.paddingToReflect, "padding-to-reflect", 0,
 		"octets of padding the reflector must return unchanged: RFC 6038 \"Length of padding to reflect\" (Full; -s must be longer)")
+	f.StringSliceVar(&pf.requireExtension, "require-extension", nil,
+		"fail before any test packet when the server does not offer extension NAME, which the test then uses: "+
+			"individual_session_control, reflect_octets, symmetrical_size, dscp_ecn_monitoring or ptpv2_timestamp (repeatable, Full)")
 	f.BoolVar(&pf.stamp, "stamp", false, "send STAMP packets (RFC 8762, Light)")
 	f.Uint32Var(&pf.ssid, "ssid", 0, "STAMP Session-Sender Identifier, 1-65535 (RFC 8972, with --stamp)")
+	f.StringVar(&pf.timestampFormat, "timestamp-format", "ntp",
+		"timestamps of the test packets: ntp, or ptpv2 (RFC 8186; Full: where the server offers it, for both directions)")
 }
 
 // spec builds the request. Only the flags given on the command line are
@@ -194,11 +225,14 @@ func (pf *pingFlags) spec(fs *pflag.FlagSet, target string) (*gotwampv1.TestSpec
 	if set("sender-port") {
 		s.SenderPort = &pf.senderPort
 	}
+	if set("interface") {
+		s.Interface = &pf.iface
+	}
 	if set("count") {
 		s.Count = &pf.count
 	}
 	if set("interval") {
-		s.Interval = durationpb.New(time.Duration(pf.interval))
+		pf.interval.apply(s)
 	}
 	if set("timeout") {
 		s.Timeout = durationpb.New(time.Duration(pf.timeout))
@@ -234,6 +268,12 @@ func (pf *pingFlags) spec(fs *pflag.FlagSet, target string) (*gotwampv1.TestSpec
 	}
 	if set("dscp-ecn") {
 		s.DscpEcnMonitoring = &pf.dscpECN
+	}
+	if set("timestamp-format") {
+		var err error
+		if s.TimestampFormat, err = parseTimestampFormat(pf.timestampFormat); err != nil {
+			return nil, exitf(ExitUsage, "--timestamp-format: %w", err)
+		}
 	}
 	if set("security") {
 		if pf.light && pf.security != "unauthenticated" && pf.security != "open" {
@@ -297,7 +337,7 @@ func (pf *pingFlags) spec(fs *pflag.FlagSet, target string) (*gotwampv1.TestSpec
 // extensions sets the TWAMP extensions of Full and STAMP of Light, each
 // for its mode only.
 func (pf *pingFlags) extensions(set func(string) bool, s *gotwampv1.TestSpec) error {
-	for _, name := range []string{"isc", "symmetrical", "reflect-octets", "padding-to-reflect"} {
+	for _, name := range []string{"isc", "symmetrical", "reflect-octets", "padding-to-reflect", "require-extension"} {
 		if pf.light && set(name) {
 			return exitf(ExitUsage, "--%s applies to TWAMP Full, not --light", name)
 		}
@@ -312,6 +352,10 @@ func (pf *pingFlags) extensions(set func(string) bool, s *gotwampv1.TestSpec) er
 	}
 	if pf.symmetrical {
 		s.Extensions = append(s.Extensions, gotwampv1.Extension_EXTENSION_SYMMETRICAL_SIZE)
+	}
+	var err error
+	if s.RequireExtensions, err = parseExtensions(pf.requireExtension); err != nil {
+		return exitf(ExitUsage, "--require-extension: %w", err)
 	}
 	if set("reflect-octets") {
 		if pf.reflectOctets > 65535 {
@@ -342,6 +386,8 @@ func (pf *pingFlags) extensions(set func(string) bool, s *gotwampv1.TestSpec) er
 // the replies it looks at those that DSCP and ECN Monitoring makes longer
 // than a large test packet; the others that are longer are at most the bare
 // Session-Reflector header, of 112 octets.
+//
+//declscope:shared // a dry run warns as the run would
 func fragmentWarning(s *gotwampv1.RunStarted) string {
 	limit := 1472 // IPv4: 1500 - 20 - 8
 	if a, err := netip.ParseAddr(s.GetRemote().GetAddress()); err == nil && a.Is6() && !a.Is4In6() {
@@ -386,8 +432,8 @@ func senderHeaderSize(spec *gotwampv1.TestSpec) (size int, exact bool) {
 }
 
 // runPing carries out one run and prints its events in the chosen output
-// format.
-func runPing(ctx context.Context, g *globals, w io.Writer, open openRun, spec *gotwampv1.TestSpec, quiet bool) error {
+// format; twping, if not nil, prints them instead.
+func runPing(ctx context.Context, g *globals, w io.Writer, open openRun, spec *gotwampv1.TestSpec, quiet bool, twping func(*gotwampv1.TestEvent) error) error {
 	src, err := open(ctx, spec)
 	if err != nil {
 		return err
@@ -403,7 +449,7 @@ func runPing(ctx context.Context, g *globals, w io.Writer, open openRun, spec *g
 	})
 	defer g.onInterrupt(nil)
 
-	out := newPingPrinter(w, g.output, quiet)
+	out := newPingPrinter(w, g.output, quiet, twping)
 	for {
 		ev, err := src.recv()
 		if errors.Is(err, io.EOF) {
@@ -420,6 +466,9 @@ func runPing(ctx context.Context, g *globals, w io.Writer, open openRun, spec *g
 		}
 		if s := ev.GetStarted(); s != nil {
 			if msg := fragmentWarning(s); msg != "" {
+				g.warn(msg)
+			}
+			if msg := skippedWarning(s.GetNegotiation()); msg != "" {
 				g.warn(msg)
 			}
 		}

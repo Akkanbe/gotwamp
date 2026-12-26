@@ -20,12 +20,22 @@ import (
 // Observer is told of the progress of a run besides its packets. Its
 // functions may be nil.
 type Observer struct {
-	// Started is told where the run sends from and to once that is known: at
-	// once for Light, after Accept-Session for Full. sid is nil for Light.
-	Started func(local, remote netip.AddrPort, sid []byte)
+	// Started is told of the start of the run: at once for Light, after
+	// Accept-Session for Full.
+	Started func(Start)
 	// ControlSetup is told how long a Full run took from connecting to
 	// Start-Ack.
 	ControlSetup func(time.Duration)
+}
+
+// Start is what is known of a run when it starts.
+type Start struct {
+	// Local and Remote are where the run sends from and to.
+	Local, Remote netip.AddrPort
+	// SID is the TWAMP session identifier; nil for Light.
+	SID []byte
+	// Negotiation tells which features the run uses.
+	Negotiation sender.Negotiation
 }
 
 // Runner carries out test runs, in TWAMP Light or Full. The zero value looks
@@ -36,6 +46,9 @@ type Runner struct {
 	Resolve func(ctx context.Context, network, host string) ([]netip.Addr, error)
 	// Clock reports the state of the local clock.
 	Clock func() (synced bool, maxErr time.Duration)
+	// TAIOffset reports TAI − UTC, which PTPv2 timestamps need; nil means
+	// unknown.
+	TAIOffset func() (offset time.Duration, known bool)
 	// Listen opens the test sockets; nil means tstamp.Listen. target is the
 	// address the socket sends to, or the zero Addr where the local address
 	// already follows from the control connection.
@@ -55,7 +68,7 @@ func (r *Runner) listen(network string, local netip.AddrPort, opts tstamp.Option
 // back as *schedule.StageError.
 func (r *Runner) Run(ctx context.Context, p *Plan, cfg sender.Config, hooks sender.Hooks, obs Observer) (sender.Summary, error) {
 	if obs.Started == nil {
-		obs.Started = func(netip.AddrPort, netip.AddrPort, []byte) {}
+		obs.Started = func(Start) {}
 	}
 	addr := p.addr
 	if !addr.IsValid() {
@@ -67,6 +80,13 @@ func (r *Runner) Run(ctx context.Context, p *Plan, cfg sender.Config, hooks send
 	opts := []sender.Option{sender.WithHooks(hooks)}
 	if r.Clock != nil {
 		opts = append(opts, sender.WithClock(r.Clock))
+	}
+	if r.TAIOffset != nil {
+		opts = append(opts, sender.WithTAIOffset(r.TAIOffset))
+	}
+	addr, err := tstamp.BoundTarget(addr, cfg.Interface)
+	if err != nil {
+		return sender.Summary{}, &schedule.StageError{Stage: "connect", Err: err}
 	}
 	if p.Full {
 		return r.runFull(ctx, p, cfg, addr, opts, obs)
@@ -86,7 +106,7 @@ func (r *Runner) Run(ctx context.Context, p *Plan, cfg sender.Config, hooks send
 		return sender.Summary{}, &schedule.StageError{Stage: "test", Err: err}
 	}
 	defer snd.Close()
-	obs.Started(displayLocal(conn.LocalAddr(), target), target, nil)
+	obs.Started(Start{Local: displayLocal(conn.LocalAddr(), target, cfg.Interface), Remote: target, Negotiation: snd.Negotiation()})
 	return snd.Run(ctx)
 }
 
@@ -105,8 +125,8 @@ func (r *Runner) runFull(ctx context.Context, p *Plan, cfg sender.Config, addr n
 		return c, err
 	}
 	begin := time.Now()
-	fc.Accepted = func(sid wire.SID, reflector netip.AddrPort) {
-		obs.Started(local, reflector, sid[:])
+	fc.Accepted = func(sid wire.SID, reflector netip.AddrPort, n sender.Negotiation) {
+		obs.Started(Start{Local: local, Remote: reflector, SID: sid[:], Negotiation: n})
 	}
 	// The control setup ends at Start-Ack (gotwamp_sender_control_setup_seconds).
 	fc.Started = func() {
@@ -175,6 +195,8 @@ func (r *Runner) openLight(p *Plan, target netip.AddrPort, cfg sender.Config) (t
 	opts := tstamp.Options{
 		TTL: cfg.TTL, TOS: cfg.DSCP << 2, Mode: cfg.Timestamping, ReadBuffer: cfg.ReadBuffer,
 		TxTimestamps: cfg.Timestamping != tstamp.ModeUserspace, // T1' (SPEC §8.2)
+
+		BindInterface: cfg.Interface,
 	}
 	if p.senderPort != 0 {
 		return r.listen(network, netip.AddrPortFrom(src, p.senderPort), opts, target.Addr())
@@ -190,24 +212,23 @@ func (r *Runner) openLight(p *Plan, target netip.AddrPort, cfg sender.Config) (t
 			return c, nil
 		}
 		if !errors.Is(err, syscall.EADDRINUSE) && !errors.Is(err, syscall.EACCES) {
-			break
+			return nil, err // no other port would help
 		}
 	}
 	return nil, fmt.Errorf("no usable sender port in %d-%d: %w", lo, hi, err)
 }
 
 // displayLocal replaces a wildcard local address with the source address
-// the route to target uses, which is what the reflector sees.
-func displayLocal(local, target netip.AddrPort) netip.AddrPort {
+// the route to target uses, which is what the reflector sees. ifname is the
+// interface the socket is bound to, or empty.
+func displayLocal(local, target netip.AddrPort, ifname string) netip.AddrPort {
 	if !local.Addr().IsUnspecified() {
 		return local
 	}
-	c, err := net.DialUDP("udp", nil, net.UDPAddrFromAddrPort(target))
+	src, err := tstamp.RouteSource(target.Addr(), ifname)
 	if err != nil {
 		return local
 	}
-	defer c.Close()
-	src := c.LocalAddr().(*net.UDPAddr).AddrPort().Addr().Unmap()
 	return netip.AddrPortFrom(src, local.Port())
 }
 

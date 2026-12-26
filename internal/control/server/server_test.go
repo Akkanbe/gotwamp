@@ -538,9 +538,11 @@ func TestSetupModes(t *testing.T) {
 		accept wire.Accept // 255: no Server-Start at all
 	}{
 		{"mode 0 closes", 0, 255},
+		{"only a feature bit closes", wire.ModeReflectOctets, 255},
+		{"only an unassigned bit closes", 1 << 31, 255},
 		{"authenticated not offered", wire.ModeAuthenticated, wire.AcceptFailure},
 		{"two security modes", wire.ModeUnauthenticated | wire.ModeAuthenticated, wire.AcceptFailure},
-		{"feature bit not offered", wire.ModeUnauthenticated | wire.ModeReflectOctets, wire.AcceptFailure},
+		{"authenticated not offered, with an unassigned bit", wire.ModeAuthenticated | 1<<31, wire.AcceptFailure},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -566,6 +568,51 @@ func TestSetupModes(t *testing.T) {
 	}
 }
 
+// TestSetupIgnoresOtherModes: RFC 4656 §3.1 has the server ignore the Mode
+// bits that select no security mode. Beyond those of the extensions offered,
+// they change nothing: the session is a plain RFC 5357 one.
+func TestSetupIgnoresOtherModes(t *testing.T) {
+	for _, tt := range []struct {
+		name  string
+		extra wire.Modes
+	}{
+		{"extensions not offered", server.FeatureModes},
+		{"unassigned bits", 0xffff0000},
+		{"every bit but the security modes", ^wire.SecurityModes},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				hs := newHarness(t, server.Config{})
+				conn, done := hs.dial(clientAddr)
+				r := raw{t, conn}
+				r.recv(wire.ServerGreetingSize)
+				r.send((&wire.SetUpResponse{Mode: wire.ModeUnauthenticated | tt.extra}).Append(nil))
+				var ss wire.ServerStart
+				if err := ss.Decode(r.recv(wire.ServerStartSize)); err != nil || ss.Accept != wire.AcceptOK {
+					t.Fatalf("Server-Start %+v, %v; want Accept 0", ss, err)
+				}
+				// The Reflect Octets fields are MBZ here, and ignored.
+				req := validRequest()
+				req.OctetsToReflect, req.PaddingToReflect = 0xbeef, 100
+				if as := r.request(req); as.Accept != wire.AcceptOK || as.ReflectedOctets != 0 {
+					t.Errorf("accept-session %+v, want Accept 0 without reflected octets", as)
+				}
+				if spec := hs.h.session(0).spec; spec.Layout != (wire.PaddingLayout{}) || spec.DSCPECNMonitoring {
+					t.Errorf("session in layout %+v, want the plain one", spec.Layout)
+				}
+				// Nor is Individual Session Control in use.
+				r.send((&wire.StartSessions{}).Append(nil))
+				var ack wire.StartAck
+				if err := ack.Decode(r.recv(wire.StartAckSize)); err != nil || ack.Accept != wire.AcceptOK {
+					t.Errorf("start-ack %+v, %v", ack, err)
+				}
+				_ = conn.Close()
+				<-done
+			})
+		})
+	}
+}
+
 func TestCommandHandling(t *testing.T) {
 	cmd := func(c wire.Command) []byte {
 		b := make([]byte, 32)
@@ -573,6 +620,20 @@ func TestCommandHandling(t *testing.T) {
 		return b
 	}
 	stop := func(n uint32) []byte { return (&wire.StopSessions{Sessions: n}).Append(nil) }
+	// refused reads the answer to an unexpected command (RFC 5357 §3.5).
+	refused := func(r raw) {
+		r.t.Helper()
+		var as wire.AcceptSession
+		if err := as.Decode(r.recv(wire.AcceptSessionSize)); err != nil || as.Accept != wire.AcceptNotSupported {
+			r.t.Errorf("answer %+v, %v; want Accept-Session with Accept 3", as, err)
+		}
+	}
+	active := func(r raw) {
+		r.t.Helper()
+		r.request(validRequest())
+		r.send(cmd(wire.CommandStartSessions))
+		r.recv(wire.StartAckSize)
+	}
 	tests := []struct {
 		name   string
 		run    func(r raw)
@@ -580,15 +641,21 @@ func TestCommandHandling(t *testing.T) {
 	}{
 		{"unknown command", func(r raw) {
 			r.send(cmd(wire.CommandFetchSession)[:16])
-			var as wire.AcceptSession
-			_ = as.Decode(r.recv(wire.AcceptSessionSize))
-			if as.Accept != wire.AcceptNotSupported {
-				r.t.Errorf("Accept-Session accept %v", as.Accept)
-			}
+			refused(r)
+		}, true},
+		{"unknown command while active", func(r raw) {
+			active(r)
+			r.send(cmd(wire.CommandFetchSession)[:16])
+			refused(r)
+		}, true},
+		{"individual session control command while active, not negotiated", func(r raw) {
+			active(r)
+			r.send(cmd(wire.CommandStopNSessions)[:16])
+			refused(r)
 		}, true},
 		{"forbidden command", func(r raw) {
 			r.send(cmd(wire.CommandForbidden)[:16])
-			r.recv(wire.AcceptSessionSize)
+			refused(r)
 		}, true},
 		{"start without sessions", func(r raw) {
 			r.send(cmd(wire.CommandStartSessions))
@@ -609,16 +676,14 @@ func TestCommandHandling(t *testing.T) {
 		}, false},
 		{"stop with sessions outside active closes", func(r raw) { r.send(stop(1)) }, true},
 		{"request while active closes", func(r raw) {
-			r.request(validRequest())
-			r.send(cmd(wire.CommandStartSessions))
-			r.recv(wire.StartAckSize)
+			active(r)
 			r.send(appendRequest(validRequest()))
+			refused(r)
 		}, true},
 		{"start while active closes", func(r raw) {
-			r.request(validRequest())
+			active(r)
 			r.send(cmd(wire.CommandStartSessions))
-			r.recv(wire.StartAckSize)
-			r.send(cmd(wire.CommandStartSessions))
+			refused(r)
 		}, true},
 		{"stop count mismatch closes", func(r raw) {
 			r.request(validRequest())
@@ -768,6 +833,72 @@ func TestRefWait(t *testing.T) {
 		default:
 		}
 	})
+}
+
+// TestStopAfterRefWait: a client is not told that REFWAIT ended a session, so
+// it still counts it in Stop-Sessions, as RFC 5357 §3.8 asks. That count is
+// accepted once, and so is one without the sessions that ended.
+func TestStopAfterRefWait(t *testing.T) {
+	stop := func(n uint32) []byte { return (&wire.StopSessions{Sessions: n}).Append(nil) }
+	for _, tt := range []struct {
+		name   string
+		quiet  int      // sessions of three that REFWAIT ends
+		stops  []uint32 // Stop-Sessions sent
+		closed bool
+	}{
+		{"every session counted", 1, []uint32{3}, false},
+		{"only the running ones counted", 1, []uint32{2}, false},
+		{"too few", 1, []uint32{1}, true},
+		{"too many", 1, []uint32{4}, true},
+		{"none left, every session counted", 3, []uint32{3}, false},
+		{"none left, none counted", 3, []uint32{0}, false},
+		{"none left, some counted", 3, []uint32{2}, true},
+		{"counted a second time", 3, []uint32{3, 3}, true},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				hs := newHarness(t, server.Config{RefWait: 30 * time.Second, ServWait: time.Hour})
+				r, done := hs.rawHandshake()
+				for range 3 {
+					r.request(validRequest())
+				}
+				r.send((&wire.StartSessions{}).Append(nil))
+				r.recv(wire.StartAckSize)
+				time.Sleep(20 * time.Second)
+				for i := tt.quiet; i < 3; i++ {
+					hs.h.session(i).touch()
+				}
+				time.Sleep(15 * time.Second)
+				synctest.Wait()
+				if n := hs.s.Status().SessionsActive; n != 3-tt.quiet {
+					t.Fatalf("%d sessions after REFWAIT, want %d", n, 3-tt.quiet)
+				}
+				for _, n := range tt.stops {
+					r.send(stop(n))
+				}
+				synctest.Wait()
+				select {
+				case <-done:
+					if !tt.closed {
+						t.Error("connection closed")
+					}
+					return
+				default:
+				}
+				if tt.closed {
+					t.Fatal("connection left open")
+				}
+				for i := tt.quiet; i < 3; i++ {
+					if _, until, _ := hs.h.session(i).state(); until.IsZero() {
+						t.Errorf("session %d not stopped", i)
+					}
+				}
+				if as := r.request(validRequest()); as.Accept != wire.AcceptOK {
+					t.Errorf("request after stop: %+v", as)
+				}
+			})
+		})
+	}
 }
 
 func TestPartialMessage(t *testing.T) {

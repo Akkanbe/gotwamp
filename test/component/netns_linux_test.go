@@ -5,6 +5,7 @@ package component
 import (
 	"crypto/rand"
 	"encoding/hex"
+	"fmt"
 	"net/netip"
 	"os"
 	"os/exec"
@@ -36,6 +37,8 @@ type topology struct {
 }
 
 // requireRoot skips the test unless it can manage network namespaces.
+//
+//declscope:shared // the interface tests ask before their subtests
 func requireRoot(t *testing.T) {
 	t.Helper()
 	if os.Geteuid() != 0 {
@@ -64,11 +67,9 @@ func requireIPv6(t *testing.T) {
 	}
 }
 
-// newTopology creates the namespaces and the veth pair, and removes them when
-// the test ends.
-//
-//declscope:shared // the fixture every component test builds on
-func newTopology(t *testing.T) *topology {
+// newNamespaces creates the two namespaces of a topology, with their loopback
+// up and no link between them, and removes them when the test ends.
+func newNamespaces(t *testing.T) *topology {
 	t.Helper()
 	requireRoot(t)
 	var r [4]byte
@@ -87,6 +88,19 @@ func newTopology(t *testing.T) *topology {
 	t.Cleanup(func() { _ = exec.Command("ip", "netns", "del", tp.a).Run() })
 	run(t, "ip", "netns", "add", tp.b)
 	t.Cleanup(func() { _ = exec.Command("ip", "netns", "del", tp.b).Run() })
+	for _, ns := range []string{tp.a, tp.b} {
+		tp.exec(ns, "ip", "link", "set", "lo", "up")
+	}
+	return tp
+}
+
+// newTopology creates the namespaces and the veth pair, and removes them when
+// the test ends.
+//
+//declscope:shared // the fixture every component test builds on
+func newTopology(t *testing.T) *topology {
+	t.Helper()
+	tp := newNamespaces(t)
 
 	const macA, macB = "02:67:74:77:00:0a", "02:67:74:77:00:0b"
 	run(t, "ip", "link", "add", "va", "address", macA, "netns", tp.a,
@@ -100,7 +114,6 @@ func newTopology(t *testing.T) *topology {
 		{tp.a, "va", tp.addrA4, tp.addrA6, tp.addrB4, tp.addrB6, macB},
 		{tp.b, "vb", tp.addrB4, tp.addrB6, tp.addrA4, tp.addrA6, macA},
 	} {
-		tp.exec(side.ns, "ip", "link", "set", "lo", "up")
 		tp.exec(side.ns, "ip", "addr", "add", side.addr4.String()+"/24", "dev", side.dev)
 		peers := []netip.Addr{side.peer4}
 		if hasIPv6() {
@@ -115,6 +128,66 @@ func newTopology(t *testing.T) *topology {
 		}
 	}
 	return tp
+}
+
+// links is two network namespaces joined by two veth pairs that use the same
+// addresses: 10.255.0.1 in a and 10.255.0.2 in b on both. Only the interface
+// tells the two apart, as with two customers in two VRFs.
+//
+//declscope:shared // the fixture of the interface tests
+type links struct {
+	*topology
+	// first and second are the interfaces to bind to for each pair, the same
+	// names in both namespaces: the VRFs, or the veths themselves.
+	first, second string
+}
+
+// newLinks creates the namespaces and the veths v1 and v2. With vrf, each
+// veth is in a VRF of its own, vrf-a and vrf-b.
+//
+//declscope:shared // the fixture of the interface tests
+func newLinks(t *testing.T, vrf bool) *links {
+	t.Helper()
+	l := &links{topology: newNamespaces(t), first: "v1", second: "v2"}
+	if vrf {
+		l.first, l.second = "vrf-a", "vrf-b"
+	}
+	for i, veth := range []string{"v1", "v2"} {
+		macA, macB := fmt.Sprintf("02:67:74:77:0%d:0a", i+1), fmt.Sprintf("02:67:74:77:0%d:0b", i+1)
+		run(t, "ip", "link", "add", veth, "address", macA, "netns", l.a,
+			"type", "veth", "peer", "name", veth, "address", macB, "netns", l.b)
+		for _, side := range []struct{ ns, addr, peer, peerMAC string }{
+			{l.a, l.addrA4.String(), l.addrB4.String(), macB},
+			{l.b, l.addrB4.String(), l.addrA4.String(), macA},
+		} {
+			if vrf {
+				name, table := []string{l.first, l.second}[i], fmt.Sprint(10*(i+1))
+				addVRF(t, side.ns, name, table)
+				l.exec(side.ns, "ip", "link", "set", veth, "master", name)
+			}
+			// Without VRFs, the way back to a sender can lead through the
+			// other veth.
+			l.exec(side.ns, "sh", "-c", "echo 0 >/proc/sys/net/ipv4/conf/all/rp_filter; echo 0 >/proc/sys/net/ipv4/conf/"+veth+"/rp_filter")
+			l.exec(side.ns, "ip", "addr", "add", side.addr+"/24", "dev", veth)
+			l.exec(side.ns, "ip", "link", "set", veth, "up")
+			l.exec(side.ns, "ip", "neigh", "replace", side.peer, "lladdr", side.peerMAC, "dev", veth, "nud", "permanent")
+		}
+	}
+	return l
+}
+
+// addVRF creates a VRF in namespace ns, or skips the test on a kernel without
+// them.
+func addVRF(t *testing.T, ns, name, table string) {
+	t.Helper()
+	out, err := exec.Command("ip", "-n", ns, "link", "add", name, "type", "vrf", "table", table).CombinedOutput()
+	if err != nil {
+		if s := string(out); strings.Contains(s, "Unknown device type") || strings.Contains(s, "not supported") {
+			skipUnmet(t, "the kernel has no VRFs (CONFIG_NET_VRF, module vrf): %s", strings.TrimSpace(s))
+		}
+		t.Fatalf("add %s: %v\n%s", name, err, out)
+	}
+	run(t, "ip", "-n", ns, "link", "set", name, "up")
 }
 
 // exec runs a command inside namespace ns and returns its output.

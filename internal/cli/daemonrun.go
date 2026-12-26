@@ -9,8 +9,11 @@ import (
 	"time"
 
 	"google.golang.org/grpc"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 
 	gotwampv1 "github.com/Akkanbe/gotwamp/internal/api/gen/gotwamp/v1"
+	"github.com/Akkanbe/gotwamp/internal/twamp/deviate"
 )
 
 // daemonRun is a run of gotwampd, over the RunTest stream.
@@ -51,6 +54,28 @@ func (g *globals) runTest(ctx context.Context, spec *gotwampv1.TestSpec) (eventS
 		return nil, g.rpcError(err)
 	}
 	return r, nil
+}
+
+// resolveTest returns the test that gotwampd would run, without running it. A
+// gotwampd that does not know the RPC refuses it, and runs nothing either.
+//
+//declscope:shared // ping --dry-run resolves with it
+func (g *globals) resolveTest(ctx context.Context, spec *gotwampv1.TestSpec) (*gotwampv1.ResolveTestResponse, error) {
+	conn, err := g.conn()
+	if err != nil {
+		return nil, err
+	}
+	defer conn.Close()
+	ctx, cancel := context.WithTimeout(ctx, g.timeout)
+	defer cancel()
+	resp, err := gotwampv1.NewSenderServiceClient(conn).ResolveTest(ctx, &gotwampv1.ResolveTestRequest{Spec: spec})
+	if status.Code(err) == codes.Unimplemented {
+		return nil, exitf(ExitProtocol, "this gotwampd is too old for --dry-run")
+	}
+	if err != nil {
+		return nil, g.rpcError(err)
+	}
+	return resp, nil
 }
 
 func (r *daemonRun) recv() (*gotwampv1.TestEvent, error) {
@@ -110,9 +135,14 @@ func (e overdueError) Error() string {
 
 // runDeadline is how long a run of the resolved spec may take from its
 // start: count × interval + timeout + end_delay, plus slack for the
-// summary and the Stop-Sessions exchange.
+// summary and the Stop-Sessions exchange. An exponential schedule may take
+// longer than count × interval.
 func runDeadline(spec *gotwampv1.TestSpec, slack time.Duration) time.Duration {
-	run := time.Duration(spec.GetCount())*spec.GetInterval().AsDuration() +
+	sending := time.Duration(spec.GetCount()) * spec.GetInterval().AsDuration()
+	if spec.GetIntervalDistribution() == gotwampv1.IntervalDistribution_INTERVAL_DISTRIBUTION_EXPONENTIAL {
+		sending = deviate.Budget(int(spec.GetCount()), spec.GetInterval().AsDuration())
+	}
+	run := sending +
 		spec.GetTimeout().AsDuration() + spec.GetCompat().GetEndDelay().AsDuration()
 	return max(run, 0) + slack
 }

@@ -21,6 +21,7 @@ const _ = grpc.SupportPackageIsVersion9
 const (
 	SenderService_RunTest_FullMethodName         = "/gotwamp.v1.SenderService/RunTest"
 	SenderService_StopTest_FullMethodName        = "/gotwamp.v1.SenderService/StopTest"
+	SenderService_ResolveTest_FullMethodName     = "/gotwamp.v1.SenderService/ResolveTest"
 	SenderService_ListSessions_FullMethodName    = "/gotwamp.v1.SenderService/ListSessions"
 	SenderService_GetSession_FullMethodName      = "/gotwamp.v1.SenderService/GetSession"
 	SenderService_CreateSession_FullMethodName   = "/gotwamp.v1.SenderService/CreateSession"
@@ -45,6 +46,10 @@ type SenderServiceClient interface {
 	// StopTest ends an ad-hoc test early. Its RunTest stream delivers the
 	// aborted summary and closes, as when the test completes.
 	StopTest(ctx context.Context, in *StopTestRequest, opts ...grpc.CallOption) (*StopTestResponse, error)
+	// ResolveTest checks a request as RunTest does and returns the parameters
+	// RunTest would use. It runs nothing: it sends no packet, opens no
+	// connection and does not look up the name of the target.
+	ResolveTest(ctx context.Context, in *ResolveTestRequest, opts ...grpc.CallOption) (*ResolveTestResponse, error)
 	// ListSessions lists the monitoring sessions, in pages of at most 400.
 	ListSessions(ctx context.Context, in *ListSessionsRequest, opts ...grpc.CallOption) (*ListSessionsResponse, error)
 	// GetSession returns one monitoring session.
@@ -96,6 +101,16 @@ func (c *senderServiceClient) StopTest(ctx context.Context, in *StopTestRequest,
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(StopTestResponse)
 	err := c.cc.Invoke(ctx, SenderService_StopTest_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *senderServiceClient) ResolveTest(ctx context.Context, in *ResolveTestRequest, opts ...grpc.CallOption) (*ResolveTestResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(ResolveTestResponse)
+	err := c.cc.Invoke(ctx, SenderService_ResolveTest_FullMethodName, in, out, cOpts...)
 	if err != nil {
 		return nil, err
 	}
@@ -214,6 +229,10 @@ type SenderServiceServer interface {
 	// StopTest ends an ad-hoc test early. Its RunTest stream delivers the
 	// aborted summary and closes, as when the test completes.
 	StopTest(context.Context, *StopTestRequest) (*StopTestResponse, error)
+	// ResolveTest checks a request as RunTest does and returns the parameters
+	// RunTest would use. It runs nothing: it sends no packet, opens no
+	// connection and does not look up the name of the target.
+	ResolveTest(context.Context, *ResolveTestRequest) (*ResolveTestResponse, error)
 	// ListSessions lists the monitoring sessions, in pages of at most 400.
 	ListSessions(context.Context, *ListSessionsRequest) (*ListSessionsResponse, error)
 	// GetSession returns one monitoring session.
@@ -247,6 +266,9 @@ func (UnimplementedSenderServiceServer) RunTest(*RunTestRequest, grpc.ServerStre
 }
 func (UnimplementedSenderServiceServer) StopTest(context.Context, *StopTestRequest) (*StopTestResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method StopTest not implemented")
+}
+func (UnimplementedSenderServiceServer) ResolveTest(context.Context, *ResolveTestRequest) (*ResolveTestResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method ResolveTest not implemented")
 }
 func (UnimplementedSenderServiceServer) ListSessions(context.Context, *ListSessionsRequest) (*ListSessionsResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method ListSessions not implemented")
@@ -321,6 +343,24 @@ func _SenderService_StopTest_Handler(srv interface{}, ctx context.Context, dec f
 	}
 	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
 		return srv.(SenderServiceServer).StopTest(ctx, req.(*StopTestRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _SenderService_ResolveTest_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(ResolveTestRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(SenderServiceServer).ResolveTest(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: SenderService_ResolveTest_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(SenderServiceServer).ResolveTest(ctx, req.(*ResolveTestRequest))
 	}
 	return interceptor(ctx, in, info, handler)
 }
@@ -490,6 +530,10 @@ var SenderService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "StopTest",
 			Handler:    _SenderService_StopTest_Handler,
+		},
+		{
+			MethodName: "ResolveTest",
+			Handler:    _SenderService_ResolveTest_Handler,
 		},
 		{
 			MethodName: "ListSessions",

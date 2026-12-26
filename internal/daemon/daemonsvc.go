@@ -241,6 +241,10 @@ func (s *daemonService) GetStatus(context.Context, *gotwampv1.GetStatusRequest) 
 	}, nil
 }
 
+func (s *daemonService) GetCapabilities(context.Context, *gotwampv1.GetCapabilitiesRequest) (*gotwampv1.GetCapabilitiesResponse, error) {
+	return &gotwampv1.GetCapabilitiesResponse{Capabilities: daemonCapabilities(s.cfg.get(), s.opts, s.tsMode)}, nil
+}
+
 func (s *daemonService) ReloadConfig(context.Context, *gotwampv1.ReloadConfigRequest) (*gotwampv1.ReloadConfigResponse, error) {
 	resp, err := s.reloader.reload()
 	switch {

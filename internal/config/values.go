@@ -151,16 +151,21 @@ var securityModes = []string{"unauthenticated", "authenticated", "encrypted", "m
 
 // extensions are the values of a test's extensions: the TWAMP extensions of
 // RFC 5938 and RFC 6038. A test asks for the extension of RFC 7750 with
-// dscp_ecn_monitoring instead, which Light has too.
+// dscp_ecn_monitoring instead, and for that of RFC 8186 with
+// timestamp_format, which Light has too.
 //
 //declscope:shared // Validate checks against them
 var extensions = []string{"individual_session_control", "reflect_octets", "symmetrical_size"}
 
-// offeredExtensions are the values of reflector.control.extensions: those of
-// a test, and the DSCP and ECN monitoring of RFC 7750.
+// offeredExtensions are the values of reflector.control.extensions and of a
+// test's require_extensions: those of extensions, the DSCP and ECN
+// monitoring of RFC 7750 and the PTPv2 timestamps of RFC 8186.
 //
 //declscope:shared // Default offers them all and Validate checks against them
-var offeredExtensions = append(slices.Clone(extensions), "dscp_ecn_monitoring")
+var offeredExtensions = append(slices.Clone(extensions), "dscp_ecn_monitoring", "ptpv2_timestamp")
+
+// StoreBackends are the values of store.backend.
+var StoreBackends = []string{"memory", "sqlite"}
 
 // OfferedModes returns the security modes the control server offers: Modes,
 // or by default unauthenticated alone, and all four with a keys file.

@@ -1,0 +1,39 @@
+# Peer: twamp-light-client, Twamp Light Version 1.4.4 Commit ID fcda9cb, git describe: fcda9cb, submodules: qoo-c (575e194) t-digest-c (ef4c40f)
+# Case: TestClientToGotwampd/ipv4/copy_sender
+# Date: 2026-12-26
+
+# datagram 1, 42 octets
+I ttl=255 tos=0
+0000  00 00 00 00 ee da 62 9e 28 52 49 e4 80 01 00 00
+0010  00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+0020  00 00 00 00 00 00 00 00 00 00
+
+# datagram 2, 42 octets
+O
+0000  00 00 00 00 ee da 62 9e 28 58 da 84 3f ff 00 00
+0010  ee da 62 9e 28 52 a5 69 00 00 00 00 ee da 62 9e
+0020  28 52 49 e4 80 01 00 00 ff 00
+
+# datagram 3, 42 octets
+I ttl=255 tos=0
+0000  00 00 00 01 ee da 62 9e 2a f4 56 06 80 01 00 00
+0010  00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+0020  00 00 00 00 00 00 00 00 00 00
+
+# datagram 4, 42 octets
+O
+0000  00 00 00 01 ee da 62 9e 2a fa 52 c6 3f ff 00 00
+0010  ee da 62 9e 2a f4 c3 76 00 00 00 01 ee da 62 9e
+0020  2a f4 56 06 80 01 00 00 ff 00
+
+# datagram 199, 42 octets
+I ttl=255 tos=0
+0000  00 00 00 63 ee da 62 9f 2a e7 3f 58 80 01 00 00
+0010  00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+0020  00 00 00 00 00 00 00 00 00 00
+
+# datagram 200, 42 octets
+O
+0000  00 00 00 63 ee da 62 9f 2a f0 6b 56 3f ff 00 00
+0010  ee da 62 9f 2a e8 61 06 00 00 00 63 ee da 62 9f
+0020  2a e7 3f 58 80 01 00 00 ff 00

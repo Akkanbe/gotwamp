@@ -380,7 +380,7 @@ func newDescs(e emitter) descs {
 		lastDSCP:          e.desc("gotwamp_sender_last_run_dscp_reflected", "Most frequent DSCP the reflector saw in the latest run or window (RFC 7750)."),
 		discarded:         e.desc("gotwamp_sender_replies_discarded_total", "Datagrams received but not used for measurement, by reason.", "reason"),
 		reflectedMismatch: e.desc("gotwamp_sender_reflected_mismatch_total", "Replies that did not return the padding asked to be reflected (RFC 6038 Reflect Octets)."),
-		unsupported:       e.desc("gotwamp_sender_unsupported_timestamp_format_total", "Replies with timestamps in an unsupported format (PTPv2), left out of the delays."),
+		unsupported:       e.desc("gotwamp_sender_unsupported_timestamp_format_total", "Replies with timestamps that could not be converted, their format indicator being inconsistent, left out of the delays."),
 		rtt:               e.desc("gotwamp_sender_rtt_seconds", "Round-trip time excluding the reflector's processing time."),
 		forward:           e.desc("gotwamp_sender_forward_delay_seconds", "Forward one-way delay, of packets with valid one-way delays."),
 		reverse:           e.desc("gotwamp_sender_reverse_delay_seconds", "Reverse one-way delay, of packets with valid one-way delays."),

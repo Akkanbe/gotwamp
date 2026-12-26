@@ -1,0 +1,748 @@
+# Evidence that gotwamp works with a peer. See README.md in this directory for the format and the counting rules.
+#
+# A record states what one run showed. It does not repeat the requirement, and a requirement does not repeat it:
+# "verifies" is the only link. Record what the peer accepted or measured, not what the RFC says should follow.
+settings:
+  padding: "Test packets with Packet Padding."
+  padding-none: "Test packets without Packet Padding."
+  padding-short: "1 to 26 octets of padding, which is less than the header of the reply needs."
+  padding-1000: "1000 octets of padding."
+  padding-1458: "The most padding that fits into a packet of 1500 octets over IPv4: 1472 octets of UDP payload."
+  dscp-46: "A test session with DSCP 46."
+  zero-addresses: "Sender Address and Receiver Address are zero in the Request-TW-Session."
+  alternate-port: "The Server answered with another port than the one requested, and the session used it."
+  alternate-port-refused: "The Server answered with another port, and the client was set to refuse it."
+  wrong-secret: "The two sides have different passphrases."
+  routed-path: "At least one hop decrements the TTL between the two hosts."
+  packets-dropped: "2 of 20 test packets were lost on the way to the reflector."
+  light-dscp-fixed: "light.dscp_policy fixed: the Light reflector answers with a configured DSCP instead of the one received."
+  light-copy-sender: "light.sequence copy_sender: the Light reflector copies the Sequence Number of the request."
+  light-same-port: "Two runs of the client from one source port within light.flow_timeout."
+  client-raw-format: >-
+    twamp-light-client with --print-format raw, which takes the Sequence Number of a reply for that of its request.
+  tos-at-octet-41: >-
+    dscp_ecn_monitoring on gotwamp's side, and a peer that has the received TOS at octet 41 as an extension of its own.
+    The octet is where RFC 7750 puts S-DSCP-ECN, but the peer does not implement that RFC.
+records:
+  - id: perfsonar-open-sender
+    case: I-01, I-03
+    level: independent-software
+    outcome: pass
+    date: "2026-12-25"
+    commit: "97b5b859b090d143f4f7efa6a799c0259cd30081"
+    peer:
+      name: "perfSONAR twampd"
+      version: "5.2.6"
+      platform: "linux/amd64, GitHub-hosted ubuntu-latest, host network"
+      image: "perfsonar/testpoint:latest"
+    direction: gotwamp-to-peer
+    profile: full
+    families: [ipv4, ipv6]
+    security: [unauthenticated]
+    settings: [padding, padding-none, padding-1000, dscp-46, zero-addresses, alternate-port]
+    tests: [test/interop/perfsonar.TestGotwampToTwampd]
+    links: ["https://github.com/Akkanbe/gotwamp/actions/runs/51862457977"]
+    observed: >-
+      Four cases for each family, 100 packets each: 100 replies, no loss, no duplicates, hop count 0, a median
+      round-trip time of at most 20 ms. twampd answered with another port than the one requested, and the session
+      ran on it.
+    unrecorded: >-
+      The image digest. The version is the one docs/ops/interop.md names; the run pulled the tag "latest" and did
+      not print the version.
+    verifies:
+      - RFC4656-3.1-10
+      - RFC4656-4.1.2-01
+      - RFC4656-4.1.2-02
+      - RFC5357-3.1-01
+      - RFC5357-3.5-06
+      - RFC5357-3.5-08
+      - RFC5357-3.5-09
+      - RFC5357-3.5-17
+      - RFC5357-4.2.1-04
+      - RFC5357-4.2.1-21
+
+  - id: perfsonar-alternate-port-refused
+    case: I-04
+    level: independent-software
+    outcome: pass
+    date: "2026-12-25"
+    commit: "97b5b859b090d143f4f7efa6a799c0259cd30081"
+    peer:
+      name: "perfSONAR twampd"
+      version: "5.2.6"
+      platform: "linux/amd64, GitHub-hosted ubuntu-latest, host network"
+      image: "perfsonar/testpoint:latest"
+    direction: gotwamp-to-peer
+    profile: full
+    families: [ipv4]
+    security: [unauthenticated]
+    settings: [padding, alternate-port-refused]
+    tests: [test/interop/perfsonar.TestGotwampRejectsAlternatePort]
+    links: ["https://github.com/Akkanbe/gotwamp/actions/runs/51862457977"]
+    observed: >-
+      With accept_alternate_port false, the run ended in the request stage when twampd answered with another port.
+    unrecorded: >-
+      The image digest. The version is the one docs/ops/interop.md names; the run pulled the tag "latest" and did
+      not print the version.
+
+  - id: perfsonar-open-reflector
+    case: I-02
+    level: independent-software
+    outcome: pass
+    date: "2026-12-25"
+    commit: "97b5b859b090d143f4f7efa6a799c0259cd30081"
+    peer:
+      name: "perfSONAR twping"
+      version: "5.2.6"
+      platform: "linux/amd64, GitHub-hosted ubuntu-latest, host network"
+      image: "perfsonar/testpoint:latest"
+    direction: peer-to-gotwamp
+    profile: full
+    families: [ipv4, ipv6]
+    security: [unauthenticated]
+    settings: [padding, padding-none, padding-1000, dscp-46, zero-addresses]
+    tests: [test/interop/perfsonar.TestTwpingToGotwampd]
+    links: ["https://github.com/Akkanbe/gotwamp/actions/runs/51862457977"]
+    observed: >-
+      twping with its defaults, -s 0, -s 1000, -D 46 and -Z, 100 packets each: 100 sent, none lost, no duplicates,
+      and the replies arrived with TTL 255.
+    unrecorded: >-
+      The image digest. The version is the one docs/ops/interop.md names; the run pulled the tag "latest" and did
+      not print the version.
+    verifies:
+      - RFC4656-3.5-01
+      - RFC4656-3.7-01
+      - RFC4656-4.1.2-02
+      - RFC5357-3.5-01
+      - RFC5357-3.5-09
+      - RFC5357-3.5-14
+      - RFC5357-3.5-15
+      - RFC5357-4.2.1-01
+      - RFC5357-4.2.1-03
+      - RFC5357-4.2.1-04
+      - RFC5357-4.2.1-21
+      - RFC5357-4.2-07
+
+  - id: perfsonar-authenticated-sender
+    case: I-05
+    level: independent-software
+    outcome: pass
+    date: "2026-12-25"
+    commit: "97b5b859b090d143f4f7efa6a799c0259cd30081"
+    peer:
+      name: "perfSONAR twampd"
+      version: "5.2.6"
+      platform: "linux/amd64, GitHub-hosted ubuntu-latest, host network"
+      image: "perfsonar/testpoint:latest"
+    direction: gotwamp-to-peer
+    profile: full
+    families: [ipv4, ipv6]
+    security: [authenticated]
+    settings: [padding, padding-1000]
+    tests: [test/interop/perfsonar.TestGotwampToTwampdSecurity]
+    links: ["https://github.com/Akkanbe/gotwamp/actions/runs/51862457977"]
+    observed: >-
+      Padding 27 and 1000 for each family, 100 packets each: 100 replies, no loss, hop count 0. gotwamp verified
+      the HMAC of every reply.
+    unrecorded: >-
+      The image digest. The version is the one docs/ops/interop.md names; the run pulled the tag "latest" and did
+      not print the version.
+    verifies:
+      - RFC4656-3.1-16
+      - RFC4656-3.4-01
+      - RFC4656-3.4-02
+      - RFC4656-4.1.2-03
+      - RFC4656-6.10-01
+      - RFC4656-6.10-03
+      - RFC5357-3.2-01
+      - RFC5357-3.2-02
+      - RFC5357-3.2-03
+      - RFC5357-4.2.1-05
+      - RFC5357-4.2.1-11
+      - RFC5357-4.2.1-12
+      - RFC5357-4.2.1-16
+      - RFC5357-4.2.1-23
+      - RFC5357-4.2.1-24
+      - RFC5357-4.2.1-25
+      - RFC5618-3.1-02
+
+  - id: perfsonar-encrypted-sender
+    case: I-05
+    level: independent-software
+    outcome: pass
+    date: "2026-12-25"
+    commit: "97b5b859b090d143f4f7efa6a799c0259cd30081"
+    peer:
+      name: "perfSONAR twampd"
+      version: "5.2.6"
+      platform: "linux/amd64, GitHub-hosted ubuntu-latest, host network"
+      image: "perfsonar/testpoint:latest"
+    direction: gotwamp-to-peer
+    profile: full
+    families: [ipv4, ipv6]
+    security: [encrypted]
+    settings: [padding, padding-1000]
+    tests: [test/interop/perfsonar.TestGotwampToTwampdSecurity]
+    links: ["https://github.com/Akkanbe/gotwamp/actions/runs/51862457977"]
+    observed: >-
+      Padding 27 and 1000 for each family, 100 packets each: 100 replies, no loss, hop count 0. gotwamp verified
+      the HMAC of every reply.
+    unrecorded: >-
+      The image digest. The version is the one docs/ops/interop.md names; the run pulled the tag "latest" and did
+      not print the version.
+    verifies:
+      - RFC4656-3.1-16
+      - RFC4656-3.4-01
+      - RFC4656-3.4-02
+      - RFC4656-4.1.2-03
+      - RFC4656-6.10-01
+      - RFC4656-6.10-03
+      - RFC5357-3.2-01
+      - RFC5357-3.2-02
+      - RFC5357-3.2-03
+      - RFC5357-4.2.1-05
+      - RFC5357-4.2.1-11
+      - RFC5357-4.2.1-12
+      - RFC5357-4.2.1-16
+      - RFC5357-4.2.1-23
+      - RFC5357-4.2.1-24
+      - RFC5357-4.2.1-27
+      - RFC5618-3.1-02
+
+  - id: perfsonar-mixed-sender
+    case: I-05
+    level: independent-software
+    outcome: pass
+    date: "2026-12-25"
+    commit: "97b5b859b090d143f4f7efa6a799c0259cd30081"
+    peer:
+      name: "perfSONAR twampd"
+      version: "5.2.6"
+      platform: "linux/amd64, GitHub-hosted ubuntu-latest, host network"
+      image: "perfsonar/testpoint:latest"
+    direction: gotwamp-to-peer
+    profile: full
+    families: [ipv4, ipv6]
+    security: [mixed]
+    settings: [padding, padding-1000]
+    tests: [test/interop/perfsonar.TestGotwampToTwampdSecurity]
+    links: ["https://github.com/Akkanbe/gotwamp/actions/runs/51862457977"]
+    observed: "Padding 27 and 1000 for each family, 100 packets each: 100 replies, no loss, hop count 0."
+    unrecorded: >-
+      The image digest. The version is the one docs/ops/interop.md names; the run pulled the tag "latest" and did
+      not print the version.
+    verifies:
+      - RFC4656-3.1-16
+      - RFC4656-3.4-01
+      - RFC4656-3.4-02
+      - RFC4656-4.1.2-02
+      - RFC4656-6.10-01
+      - RFC4656-6.10-03
+      - RFC5357-3.2-01
+      - RFC5357-3.2-02
+      - RFC5357-3.2-03
+      - RFC5357-4.2.1-04
+      - RFC5357-4.2.1-21
+      - RFC5618-1-01
+      - RFC5618-3.1-01
+      - RFC5618-4.1.2-01
+      - RFC5618-4.1.2-02
+
+  - id: perfsonar-wrong-secret-sender
+    case: I-05
+    level: independent-software
+    outcome: pass
+    date: "2026-12-25"
+    commit: "97b5b859b090d143f4f7efa6a799c0259cd30081"
+    peer:
+      name: "perfSONAR twampd"
+      version: "5.2.6"
+      platform: "linux/amd64, GitHub-hosted ubuntu-latest, host network"
+      image: "perfsonar/testpoint:latest"
+    direction: gotwamp-to-peer
+    profile: full
+    families: [ipv4]
+    security: [encrypted]
+    settings: [wrong-secret]
+    tests: [test/interop/perfsonar.TestGotwampToTwampdSecurity]
+    links: ["https://github.com/Akkanbe/gotwamp/actions/runs/51862457977"]
+    observed: "twampd refused a wrong passphrase, and gotwamp reported it in the setup stage."
+    unrecorded: >-
+      The image digest. The version is the one docs/ops/interop.md names; the run pulled the tag "latest" and did
+      not print the version.
+
+  - id: perfsonar-authenticated-reflector
+    case: I-06
+    level: independent-software
+    outcome: pass
+    date: "2026-12-25"
+    commit: "97b5b859b090d143f4f7efa6a799c0259cd30081"
+    peer:
+      name: "perfSONAR twping"
+      version: "5.2.6"
+      platform: "linux/amd64, GitHub-hosted ubuntu-latest, host network"
+      image: "perfsonar/testpoint:latest"
+    direction: peer-to-gotwamp
+    profile: full
+    families: [ipv4, ipv6]
+    security: [authenticated]
+    settings: [padding, padding-1000]
+    tests: [test/interop/perfsonar.TestTwpingToGotwampdSecurity]
+    links: ["https://github.com/Akkanbe/gotwamp/actions/runs/51862457977"]
+    observed: >-
+      -s 27 and -s 1000 for each family, 100 packets each: 100 sent, none lost, TTL 255. twping verified the HMAC
+      of every reply.
+    unrecorded: >-
+      The image digest. The version is the one docs/ops/interop.md names; the run pulled the tag "latest" and did
+      not print the version.
+    verifies:
+      - RFC4656-3.1-16
+      - RFC4656-3.4-01
+      - RFC4656-3.4-02
+      - RFC4656-4.1.2-03
+      - RFC4656-6.10-01
+      - RFC4656-6.10-03
+      - RFC5357-3.2-01
+      - RFC5357-3.2-02
+      - RFC5357-3.2-03
+      - RFC5357-4.2.1-05
+      - RFC5357-4.2.1-11
+      - RFC5357-4.2.1-12
+      - RFC5357-4.2.1-16
+      - RFC5357-4.2.1-23
+      - RFC5357-4.2.1-24
+      - RFC5357-4.2.1-25
+      - RFC5357-4.2-06
+
+  - id: perfsonar-encrypted-reflector
+    case: I-06
+    level: independent-software
+    outcome: pass
+    date: "2026-12-25"
+    commit: "97b5b859b090d143f4f7efa6a799c0259cd30081"
+    peer:
+      name: "perfSONAR twping"
+      version: "5.2.6"
+      platform: "linux/amd64, GitHub-hosted ubuntu-latest, host network"
+      image: "perfsonar/testpoint:latest"
+    direction: peer-to-gotwamp
+    profile: full
+    families: [ipv4, ipv6]
+    security: [encrypted]
+    settings: [padding, padding-1000]
+    tests: [test/interop/perfsonar.TestTwpingToGotwampdSecurity]
+    links: ["https://github.com/Akkanbe/gotwamp/actions/runs/51862457977"]
+    observed: >-
+      -s 27 and -s 1000 for each family, 100 packets each: 100 sent, none lost, TTL 255. twping verified the HMAC
+      of every reply.
+    unrecorded: >-
+      The image digest. The version is the one docs/ops/interop.md names; the run pulled the tag "latest" and did
+      not print the version.
+    verifies:
+      - RFC4656-3.1-16
+      - RFC4656-3.4-01
+      - RFC4656-3.4-02
+      - RFC4656-4.1.2-03
+      - RFC4656-6.10-01
+      - RFC4656-6.10-03
+      - RFC5357-3.2-01
+      - RFC5357-3.2-02
+      - RFC5357-3.2-03
+      - RFC5357-4.2.1-05
+      - RFC5357-4.2.1-11
+      - RFC5357-4.2.1-12
+      - RFC5357-4.2.1-16
+      - RFC5357-4.2.1-23
+      - RFC5357-4.2.1-24
+      - RFC5357-4.2.1-26
+      - RFC5357-4.2.1-27
+      - RFC5357-4.2-06
+
+  - id: perfsonar-mixed-reflector
+    case: I-06
+    level: independent-software
+    outcome: pass
+    date: "2026-12-25"
+    commit: "97b5b859b090d143f4f7efa6a799c0259cd30081"
+    peer:
+      name: "perfSONAR twping"
+      version: "5.2.6"
+      platform: "linux/amd64, GitHub-hosted ubuntu-latest, host network"
+      image: "perfsonar/testpoint:latest"
+    direction: peer-to-gotwamp
+    profile: full
+    families: [ipv4, ipv6]
+    security: [mixed]
+    settings: [padding, padding-1000]
+    tests: [test/interop/perfsonar.TestTwpingToGotwampdSecurity]
+    links: ["https://github.com/Akkanbe/gotwamp/actions/runs/51862457977"]
+    observed: >-
+      -s 27 and -s 1000 for each family, 100 packets each: 100 sent, none lost, TTL 255. The session of gotwampd
+      was unauthenticated.
+    unrecorded: >-
+      The image digest. The version is the one docs/ops/interop.md names; the run pulled the tag "latest" and did
+      not print the version.
+    verifies:
+      - RFC4656-3.1-16
+      - RFC4656-3.4-01
+      - RFC4656-3.4-02
+      - RFC4656-4.1.2-02
+      - RFC4656-6.10-01
+      - RFC4656-6.10-03
+      - RFC5357-3.2-01
+      - RFC5357-3.2-02
+      - RFC5357-3.2-03
+      - RFC5357-4.2.1-04
+      - RFC5357-4.2.1-21
+      - RFC5618-1-01
+      - RFC5618-3.1-01
+      - RFC5618-4.2-02
+
+  - id: perfsonar-wrong-secret-reflector
+    case: I-06
+    level: independent-software
+    outcome: pass
+    date: "2026-12-25"
+    commit: "97b5b859b090d143f4f7efa6a799c0259cd30081"
+    peer:
+      name: "perfSONAR twping"
+      version: "5.2.6"
+      platform: "linux/amd64, GitHub-hosted ubuntu-latest, host network"
+      image: "perfsonar/testpoint:latest"
+    direction: peer-to-gotwamp
+    profile: full
+    families: [ipv4]
+    security: [encrypted]
+    settings: [wrong-secret]
+    tests: [test/interop/perfsonar.TestTwpingWrongPassphrase]
+    links: ["https://github.com/Akkanbe/gotwamp/actions/runs/51862457977"]
+    observed: "gotwampd refused a twping with another passphrase; twping ended with an error."
+    unrecorded: >-
+      The image digest. The version is the one docs/ops/interop.md names; the run pulled the tag "latest" and did
+      not print the version.
+
+  - id: twamplight-sender
+    case: I-16
+    level: independent-software
+    outcome: pass
+    date: "2026-12-26"
+    commit: "5d15731"
+    peer: &twamplight-server
+      name: "getCUJO twamp-light-server"
+      version: "1.4.4"
+      platform: "linux/amd64, development container, loopback, native build (Ubuntu 24.04, g++ 13.3), not CI"
+      digest: "commit fcda9cb58eb9d63a229b62f2e81df54e1bc4a116"
+    direction: gotwamp-to-peer
+    profile: light
+    families: [ipv4]
+    security: [unauthenticated]
+    settings: [padding, padding-1458, dscp-46, packets-dropped]
+    tests:
+      - test/interop/twamplight.TestGotwampToServer
+      - test/interop/twamplight.TestServerLossHasNoDirection
+      - test/interop/twamplight.TestBinaries
+    links: [docs/ops/interop.md, test/interop/fixtures/README.md]
+    observed: >-
+      Paddings 27, 64, 1400 and 1458, 100 packets each: 100 replies, each as long as its request, with the Sequence
+      Number, Timestamp and Error Estimate of the request in the fields of RFC 5357. The peer read a TTL of 255, and
+      of 64 when gotwamp sent with 64. Of 20 packets with 2 dropped on the way there, gotwamp counted 2 lost and
+      gave no split of the loss, because the peer copies the Sequence Number. Its replies carry the DSCP of its own
+      option, not the one received.
+    unrecorded: &twamplight-commit >-
+      The exact source of gotwamp: the commit given is the base, and the working tree had uncommitted changes. IPv6,
+      the Docker image of the peer and CI were not run.
+    verifies:
+      - RFC4656-4.1.2-01
+      - RFC4656-4.1.2-02
+      - RFC5357-3.5-06
+      - RFC5357-4.1.2-01
+      - RFC5357-4.2.1-04
+
+  - id: twamplight-sender-short-padding
+    case: I-16
+    level: independent-software
+    outcome: fail
+    date: "2026-12-26"
+    commit: "5d15731"
+    peer: *twamplight-server
+    direction: gotwamp-to-peer
+    profile: light
+    families: [ipv4]
+    security: [unauthenticated]
+    settings: [padding-none, padding-short]
+    tests: [test/interop/twamplight.TestServerCutsShortReplies, test/interop/twamplight.TestBinaries]
+    links: [docs/ops/interop.md, test/interop/fixtures/README.md]
+    observed: >-
+      Paddings 0 and 26: a defect of the peer. It cuts its reply to the length of the request, 14 and 40 octets, where
+      RFC 5357 Section 4.2.1 needs 41. gotwamp discarded every reply as malformed and reported 100% loss.
+    unrecorded: *twamplight-commit
+
+  - id: twamplight-sender-tos-octet
+    case: I-16
+    level: independent-software
+    outcome: pass
+    date: "2026-12-26"
+    commit: "5d15731"
+    peer: *twamplight-server
+    direction: gotwamp-to-peer
+    profile: light
+    families: [ipv4]
+    security: [unauthenticated]
+    settings: [padding, dscp-46, tos-at-octet-41]
+    tests: [test/interop/twamplight.TestServerSenderTOS, test/interop/twamplight.TestBinaries]
+    links: [docs/ops/interop.md, test/interop/fixtures/README.md]
+    observed: >-
+      Paddings 30 and 1400: gotwamp reported the DSCP and ECN with which the packets had arrived, also when they were
+      sent with others than it was set to. With paddings 27 and 29 the replies are shorter than the 44 octets of
+      RFC 7750, and gotwamp discarded them all. Not evidence for RFC 7750, which the peer does not implement.
+    unrecorded: *twamplight-commit
+
+  - id: twamplight-sender-routed
+    level: independent-software
+    outcome: pass
+    date: "2026-12-26"
+    commit: "5d15731"
+    peer:
+      <<: *twamplight-server
+      platform: "linux/amd64, development container, network namespaces, native build (Ubuntu 24.04, g++ 13.3), not CI"
+    direction: gotwamp-to-peer
+    profile: light
+    families: [ipv4]
+    security: [unauthenticated]
+    settings: [padding, routed-path]
+    links: [docs/ops/interop.md]
+    observed: >-
+      Run by hand between network namespaces with one router, gotwamp ping --direct --light with its default padding:
+      100 of 100 answered. The peer printed Sequence Numbers 0 to 99, a payload of 41 octets, one source port, a TTL
+      of 254 and a delay from gotwamp's timestamps of 0.02 to 0.08 ms. gotwamp reported 1 hop each way.
+    unrecorded: *twamplight-commit
+    verifies:
+      - RFC4656-4.1.2-01
+      - RFC4656-4.1.2-02
+      - RFC5357-3.5-06
+      - RFC5357-4.1.2-02
+      - RFC5357-4.2.1-04
+      - RFC5357-4.2.1-21
+
+  - id: twamplight-reflector
+    case: I-16
+    level: independent-software
+    outcome: pass
+    date: "2026-12-26"
+    commit: "5d15731"
+    peer: &twamplight-client
+      name: "getCUJO twamp-light-client"
+      version: "1.4.4"
+      platform: "linux/amd64, development container, loopback, native build (Ubuntu 24.04, g++ 13.3), not CI"
+      digest: "commit fcda9cb58eb9d63a229b62f2e81df54e1bc4a116"
+    direction: peer-to-gotwamp
+    profile: light
+    families: [ipv4]
+    security: [unauthenticated]
+    settings: [padding, padding-1458, dscp-46, light-dscp-fixed]
+    tests: [test/interop/twamplight.TestClientToGotwampd, test/interop/twamplight.TestBinaries]
+    links: [docs/ops/interop.md, test/interop/fixtures/README.md]
+    observed: >-
+      Payloads of 42, 1414 and 1472 octets and the client's default mix, 100 packets each: the client printed 100
+      replies, each as long as its request, from the port it had sent to, with its own Sequence Numbers in the Sender
+      field and the Reflector's from 0. It measured TOS 184 on the replies to its TOS 184, and 40 with a fixed DSCP
+      of 10. The client sends no padding below 28 octets.
+    unrecorded: *twamplight-commit
+    verifies:
+      - RFC4656-4.1.2-02
+      - RFC5357-3.5-07
+      - RFC5357-3.5-13
+      - RFC5357-4.2-03
+      - RFC5357-4.2-07
+      - RFC5357-4.2.1-01
+      - RFC5357-4.2.1-04
+      - RFC5357-4.2.1-18
+      - RFC5357-4.2.1-21
+
+  - id: twamplight-reflector-copy-sender
+    case: I-16
+    level: independent-software
+    outcome: pass
+    date: "2026-12-26"
+    commit: "5d15731"
+    peer: *twamplight-client
+    direction: peer-to-gotwamp
+    profile: light
+    families: [ipv4]
+    security: [unauthenticated]
+    settings: [padding, light-copy-sender, light-same-port, client-raw-format]
+    tests: [test/interop/twamplight.TestClientSequencePolicy, test/interop/twamplight.TestClientToGotwampd]
+    links: [docs/ops/interop.md, test/interop/fixtures/README.md]
+    observed: >-
+      Two runs of 10 packets from one source port with --print-format raw, which takes the Sequence Number of a reply
+      for that of its request: the client paired all replies of both runs.
+    unrecorded: *twamplight-commit
+    verifies:
+      - RFC5357-I-01
+
+  - id: twamplight-reflector-same-port
+    case: I-16
+    level: independent-software
+    outcome: fail
+    date: "2026-12-26"
+    commit: "5d15731"
+    peer: *twamplight-client
+    direction: peer-to-gotwamp
+    profile: light
+    families: [ipv4]
+    security: [unauthenticated]
+    settings: [padding, light-same-port, client-raw-format]
+    tests: [test/interop/twamplight.TestClientSequencePolicy]
+    links: [docs/ops/interop.md, test/interop/fixtures/README.md]
+    observed: >-
+      The client with --print-format raw: the second run from one source port paired no reply and reports 100% loss,
+      although gotwampd answered every packet. With light.sequence per_flow, the default, gotwampd goes on counting
+      within the flow, and the client takes the Sequence Number of a reply for that of its request. light.sequence
+      copy_sender avoids it, and so does the client's default format.
+    unrecorded: *twamplight-commit
+
+  - id: twamplight-reflector-tos-octet
+    case: I-16
+    level: independent-software
+    outcome: pass
+    date: "2026-12-26"
+    commit: "5d15731"
+    peer: *twamplight-client
+    direction: peer-to-gotwamp
+    profile: light
+    families: [ipv4]
+    security: [unauthenticated]
+    settings: [padding, dscp-46, tos-at-octet-41]
+    tests: [test/interop/twamplight.TestClientToGotwampd]
+    links: [docs/ops/interop.md, test/interop/fixtures/README.md]
+    observed: >-
+      Payload of 42 octets: replies of 44, in which the client read the TOS it had sent at octet 41. Not evidence for
+      RFC 7750, which the peer does not implement.
+    unrecorded: *twamplight-commit
+
+  - id: twamplight-reflector-routed
+    level: independent-software
+    outcome: pass
+    date: "2026-12-26"
+    commit: "5d15731"
+    peer:
+      <<: *twamplight-client
+      platform: "linux/amd64, development container, network namespaces, native build (Ubuntu 24.04, g++ 13.3), not CI"
+    direction: peer-to-gotwamp
+    profile: light
+    families: [ipv4]
+    security: [unauthenticated]
+    settings: [padding, dscp-46, routed-path, light-same-port]
+    links: [docs/ops/interop.md]
+    observed: >-
+      Run by hand between network namespaces with one router, two runs of 100 packets from one source port to
+      gotwampd's Light reflector: all answered. The client printed a TTL of 254 both for its packets, as gotwampd had
+      read it, and for the replies. Its Sequence Numbers were 0 to 99 in both runs, those of gotwampd 0 to 99 and
+      then 100 to 199.
+    unrecorded: *twamplight-commit
+    verifies:
+      - RFC4656-4.1.2-02
+      - RFC5357-3.5-07
+      - RFC5357-3.5-13
+      - RFC5357-4.2-03
+      - RFC5357-4.2-04
+      - RFC5357-4.2-07
+      - RFC5357-4.2.1-01
+      - RFC5357-4.2.1-03
+      - RFC5357-4.2.1-04
+      - RFC5357-4.2.1-06
+      - RFC5357-4.2.1-09
+      - RFC5357-4.2.1-18
+      - RFC5357-4.2.1-21
+
+  - id: srlinux-start
+    level: virtual-nos
+    outcome: no-peer
+    date: "2026-12-26"
+    peer:
+      name: "Nokia SR Linux"
+      version: 26.7.2-519
+      platform: "ixr-x1b under containerlab v0.83.0, development container"
+      image: ghcr.io/nokia/srlinux
+    direction: gotwamp-to-peer
+    profile: full
+    families: [ipv4]
+    security: [unauthenticated]
+    links: [docs/ops/interop.md]
+    observed: >-
+      SR Linux did not start: the container cannot grant CAP_SYS_RESOURCE, which sr_app_mgr requires. Nothing was
+      measured.
+
+  - id: loopback-extensions
+    level: loopback
+    outcome: pass
+    date: "2026-12-26"
+    commit: "5d15731"
+    peer:
+      name: gotwamp
+      platform: "linux/amd64, development container, loopback"
+    direction: both
+    profile: full
+    families: [ipv4]
+    security: [unauthenticated, authenticated, encrypted]
+    features: [individual-session-control, reflect-octets, symmetrical-size, dscp-ecn-monitoring]
+    settings: [padding, padding-none]
+    tests: [internal/sender.TestRunFullExtensions]
+    observed: >-
+      The session control and padding extensions one by one and all together: 10 of 10 replies of the expected
+      length. gotwamp against itself. It shows that both sides agree, not that either follows the RFC.
+
+  - id: loopback-dscp-ecn-reflect-octets
+    level: loopback
+    outcome: pass
+    date: "2026-12-26"
+    commit: "5d15731"
+    peer:
+      name: gotwamp
+      platform: "linux/amd64, development container, loopback"
+    direction: both
+    profile: full
+    families: [ipv4]
+    security: [unauthenticated, mixed]
+    features: [reflect-octets, dscp-ecn-monitoring]
+    settings: [padding, dscp-46]
+    tests: [internal/sender.TestRunFullReflectOctetsDSCPECN]
+    observed: >-
+      Reflect Octets with DSCP and ECN Monitoring at the paddings where the reply outgrows the request. gotwamp
+      against itself. It shows that both sides agree, not that either follows the RFC.
+
+  - id: loopback-security
+    level: loopback
+    outcome: pass
+    date: "2026-12-26"
+    commit: "5d15731"
+    peer:
+      name: gotwamp
+      platform: "linux/amd64, development container, loopback"
+    direction: both
+    profile: full
+    families: [ipv4]
+    security: [authenticated, encrypted, mixed]
+    settings: [padding]
+    tests: [internal/sender.TestRunFullSecurity]
+    observed: >-
+      The protected modes. gotwamp against itself. It shows that both sides agree, not that either follows the
+      RFC.
+
+  - id: loopback-light
+    level: loopback
+    outcome: pass
+    date: "2026-12-26"
+    commit: "5d15731"
+    peer:
+      name: gotwamp
+      platform: "linux/amd64, development container, loopback"
+    direction: both
+    profile: light
+    families: [ipv4]
+    security: [unauthenticated]
+    settings: [padding]
+    tests: [internal/daemon.TestRunTestLight]
+    observed: >-
+      TWAMP Light sender and reflector of one gotwampd. gotwamp against itself. It shows that both sides agree,
+      not that either follows the RFC.

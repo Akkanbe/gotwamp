@@ -2,11 +2,20 @@ package testrun
 
 import (
 	"fmt"
+	"slices"
 
 	"github.com/Akkanbe/gotwamp/internal/config"
 	"github.com/Akkanbe/gotwamp/internal/control/keystore"
 	"github.com/Akkanbe/gotwamp/internal/twamp/wire"
 )
+
+// securityModes are the security modes of TWAMP-Control that a test can use,
+// in the order of their bits. Their names are those of the configuration.
+//
+//declscope:shared // negotiation.go and capabilities.go list them
+var securityModes = []wire.SecurityMode{
+	wire.SecurityUnauthenticated, wire.SecurityAuthenticated, wire.SecurityEncrypted, wire.SecurityMixed,
+}
 
 // testSecret is the TWAMP-Control security of a Full test: the mode to ask
 // for and, but for unauthenticated, the shared secret.
@@ -23,20 +32,15 @@ type testSecret struct {
 //
 //declscope:shared // NewPlan resolves every Full test's security with it
 func testSecurity(p config.TestParams, keys keystore.Store) (testSecret, error) {
-	var s testSecret
-	switch p.Security {
-	case "", "unauthenticated":
-		s.modes = wire.ModeUnauthenticated
+	s := testSecret{modes: wire.ModeUnauthenticated}
+	if p.Security == "" || p.Security == wire.SecurityUnauthenticated.String() {
 		return s, nil
-	case "authenticated":
-		s.modes = wire.ModeAuthenticated
-	case "encrypted":
-		s.modes = wire.ModeEncrypted
-	case "mixed":
-		s.modes = wire.ModeMixed
-	default:
-		return s, fmt.Errorf("security %q is not unauthenticated, authenticated, encrypted or mixed", p.Security)
 	}
+	i := slices.IndexFunc(securityModes, func(m wire.SecurityMode) bool { return m.String() == p.Security })
+	if i < 0 {
+		return testSecret{}, fmt.Errorf("security %q is not unauthenticated, authenticated, encrypted or mixed", p.Security)
+	}
+	s.modes = securityModes[i].Mode()
 	if keys == nil {
 		return s, fmt.Errorf("security %s needs sender.keys_file", p.Security)
 	}

@@ -71,7 +71,9 @@ On the other hand, the API can start measurements and create or delete sessions,
 
   | Read-only clients may call | Full access only |
   |---|---|
-  | `GetStatus`, `ListSessions`, `GetSession`, `GetSessionStats`, `WatchResults`, `GetReflectorStatus`, `ListReflectorSessions` | `ReloadConfig`, `RunTest`, `StopTest`, `CreateSession`, `UpdateSession`, `DeleteSession`, `StartSession`, `StopSession` |
+  | `GetStatus`, `GetCapabilities`, `ResolveTest`, `ListSessions`, `GetSession`, `GetSessionStats`, `WatchResults`, `GetReflectorStatus`, `ListReflectorSessions`, `ServerReflectionInfo` (gRPC reflection, v1 and v1alpha) | `ReloadConfig`, `RunTest`, `StopTest`, `CreateSession`, `UpdateSession`, `DeleteSession`, `StartSession`, `StopSession` |
+
+- Reflection (added with PLAN P3) is always on, over the UDS and over TCP. It reveals the shape of the API, which the proto files of the public repository give to anyone, and nothing of the running daemon. A key to turn it off would protect nothing and would leave tools with an API they cannot explore. Over TCP it is behind the same handshake and the same table as every RPC.
 
   `RunTest` returns a stream of results only, but it makes gotwampd send test packets to a target of the caller's choice, so `gotwamp ping --server` needs full access.
 - It fails closed. An RPC missing from the table needs full access, and a test fails until every RPC of the proto files is in it. A connection whose level is not known may call nothing.

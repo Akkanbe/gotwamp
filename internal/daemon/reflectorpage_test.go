@@ -25,7 +25,7 @@ func pageFlows(n int) []reflector.Flow {
 	for i := range flows {
 		at := pageEpoch.Add(time.Duration(i/3) * time.Second)
 		flows[i] = reflector.Flow{
-			Source: pageAddr(i), Destination: pageAddr(0), NextSeq: math.MaxUint32,
+			Source: pageAddr(i), Destination: pageAddr(0), Interface: strings.Repeat("i", 15), NextSeq: math.MaxUint32,
 			Received: math.MaxUint64, Reflected: math.MaxUint64, FirstReceived: at, LastReceived: at,
 		}
 	}
@@ -143,6 +143,30 @@ func TestReflectorPageChurn(t *testing.T) {
 	}
 }
 
+// TestReflectorPageInterfaces: flows of the same addresses in several VRFs are
+// told apart by the interface, also across pages.
+func TestReflectorPageInterfaces(t *testing.T) {
+	names := []string{"", "vrf-a", "vrf-b"}
+	var flows []reflector.Flow
+	for _, n := range []string{"vrf-b", "", "vrf-a"} {
+		flows = append(flows, reflector.Flow{Source: pageAddr(1), Destination: pageAddr(0), Interface: n, FirstReceived: pageEpoch})
+	}
+	req := &gotwampv1.ListReflectorSessionsRequest{Limit: 1}
+	for i, want := range names {
+		resp, err := reflectorPage(req, nil, slices.Clone(flows))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if lf := resp.GetLightFlows(); len(lf) != 1 || lf[0].GetInterface() != want {
+			t.Fatalf("page %d = %v, want the flow on %q", i, lf, want)
+		}
+		req.PageToken = resp.GetNextPageToken()
+	}
+	if req.PageToken != "" {
+		t.Error("a page follows the last flow")
+	}
+}
+
 // TestReflectorPageToken: a token that no response had is refused.
 func TestReflectorPageToken(t *testing.T) {
 	for _, token := range []string{
@@ -151,8 +175,9 @@ func TestReflectorPageToken(t *testing.T) {
 		encodePageToken("full", unixNano(pageEpoch), "0102"),
 		encodePageToken("full", unixNano(pageEpoch), "not hexadecimal"),
 		encodePageToken("light", unixNano(pageEpoch), "192.0.2.1:1"),
-		encodePageToken("light", unixNano(pageEpoch), "192.0.2.1", "192.0.2.5:862"),
-		encodePageToken("light", unixNano(pageEpoch), "192.0.2.1:1", "x"),
+		encodePageToken("light", unixNano(pageEpoch), "192.0.2.1:1", "192.0.2.5:862"),
+		encodePageToken("light", unixNano(pageEpoch), "192.0.2.1", "192.0.2.5:862", ""),
+		encodePageToken("light", unixNano(pageEpoch), "192.0.2.1:1", "x", ""),
 		encodePageToken("other", unixNano(pageEpoch), "a", "b"),
 	} {
 		if _, err := reflectorPage(&gotwampv1.ListReflectorSessionsRequest{PageToken: token}, nil, nil); status.Code(err) != codes.InvalidArgument {

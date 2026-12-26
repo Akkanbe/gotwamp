@@ -18,22 +18,25 @@ type adjtimex struct{}
 //declscope:shared // NewMonitor's default source
 func systemSource() source { return adjtimex{} }
 
-func (adjtimex) read() (bool, time.Duration, error) {
+func (adjtimex) read() (state, error) {
 	var tx unix.Timex // Modes 0: read only
-	state, err := unix.Adjtimex(&tx)
+	clockState, err := unix.Adjtimex(&tx)
 	if err != nil {
-		return false, 0, fmt.Errorf("clock: adjtimex: %w", err)
+		return state{}, fmt.Errorf("clock: adjtimex: %w", err)
 	}
-	synced, maxErr := fromTimex(state, tx.Status, int64(tx.Maxerror))
-	return synced, maxErr, nil
+	return fromTimex(clockState, tx.Status, int64(tx.Maxerror), tx.Tai), nil
 }
 
 // fromTimex interprets the result of adjtimex: the clock state, the status
-// bits and maxerror in microseconds.
-func fromTimex(state int, status int32, maxerrorUS int64) (bool, time.Duration) {
-	synced := state != unix.TIME_ERROR && status&unix.STA_UNSYNC == 0
-	if maxerrorUS < 0 || maxerrorUS > int64(maxErrorLimit/time.Microsecond) {
-		return synced, maxErrorLimit
+// bits, maxerror in microseconds and the TAI offset in seconds.
+func fromTimex(clockState int, status int32, maxerrorUS int64, tai int32) state {
+	s := state{
+		synced: clockState != unix.TIME_ERROR && status&unix.STA_UNSYNC == 0,
+		maxErr: maxErrorLimit,
+		tai:    time.Duration(tai) * time.Second,
 	}
-	return synced, time.Duration(maxerrorUS) * time.Microsecond
+	if maxerrorUS >= 0 && maxerrorUS <= int64(maxErrorLimit/time.Microsecond) {
+		s.maxErr = time.Duration(maxerrorUS) * time.Microsecond
+	}
+	return s
 }

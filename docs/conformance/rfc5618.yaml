@@ -1,0 +1,191 @@
+# Normative requirements of RFC 5618. See README.md in this directory for the format and the counting rules.
+rfc: 5618
+title: "Mixed Security Mode for the Two-Way Active Measurement Protocol (TWAMP)"
+sections:
+  - section: "1"
+    review: reviewed
+  - section: "2"
+    review: reviewed
+    note: "Purpose and scope."
+  - section: "3"
+    review: reviewed
+    note: "Introductory."
+  - section: "3.1"
+    review: reviewed
+  - section: "4"
+    review: reviewed
+  - section: "4.1"
+    review: reviewed
+    note: "Introductory."
+  - section: "4.1.1"
+    review: reviewed
+    note: "Refers to RFC 5357 Section 4.1.1."
+  - section: "4.1.2"
+    review: reviewed
+  - section: "4.2"
+    review: reviewed
+  - section: "5"
+    review: reviewed
+    note: "Security considerations; no requirement."
+  - section: "6"
+    review: partial
+    note: "IANA considerations. Only the assignment of bit 3 was checked."
+requirements:
+  - id: RFC5618-1-01
+    section: "1"
+    level: MUST
+    text: >-
+      the Control-Client, the Server, the Session-Sender, and the Session-Reflector MUST all conform to the
+      requirements of this mode as described in Sections 3, 4, and 5.
+    when:
+      security: [mixed]
+    full:
+      control-client:
+        status: implemented
+        spec: ["5.4"]
+        code: [internal/control/client/client.go#Config.choose]
+        tests: [internal/control/client.TestEncryptedExchange, internal/sender.TestRunFullSecurity]
+      server:
+        status: implemented
+        spec: ["5.4"]
+        code: [internal/control/server/conn.go#conn.negotiate]
+        tests: [internal/control/server.TestAuthModes, internal/sender.TestRunFullSecurity]
+      session-sender:
+        status: implemented
+        spec: ["5.4", "6.2"]
+        code: [internal/twamp/wire/security.go#SecurityMode.TestMode]
+        tests: [internal/sender.TestRunFullSecurity]
+      session-reflector:
+        status: implemented
+        spec: ["5.4", "6.4"]
+        code: [internal/twamp/wire/security.go#SecurityMode.TestMode]
+        tests: [internal/reflector.TestFullAuthenticatedOpen, internal/sender.TestRunFullSecurity]
+
+  - id: RFC5618-3.1-01
+    section: "3.1"
+    level: MUST
+    text: >-
+      when the Control-Client sets Modes Field bit position 3, it SHALL discontinue the inheritance of the
+      security mode in the Test protocol, and each protocol's mode SHALL be as specified below.
+    note: "Encrypted control, unauthenticated test packets."
+    when:
+      security: [mixed]
+    full:
+      control-client:
+        status: implemented
+        spec: ["5.4"]
+        code:
+          - internal/control/client/client.go#Client.setUp
+          - internal/twamp/wire/security.go#SecurityMode.TestMode
+        tests: [internal/twamp/wire.TestSecurityMode, internal/control/client.TestEncryptedExchange]
+      server:
+        status: implemented
+        spec: ["5.4"]
+        code:
+          - internal/control/server/conn.go#conn.negotiate
+          - internal/twamp/wire/security.go#SecurityMode.TestMode
+        tests: [internal/twamp/wire.TestSecurityMode, internal/control/server.TestAuthModes]
+
+  - id: RFC5618-3.1-02
+    section: "3.1"
+    level: MUST
+    text: >-
+      When the desired TWAMP-Test protocol mode is identical to the Control Session mode, the corresponding Modes
+      Field bit (position 0, 1, or 2) SHALL be set by the Control-Client.
+    when:
+      security: [unauthenticated, authenticated, encrypted]
+    full:
+      control-client:
+        status: implemented
+        spec: ["5.4"]
+        code: [internal/control/client/client.go#Config.choose]
+        tests: [internal/control/client.TestEncryptedExchange, internal/control/client.TestFullExchange]
+
+  - id: RFC5618-3.1-03
+    section: "3.1"
+    level: MUST
+    text: "When no other features are activated, the first 28 bits MUST be zero."
+    full:
+      control-client:
+        status: implemented
+        spec: ["5.4"]
+        code: [internal/control/client/client.go#Config.choose]
+        tests: [internal/control/client.TestFullExchange]
+      server:
+        status: implemented
+        spec: ["5.4"]
+        code: [internal/twamp/wire/greeting.go#NewServerGreeting]
+        tests: [internal/control/server.TestSessionLifecycle]
+
+  - id: RFC5618-3.1-04
+    section: "3.1"
+    level: MAY
+    text: >-
+      A client conforming to this extension of [RFC5357] MAY ignore the values in the first 28 bits of the Modes
+      Field, or it MAY support other features that are communicated in these bit positions.
+    full:
+      control-client:
+        status: implemented
+        spec: ["5.2", "5.4"]
+        code: [internal/control/client/client.go#Config.choose]
+        tests: [internal/control/client.TestFullExchange]
+
+  - id: RFC5618-4.1.2-01
+    section: "4.1.2"
+    level: MUST
+    text: >-
+      The Session-Sender packet format and content MUST follow the same procedure and guidelines as defined in
+      Section 4.1.2 of [RFC4656] and Section 4.1.2 of [RFC5357]
+    when:
+      security: [mixed]
+    full:
+      session-sender:
+        status: implemented
+        spec: ["6.2"]
+        code: [internal/sender/run.go#run.stamp]
+        tests: [internal/sender.TestRunFullSecurity]
+
+  - id: RFC5618-4.1.2-02
+    section: "4.1.2"
+    level: MUST
+    text: >-
+      the Session-Sender MUST support the mixed security mode (Unauthenticated TEST, Encrypted CONTROL, value 8,
+      bit position 3) defined in Section 3.1 of this memo.
+    when:
+      security: [mixed]
+    full:
+      session-sender:
+        status: implemented
+        spec: ["5.4", "6.2"]
+        code: [internal/sender/full.go#RunFull]
+        tests: [internal/sender.TestRunFullSecurity]
+
+  - id: RFC5618-4.2-01
+    section: "4.2"
+    level: MUST
+    text: >-
+      The TWAMP Session-Reflector is REQUIRED to follow the procedures and guidelines in Section 4.2 of [RFC5357]
+    note: "See the entries of RFC 5357 Section 4.2 for what this covers."
+    when:
+      security: [mixed]
+    full:
+      session-reflector:
+        status: implemented
+        spec: ["6.4"]
+        code: [internal/reflector/full.go#fullSession.serve]
+        tests: [internal/reflector.TestFullAuthenticatedOpen]
+
+  - id: RFC5618-4.2-02
+    section: "4.2"
+    level: MUST
+    text: >-
+      the Session-Reflector MUST support the mixed security mode (Unauthenticated TEST, Encrypted CONTROL, value
+      8, bit position 3) defined in Section 3.1 of this memo.
+    when:
+      security: [mixed]
+    full:
+      session-reflector:
+        status: implemented
+        spec: ["5.4", "6.4"]
+        code: [internal/reflector/full.go#Full.Open]
+        tests: [internal/reflector.TestFullAuthenticatedOpen, internal/sender.TestRunFullSecurity]

@@ -258,8 +258,8 @@ func (g *globals) printSession(w io.Writer, s *gotwampv1.Session) error {
 	row("name", "%s", spec.GetName())
 	row("target", "%s (%s)", t.GetTarget(), modeName(t.GetMode()))
 	row("schedule", "%s", scheduleText(spec.GetSchedule()))
-	row("test", "%d packets, interval %v, timeout %v, padding %d, dscp %d, ttl %d",
-		t.GetCount(), t.GetInterval().AsDuration(), t.GetTimeout().AsDuration(), t.GetPadding(), t.GetDscp(), t.GetTtl())
+	row("test", "%d packets, %s, timeout %v, padding %d, dscp %d, ttl %d",
+		t.GetCount(), intervalText(t), t.GetTimeout().AsDuration(), t.GetPadding(), t.GetDscp(), t.GetTtl())
 	row("state", "%s (%s)%s", stateName(s.GetState()), sourceName(s.GetSource()), map[bool]string{true: ", run in progress"}[s.GetRunning()])
 	row("runs", "%d ok, %d failed, %d skipped", s.GetRunsOk(), s.GetRunsFailed(), s.GetRunsSkipped())
 	if labels := spec.GetLabels(); len(labels) > 0 {
@@ -270,7 +270,7 @@ func (g *globals) printSession(w io.Writer, s *gotwampv1.Session) error {
 		row("labels", "%s", strings.Join(sorted(kv), ", "))
 	}
 	if e := s.GetLastError(); e != nil {
-		row("last error", "%s: %s", stageName(e.GetStage()), e.GetMessage())
+		row("last error", "%s", errorText(e))
 	}
 	if sum := s.GetLastSummary(); sum != nil {
 		b.WriteString(summaryText(t.GetTarget(), sum))
@@ -292,7 +292,7 @@ func printSessions(w io.Writer, sessions []*gotwampv1.Session) error {
 // lastResult is the one-line latest result of a session.
 func lastResult(s *gotwampv1.Session) string {
 	if e := s.GetLastError(); e != nil {
-		return "error in " + stageName(e.GetStage()) + ": " + e.GetMessage()
+		return "error in " + errorText(e)
 	}
 	if sum := s.GetLastSummary(); sum != nil {
 		return summaryLine(sum)
@@ -315,6 +315,7 @@ func sourceName(s gotwampv1.SessionSource) string {
 	return strings.ToLower(strings.TrimPrefix(s.String(), "SESSION_SOURCE_"))
 }
 
+//declscope:shared // capabilities names modes too
 func modeName(m gotwampv1.Mode) string {
 	return strings.ToLower(strings.TrimPrefix(m.String(), "MODE_"))
 }

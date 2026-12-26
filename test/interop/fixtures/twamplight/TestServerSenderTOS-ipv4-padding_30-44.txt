@@ -1,0 +1,39 @@
+# Peer: twamp-light-server, Twamp Light Version 1.4.4 Commit ID fcda9cb, git describe: fcda9cb, submodules: qoo-c (575e194) t-digest-c (ef4c40f)
+# Case: TestServerSenderTOS/ipv4/padding_30
+# Date: 2026-12-26
+
+# datagram 1, 44 octets
+O
+0000  00 00 00 00 ee da 62 a9 1f 70 42 da 3f ff 00 00
+0010  00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+0020  00 00 00 00 00 00 00 00 00 00 00 00
+
+# datagram 2, 44 octets
+I ttl=255 tos=0
+0000  00 00 00 00 ee da 62 a9 1f 75 93 1d 80 01 00 00
+0010  ee da 62 a9 1f 72 57 4a 00 00 00 00 ee da 62 a9
+0020  1f 70 42 da 3f ff 00 00 ff b8 00 00
+
+# datagram 3, 44 octets
+O
+0000  00 00 00 01 ee da 62 a9 22 1d f8 86 3f ff 00 00
+0010  00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+0020  00 00 00 00 00 00 00 00 00 00 00 00
+
+# datagram 4, 44 octets
+I ttl=255 tos=0
+0000  00 00 00 01 ee da 62 a9 22 22 05 16 80 01 00 00
+0010  ee da 62 a9 22 1f 8d 5f 00 00 00 01 ee da 62 a9
+0020  22 1d f8 86 3f ff 00 00 ff b8 00 00
+
+# datagram 39, 44 octets
+O
+0000  00 00 00 13 ee da 62 a9 50 44 91 a6 3f ff 00 00
+0010  00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+0020  00 00 00 00 00 00 00 00 00 00 00 00
+
+# datagram 40, 44 octets
+I ttl=255 tos=0
+0000  00 00 00 13 ee da 62 a9 50 4b 54 8d 80 01 00 00
+0010  ee da 62 a9 50 46 c7 57 00 00 00 13 ee da 62 a9
+0020  50 44 91 a6 3f ff 00 00 ff b8 00 00

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"strings"
 	"time"
 
 	"github.com/spf13/cobra"
@@ -44,15 +45,11 @@ func newStatsCommand(g *globals) *cobra.Command {
 				}
 				tw := newTable(cmd.OutOrStdout(), "ENDED", "SENT", "LOST", "LOSS", "RTT MIN/MEDIAN/MAX (ms)", "IPDV (ms)", "NOTE")
 				for _, s := range resp.GetSummaries() {
-					note := ""
-					if s.GetAborted() {
-						note = "aborted"
-					}
 					rtt := s.GetRtt()
 					tw.row(s.GetEndedAt().AsTime().Local().Format(time.DateTime), fmt.Sprint(s.GetSent()), fmt.Sprint(s.GetLost()),
 						fmt.Sprintf("%.3f%%", 100*s.GetLossRatio()),
 						fmt.Sprintf("%s/%s/%s", msN(rtt.GetMin()), msN(rtt.GetMedian()), msN(rtt.GetMax())),
-						msN(s.GetJitter().GetIpdvRttMean()), note)
+						msN(s.GetJitter().GetIpdvRttMean()), strings.Join(summaryNotes(s), "; "))
 				}
 				return tw.flush()
 			})
@@ -121,7 +118,7 @@ func watchLine(ev *gotwampv1.TestEvent) string {
 		}
 		return head + " " + kind + " " + summaryLine(e.Summary)
 	case *gotwampv1.TestEvent_Error:
-		return head + " error in " + stageName(e.Error.GetStage()) + ": " + e.Error.GetMessage()
+		return head + " error in " + errorText(e.Error)
 	case *gotwampv1.TestEvent_Packet:
 		return head + " " + packetLine(e.Packet)
 	case *gotwampv1.TestEvent_Lost:

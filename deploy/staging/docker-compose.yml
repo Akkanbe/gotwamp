@@ -77,7 +77,7 @@ services:
   # (test/interop/perfsonar), with its keys (identity gotwamp).
   perfsonar:
     profiles: [perfsonar]
-    image: ${PERFSONAR_IMAGE:-perfsonar/testpoint:latest}
+    image: ${PERFSONAR_IMAGE:-perfsonar/testpoint:v5.2.6@sha256:c4d21161f9e69e3188916556e5fef7c85ca0b6677063af05d6d28342d8bcbedf}
     hostname: perfsonar
     cap_add: [NET_ADMIN]
     entrypoint: ["/usr/sbin/twampd"]

@@ -25,6 +25,23 @@ independently of gotwamp with Python's hashlib / hmac and the openssl command. O
 python3 test/golden/auth-vectors.py > test/golden/auth-vectors.txt   # regenerate (inputs are fixed)
 ```
 
+## Exponential deviates (`exp-deviates.txt`)
+
+The test vectors of RFC 4656 Appendix B for the pseudo-random generator of its §5: a seed and the sum of the first
+1,000,000 deviates per line. `internal/twamp/deviate` is tested against them.
+
+## Output of twping (`twping-machine.txt`, `twping-raw.txt`)
+
+One run as perfSONAR's twping reports it with `-M` and with `-R`. owamp has no sample of either in its documentation
+and **these files are not captured output**: `twping.py` writes them from the format strings and definitions of
+owamp's source (https://github.com/perfsonar/owamp, commit 2ec76087c5bfd112cd259ab0626a66ad1dd7f4df,
+`owamp/stats.c` and `owping/owping.c`), without using gotwamp. `internal/cli/twping_test.go` compares gotwamp's output
+for the same run. The comparison with a real twping is `TestMachineKeys` of `test/interop/perfsonar`.
+
+```sh
+python3 test/golden/twping.py   # rewrites both files (the inputs are fixed)
+```
+
 ## M7 extensions (RFC 6038 / RFC 5938 / STAMP)
 
 The following files, transcribed by hand from the RFC figures, are checked by `internal/twamp/wire/golden_ext_test.go`.
@@ -41,3 +58,9 @@ The following files, transcribed by hand from the RFC figures, are checked by `i
   padding RFC 6038 §4.2 allows, and the reply with DSCP and ECN Monitoring, 3 octets longer so that no octet to be
   reflected is lost
 - `stamp-sender.hex` / `stamp-reflector.hex`: the STAMP base packets of RFC 8762 §4.2.1 / §4.3.1 and the SSID / TLV of RFC 8972
+
+## PTPv2 timestamps (RFC 8186)
+
+`sender-packet-ptpv2.hex` / `reflector-packet-ptpv2.hex`, checked by `internal/twamp/wire/golden_ptpv2_test.go`: the
+unauthenticated packets with truncated PTPv2 timestamps (seconds and nanoseconds since 1970 in TAI, here with
+TAI − UTC = 37 s) and the Z bit of the Error Estimate set.

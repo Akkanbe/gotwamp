@@ -104,18 +104,16 @@ func (l PaddingLayout) Reflector(padding []byte) (reflected, additional []byte) 
 	return cut(padding, int(l.ReflectLength))
 }
 
-// Validate checks a Padding Length against the layout in mode (RFC 6038
-// §4.2, EID 6409): with Reflect Octets it must exceed the length to reflect
-// and, where the reflector truncates, also leave 27 octets, or 64 when
-// authenticated (2 under both Symmetrical Size and unauthenticated DSCP and
-// ECN Monitoring). An error means Accept 3.
+// Validate checks the Padding Length of a session that uses Reflect Octets
+// against the layout in mode (RFC 6038 §4.2, EID 6409): it must exceed the
+// length to reflect, which may be 0, and, where the reflector truncates,
+// also leave 27 octets, or 64 when authenticated (2 under both Symmetrical
+// Size and unauthenticated DSCP and ECN Monitoring). An error means Accept
+// 3. Without Reflect Octets every Padding Length is valid.
 func (l PaddingLayout) Validate(mode SecurityMode, paddingLength uint32) error {
-	if l.ReflectLength == 0 {
-		return nil
-	}
 	least := uint32(l.ReflectLength) + uint32(max(1, l.reserved(mode))) //nolint:gosec // G115: at most 64
 	if paddingLength < least {
-		return fmt.Errorf("padding %d is too short to reflect %d octets (at least %d)", paddingLength, l.ReflectLength, least)
+		return fmt.Errorf("padding %d is too short for reflect octets with %d octets to reflect (at least %d)", paddingLength, l.ReflectLength, least)
 	}
 	return nil
 }

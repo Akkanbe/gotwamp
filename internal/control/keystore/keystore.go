@@ -85,6 +85,9 @@ func parsePFS(r io.Reader) (Map, error) {
 		case len(pass) == 0:
 			errs = append(errs, fmt.Errorf("line %d: the passphrase (second column) is empty", line))
 			continue
+		case textWithNewline(pass):
+			errs = append(errs, fmt.Errorf("line %d: the passphrase (second column) holds a newline (0a or 0d), which RFC 5357 §3.1 forbids; \"echo\" adds one, \"printf %%s\" does not", line))
+			continue
 		}
 		if _, dup := m[id]; dup {
 			errs = append(errs, fmt.Errorf("line %d: the identity (first column) appears on an earlier line too", line))
@@ -99,4 +102,21 @@ func parsePFS(r io.Reader) (Map, error) {
 		return nil, err
 	}
 	return m, nil
+}
+
+// textWithNewline reports whether pass is a passphrase in the sense of RFC
+// 5357 §3.1, printable ASCII text, with a CR or LF in it, which that section
+// forbids. Other octets pass, as in perfSONAR: a random key is no text, and
+// one of 32 octets has a CR or LF in it more than one time in five.
+func textWithNewline(pass []byte) bool {
+	newline := false
+	for _, b := range pass {
+		switch {
+		case b == '\r' || b == '\n':
+			newline = true
+		case b < ' ' || b > '~':
+			return false
+		}
+	}
+	return newline
 }

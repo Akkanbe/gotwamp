@@ -3,6 +3,7 @@ package testrun
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net"
 	"net/netip"
 	"testing"
@@ -13,6 +14,7 @@ import (
 
 	gotwampv1 "github.com/Akkanbe/gotwamp/internal/api/gen/gotwamp/v1"
 	"github.com/Akkanbe/gotwamp/internal/config"
+	"github.com/Akkanbe/gotwamp/internal/control/client"
 	"github.com/Akkanbe/gotwamp/internal/schedule"
 )
 
@@ -85,17 +87,22 @@ func TestAdHocEnd(t *testing.T) {
 	for _, tc := range []struct {
 		err   error
 		stage gotwampv1.RunStage // 0: no event
+		// reason is that of the event.
+		reason gotwampv1.RunErrorReason
 	}{
-		{nil, 0},
-		{&schedule.StageError{Stage: "connect", Err: context.Canceled}, 0},
-		{&schedule.StageError{Stage: "request", Accept: 5, Err: errors.New("refused")}, gotwampv1.RunStage_RUN_STAGE_REQUEST},
-		{errors.New("sendmsg: no route"), gotwampv1.RunStage_RUN_STAGE_TEST},
+		{nil, 0, 0},
+		{&schedule.StageError{Stage: "connect", Err: context.Canceled}, 0, 0},
+		{
+			&schedule.StageError{Stage: "request", Accept: 5, Err: fmt.Errorf("%w: accept=5", client.ErrRejected)},
+			gotwampv1.RunStage_RUN_STAGE_REQUEST, gotwampv1.RunErrorReason_RUN_ERROR_REASON_REJECTED,
+		},
+		{errors.New("sendmsg: no route"), gotwampv1.RunStage_RUN_STAGE_TEST, gotwampv1.RunErrorReason_RUN_ERROR_REASON_LOCAL_FAILURE},
 	} {
 		a := deadEnd(t, 1)
 		a.End(tc.err)
-		var stage gotwampv1.RunStage
-		if err := a.Deliver(func(ev *gotwampv1.TestEvent) error { stage = ev.GetError().GetStage(); return nil }, nil); err != nil || stage != tc.stage {
-			t.Errorf("End(%v): stage %v, want %v (%v)", tc.err, stage, tc.stage, err)
+		var got *gotwampv1.RunError
+		if err := a.Deliver(func(ev *gotwampv1.TestEvent) error { got = ev.GetError(); return nil }, nil); err != nil || got.GetStage() != tc.stage || got.GetReason() != tc.reason {
+			t.Errorf("End(%v): %v, want stage %v and reason %v (%v)", tc.err, got, tc.stage, tc.reason, err)
 		}
 	}
 }

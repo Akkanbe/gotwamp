@@ -610,3 +610,68 @@ func TestHardwareRejectedReported(t *testing.T) {
 		t.Errorf("reported %v, want one of eth0", got)
 	}
 }
+
+// boundTo returns the interface a Conn is bound to.
+func boundTo(t *testing.T, c Conn) string {
+	t.Helper()
+	rc, err := c.(*udpConn).c.SyscallConn()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var name string
+	if cerr := rc.Control(func(fd uintptr) {
+		name, err = unix.GetsockoptString(int(fd), unix.SOL_SOCKET, unix.SO_BINDTODEVICE)
+	}); cerr != nil || err != nil {
+		t.Fatal(cerr, err)
+	}
+	return name
+}
+
+// TestListenBindInterface: Listen binds the socket to the interface in every
+// mode, also with the wildcard and with no address at all, and leaves it
+// unbound without one.
+func TestListenBindInterface(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		local  netip.AddrPort
+		ifname string
+		mode   Mode
+	}{
+		{"address", netip.MustParseAddrPort("127.0.0.1:0"), "lo", ModeKernel},
+		{"wildcard", netip.MustParseAddrPort("0.0.0.0:0"), "lo", ModeUserspace},
+		{"no address", netip.AddrPort{}, "lo", ModeAuto},
+		{"unbound", netip.MustParseAddrPort("127.0.0.1:0"), "", ModeKernel},
+	} {
+		c, err := Listen("udp4", tc.local, Options{Mode: tc.mode, BindInterface: tc.ifname})
+		if err != nil {
+			t.Fatalf("%s: %v", tc.name, err)
+		}
+		if got := boundTo(t, c); got != tc.ifname {
+			t.Errorf("%s: bound to %q, want %q", tc.name, got, tc.ifname)
+		}
+		if c.LocalAddr().Port() == 0 {
+			t.Errorf("%s: no port in %v", tc.name, c.LocalAddr())
+		}
+		_ = c.Close()
+	}
+}
+
+// TestListenBindInterfaceConflict: the kernel refuses an address and port
+// both with and without an interface, in either order, which is why the
+// configuration check does.
+func TestListenBindInterfaceConflict(t *testing.T) {
+	for _, order := range [][2]string{{"lo", ""}, {"", "lo"}} {
+		first, err := Listen("udp4", netip.MustParseAddrPort("127.0.0.1:0"), Options{BindInterface: order[0]})
+		if err != nil {
+			t.Fatal(err)
+		}
+		second, err := Listen("udp4", first.LocalAddr(), Options{BindInterface: order[1]})
+		if !errors.Is(err, unix.EADDRINUSE) {
+			t.Errorf("%q after %q: %v, want EADDRINUSE", order[1], order[0], err)
+			if err == nil {
+				_ = second.Close()
+			}
+		}
+		_ = first.Close()
+	}
+}

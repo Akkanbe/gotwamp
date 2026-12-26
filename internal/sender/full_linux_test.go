@@ -3,12 +3,14 @@
 package sender_test
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
 	"io"
 	"net"
 	"net/netip"
+	"strings"
 	"sync"
 	"syscall"
 	"testing"
@@ -20,6 +22,8 @@ import (
 	"github.com/Akkanbe/gotwamp/internal/reflector"
 	"github.com/Akkanbe/gotwamp/internal/sender"
 	"github.com/Akkanbe/gotwamp/internal/tstamp"
+	"github.com/Akkanbe/gotwamp/internal/twamp/deviate"
+	"github.com/Akkanbe/gotwamp/internal/twamp/ntptime"
 	"github.com/Akkanbe/gotwamp/internal/twamp/wire"
 )
 
@@ -94,6 +98,37 @@ func TestRunFull(t *testing.T) {
 	waitFor(t, func() bool { return len(srv.Sessions()) == 0 })
 }
 
+// TestRunFullExponential recomputes the send times of a TWAMP Full run from
+// the SID in its summary, as RFC 4656 §5 lets anyone do.
+func TestRunFullExponential(t *testing.T) {
+	addr, _ := fullServer(t, server.Config{})
+	cfg := fullConfig(20)
+	cfg.Poisson = true
+	var t1 []time.Time
+	hooks := sender.WithHooks(sender.Hooks{Packet: func(r sender.PacketResult) { t1 = append(t1, r.Record.T1) }})
+	sum, err := sender.RunFull(t.Context(), cfg, sender.FullConfig{Server: addr}, hooks)
+	if err != nil || len(t1) != 20 {
+		t.Fatalf("err %v, %d replies", err, len(t1))
+	}
+	src, err := deviate.New(bytes.NewReader(sum.SID[:]))
+	if err != nil {
+		t.Fatal(err)
+	}
+	mean := ntptime.FromDuration(cfg.Interval)
+	t0 := sum.StartedAt.Add(-src.Next(mean).Duration())
+	at := sum.StartedAt.Sub(t0)
+	for i, sent := range t1 {
+		if i > 0 {
+			at += src.Next(mean).Duration()
+		}
+		// A packet never leaves early; how late it is depends on the host.
+		// The sum here is off by up to 1 ns per packet.
+		if off := sent.Sub(t0) - at; off < -time.Microsecond || off > 2*time.Second {
+			t.Errorf("packet %d left %v after its scheduled time", i, off)
+		}
+	}
+}
+
 func TestRunFullFixedPorts(t *testing.T) {
 	addr, _ := fullServer(t, server.Config{})
 	cfg := fullConfig(5)
@@ -115,6 +150,33 @@ func TestRunFullFixedPorts(t *testing.T) {
 	defer hold.Close()
 	if _, err := sender.RunFull(t.Context(), cfg, fc); !errors.Is(err, syscall.EADDRINUSE) {
 		t.Errorf("run with a taken Sender Port: %v", err)
+	}
+}
+
+// TestRunFullInterface: the control connection and the test socket are both
+// bound to the interface; without it on this host nothing is sent.
+func TestRunFullInterface(t *testing.T) {
+	addr, srv := fullServer(t, server.Config{})
+	cfg := fullConfig(3)
+	cfg.Interface = "lo"
+	sum, err := sender.RunFull(t.Context(), cfg, sender.FullConfig{Server: addr, StartTimeNow: true, ControlDSCP: 34})
+	if err != nil || sum.Received != 3 {
+		t.Fatalf("run on lo: %v, %+v", err, sum.Summary)
+	}
+	cfg.Interface = "absent0"
+	accepted := srv.Status().ConnectionsAccepted
+	if _, err := sender.RunFull(t.Context(), cfg, sender.FullConfig{Server: addr}); !errors.Is(err, syscall.ENODEV) {
+		t.Errorf("run on a missing interface: %v, want ENODEV", err)
+	}
+	if n := srv.Status().ConnectionsAccepted; n != accepted {
+		t.Errorf("%d connections in spite of the missing interface", n-accepted)
+	}
+	// The test socket does not depend on the dialer for its interface.
+	fc := sender.FullConfig{Server: addr, Dial: func(ctx context.Context, _ netip.Addr, addr netip.AddrPort) (net.Conn, error) {
+		return (&net.Dialer{}).DialContext(ctx, "tcp", addr.String())
+	}}
+	if _, err := sender.RunFull(t.Context(), cfg, fc); !errors.Is(err, syscall.ENODEV) {
+		t.Errorf("test socket on a missing interface: %v, want ENODEV", err)
 	}
 }
 
@@ -673,6 +735,53 @@ func TestRunFullDSCPECNMonitoring(t *testing.T) {
 	}
 }
 
+// TestRunFullNegotiation: the start of the session and the summary tell what
+// the server offered, what is in use and what is not. An extension that is
+// required and not offered ends the run before a session is requested.
+func TestRunFullNegotiation(t *testing.T) {
+	const asked = wire.ModeIndividualSessionControl | wire.ModeSymmetricalSize
+	for _, tt := range []struct {
+		name                 string
+		offered, required    wire.Modes
+		wantUsed, wantFailed wire.Modes
+	}{
+		{"none offered", 0, 0, 0, 0},
+		{"one offered", wire.ModeSymmetricalSize, wire.ModeSymmetricalSize, wire.ModeSymmetricalSize, 0},
+		{"all offered", server.FeatureModes, wire.ModeReflectOctets, asked | wire.ModeReflectOctets | wire.ModeDSCPECNMonitoring, 0},
+		{"required", wire.ModeSymmetricalSize, asked, 0, wire.ModeIndividualSessionControl},
+		{"required DSCP and ECN", wire.ModeSymmetricalSize, wire.ModeDSCPECNMonitoring, 0, wire.ModeDSCPECNMonitoring},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			addr, _, full := fullServerReflector(t, server.Config{Modes: wire.ModeUnauthenticated | tt.offered})
+			cfg := fullConfig(3)
+			cfg.DSCPECNMonitoring = true
+			var accepted *sender.Negotiation
+			var hooked sender.Summary
+			sum, err := sender.RunFull(t.Context(), cfg, sender.FullConfig{
+				Server: addr, Features: asked, Required: tt.required,
+				Accepted: func(_ wire.SID, _ netip.AddrPort, n sender.Negotiation) { accepted = &n },
+			}, sender.WithHooks(sender.Hooks{Summary: func(s sender.Summary) { hooked = s }}))
+			if tt.wantFailed != 0 {
+				if !errors.Is(err, client.ErrExtensionNotOffered) || !strings.Contains(err.Error(), "requires "+tt.wantFailed.String()+",") ||
+					accepted != nil || sum != (sender.Summary{}) || full.Counters().Received != 0 {
+					t.Errorf("err = %v, accepted %v, summary %+v, reflector %+v", err, accepted, sum, full.Counters())
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			want := sender.Negotiation{
+				State: sender.NegotiationNegotiated, Offered: wire.ModeUnauthenticated | tt.offered, Security: wire.SecurityUnauthenticated,
+				InUse: tt.wantUsed, Skipped: (asked | tt.required | wire.ModeDSCPECNMonitoring) &^ tt.offered,
+			}
+			if accepted == nil || *accepted != want || sum.Negotiation != want || hooked.Negotiation != want {
+				t.Errorf("accepted %+v, summary %+v, hook %+v; want %+v", accepted, sum.Negotiation, hooked.Negotiation, want)
+			}
+		})
+	}
+}
+
 // TestSTAMPLoopback runs a STAMP session against the Light reflector in
 // STAMP mode over loopback: the SSID and the Extra Padding TLV come back.
 func TestSTAMPLoopback(t *testing.T) {
@@ -697,6 +806,9 @@ func TestSTAMPLoopback(t *testing.T) {
 	sum, err := s.Run(t.Context())
 	if err != nil {
 		t.Fatal(err)
+	}
+	if want := (sender.Negotiation{State: sender.NegotiationConfigured, AssumesSTAMP: true}); sum.Negotiation != want || s.Negotiation() != want {
+		t.Errorf("negotiation %+v and %+v, want %+v", sum.Negotiation, s.Negotiation(), want)
 	}
 	if sum.Received != 10 || sum.Malformed != 0 || sum.ForeignSource != 0 || sum.Lost != 0 {
 		t.Errorf("summary %+v", sum.Summary)

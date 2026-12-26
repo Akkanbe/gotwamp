@@ -16,6 +16,9 @@ type Flow struct {
 	// Destination is the address and port the packets arrived at: the
 	// listener's, or for a wildcard listener the address the socket reported.
 	Destination netip.AddrPort
+	// Interface is the network interface or VRF the listener is bound to, or
+	// empty.
+	Interface string
 	// NextSeq is the Reflector Sequence Number of the next reply.
 	NextSeq uint32
 	// Received counts packets accepted into the flow.
@@ -27,9 +30,11 @@ type Flow struct {
 	LastReceived  time.Time
 }
 
-// flowKey identifies a flow by its 4-tuple.
+// flowKey identifies a flow by its 4-tuple, and by the interface its listener
+// is bound to: two VRFs may use the same addresses.
 type flowKey struct {
 	src, dst netip.AddrPort
+	ifname   string
 }
 
 // flowTable holds the per-flow state of the Light reflector. A flow idle for
@@ -48,12 +53,11 @@ func newFlowTable(timeout time.Duration, maxFlows int) *flowTable {
 	return &flowTable{flows: make(map[flowKey]*Flow), timeout: timeout, max: maxFlows}
 }
 
-// receive records a packet of the flow (src, dst) arriving at now and returns
+// receive records a packet of the flow k arriving at now and returns
 // the Reflector Sequence Number to use and whether the flow has state. A
 // stateless packet (the table is full) returns senderSeq. With copySender the
 // sequence number is always senderSeq, but the flow is still counted.
-func (t *flowTable) receive(src, dst netip.AddrPort, now time.Time, senderSeq uint32, copySender bool) (uint32, bool) {
-	k := flowKey{src, dst}
+func (t *flowTable) receive(k flowKey, now time.Time, senderSeq uint32, copySender bool) (uint32, bool) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	f, ok := t.flows[k]
@@ -66,7 +70,7 @@ func (t *flowTable) receive(src, dst netip.AddrPort, now time.Time, senderSeq ui
 			t.overflow++
 			return senderSeq, false
 		}
-		f = &Flow{Source: src, Destination: dst, FirstReceived: now}
+		f = &Flow{Source: k.src, Destination: k.dst, Interface: k.ifname, FirstReceived: now}
 		t.flows[k] = f
 	}
 	f.LastReceived = now
@@ -80,11 +84,11 @@ func (t *flowTable) receive(src, dst netip.AddrPort, now time.Time, senderSeq ui
 	return seq, true
 }
 
-// reflected counts a reply sent for the flow (src, dst).
-func (t *flowTable) reflected(src, dst netip.AddrPort) {
+// reflected counts a reply sent for the flow k.
+func (t *flowTable) reflected(k flowKey) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	if f, ok := t.flows[flowKey{src, dst}]; ok {
+	if f, ok := t.flows[k]; ok {
 		f.Reflected++
 	}
 }

@@ -14,6 +14,9 @@ import (
 	"strings"
 	"time"
 	"unicode/utf8"
+
+	"github.com/Akkanbe/gotwamp/internal/clock"
+	"github.com/Akkanbe/gotwamp/internal/twamp/deviate"
 )
 
 // Problem is one finding of Validate.
@@ -152,6 +155,30 @@ func (k *checker) addrPorts(path string, list []string) {
 	}
 }
 
+// lightListeners checks the Light listeners. Two may share an address when
+// they are bound to different interfaces; the kernel refuses to bind it both
+// with and without one.
+func (k *checker) lightListeners(path string, list []LightListener) {
+	seen := map[netip.AddrPort][]string{}
+	for i, l := range list {
+		p := fmt.Sprintf("%s[%d]", path, i)
+		k.interfaceName(p+".interface", l.Interface)
+		ap, err := ParseAddrPort(l.Listen)
+		if err != nil {
+			k.errorf(p, "%v", err)
+			continue
+		}
+		others := seen[ap]
+		switch {
+		case slices.Contains(others, l.Interface):
+			k.errorf(p, "%v is listed twice", ap)
+		case len(others) > 0 && (l.Interface == "" || slices.Contains(others, "")):
+			k.errorf(p, "%v is listed with and without an interface; the kernel binds only one of them", ap)
+		}
+		seen[ap] = append(others, l.Interface)
+	}
+}
+
 func (k *checker) prefixes(path string, list []string) {
 	for i, s := range list {
 		if _, err := ParsePrefix(s); err != nil {
@@ -226,25 +253,31 @@ func (k *checker) daemon(d *Daemon) {
 	k.oneOf("daemon.log.level", d.Log.Level, "debug", "info", "warn", "error")
 	k.oneOf("daemon.log.format", d.Log.Format, "json", "text")
 	k.oneOf("daemon.timestamping", d.Timestamping, "auto", "hardware", "kernel", "userspace")
-	if n := d.HardwareInterface; n != "" {
-		// IFNAMSIZ is 16 with the NUL; a name has no slash or white space.
-		if len(n) > 15 || strings.ContainsAny(n, "/ \t\n") {
-			k.errorf("daemon.hardware_interface", "%q is not an interface name", n)
-		}
-		if d.Timestamping != "hardware" {
-			k.warnf("daemon.hardware_interface", "is ignored unless daemon.timestamping is hardware")
-		}
+	k.interfaceName("daemon.hardware_interface", d.HardwareInterface)
+	if d.HardwareInterface != "" && d.Timestamping != "hardware" {
+		k.warnf("daemon.hardware_interface", "is ignored unless daemon.timestamping is hardware")
 	}
 	k.oneOf("daemon.clock.sync", d.Clock.Sync, "auto", "synced", "unsynced")
 	k.nonNegative("daemon.clock.max_error", d.Clock.MaxError)
 	k.nonNegative("daemon.clock.userspace_error", d.Clock.UserspaceError)
 	k.nonNegative("daemon.clock.kernel_error", d.Clock.KernelError)
 	k.nonNegative("daemon.clock.hardware_error", d.Clock.HardwareError)
+	if _, err := clock.ParseTAI(d.Clock.TAIOffset); err != nil || d.Clock.TAIOffset == "" {
+		k.errorf("daemon.clock.tai_offset", "%q is neither auto nor a number of whole seconds in 0s-100s", d.Clock.TAIOffset)
+	}
 	k.between("daemon.limits.max_samples_per_run", d.Limits.MaxSamplesPerRun, 1, 10_000_000)
 	k.between("daemon.limits.result_history", d.Limits.ResultHistory, 1, 1_000_000)
 	k.between("daemon.limits.max_concurrent_tests", d.Limits.MaxConcurrentTests, 1, maxConcurrency)
 	k.between("daemon.limits.max_watchers", d.Limits.MaxWatchers, 1, maxConcurrency)
 	k.between("daemon.limits.max_sessions", d.Limits.MaxSessions, 1, maxSessions)
+}
+
+// interfaceName checks the name of a network interface; empty means none.
+func (k *checker) interfaceName(path, name string) {
+	// IFNAMSIZ is 16 with the NUL; a name has no slash or white space.
+	if len(name) > 15 || strings.ContainsAny(name, "/ \t\n\x00") {
+		k.errorf(path, "%q is not an interface name", name)
+	}
 }
 
 // apiTCP checks the API over TCP, which is never served without mutual TLS
@@ -393,9 +426,14 @@ func (k *checker) schedule(path string, s *Session) {
 		k.atMost(path+".schedule.frequency", sc.Frequency, maxScheduleDuration)
 		k.nonNegative(path+".schedule.jitter", sc.Jitter)
 		k.atMost(path+".schedule.jitter", sc.Jitter, maxScheduleDuration)
-		need := runLength(s.Count, s.Interval, s.Timeout)
+		need, formula := runLength(s.Count, s.Interval, s.Timeout), "count × interval + timeout + 1s"
+		if s.IntervalDistribution == "exponential" {
+			// The packets of a run take count × interval on average only.
+			need = runLength(1, deviate.Budget(s.Count, s.Interval), s.Timeout)
+			formula = "(count + 6√count + 18) × interval + timeout + 1s"
+		}
 		if sc.Frequency > 0 && sc.Frequency < need {
-			k.errorf(path+".schedule.frequency", "%v is shorter than count × interval + timeout + 1s = %v", sc.Frequency, need)
+			k.errorf(path+".schedule.frequency", "%v is shorter than %s = %v", sc.Frequency, formula, need)
 		}
 	case "continuous":
 		k.positive(path+".schedule.window", sc.Window)
@@ -416,6 +454,7 @@ func (k *checker) params(path string, p *TestParams, checkCount bool) {
 	k.between(path+".receiver_port", p.ReceiverPort, 0, 65535)
 	k.between(path+".sender_port", p.SenderPort, 0, 65535)
 	k.portRange(path+".sender_port_range", p.SenderPortRange)
+	k.interfaceName(path+".interface", p.Interface)
 	if checkCount {
 		k.between(path+".count", p.Count, 1, maxCount)
 	}
@@ -423,6 +462,7 @@ func (k *checker) params(path string, p *TestParams, checkCount bool) {
 		k.errorf(path+".interval", "%v is shorter than 1ms", p.Interval)
 	}
 	k.atMost(path+".interval", p.Interval, maxTestDuration)
+	k.oneOf(path+".interval_distribution", p.IntervalDistribution, "fixed", "exponential")
 	k.positive(path+".timeout", p.Timeout)
 	k.atMost(path+".timeout", p.Timeout, maxTestDuration)
 	if p.Padding != paddingUnset {
@@ -461,9 +501,11 @@ func (k *checker) params(path string, p *TestParams, checkCount bool) {
 		k.errorf(path+".key_id", "is not UTF-8 of at most %d octets", maxKeyID)
 	}
 	k.list(path+".extensions", p.Extensions, extensions)
+	k.list(path+".require_extensions", p.RequireExtensions, offeredExtensions)
 	k.between(path+".octets_to_reflect", p.OctetsToReflect, 0, 65535)
 	k.between(path+".padding_to_reflect", p.PaddingToReflect, 0, 65535)
 	k.between(path+".ssid", p.SSID, 0, 65535)
+	k.oneOf(path+".timestamp_format", p.TimestampFormat, "ntp", "ptpv2")
 	switch {
 	case p.STAMP && p.DSCPECNMonitoring:
 		k.errorf(path+".stamp", "excludes dscp_ecn_monitoring: STAMP keeps offset 41 MBZ (RFC 8762 §4.3.1)")
@@ -485,6 +527,9 @@ func (p *TestParams) otherModeKeys() []string {
 	case "light":
 		if len(p.Extensions) > 0 {
 			keys = append(keys, "extensions")
+		}
+		if len(p.RequireExtensions) > 0 {
+			keys = append(keys, "require_extensions")
 		}
 		if p.OctetsToReflect != 0 {
 			keys = append(keys, "octets_to_reflect")
@@ -581,6 +626,7 @@ func (k *checker) labels(path string, labels map[string]string) {
 func (k *checker) reflector(r *Reflector) {
 	c := r.Control
 	k.addrPorts("reflector.control.listen", c.Listen)
+	k.interfaceName("reflector.control.interface", c.Interface)
 	k.prefixes("reflector.control.acl", c.ACL)
 	k.between("reflector.control.max_connections", c.MaxConnections, 1, 1_000_000)
 	k.between("reflector.control.max_connections_per_source", c.MaxConnectionsPerSource, 0, 1_000_000)
@@ -617,17 +663,14 @@ func (k *checker) reflector(r *Reflector) {
 	if l.STAMP && l.DSCPECNMonitoring {
 		k.errorf("reflector.light.stamp", "excludes dscp_ecn_monitoring: STAMP keeps offset 41 MBZ (RFC 8762 §4.3.1)")
 	}
-	listen := make([]string, len(l.Listeners))
-	for i, ln := range l.Listeners {
-		listen[i] = ln.Listen
-	}
-	k.addrPorts("reflector.light.listeners", listen)
+	k.lightListeners("reflector.light.listeners", l.Listeners)
 	k.prefixes("reflector.light.acl", l.ACL)
 	k.oneOf("reflector.light.sequence", l.Sequence, "per_flow", "copy_sender")
 	k.positive("reflector.light.flow_timeout", l.FlowTimeout)
 	k.between("reflector.light.max_flows", l.MaxFlows, 1, 100_000_000)
 	k.between("reflector.light.rate_limit_pps", l.RateLimitPPS, 0, 100_000_000)
 	k.oneOf("reflector.light.dscp_policy", l.DSCPPolicy, "copy", "fixed")
+	k.oneOf("reflector.light.timestamp_format", l.TimestampFormat, "match_sender", "ntp", "ptpv2")
 
 	k.between("reflector.ttl", r.TTL, 1, 255)
 	k.between("reflector.max_packet_size", r.MaxPacketSize, 14, maxUDPPayload)
@@ -639,7 +682,7 @@ func (k *checker) reflector(r *Reflector) {
 
 // store checks the result store.
 func (k *checker) store(s *Store) {
-	k.oneOf("store.backend", s.Backend, "memory", "sqlite")
+	k.oneOf("store.backend", s.Backend, StoreBackends...)
 	if s.Backend != "sqlite" {
 		return
 	}

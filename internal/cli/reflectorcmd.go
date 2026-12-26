@@ -109,13 +109,13 @@ func printReflectorStatus(w io.Writer, s *gotwampv1.GetReflectorStatusResponse) 
 		_, err := fmt.Fprintln(w, "the reflector role is disabled")
 		return err
 	}
-	tw := newTable(w, "KIND", "LISTENER", "RECEIVED", "REFLECTED")
+	tw := newTable(w, "KIND", "LISTENER", "INTERFACE", "RECEIVED", "REFLECTED")
 	for _, l := range s.GetListeners() {
 		recv, refl := fmt.Sprint(l.GetPacketsReceived()), fmt.Sprint(l.GetPacketsReflected())
 		if l.GetKind() == gotwampv1.ReflectorKind_REFLECTOR_KIND_FULL {
 			recv, refl = "-", "-" // counted per session below
 		}
-		tw.row(kindName(l.GetKind()), l.GetAddress(), recv, refl)
+		tw.row(kindName(l.GetKind()), l.GetAddress(), interfaceName(l.GetInterface()), recv, refl)
 	}
 	if err := tw.flush(); err != nil {
 		return err
@@ -155,9 +155,9 @@ func printReflectorSessions(w io.Writer, s *gotwampv1.ListReflectorSessionsRespo
 	if _, err := fmt.Fprintln(w); err != nil {
 		return err
 	}
-	tw = newTable(w, "LIGHT FLOW SOURCE", "DESTINATION", "NEXT SEQ", "RECEIVED", "REFLECTED", "LAST RECEIVED")
+	tw = newTable(w, "LIGHT FLOW SOURCE", "DESTINATION", "INTERFACE", "NEXT SEQ", "RECEIVED", "REFLECTED", "LAST RECEIVED")
 	for _, f := range s.GetLightFlows() {
-		tw.row(endpoint(f.GetSource()), endpoint(f.GetDestination()), fmt.Sprint(f.GetNextSeq()),
+		tw.row(endpoint(f.GetSource()), endpoint(f.GetDestination()), interfaceName(f.GetInterface()), fmt.Sprint(f.GetNextSeq()),
 			fmt.Sprint(f.GetPacketsReceived()), fmt.Sprint(f.GetPacketsReflected()), f.GetLastReceivedAt().AsTime().Local().Format("15:04:05"))
 	}
 	if err := tw.flush(); err != nil {
@@ -168,6 +168,14 @@ func printReflectorSessions(w io.Writer, s *gotwampv1.ListReflectorSessionsRespo
 	}
 	_, err := fmt.Fprintf(w, "\n%s\n", reflectorSessionsCut(s))
 	return err
+}
+
+// interfaceName is the interface a listener is bound to; "-" for none.
+func interfaceName(name string) string {
+	if name == "" {
+		return "-"
+	}
+	return name
 }
 
 // securityName names a security mode as the configuration does; "-" when

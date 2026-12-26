@@ -10,6 +10,7 @@ import (
 	"github.com/Akkanbe/gotwamp/internal/stats"
 	"github.com/Akkanbe/gotwamp/internal/store"
 	"github.com/Akkanbe/gotwamp/internal/tstamp"
+	"github.com/Akkanbe/gotwamp/internal/twamp/errest"
 )
 
 var (
@@ -44,11 +45,14 @@ func TestSummaryRecord(t *testing.T) {
 			OWDValid: true, SenderSynced: true, MaxClockError: 210 * time.Microsecond,
 			Jitter:      stats.Jitter{IPDVRTT: d, PDV: d, RFC3550: ms(1), P95P50: ms(1)},
 			ForwardHops: stats.Hops{Count: 98, Mode: 4},
-			NegativeOWD: 1, Unsupported: 2,
+			NegativeOWD: 1, Unsupported: 2, Late: 8, Stray: 9,
 			MaxClockErrorUnknown: true,
 			DSCPReflected:        stats.DSCPReflected{Count: 98, Mode: 46, Remarked: 2, CE: 1},
 		},
 		Invalid:           true,
+		Malformed:         6,
+		AuthFailed:        7,
+		ForeignSource:     10,
 		TxTimestamps:      true,
 		TxMissing:         3,
 		TxInvalid:         4,
@@ -73,17 +77,22 @@ func TestSummaryRecord(t *testing.T) {
 		"rev_delay": nil, "reflector_delay": nil,
 		"invalid": true, "negative_owd": 1.0, "unsupported_timestamp_format": 2.0,
 		"tx_timestamp_missing": 3.0, "tx_timestamp_invalid": 4.0, "reflected_mismatch": 5.0,
+		"late": 8.0, "stray": 9.0,
 	}
 	for k, want := range checks {
 		if m[k] != want {
 			t.Errorf("%s = %v, want %v", k, m[k], want)
 		}
 	}
+	if d := m["replies_discarded"].(map[string]any); d["malformed"] != 6.0 || d["auth"] != 7.0 || d["late"] != 8.0 || d["stray"] != 9.0 ||
+		d["foreign_source"] != 10.0 || len(d) != 5 {
+		t.Errorf("replies_discarded = %v", d)
+	}
 	if _, ok := m["window"]; ok {
 		t.Error("run summary has a window")
 	}
 	spec := m["spec"].(map[string]any)
-	if spec["target"] != "192.0.2.10" || spec["mode"] != "full" || spec["interval"] != "100ms" || spec["dscp"] != 46.0 {
+	if spec["target"] != "192.0.2.10" || spec["mode"] != "full" || spec["interval"] != "100ms" || spec["interval_distribution"] != "fixed" || spec["dscp"] != 46.0 {
 		t.Errorf("spec = %v", spec)
 	}
 	if l, r := m["local"].(map[string]any), m["remote"].(map[string]any); l["address"] != "203.0.113.5" ||
@@ -129,8 +138,12 @@ func TestSummaryRecord(t *testing.T) {
 		t.Fatal(err)
 	}
 	m = decode(t, line)
-	if m["type"] != "window_summary" || m["window"] != 3.0 || m["rtt"] != nil || m["dscp_reflected"] != nil || m["lost_forward_est"] != nil || m["sid"] != nil {
+	if m["type"] != "window_summary" || m["window"] != 3.0 || m["rtt"] != nil || m["dscp_reflected"] != nil || m["lost_forward_est"] != nil || m["sid"] != nil ||
+		m["negotiation"] != nil {
 		t.Errorf("window record %s", line)
+	}
+	if d := m["replies_discarded"].(map[string]any); d["malformed"] != 0.0 || len(d) != 5 {
+		t.Errorf("replies_discarded = %v, want zeros", d)
 	}
 	if j := m["jitter"].(map[string]any); j["jitter_rfc3550"] != nil || j["jitter_p95_p50"] != nil {
 		t.Errorf("empty jitter %v", j)
@@ -152,7 +165,9 @@ func TestPacketRecord(t *testing.T) {
 			},
 			Reordered: true,
 		},
-		T1FromKernel: true,
+		T1FromKernel:           true,
+		SenderErrorEstimate:    errest.New(true, true, 10, 210),
+		ReflectorErrorEstimate: errest.New(true, false, 10, 210),
 	}
 	line, err := encode(store.Event{Kind: store.EventPacket, Time: p.Record.T4, Session: info, RunID: "r", Packet: p}, time.UTC)
 	if err != nil {
@@ -162,7 +177,7 @@ func TestPacketRecord(t *testing.T) {
 		`"seq":7,"reflector_seq":6,"window":2,"t1":"2026-10-03T03:00:00.123456789Z","t2":"2026-10-03T03:00:00.127456789Z",` +
 		`"t3":"2026-10-03T03:00:00.127956789Z","t4":"2026-10-03T03:00:00.131956789Z","rtt":0.008,"rtt_raw":0.0085,"fwd_delay":0.004,` +
 		`"rev_delay":0.004,"reflector_delay":0.0005,"clock_offset_hint":-0.00025,"owd_valid":true,"t1_from_kernel":true,` +
-		`"sender_ttl":251,"reflector_ttl":252,"dscp_reflected":46,"ecn_reflected":1,` +
+		`"sender_ttl":251,"reflector_ttl":252,"dscp_reflected":46,"ecn_reflected":1,"sender_timestamp_format":"ptpv2","reflector_timestamp_format":"ntp",` +
 		`"kind":"duplicate_forward","dup":true,"reordered":true}` + "\n"
 	if string(line) != want {
 		t.Errorf("packet record\n got %s\nwant %s", line, want)
@@ -183,14 +198,14 @@ func TestPacketRecord(t *testing.T) {
 func TestErrorRecord(t *testing.T) {
 	e := store.Event{
 		Kind: store.EventRunError, Time: start, Session: info, RunID: "01J",
-		Error: &store.RunError{Stage: "request", Message: "accept-session accept=5 (temporary resource limitation)", Accept: 5},
+		Error: &store.RunError{Stage: "request", Message: "accept-session accept=5 (temporary resource limitation)", Accept: 5, Reason: "rejected"},
 	}
 	line, err := encode(e, time.UTC)
 	if err != nil {
 		t.Fatal(err)
 	}
 	want := `{"type":"run_error","time":"2026-10-03T03:00:00.123456789Z","session":"tokyo-osaka","run_id":"01J",` +
-		`"stage":"request","message":"accept-session accept=5 (temporary resource limitation)","accept":5}` + "\n"
+		`"stage":"request","message":"accept-session accept=5 (temporary resource limitation)","accept":5,"reason":"rejected"}` + "\n"
 	if string(line) != want {
 		t.Errorf("error record\n got %s\nwant %s", line, want)
 	}

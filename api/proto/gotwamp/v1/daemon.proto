@@ -10,6 +10,9 @@ import "gotwamp/v1/types.proto";
 service DaemonService {
   // GetStatus returns the version, uptime, roles, clock and timestamping state.
   rpc GetStatus(GetStatusRequest) returns (GetStatusResponse);
+  // GetCapabilities returns what this gotwampd supports and which of it is
+  // enabled. It says nothing of any peer.
+  rpc GetCapabilities(GetCapabilitiesRequest) returns (GetCapabilitiesResponse);
   // ReloadConfig re-reads the configuration file and applies the difference,
   // like SIGHUP.
   rpc ReloadConfig(ReloadConfigRequest) returns (ReloadConfigResponse);
@@ -120,6 +123,144 @@ message JSONLStatus {
   // The latest failure to write. Empty when there was none since the file was
   // last opened or rotated.
   string last_error = 4;
+}
+
+// GetCapabilitiesRequest is the request of GetCapabilities.
+message GetCapabilitiesRequest {}
+
+// GetCapabilitiesResponse is the response of GetCapabilities.
+message GetCapabilitiesResponse {
+  // What gotwampd supports.
+  Capabilities capabilities = 1;
+}
+
+// Capabilities is what one program supports, gotwampd or gotwamp. What a peer
+// supports is known only once a run has negotiated it (Negotiation).
+message Capabilities {
+  // Release version.
+  string version = 1;
+  // VCS revision the program was built from.
+  string commit = 2;
+  // Go version the program was built with.
+  string go_version = 3;
+  // Operating system and architecture, such as "linux/amd64".
+  string platform = 4;
+  // The protobuf package of the gRPC API: "gotwamp.v1".
+  string api_version = 5;
+  // The TWAMP roles the program can take.
+  repeated RoleCapability roles = 6;
+  // The security modes of TWAMP-Control.
+  repeated SecurityModeCapability security_modes = 7;
+  // The TWAMP extensions.
+  repeated ExtensionCapability extensions = 8;
+  // The parts of STAMP.
+  StampCapability stamp = 9;
+  // The timestamp sources.
+  repeated TimestampingCapability timestamping = 10;
+  // The result stores (store.backend). Empty in gotwamp, which has none.
+  repeated ComponentCapability stores = 11;
+  // The exporters of results. Empty in gotwamp, which has none.
+  repeated ComponentCapability exporters = 12;
+  // Every reason a run error can carry.
+  repeated RunErrorReason run_error_reasons = 13;
+}
+
+// TwampRole is a role of RFC 5357 §1.2.
+enum TwampRole {
+  // Not known.
+  TWAMP_ROLE_UNSPECIFIED = 0;
+  // Opens the control connection and requests the test.
+  TWAMP_ROLE_CONTROL_CLIENT = 1;
+  // Sends the test packets.
+  TWAMP_ROLE_SESSION_SENDER = 2;
+  // Answers control connections.
+  TWAMP_ROLE_SERVER = 3;
+  // Returns the test packets.
+  TWAMP_ROLE_SESSION_REFLECTOR = 4;
+}
+
+// RoleCapability is one role the program can take.
+message RoleCapability {
+  // The role.
+  TwampRole role = 1;
+  // The modes it exists in: TWAMP Light has no TWAMP-Control.
+  repeated Mode modes = 2;
+  // Whether the configuration enables it. Always true in gotwamp, where
+  // "ping --direct" takes it.
+  bool enabled = 3;
+}
+
+// SecurityModeCapability is one security mode of TWAMP-Control.
+message SecurityModeCapability {
+  // The mode.
+  SecurityMode mode = 1;
+  // Its name in the configuration.
+  string name = 2;
+  // Its bit in the Modes field, 0 for the least significant.
+  uint32 modes_bit = 3;
+  // The number of the RFC that defines it.
+  uint32 rfc = 4;
+  // Whether the TWAMP-Control server of this gotwampd offers it. Unset in
+  // gotwamp, which has no server.
+  optional bool offered = 5;
+}
+
+// ExtensionCapability is one TWAMP extension.
+message ExtensionCapability {
+  // The extension.
+  Extension extension = 1;
+  // Its name in the configuration.
+  string name = 2;
+  // Its bit in the Modes field, 0 for the least significant.
+  uint32 modes_bit = 3;
+  // The number of the RFC that defines it.
+  uint32 rfc = 4;
+  // Whether the TWAMP-Control server of this gotwampd offers it. Unset in
+  // gotwamp, which has no server.
+  optional bool offered = 5;
+}
+
+// StampCapability tells which parts of STAMP are supported. STAMP goes
+// without a control connection, as TWAMP Light does.
+message StampCapability {
+  // The unauthenticated base packets (RFC 8762 §4.2.1, §4.3.1).
+  bool base = 1;
+  // The Session-Sender Identifier (RFC 8972 §3).
+  bool ssid = 2;
+  // The authenticated mode (RFC 8762 §4.2.2, §4.3.2).
+  bool authenticated = 3;
+  // The processing of TLVs (RFC 8972 §4).
+  bool tlvs = 4;
+}
+
+// Availability tells whether something works on this host.
+enum Availability {
+  // Not set.
+  AVAILABILITY_UNSPECIFIED = 0;
+  // It works.
+  AVAILABILITY_AVAILABLE = 1;
+  // It does not work.
+  AVAILABILITY_UNAVAILABLE = 2;
+  // It cannot be told without using it.
+  AVAILABILITY_UNKNOWN = 3;
+}
+
+// TimestampingCapability is one source of packet timestamps.
+message TimestampingCapability {
+  // The source.
+  TimestampingMode mode = 1;
+  // Whether it works on this host.
+  Availability availability = 2;
+  // Why it is unavailable or unknown. Empty when it is available.
+  string detail = 3;
+}
+
+// ComponentCapability is a result store or an exporter of gotwampd.
+message ComponentCapability {
+  // Its name: "memory" and "sqlite"; "prometheus", "jsonl" and "otlp".
+  string name = 1;
+  // Whether the configuration enables it.
+  bool enabled = 2;
 }
 
 // ReloadConfigRequest is the request of ReloadConfig.

@@ -1,0 +1,31 @@
+name: Feature request
+description: Something gotwamp should do
+labels: [enhancement]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        [docs/PLAN.md](https://github.com/Akkanbe/gotwamp/blob/main/docs/PLAN.md) lists what is planned and what is not, with
+        the reasons.
+  - type: textarea
+    id: need
+    attributes:
+      label: What do you need to do?
+      description: The task or the problem, rather than the solution
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposal
+      description: How it could look (a flag, a configuration key, a metric), if you have an idea
+  - type: textarea
+    id: today
+    attributes:
+      label: What you do today
+      description: A workaround, or another tool that does it
+  - type: textarea
+    id: references
+    attributes:
+      label: References
+      description: RFC sections, vendor documents, or the peer equipment concerned

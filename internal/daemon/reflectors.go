@@ -8,9 +8,11 @@ import (
 	"net/netip"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 
 	gotwampv1 "github.com/Akkanbe/gotwamp/internal/api/gen/gotwamp/v1"
+	"github.com/Akkanbe/gotwamp/internal/clock"
 	"github.com/Akkanbe/gotwamp/internal/config"
 	"github.com/Akkanbe/gotwamp/internal/control/keystore"
 	"github.com/Akkanbe/gotwamp/internal/control/server"
@@ -40,23 +42,27 @@ type reflectors struct {
 	control *server.Server
 	//declscope:private
 	controlLns []net.Listener
+	// controlInterface is the interface controlLns are bound to, or empty.
+	//
+	//declscope:private
+	controlInterface string
 }
 
 // startReflectors binds every listener of the reflector role. Call serve to
 // start reflecting.
 //
 //declscope:shared // Start builds the reflector role with it
-func startReflectors(cfg *config.Config, keys keystore.Store, open *socketOpener, clockState reflector.ClockState, log *slog.Logger) (*reflectors, error) {
+func startReflectors(cfg *config.Config, keys keystore.Store, open *socketOpener, clk *clock.Monitor, log *slog.Logger) (*reflectors, error) {
 	r := &reflectors{}
 	lcfg, err := lightConfig(cfg)
 	if err != nil {
 		return nil, err
 	}
 	if len(lcfg.Listeners) > 0 {
-		if r.light, err = reflector.ListenLight(lcfg, reflector.Deps{Listen: open.listen, Clock: clockState, Logger: log.With("component", "light")}); err != nil {
+		if r.light, err = reflector.ListenLight(lcfg, reflector.Deps{Listen: open.listen, Clock: clk.Status, TAIOffset: clk.TAIOffset, Logger: log.With("component", "light")}); err != nil {
 			return nil, err
 		}
-		log.Info("light reflector listening", "addresses", r.light.Addrs())
+		log.Info("light reflector listening", "addresses", r.lightListeners())
 	}
 
 	c := cfg.Reflector.Control
@@ -78,8 +84,9 @@ func startReflectors(cfg *config.Config, keys keystore.Store, open *socketOpener
 		UserspaceError:   cfg.Daemon.Clock.UserspaceError,
 		KernelError:      cfg.Daemon.Clock.KernelError,
 		EnforceStartTime: c.EnforceStartTime,
+		Interface:        c.Interface,
 		ReadBuffer:       int(cfg.Reflector.ReadBuffer),
-	}, reflector.Deps{Listen: open.listen, Clock: clockState, Logger: log.With("component", "full")})
+	}, reflector.Deps{Listen: open.listen, Clock: clk.Status, TAIOffset: clk.TAIOffset, Logger: log.With("component", "full")})
 	if err != nil {
 		r.close()
 		return nil, err
@@ -93,6 +100,7 @@ func startReflectors(cfg *config.Config, keys keystore.Store, open *socketOpener
 		r.close()
 		return nil, err
 	}
+	r.controlInterface = c.Interface
 	for _, s := range c.Listen {
 		ap, err := config.ParseAddrPort(s)
 		if err != nil {
@@ -103,14 +111,14 @@ func startReflectors(cfg *config.Config, keys keystore.Store, open *socketOpener
 		if ap.Addr().Is4() {
 			network = "tcp4"
 		}
-		ln, err := listenControl(network, ap)
+		ln, err := listenControl(network, ap, c.Interface)
 		if err != nil {
 			r.close()
 			return nil, fmt.Errorf("twamp-control listen %v: %w", ap, err)
 		}
 		r.controlLns = append(r.controlLns, ln)
 	}
-	log.Info("TWAMP-Control server listening", "addresses", r.controlAddrs(), "modes", c.OfferedModes(), "extensions", c.Extensions)
+	log.Info("TWAMP-Control server listening", "addresses", r.controlListeners(), "modes", c.OfferedModes(), "extensions", c.Extensions)
 	return r, nil
 }
 
@@ -118,10 +126,14 @@ func startReflectors(cfg *config.Config, keys keystore.Store, open *socketOpener
 // connections, as the Client's (SPEC §5.1, the Junos defaults).
 var controlKeepAlive = net.KeepAliveConfig{Enable: true, Idle: 120 * time.Second, Interval: 5 * time.Second, Count: 6}
 
-// listenControl binds a TWAMP-Control listener; the connections it accepts
-// keep controlKeepAlive.
-func listenControl(network string, ap netip.AddrPort) (net.Listener, error) {
+// listenControl binds a TWAMP-Control listener, to the interface ifname when it
+// is not empty; the connections it accepts keep controlKeepAlive and stay on
+// that interface.
+func listenControl(network string, ap netip.AddrPort, ifname string) (net.Listener, error) {
 	lc := net.ListenConfig{KeepAliveConfig: controlKeepAlive}
+	if ifname != "" {
+		lc.Control = func(_, _ string, rc syscall.RawConn) error { return tstamp.BindToInterface(rc, ifname) }
+	}
 	return lc.Listen(context.Background(), network, ap.String())
 }
 
@@ -181,6 +193,12 @@ func lightConfig(cfg *config.Config) (reflector.Config, error) {
 		DSCPECNMonitoring: r.Light.DSCPECNMonitoring,
 		STAMP:             r.Light.STAMP,
 	}
+	switch r.Light.TimestampFormat {
+	case "ntp":
+		out.TimestampFormat = reflector.TimestampNTP
+	case "ptpv2":
+		out.TimestampFormat = reflector.TimestampPTPv2
+	}
 	if r.Light.Sequence == "copy_sender" {
 		out.Sequence = reflector.SequenceCopySender
 	}
@@ -193,6 +211,7 @@ func lightConfig(cfg *config.Config) (reflector.Config, error) {
 			return reflector.Config{}, fmt.Errorf("reflector.light.listeners: %w", err)
 		}
 		out.Listeners = append(out.Listeners, ap)
+		out.ListenerInterfaces = append(out.ListenerInterfaces, l.Interface)
 	}
 	for _, s := range r.Light.ACL {
 		p, err := config.ParsePrefix(s)
@@ -266,6 +285,40 @@ func (r *reflectors) controlAddrs() []netip.AddrPort {
 	return out
 }
 
+// lightListeners names the listeners of the Light reflector (listenerName).
+func (r *reflectors) lightListeners() []string {
+	st := r.light.Status()
+	out := make([]string, len(st.Listeners))
+	for i, l := range st.Listeners {
+		out[i] = listenerName(l.Address, l.Interface)
+	}
+	return out
+}
+
+// controlListeners names the TWAMP-Control listeners (listenerName).
+func (r *reflectors) controlListeners() []string {
+	addrs := r.controlAddrs()
+	out := make([]string, len(addrs))
+	for i, a := range addrs {
+		out[i] = listenerName(a, r.controlInterface)
+	}
+	return out
+}
+
+// listenerName is the address and port of a listener with the interface it is
+// bound to, as ss(8) writes it: "0.0.0.0%vrf-a:862". Only the interface tells
+// apart the listeners on one address in several VRFs.
+func listenerName(ap netip.AddrPort, ifname string) string {
+	if ifname == "" {
+		return ap.String()
+	}
+	host := ap.Addr().String()
+	if ap.Addr().Is6() {
+		host = "[" + host + "]"
+	}
+	return fmt.Sprintf("%s%%%s:%d", host, ifname, ap.Port())
+}
+
 // timestamping returns the timestamping mode of the reflector's sockets,
 // or false when no socket reports one.
 //
@@ -322,6 +375,7 @@ func (r *reflectors) GetReflectorStatus(context.Context, *gotwampv1.GetReflector
 			resp.Listeners = append(resp.Listeners, &gotwampv1.ReflectorListener{
 				Kind:             gotwampv1.ReflectorKind_REFLECTOR_KIND_LIGHT,
 				Address:          l.Address.String(),
+				Interface:        l.Interface,
 				PacketsReceived:  l.Counters.Received,
 				PacketsReflected: l.Counters.Reflected,
 			})
@@ -332,7 +386,7 @@ func (r *reflectors) GetReflectorStatus(context.Context, *gotwampv1.GetReflector
 	}
 	if r.control != nil {
 		for _, a := range r.controlAddrs() {
-			resp.Listeners = append(resp.Listeners, &gotwampv1.ReflectorListener{Kind: gotwampv1.ReflectorKind_REFLECTOR_KIND_FULL, Address: a.String()})
+			resp.Listeners = append(resp.Listeners, &gotwampv1.ReflectorListener{Kind: gotwampv1.ReflectorKind_REFLECTOR_KIND_FULL, Address: a.String(), Interface: r.controlInterface})
 		}
 		st := r.control.Status()
 		resp.ControlConnectionsActive = count32(st.ConnectionsActive)
@@ -422,7 +476,7 @@ func (r *reflectors) snapshot() prom.ReflectorSnapshot {
 	if r.light != nil {
 		st := r.light.Status()
 		for _, l := range st.Listeners {
-			s.Listeners = append(s.Listeners, prom.ReflectorListener{Kind: "light", Listener: l.Address.String(), Received: l.Counters.Received, Reflected: l.Counters.Reflected})
+			s.Listeners = append(s.Listeners, prom.ReflectorListener{Kind: "light", Listener: listenerName(l.Address, l.Interface), Received: l.Counters.Received, Reflected: l.Counters.Reflected})
 		}
 		drops("light", st.Counters)
 		s.SessionsActive["light"] = st.FlowsActive
@@ -432,11 +486,7 @@ func (r *reflectors) snapshot() prom.ReflectorSnapshot {
 		c := r.full.Counters()
 		// Full sessions have their own sockets; their counters are summed
 		// under the control listeners' addresses (B28).
-		addrs := make([]string, 0, len(r.controlLns))
-		for _, a := range r.controlAddrs() {
-			addrs = append(addrs, a.String())
-		}
-		s.Listeners = append(s.Listeners, prom.ReflectorListener{Kind: "full", Listener: strings.Join(addrs, ","), Received: c.Received, Reflected: c.Reflected})
+		s.Listeners = append(s.Listeners, prom.ReflectorListener{Kind: "full", Listener: strings.Join(r.controlListeners(), ","), Received: c.Received, Reflected: c.Reflected})
 		drops("full", c)
 		st := r.control.Status()
 		s.ControlConnectionsActive = st.ConnectionsActive

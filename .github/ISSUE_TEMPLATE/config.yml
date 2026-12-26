@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Report a vulnerability
+    url: https://github.com/Akkanbe/gotwamp/security/advisories/new
+    about: Report security problems in private. SECURITY.md says what is in scope.
+  - name: Operational notes and troubleshooting
+    url: https://github.com/Akkanbe/gotwamp/blob/main/docs/ops/troubleshooting.md
+    about: Total loss, refused sessions, privileges, timestamps, and the exposure of a reflector.

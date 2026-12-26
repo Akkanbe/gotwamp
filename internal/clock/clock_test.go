@@ -14,24 +14,29 @@ import (
 
 // fakeSource returns whatever the test last set, and counts the reads.
 type fakeSource struct {
-	mu     sync.Mutex
-	synced bool
-	maxErr time.Duration
-	err    error
-	reads  int
+	mu    sync.Mutex
+	state state
+	err   error
+	reads int
 }
 
 func (f *fakeSource) set(synced bool, maxErr time.Duration, err error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	f.synced, f.maxErr, f.err = synced, maxErr, err
+	f.state.synced, f.state.maxErr, f.err = synced, maxErr, err
 }
 
-func (f *fakeSource) read() (bool, time.Duration, error) {
+func (f *fakeSource) setTAI(tai time.Duration) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.state.tai = tai
+}
+
+func (f *fakeSource) read() (state, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.reads++
-	return f.synced, f.maxErr, f.err
+	return f.state, f.err
 }
 
 func (f *fakeSource) readCount() int {
@@ -169,7 +174,8 @@ func TestMonitorOverrides(t *testing.T) {
 		{"synced", Config{Sync: SyncSynced}, true, 7 * time.Millisecond, 1},
 		{"unsynced", Config{Sync: SyncUnsynced}, false, 7 * time.Millisecond, 1},
 		{"max error", Config{MaxError: 40 * time.Microsecond}, false, 40 * time.Microsecond, 1},
-		{"both", Config{Sync: SyncSynced, MaxError: 40 * time.Microsecond}, true, 40 * time.Microsecond, 0},
+		{"both", Config{Sync: SyncSynced, MaxError: 40 * time.Microsecond}, true, 40 * time.Microsecond, 1},
+		{"all", Config{Sync: SyncSynced, MaxError: 40 * time.Microsecond, TAI: TAI{set: true}}, true, 40 * time.Microsecond, 0},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -208,7 +214,7 @@ func TestSyncNames(t *testing.T) {
 }
 
 func TestNewMonitorUsesSystemSource(t *testing.T) {
-	m := NewMonitor(Config{Sync: SyncSynced, MaxError: time.Millisecond})
+	m := NewMonitor(Config{Sync: SyncSynced, MaxError: time.Millisecond, TAI: TAI{set: true}})
 	m.Start(t.Context()) // fully overridden: nothing is read
 	checkStatus(t, m, true, time.Millisecond)
 }

@@ -16,6 +16,7 @@ import (
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	gotwampv1 "github.com/Akkanbe/gotwamp/internal/api/gen/gotwamp/v1"
+	"github.com/Akkanbe/gotwamp/internal/config"
 	"github.com/Akkanbe/gotwamp/internal/schedule"
 	"github.com/Akkanbe/gotwamp/internal/store"
 	"github.com/Akkanbe/gotwamp/internal/testrun"
@@ -66,9 +67,9 @@ func newSenderService(runCtx context.Context, cfg *liveConfig, r *runner, sched 
 // §9.5). Invalid requests fail with a gRPC status; failures during the run
 // are a RunError event.
 func (s *senderService) RunTest(req *gotwampv1.RunTestRequest, stream gotwampv1.SenderService_RunTestServer) error {
-	cfg := s.cfg.get()
-	if !cfg.Sender.Enabled {
-		return status.Error(codes.FailedPrecondition, "the sender role is disabled (sender.enabled: false)")
+	cfg, err := s.adHocConfig()
+	if err != nil {
+		return err
 	}
 	test, err := testrun.NewAdHoc(cfg, s.cfg.keys, req.GetSpec())
 	if err != nil {
@@ -120,6 +121,29 @@ func (s *senderService) RunTest(req *gotwampv1.RunTestRequest, stream gotwampv1.
 	}
 	test.End(err)
 	return s.deliver(sent, log)
+}
+
+// adHocConfig returns the configuration in effect for an ad-hoc test, or an
+// error when the sender role is off.
+func (s *senderService) adHocConfig() (*config.Config, error) {
+	cfg := s.cfg.get()
+	if !cfg.Sender.Enabled {
+		return nil, status.Error(codes.FailedPrecondition, "the sender role is disabled (sender.enabled: false)")
+	}
+	return cfg, nil
+}
+
+// ResolveTest returns the test that RunTest would run, without running it.
+func (s *senderService) ResolveTest(_ context.Context, req *gotwampv1.ResolveTestRequest) (*gotwampv1.ResolveTestResponse, error) {
+	cfg, err := s.adHocConfig()
+	if err != nil {
+		return nil, err
+	}
+	resp, err := testrun.Resolve(cfg, s.cfg.keys, req.GetSpec())
+	if err != nil {
+		return nil, invalid("%v", err)
+	}
+	return resp, nil
 }
 
 // finalDeliveryWait is how long a finished ad-hoc run's last events may take
@@ -247,7 +271,7 @@ func (s *senderService) sessionView(st schedule.Status) *gotwampv1.Session {
 	for i := len(events) - 1; i >= 0; i-- {
 		e := events[i]
 		if e.Kind == store.EventRunError && v.LastSummary == nil && v.LastError == nil {
-			v.LastError = testrun.ErrorEvent(e.Error.Stage, e.Error.Message, e.Error.Accept).GetError()
+			v.LastError = storeEvent(e).GetError()
 			continue
 		}
 		if e.Kind == store.EventRunSummary || e.Kind == store.EventWindowSummary {

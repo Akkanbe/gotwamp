@@ -35,12 +35,16 @@ func env(name, def string) string {
 }
 
 var (
-	container   = env("PERFSONAR_CONTAINER", "gotwamp-perfsonar")
+	//declscope:shared // every test of the perfSONAR container needs it
+	container = env("PERFSONAR_CONTAINER", "gotwamp-perfsonar")
+	//declscope:shared // every test against twampd needs it
 	twampdPort  = env("PERFSONAR_TWAMPD_PORT", "862")
 	gotwampPort = env("GOTWAMP_INTEROP_PORT", "18620")
 )
 
 // families are the address families the cases run over (PLAN §8.2).
+//
+//declscope:shared // the tests of twping's formats run over them too
 var families = []struct {
 	name string
 	addr netip.Addr
@@ -50,6 +54,8 @@ var families = []struct {
 }
 
 // requirePerfSONAR skips the test unless the perfSONAR container runs.
+//
+//declscope:shared // every test of the perfSONAR container starts with it
 func requirePerfSONAR(t *testing.T) {
 	t.Helper()
 	out, err := exec.Command("docker", "inspect", "-f", "{{.State.Running}}", container).Output()

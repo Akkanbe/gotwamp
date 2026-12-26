@@ -29,7 +29,7 @@ var (
 	errServWait       = errors.New("servwait expired")
 	errProtocol       = errors.New("protocol violation")
 	errUnknownCommand = errors.New("unknown command")
-	errSetupRefused   = errors.New("client chose mode 0")
+	errSetupRefused   = errors.New("client chose no security mode")
 )
 
 // conn is one control connection.
@@ -44,6 +44,7 @@ type conn struct {
 	mode         wire.SecurityMode    // negotiated in Set-Up-Response
 	features     wire.Modes           // the extension bits negotiated with it
 	keys         wire.SessionKeys     // of the authenticated, encrypted and mixed modes
+	expired      int                  // sessions REFWAIT ended since the last Stop-Sessions
 	// buf holds one message: the largest is a Set-Up-Response, or an RFC
 	// 5938 message listing every session the connection may have.
 	buf []byte
@@ -110,8 +111,8 @@ func (c *conn) run() error {
 	}
 	var setup wire.SetUpResponse
 	_ = setup.Decode(b) // cannot fail: b holds the whole message
-	if setup.Mode == 0 {
-		return errSetupRefused
+	if setup.Mode&wire.SecurityModes == 0 {
+		return errSetupRefused // RFC 4656 §3.1: the client does not go on
 	}
 	mode, keys, refusal := c.negotiate(&g, &setup)
 	accept := wire.AcceptOK
@@ -124,7 +125,7 @@ func (c *conn) run() error {
 	}
 	out := ss.Append(c.buf[:0])
 	if accept == wire.AcceptOK {
-		c.mode, c.keys, c.features = mode, keys, setup.Mode&FeatureModes
+		c.mode, c.keys, c.features = mode, keys, setup.Mode&g.Modes&FeatureModes
 		c.sec = wire.Unauthenticated{}
 		if mode != wire.SecurityUnauthenticated {
 			c.sec = wire.NewControlCrypto(keys, ss.ServerIV, setup.ClientIV)
@@ -143,6 +144,9 @@ func (c *conn) run() error {
 			"key_id", wire.KeyIDString(setup.KeyID), "reason", refusal)
 		return refusal
 	}
+	if ignored := setup.Mode &^ g.Modes; ignored != 0 {
+		c.s.log.Info("control server: extensions not offered are ignored", "peer", c.peer, "ignored", ignored.String())
+	}
 	if mode != wire.SecurityUnauthenticated {
 		c.s.log.Info("control server: client authenticated", "peer", c.peer, "mode", mode, "key_id", wire.KeyIDString(setup.KeyID))
 	}
@@ -150,12 +154,8 @@ func (c *conn) run() error {
 	for {
 		b, err := c.readMessage(c.messageSize, true)
 		if errors.Is(err, errUnknownCommand) {
-			if c.state == stateRequestWait {
-				// RFC 5357 §3.5; the length is unknown, so the stream is lost.
-				reply := wire.AcceptSession{Accept: wire.AcceptNotSupported}
-				_ = c.send(reply.Append(c.buf[:0]))
-			}
-			return fmt.Errorf("%w %v", err, wire.Command(c.buf[0]))
+			// The length is unknown, so the stream is lost.
+			return c.unexpected(fmt.Errorf("%w %v", err, wire.Command(c.buf[0])))
 		}
 		if err != nil {
 			return err
@@ -191,7 +191,7 @@ func (c *conn) dispatch(b []byte) error {
 	switch {
 	case c.isc() && (cmd == wire.CommandStartSessions || cmd == wire.CommandStopSessions):
 		// RFC 5938 §3.1: the commands of RFC 5357 MUST NOT be used.
-		return fmt.Errorf("%w: %v under individual session control", errProtocol, cmd)
+		return c.unexpected(fmt.Errorf("%w: %v under individual session control", errProtocol, cmd))
 	case cmd == wire.CommandStartNSessions:
 		return c.handleStartN(b)
 	case cmd == wire.CommandStopNSessions:
@@ -199,12 +199,22 @@ func (c *conn) dispatch(b []byte) error {
 	case cmd == wire.CommandStopSessions:
 		return c.handleStop(b)
 	case c.state == stateActive && !c.isc():
-		return fmt.Errorf("%w: %v while sessions run", errProtocol, cmd)
+		// RFC 4656 §3.4: Stop-Sessions is the only command available.
+		return c.unexpected(fmt.Errorf("%w: %v while sessions run", errProtocol, cmd))
 	case cmd == wire.CommandRequestTWSession:
 		return c.handleRequest(b)
 	default: // CommandStartSessions, the only other command with a size
 		return c.handleStart()
 	}
+}
+
+// unexpected answers a command the connection does not take in its state
+// with Accept-Session Accept 3, as RFC 5357 §3.5 asks of every unexpected
+// Command Number, and returns err, for which the connection closes.
+func (c *conn) unexpected(err error) error {
+	reply := wire.AcceptSession{Accept: wire.AcceptNotSupported}
+	_ = c.send(reply.Append(c.buf[:0]))
+	return err
 }
 
 // handleRequest answers Request-TW-Session (SPEC §5.7, §5.8). A rejected
@@ -237,10 +247,12 @@ func (c *conn) validate(r *wire.RequestTWSession) wire.Accept {
 	// The session uses the address family of the control connection
 	// (SPEC §5.8); an IPv4-mapped connection counts as IPv4.
 	familyMismatch := c.local.IsValid() && (r.IPVN == wire.IPVN4) != c.local.Addr().Is4()
+	if c.features.Has(wire.ModeReflectOctets) && c.layout(r).Validate(c.mode.TestMode(), r.PaddingLength) != nil {
+		return wire.AcceptNotSupported // RFC 6038 §4.3
+	}
 	switch {
 	case r.ConfSender != 0, r.ConfReceiver != 0, r.ScheduleSlots != 0, r.Packets != 0,
-		r.IPVN != wire.IPVN4 && r.IPVN != wire.IPVN6, familyMismatch, !dscpOnly, r.PaddingLength > c.s.cfg.MaxPadding,
-		c.layout(r).Validate(c.mode.TestMode(), r.PaddingLength) != nil:
+		r.IPVN != wire.IPVN4 && r.IPVN != wire.IPVN6, familyMismatch, !dscpOnly, r.PaddingLength > c.s.cfg.MaxPadding:
 		return wire.AcceptNotSupported
 	default:
 		return wire.AcceptOK
@@ -257,7 +269,9 @@ func (c *conn) accept(r *wire.RequestTWSession) (wire.Accept, uint16, wire.SID, 
 	}
 	now := c.s.cfg.Now()
 	local := requestAddr(r.IPVN, r.ReceiverAddress)
-	if !local.IsValid() {
+	// The field cannot carry the zone of a link-local address either, which
+	// the test socket needs to bind to it.
+	if !local.IsValid() || local == c.local.Addr().WithZone("") {
 		local = c.local.Addr()
 	}
 	sender := requestAddr(r.IPVN, r.SenderAddress)
@@ -265,8 +279,7 @@ func (c *conn) accept(r *wire.RequestTWSession) (wire.Accept, uint16, wire.SID, 
 	case !sender.IsValid():
 		sender = c.peer.Addr()
 	case sender == c.peer.Addr().WithZone(""):
-		// The field cannot carry the zone of a link-local peer, which the
-		// source of its test packets has.
+		// The source of the test packets of a link-local peer has its zone.
 		sender = c.peer.Addr()
 	case c.s.cfg.RequirePeerSender:
 		return wire.AcceptNotSupported, 0, wire.SID{}, fmt.Errorf("sender address %v is not that of the control connection (sender_address: peer)", sender)
@@ -288,6 +301,7 @@ func (c *conn) accept(r *wire.RequestTWSession) (wire.Accept, uint16, wire.SID, 
 		Layout:        c.layout(r),
 	}
 	spec.DSCPECNMonitoring = spec.Layout.DSCPECN
+	spec.PTPv2Timestamps = c.features.Has(wire.ModePTPv2Timestamp)
 	if spec.Security != wire.SecurityUnauthenticated {
 		spec.TestKeys = wire.DeriveTestKeys(c.keys, sid)
 	}
@@ -359,7 +373,9 @@ func (c *conn) start(ss *session, now time.Time) {
 }
 
 // handleStop applies Stop-Sessions: the started sessions drain for their
-// Timeout. A count that does not match closes the connection.
+// Timeout. A count that does not match closes the connection. The client may
+// count the sessions that REFWAIT ended or not: nothing told it of them, and
+// RFC 5357 §3.8 has it count every session it has not stopped itself.
 func (c *conn) handleStop(b []byte) error {
 	var stop wire.StopSessions
 	_ = stop.Decode(b) // cannot fail: dispatched on command 3 with the full length
@@ -369,9 +385,10 @@ func (c *conn) handleStop(b []byte) error {
 			active = append(active, ss)
 		}
 	}
-	if int(stop.Sessions) != len(active) {
-		return fmt.Errorf("%w: stop-sessions for %d sessions, %d started", errProtocol, stop.Sessions, len(active))
+	if n := int(stop.Sessions); n != len(active) && n != len(active)+c.expired {
+		return fmt.Errorf("%w: stop-sessions for %d sessions, %d started and %d ended by refwait", errProtocol, stop.Sessions, len(active), c.expired)
 	}
+	c.expired = 0
 	if stop.Accept != wire.AcceptOK {
 		c.s.log.Info("control server: client stopped with failure", "peer", c.peer, "accept", stop.Accept)
 	}
@@ -471,6 +488,7 @@ func (c *conn) onTimer(now time.Time) error {
 			if now.Sub(ss.lastActive()) >= c.s.cfg.RefWait {
 				c.s.log.Info("control server: refwait expired", "sid", ss.info.SID)
 				c.s.release(ss)
+				c.expired++
 			} else {
 				active++
 			}
@@ -576,11 +594,13 @@ func (c *conn) readMessage(sizeOf func(header []byte) int, open bool) ([]byte, e
 }
 
 // negotiate checks the mode the client chose in setup against the greeting
-// g: exactly one security mode, nothing that was not offered, and for the
-// authenticated, encrypted and mixed modes a valid KeyID and Token.
+// g: exactly one security mode, one that was offered, and for the
+// authenticated, encrypted and mixed modes a valid KeyID and Token. The
+// other bits are not checked: RFC 4656 §3.1 has the server ignore those it
+// does not know, and an extension it did not offer is not in use.
 func (c *conn) negotiate(g *wire.ServerGreeting, setup *wire.SetUpResponse) (wire.SecurityMode, wire.SessionKeys, error) {
 	mode, ok := setup.Mode.Security()
-	if !ok || setup.Mode&^g.Modes != 0 {
+	if !ok || !g.Modes.Has(mode.Mode()) {
 		return 0, wire.SessionKeys{}, fmt.Errorf("%w: %v", errModeNotOffered, setup.Mode)
 	}
 	if mode == wire.SecurityUnauthenticated {

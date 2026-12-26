@@ -3,7 +3,6 @@ package testrun
 import (
 	"context"
 	"errors"
-	"net/netip"
 	"time"
 
 	"google.golang.org/protobuf/types/known/timestamppb"
@@ -13,6 +12,7 @@ import (
 	"github.com/Akkanbe/gotwamp/internal/control/keystore"
 	"github.com/Akkanbe/gotwamp/internal/schedule"
 	"github.com/Akkanbe/gotwamp/internal/sender"
+	"github.com/Akkanbe/gotwamp/internal/store"
 	"github.com/Akkanbe/gotwamp/internal/ulid"
 )
 
@@ -26,7 +26,7 @@ type AdHoc struct {
 	Params config.TestParams
 
 	plan Plan
-	spec *gotwampv1.TestSpec
+	spec *gotwampv1.TestSpec //declscope:shared // resolve.go reports it without a run
 	sid  []byte
 	// queue holds the events on their way from Run to Deliver; ended is
 	// closed once the last one is in it.
@@ -77,10 +77,11 @@ func (a *AdHoc) Run(ctx context.Context, r *Runner) (sender.Summary, error) {
 			}})
 		},
 	}
-	started := func(local, remote netip.AddrPort, sid []byte) {
-		a.sid = sid
+	started := func(s Start) {
+		a.sid = s.SID
 		a.queue.put(&gotwampv1.TestEvent{Event: &gotwampv1.TestEvent_Started{Started: &gotwampv1.RunStarted{
-			Spec: a.spec, Local: Endpoint(local), Remote: Endpoint(remote), Sid: sid, StartedAt: timestamppb.Now(),
+			Spec: a.spec, Local: Endpoint(s.Local), Remote: Endpoint(s.Remote), Sid: s.SID, StartedAt: timestamppb.Now(),
+			Negotiation: negotiationProto(s.Negotiation),
 		}}})
 	}
 	return recovered(func() (sender.Summary, error) {
@@ -95,15 +96,15 @@ func (a *AdHoc) SID() []byte { return a.sid }
 // End queues the error event of a run that failed with err and lets Deliver
 // return. A canceled run has no error event: its aborted summary says it.
 func (a *AdHoc) End(err error) {
-	var se *schedule.StageError
-	switch {
-	case err == nil, errors.Is(err, context.Canceled):
-	case errors.As(err, &se):
-		a.queue.put(ErrorEvent(se.Stage, se.Err.Error(), se.Accept))
-	default:
-		a.queue.put(ErrorEvent("test", err.Error(), 0))
+	defer close(a.ended)
+	if err == nil || errors.Is(err, context.Canceled) {
+		return
 	}
-	close(a.ended)
+	re := store.RunError{Stage: "test", Message: err.Error(), Reason: ErrorReason(err)}
+	if se, ok := errors.AsType[*schedule.StageError](err); ok {
+		re.Stage, re.Message, re.Accept = se.Stage, se.Err.Error(), se.Accept
+	}
+	a.queue.put(ErrorEvent(re))
 }
 
 // Deliver hands the events to send, one at a time and in order, until End
