@@ -185,6 +185,7 @@ Work in progress toward the first release (v0.1.0).
 
 Found by the reviews from the maintenance and operations point of view (A: statistics and monitoring, B: daemon / CLI / configuration / distribution, C: protocol and data path).
 
+- A TWAMP Light test that inherited `security` and `key_id` from `sender.defaults` reported them (`config resolve`, `ping --dry-run`, the `spec` of results and sessions), although it ran unauthenticated, as TWAMP Light always does. It now resolves to `security: unauthenticated` without a `key_id`. What is sent has not changed.
 - JSON Lines: one failed write (a transient ENOSPC, for example) stopped the output until a restart. The file is now opened again a second later, and the failure and the recovery are logged.
 - The RFC 4737 reordering check was wrong across a wrap of the Sequence Number (2^32), which long-running continuous sessions reach.
 - A reload stopped the removed and changed sessions one at a time, so reloads were slow with many Full sessions.
