@@ -140,6 +140,10 @@ func (s storedResult) event() Event {
 }
 
 func (r *sessionResults) add(e Event, history int) {
+	if e.Summary != nil {
+		// A completed window may have received no replies at all.
+		r.advancePackets(e.RunID, e.Summary.Window)
+	}
 	s := storedResult{kind: e.Kind, time: e.Time, session: e.Session, runID: e.RunID, sid: e.SID, summary: e.Summary, err: e.Error}
 	if len(r.ring) < history {
 		r.ring = append(r.ring, s)
@@ -150,10 +154,19 @@ func (r *sessionResults) add(e Event, history int) {
 	r.full = true
 }
 
-func (r *sessionResults) addPacket(e Event, limit int) {
-	if e.RunID != r.packetsRun || e.Packet.Window != r.packetsWindow {
+// advancePackets selects the newest window. Replies from older windows
+// can still arrive while their timeout is running.
+func (r *sessionResults) advancePackets(run string, window int) {
+	if run != r.packetsRun || window > r.packetsWindow {
 		r.packets, r.packetsNext = r.packets[:0], 0
-		r.packetsRun, r.packetsWindow = e.RunID, e.Packet.Window
+		r.packetsRun, r.packetsWindow = run, window
+	}
+}
+
+func (r *sessionResults) addPacket(e Event, limit int) {
+	r.advancePackets(e.RunID, e.Packet.Window)
+	if e.Packet.Window < r.packetsWindow {
+		return
 	}
 	p := sampleOf(e.Packet)
 	if len(r.packets) < limit {
@@ -281,18 +294,18 @@ func (m *Memory) Recent(session string, n int) []Event {
 
 // Range implements Store.
 func (m *Memory) Range(session string, from, to time.Time) []Event {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	r := m.sessions[session]
-	if r == nil {
-		return nil
-	}
+	// Work on a snapshot so sorting does not block publishers. Match
+	// SQLite's time order, preserving publication order for ties.
 	var out []Event
-	for _, e := range r.ordered() {
-		if !e.Time.Before(from) && e.Time.Before(to) {
+	for _, e := range m.Recent(session, 0) {
+		at := e.Time.Round(0)
+		if !at.Before(from) && at.Before(to) {
 			out = append(out, e)
 		}
 	}
+	slices.SortStableFunc(out, func(a, b Event) int {
+		return a.Time.Round(0).Compare(b.Time.Round(0))
+	})
 	return out
 }
 

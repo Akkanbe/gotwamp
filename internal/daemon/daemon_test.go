@@ -559,11 +559,19 @@ func TestStatsSince(t *testing.T) {
 			if got := sent(&gotwampv1.GetSessionStatsRequest{Name: "past", Since: timestamppb.New(now.Add(-4*time.Hour - time.Minute)), Last: 1}); !slices.Equal(got, []uint32{5}) {
 				t.Errorf("since 4h, last 1: %v", got)
 			}
+			future := time.Date(2300, 1, 1, 0, 0, 0, 0, time.UTC)
+			if got := sent(&gotwampv1.GetSessionStatsRequest{Name: "past", Since: timestamppb.New(future)}); len(got) != 0 {
+				t.Errorf("since year 2300: %v", got)
+			}
 			if got := sent(&gotwampv1.GetSessionStatsRequest{Name: "past"}); !slices.Equal(got, []uint32{4, 5}) {
 				t.Errorf("without since: %v, want the history", got)
 			}
 			if got := sent(&gotwampv1.GetSessionStatsRequest{Name: "past", Since: timestamppb.New(time.Date(1, 1, 1, 0, 0, 0, 0, time.UTC))}); len(got) != len(map[string][]uint32{"sqlite": {1, 2, 3, 4, 5}, "memory": {4, 5}}[backend]) {
 				t.Errorf("since year 1: %v", got)
+			}
+			r.d.results.Publish(store.Event{Kind: store.EventRunError, Time: now, Session: info, RunID: "failed", Error: &store.RunError{Stage: "connect", Message: "refused"}})
+			if got := sent(&gotwampv1.GetSessionStatsRequest{Name: "past", Last: 1}); !slices.Equal(got, []uint32{5}) {
+				t.Errorf("last summary after error: %v", got)
 			}
 		})
 	}

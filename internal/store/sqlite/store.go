@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"math"
 	"os"
 	"sync"
 	"sync/atomic"
@@ -203,8 +204,22 @@ func (s *Store) Range(session string, from, to time.Time) []store.Event {
 	if !s.queue(op{}) {
 		return s.mem.Range(session, from, to)
 	}
-	events, err := s.query(`SELECT `+columns+` FROM results WHERE session = ? AND time_ns >= ? AND time_ns < ? ORDER BY time_ns, id`,
-		session, from.UnixNano(), to.UnixNano())
+	// Intersect [from, to) with the timestamps SQLite can store before
+	// calling UnixNano, which wraps outside that range. An inclusive upper
+	// bound lets a wide query include the very last representable instant.
+	earliest, latest := time.Unix(0, math.MinInt64), time.Unix(0, math.MaxInt64)
+	if from.Before(earliest) {
+		from = earliest
+	}
+	if !from.Before(to) || from.After(latest) {
+		return nil
+	}
+	last := latest
+	if !to.After(latest) {
+		last = to.Add(-time.Nanosecond)
+	}
+	events, err := s.query(`SELECT `+columns+` FROM results WHERE session = ? AND time_ns BETWEEN ? AND ? ORDER BY time_ns, id`,
+		session, from.UnixNano(), last.UnixNano())
 	if err != nil {
 		s.warn("read", "sqlite store: read failed; answering from memory", "session", session, "err", err)
 		return s.mem.Range(session, from, to)

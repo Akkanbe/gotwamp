@@ -418,15 +418,18 @@ func (s *senderService) GetSessionStats(_ context.Context, req *gotwampv1.GetSes
 		return nil, schedError(name, err)
 	}
 	resp := &gotwampv1.GetSessionStatsResponse{}
-	for _, e := range s.statsEvents(name, req.GetSince()) {
+	// Only convert the requested summaries. Run errors share the history
+	// but do not count towards the limit.
+	for _, e := range slices.Backward(s.statsEvents(name, req.GetSince())) {
 		if e.Kind != store.EventRunSummary && e.Kind != store.EventWindowSummary {
 			continue
 		}
 		resp.Summaries = append(resp.Summaries, storeEvent(e).GetSummary())
+		if len(resp.Summaries) == int(req.GetLast()) {
+			break
+		}
 	}
-	if n := int(req.GetLast()); n > 0 && n < len(resp.Summaries) {
-		resp.Summaries = resp.Summaries[len(resp.Summaries)-n:]
-	}
+	slices.Reverse(resp.Summaries)
 	return resp, nil
 }
 
