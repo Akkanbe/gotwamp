@@ -61,9 +61,13 @@ soak: ## Run the soak test: sessions, exporters and a loopback reflector in one 
 	CGO_ENABLED=0 $(GO) test -tags soak -count=1 -timeout 0 -v ./test/soak/ \
 		-args -soak.sessions=$(SOAK_SESSIONS) -soak.pps=$(SOAK_PPS) -soak.duration=$(SOAK_DURATION) $(SOAK_ARGS)
 
-# Load test of the Light reflector (test/load, SPEC NFR-03). LOAD_READ_BUFFER is
-# the SO_RCVBUF it asks for in octets, 0 what gotwampd uses; raise
+# Load test of the reflector (test/load, SPEC NFR-03): TWAMP Light by default,
+# TWAMP Full with LOAD_RUN=TestLoadFull, whose sessions LOAD_SECURITY makes
+# unauthenticated, authenticated or encrypted. LOAD_READ_BUFFER is the SO_RCVBUF
+# it asks for in octets, 0 what gotwampd uses; raise
 # net.core.rmem_max first (docs/ops/performance.md).
+LOAD_RUN         ?= TestLoadLight
+LOAD_SECURITY    ?= unauthenticated
 LOAD_PPS         ?= 10000
 LOAD_DURATION    ?= 60s
 LOAD_FLOWS       ?= 10
@@ -72,8 +76,8 @@ LOAD_ARGS        ?=
 
 .PHONY: load
 load: ## Run the reflector load test: 10,000 pps over loopback for 60 seconds, every loss accounted for
-	CGO_ENABLED=0 $(GO) test -tags load -count=1 -timeout 0 -v ./test/load/ \
-		-args -load.pps=$(LOAD_PPS) -load.duration=$(LOAD_DURATION) -load.flows=$(LOAD_FLOWS) \
+	CGO_ENABLED=0 $(GO) test -tags load -count=1 -timeout 0 -v -run '^$(LOAD_RUN)$$' ./test/load/ \
+		-args -load.security=$(LOAD_SECURITY) -load.pps=$(LOAD_PPS) -load.duration=$(LOAD_DURATION) -load.flows=$(LOAD_FLOWS) \
 		-load.read-buffer=$(LOAD_READ_BUFFER) $(LOAD_ARGS)
 
 .PHONY: test-component

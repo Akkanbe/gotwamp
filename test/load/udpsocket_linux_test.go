@@ -15,7 +15,7 @@ import (
 // of /proc/net/udp, the counter SO_RXQ_OVFL reports, read without touching
 // the socket.
 //
-//declscope:shared // read for the reflector's socket and for the generator's
+//declscope:shared // read for the reflector's sockets and for the generator's
 func socketDrops(port uint16) uint64 {
 	b, err := os.ReadFile("/proc/net/udp")
 	if err != nil {
@@ -40,7 +40,7 @@ func socketDrops(port uint16) uint64 {
 // bound to port, or 0. It is twice the size asked for or net.core.rmem_max,
 // whichever is smaller: the kernel doubles it for its own bookkeeping.
 //
-//declscope:shared // TestLoadLight logs the reflector's
+//declscope:shared // measure logs the reflector's
 func receiveBuffer(port uint16) int {
 	ents, err := os.ReadDir("/proc/self/fd")
 	if err != nil {
