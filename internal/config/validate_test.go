@@ -606,3 +606,30 @@ func TestFragmentationWarningReply(t *testing.T) {
 		}
 	}
 }
+
+// TestSenderAddressPeerWarning checks the warning for the one combination in
+// which sender_address: peer protects nothing.
+func TestSenderAddressPeerWarning(t *testing.T) {
+	for _, tc := range []struct {
+		control string
+		warns   bool
+	}{
+		{"sender_address: peer, verify_sender: none", true},
+		{"sender_address: peer", false},
+		{"sender_address: peer, verify_sender: address_port", false},
+		{"verify_sender: none", false},
+	} {
+		c, err := Parse([]byte("version: 1\nreflector:\n  enabled: true\n  control: {" + tc.control + "}\n"))
+		if err != nil {
+			t.Errorf("%s: %v", tc.control, err)
+			continue
+		}
+		warned := false
+		for _, w := range c.Warnings() {
+			warned = warned || strings.Contains(w.String(), "peer gives no protection")
+		}
+		if warned != tc.warns {
+			t.Errorf("%s: warned = %v, want %v (%v)", tc.control, warned, tc.warns, c.Warnings())
+		}
+	}
+}

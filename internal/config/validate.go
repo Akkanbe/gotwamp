@@ -589,6 +589,9 @@ func (k *checker) reflector(r *Reflector) {
 	k.portRange("reflector.control.test_port_range", c.TestPortRange)
 	k.oneOf("reflector.control.verify_sender", c.VerifySender, "address", "address_port", "none")
 	k.oneOf("reflector.control.sender_address", c.SenderAddress, "any", "peer")
+	if c.SenderAddress == "peer" && c.VerifySender == "none" {
+		k.warnf("reflector.control.sender_address", "peer gives no protection with verify_sender: none, which pins a session to the first source of test packets")
+	}
 	// The control server takes 0 for its default, 9000: 0 cannot mean "no
 	// padding" there, so it is refused rather than silently replaced.
 	k.between("reflector.control.max_padding", c.MaxPadding, 1, maxUDPPayload)
