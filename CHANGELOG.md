@@ -160,4 +160,4 @@ Found by the reviews from the maintenance and operations point of view (A: stati
 - Check interoperability of STAMP / RFC 6038 / RFC 5938 with real devices (SR Linux and others); perfSONAR does not support them
 - Verify hardware timestamping on a NIC with a PHC (ADR 0014); it has run only against a fake ioctl and on loopback
 - Run the 24-hour soak (`make soak SOAK_SESSIONS=100 SOAK_DURATION=24h`, docs/ops/performance.md)
-- Check the RFC 7750 packet layouts against the RFC Editor's text and another implementation (docs/PLAN.md §11)
+- Check the RFC 7750 packet layouts against another implementation (docs/PLAN.md §11 #18, #19); they agree with the RFC Editor's text, which has no errata
