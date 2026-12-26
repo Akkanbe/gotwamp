@@ -376,6 +376,10 @@ func TestDirectFlags(t *testing.T) {
 		if err := os.WriteFile(path, []byte(body), mode); err != nil {
 			t.Fatal(err)
 		}
+		// Set the exact permissions even under a restrictive umask.
+		if err := os.Chmod(path, mode); err != nil {
+			t.Fatal(err)
+		}
 		return path
 	}
 	good, open, bad := write("good", 0o600, "alice 00ff\n"), write("open", 0o644, "alice 00ff\n"), write("bad", 0o600, "alice\n")

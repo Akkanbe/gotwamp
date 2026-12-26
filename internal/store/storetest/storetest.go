@@ -121,6 +121,10 @@ func timeRange(t *testing.T, newStore Factory) {
 	if !slices.Equal(got, []int{1, 2, 0}) {
 		t.Errorf("Range = %v, want 1, 2 and the window summary at 2:30", got)
 	}
+	future := time.Date(2300, 1, 1, 0, 0, 0, 0, time.UTC)
+	if got := Sents(s.Range("alpha", time.Time{}, future)); !slices.Equal(got, []int{0, 1, 2, 0, 3, 4, 5}) {
+		t.Errorf("wide range in time order = %v", got)
+	}
 	if got := s.Range("alpha", T0.Add(time.Hour), T0.Add(2*time.Hour)); len(got) != 0 {
 		t.Errorf("empty range = %v", got)
 	}
@@ -148,9 +152,27 @@ func packets(t *testing.T, newStore Factory) {
 	if got := seqs(s.Packets("alpha")); !slices.Equal(got, []uint32{10}) {
 		t.Errorf("new window: %v", got)
 	}
+	w := s.Watch(store.WatchOptions{Packets: true})
+	defer w.Close()
+	s.Publish(packetEvent("r1", 0, 9))
+	if len(w.C()) != 1 || (<-w.C()).Packet.Record.SenderSeq != 9 {
+		t.Error("watch missed the delayed reply")
+	}
+	s.Publish(packetEvent("r1", 1, 11))
+	if got := seqs(s.Packets("alpha")); !slices.Equal(got, []uint32{10, 11}) {
+		t.Errorf("after a delayed reply from the previous window: %v", got)
+	}
 	s.Publish(packetEvent("r2", 1, 0))
 	if got := seqs(s.Packets("alpha")); !slices.Equal(got, []uint32{0}) {
 		t.Errorf("new run: %v", got)
+	}
+	s.Publish(store.Event{Kind: store.EventWindowSummary, Session: Alpha, Time: T0, RunID: "r2", Summary: &sender.Summary{Window: 2}})
+	if got := s.Packets("alpha"); len(got) != 0 {
+		t.Errorf("window without replies: %v", got)
+	}
+	s.Publish(packetEvent("r3", 0, 0))
+	if got := seqs(s.Packets("alpha")); !slices.Equal(got, []uint32{0}) {
+		t.Errorf("new run at a lower window index: %v", got)
 	}
 }
 
