@@ -2,7 +2,7 @@
 
 | Item | Value |
 |------|------|
-| Version | 0.8 |
+| Version | 0.9 |
 | Created | 2026-10-03 |
 | Updated | 2026-12-26 |
 | Target specification | [docs/SPEC.md](SPEC.md) v0.10 |
@@ -20,6 +20,7 @@ Version history:
 | 0.6 | 2026-12-26 | Fourth pass of the day: the two review findings left open (the size of the reflector session list, the number of API-created sessions) are implemented, and a review of the fixes of the third pass found four low-severity defects, fixed. §11: rows 22 and 23 decided, row 20 has a test of the loop, row 24 new. Target specification v0.9 |
 | 0.7 | 2026-12-26 | Fifth pass of the day: the session list is paged and the default of `max_sessions` is 10,000 again; the API over TCP has a read-only level and re-reads its certificates on a reload; the release workflow signs the checksums and the image (not run yet); the search of OTLP error texts is bounded. The result-store change merged as #13 was reviewed after the merge. §11: rows 7, 17, 23 and 24 updated, row 25 new. Target specification v0.10 |
 | 0.8 | 2026-12-26 | A plan for the phase after N1–N7, from an assessment of the repository for its users (people and AI agents), its generality, its standing among similar software and its coverage of the specifications. §6: the assessment and the new items P1–P5, each with tasks and a DoD; they take over what N1, N2, N3, N6 and N7 leave open. §8: free open-source peers that run in Docker (§8.1) and cases I-13 to I-15 (§8.3). §11: rows 26–29 new. §1.3: a note on the non-goals that P4 and P5 would revisit. No code changed |
+| 0.9 | 2026-12-26 | §6 connects first use, measurement quality, peer profiles and agent access to P1–P5. §8 adds independent Light tests and tracks RFC requirements separately from evidence of interoperability. §11 adds open questions on result quality, delegated measurements, connection reuse and scale. |
 
 Status as of 2026-12-26 in one paragraph: M0–M7 are implemented, OTLP export and `gotwamp ping --direct` included (they were the two
 open M7 items). On `main`, the scheduled `ci.yml` has passed 14 times in a row since 2026-12-12 and `interop.yml` every night since
@@ -36,7 +37,7 @@ and signing to the release workflow (§11 #7, #17, #24; the signing is unverifie
 merged as #13 was reviewed after the merge, with no medium or high finding (§11 #25 holds what it left open). v0.1.0 has not been
 released: the release workflow has not run on a tag. N3 (real devices), the real-NIC part of N6 and the 24-hour soak of N7 are not
 done. The Status block of each item in §6 "Next phase" says what is done, what is unverified and what remains. What comes after is
-planned in §6 "Value phase" (P1–P5, v0.8 of this plan): release, proof of interoperability, wider use, protocol depth.
+planned in §6 "Value phase" (P1–P5). See [Delivery order](#delivery-order) for the next work and its dependencies.
 
 ---
 
@@ -659,6 +660,21 @@ would use it. It starts from an assessment made on 2026-12-26 and orders the wor
 widen its use (P3), deepen the protocol coverage (P4), and other OSes on demand (P5). P1–P5 take over what N1, N2, N3, N6 and N7 leave
 open; the Status blocks of those items stay the record of what was done.
 
+#### Delivery order
+
+P1–P5 group work by purpose. Only P1 sets the scope of v0.1.0. Commands and fields below are proposals until specified in SPEC.
+
+| When | Work | Evidence of completion |
+|------|------|------------------------|
+| Release (P1) | Verify the packages and give a first-time user a short path to a measurement | A clean install and a reproducible loopback example |
+| Start alongside P1 | Record the capabilities actually used (P3) and pin the independent peers (P2) | Direct and daemon runs report the same fallback in case I-17 |
+| Next | Use those results in diagnostics, thresholds and comparisons (P3). Turn verified peer settings into profiles (P2) | A user and a script can both tell a failed measurement from a missed objective or an unavailable feature |
+| With those foundations | Expose the tested operations to agents through MCP (P3). Verify new packet formats against independent peers (P4) | MCP access tests and published interop results |
+| On demand | Extend platform support (P5) and evaluate larger deployments (§11) | Reproducible platform and load tests for the requested use case |
+
+Track progress in the release notes using the clean-install result, number of independent peers tested in each direction,
+the RFC inventory (§8.5) and the longest successful soak with its workload. Count virtual NOS and hardware runs separately.
+
 #### Assessment (2026-12-26)
 
 What was looked at: the documents, the code and the tree at commit `6b7213d`; the state of the repository on GitHub; and the two
@@ -680,7 +696,7 @@ Facts:
 | Use by AI agents | `--json` / `--output jsonl` on every command, errors with the stage of the run, a typed gRPC API, `config validate`. For work on the code: CLAUDE.md, SPEC, ADRs, the declscope skills | No MCP server, no gRPC reflection, no JSON Schema of the configuration. The JSON output is protojson as it comes (64-bit integers and durations are strings), not documented and without a stability promise. No AGENTS.md for agents other than Claude Code. This plan carries the dated notes of five passes, so the open work is hard to pick out |
 | Generality | Both roles, Full and Light, IPv4 and IPv6, amd64 and arm64, Prometheus / OTLP / JSON Lines / SQLite | Linux only. Every package is under `internal/`, so nothing can be imported as a Go library. No `SO_BINDTODEVICE` (interfaces, VRFs; twping `-B`). The API is gRPC only. No Kubernetes manifests. Fixed send intervals only (twping's default is exponential) |
 | Standing among similar software | None of the 17 implementations in the matrix of research/oss-implementations.md §4 has all of: the four roles, Full and Light, the four security modes, the extension RFCs, kernel and hardware timestamps, and a monitoring daemon with exporters | No users and no release yet. For STAMP TLVs, stamp-suite and teaparty go further; as a Go library, ncode/twamp does |
-| Coverage of the specifications | Six of the ten RFCs of TWAMP itself (table below), three of them checked against perfSONAR (RFC 5357, 5618 and 8545) | STAMP: the base packet only. No PTPv2 timestamp format. RFC 5938, RFC 6038, RFC 7750 and STAMP are untested against any other implementation |
+| Coverage of the specifications | Both Full roles, four security modes and four extension bits. The table below and §8.5 distinguish implementation from independent verification | STAMP base compatibility only. No PTPv2 timestamp format. RFC 5938, RFC 6038, RFC 7750 and STAMP lack independent tests |
 
 | RFC | Subject | State |
 |-----|---------|-------|
@@ -693,13 +709,15 @@ Facts:
 | 7717 | IKEv2-derived key | Not implemented. The vendor research names no implementation |
 | 8913, 9533; 9503, 9534 | The TWAMP YANG model, LAG micro-sessions; STAMP for segment routing and for LAG | Not implemented |
 
-Conclusion: what limits the value is not a missing feature. It is that nothing is released, that the interoperability gotwamp claims
-is unproven beyond perfSONAR, and that it can be used in one form only (two Linux binaries). P1–P3 address these in that order. P4 is
-where the coverage grows most, and it depends on the peers that P2 brings.
+A loopback check at `8689941` illustrates why results matter. With `reflector.control.extensions: []`, a Full
+`gotwamp ping --direct --isc --symmetrical --dscp-ecn -c 3 -q --output jsonl -p 18622 127.0.0.1` received three replies and exited successfully.
+The JSON retained the requested features in `spec`. It gave no explicit list of features in use. A script could mistake a
+successful RTT measurement for evidence that the reflector reported DSCP. P3 makes that distinction visible, and P2 uses it
+to decide whether a peer passed an extension test.
 
 #### P1: Release v0.1.0 and the public face
 
-Takes over the open clauses of N1 and N2 and the 24-hour soak of N7. Everything after it assumes that there is something to install.
+Takes over the open clauses of N1 and N2 and the 24-hour soak of N7. P2 and P3 can use local builds while the release is prepared.
 
 - **Tasks**:
   - Push `v0.1.0-rc.1` (the maintainer's action, §11 #26); the first run of `release.yml`; check the signatures as in
@@ -708,14 +726,18 @@ Takes over the open clauses of N1 and N2 and the 24-hour soak of N7. Everything 
   - A ruleset that restricts who can create `v*` tags (§11 #17)
   - The first run of `fuzz.yml`: 10 minutes for each target (N2)
   - The 24-hour soak, with the SQLite store, on a host without other load (N7)
-  - README: until the release, the installation section says which ways exist; afterwards, check each of them on a clean host. Remove
-    the second `docs/ops/staging.md` entry from its list of documents
+  - Lead the README with `ping --direct` and a one-host example using a loopback reflector on unprivileged ports. Show the
+    expected loss and RTT fields. Explain why publishing 862/tcp and 862/udp alone can leave Full's negotiated UDP port
+    unreachable. Link to scoped listener, ACL and rate-limit examples before exposing a reflector
+  - Until release, mark which installation methods are available. Check each on a clean host after release. Remove the duplicate
+    staging guide link and correct the unauthenticated-only comments in `api/proto/gotwamp/v1/types.proto`
   - The repository: a description and topics, CONTRIBUTING.md (the commands of CLAUDE.md for people), SECURITY.md (how to report a
     vulnerability; the exposure of a reflector is in docs/ops/troubleshooting.md), issue and pull-request templates, and automatic
     updates of the Go modules and of the pinned Actions
 - **DoD**:
   - v0.1.0 is released with the tar.gz, deb, rpm, signed checksums and the signed image, and the DoD of N1 and N2 is met
-  - Each way to install in the README has been carried out on a clean host or in a CI job
+  - Each documented installation method has been tried on a clean host or in CI. The one-host example works without root,
+    an external peer or a pre-existing daemon
   - The 24-hour soak is recorded in docs/ops/performance.md and meets the DoD of M5
   - The files above exist, and the repository has a description and topics
 - **Status (2026-12-26)**: not started. For what N1, N2 and N7 have done, see their Status blocks
@@ -726,15 +748,18 @@ Takes over N3. The aim is a published table that says, for each peer, what was t
 equipment, that table decides whether to try gotwamp.
 
 - **Tasks**:
-  - Free open-source peers in Docker, nightly in `interop.yml` (§8.1, cases I-12 to I-15 of §8.3). They need no account, and they
-    cover what perfSONAR cannot: stamp-suite and teaparty for STAMP, nokia/twampy for TWAMP Light, ncode/twamp for RFC 5938 and
-    RFC 6038. They are test peers only; nothing of them is linked or redistributed. Pin each to a release or a commit
+  - Run independent peers nightly in Docker (§8.1, I-12 to I-18 where supported). Start with getCUJO/twamp-light in both directions, then
+    twampy, stamp-suite, teaparty and a Go peer for RFC 5938/6038. Pin each peer, including perfSONAR, to an image digest
+    or source commit. Run any check against `latest` separately. Use peers only for tests
   - SR Linux under containerlab on a GitHub-hosted runner, as a nightly job. Unverified whether it starts there: in the development
     container it failed for the missing CAP_SYS_RESOURCE (N3), which a runner's virtual machine should not lack. Then the tasks of N3:
     the feature check on `ixr-x1b`, `configs/srl.cli`, cases I-05 and I-06
   - vJunos-router by hand, when an image is at hand (cases I-09 and I-10); it stays out of CI
-  - docs/ops/interop.md gets a compatibility table: peer, version, direction, mode or feature, result, date, and the knobs it took.
-    The README links to it
+  - Generate the compatibility table in docs/ops/interop.md from the evidence in §8.5. Link it from the README
+  - Turn recurring SPEC §11 settings into versioned peer profiles. Start with perfSONAR, SR Linux and Junos, then add Cisco
+    by platform and OS release. Expose defaults, port constraints and evidence through `profile list` and `profile show`.
+    Apply a profile only on request. Explicit options win over defaults. Reject conflicts with constraints and never lower
+    the requested security mode. Allow users to inspect the resolved settings offline (P3)
   - SPEC §11.2 gets a column that says, for each knob, against which peer it was verified, or "from documentation"; the items of
     SPEC §11.3 are closed or narrowed to named devices
   - Captures of the runs go to `test/interop/fixtures/` (§7)
@@ -744,31 +769,58 @@ equipment, that table decides whether to try gotwamp.
   - STAMP, RFC 5938 and RFC 6038 are each tested against one other implementation, or recorded as having no usable peer. RFC 7750
     stays open if no peer supports it (§11 #18, #19)
   - The DoD of N3 is met
-  - The compatibility table is published, and SPEC §11.2 says what is verified
+  - The compatibility table is published, and SPEC §11.2 says what is verified. Replaying a verified profile reproduces
+    its case. Tests cover an explicit override, an invalid port and a security conflict
 - **Status (2026-12-26)**: not started
 
 #### P3: Wider use
 
-Six items that do not depend on each other; each can be released on its own. The order is by value for its cost. New configuration
-keys, flags and API fields go to the SPEC first, and a new dependency is the owner's change to `go.mod`.
+Start with the result shared by the direct CLI, the daemon and monitoring. The numbered items can ship separately once their
+inputs are available. New configuration keys, flags and API fields go to SPEC first. The owner adds new dependencies to `go.mod`.
+
+##### Measurement results and diagnostics
+
+- Preserve `spec` as the resolved request. For Full, add the offered modes, selected security mode and negotiated extensions
+  to the start event and summary. Distinguish these from observed data such as the number of replies carrying S-DSCP-ECN.
+  For Light, identify configured assumptions explicitly. Older stored results have unknown negotiation state
+- Keep optional fallback and show a warning naming each skipped extension. A required extension (`--require-extension`)
+  missing from the greeting ends the run before any test packets are sent. Expose a stable reason code alongside the
+  existing stage, Accept value and human explanation
+- Report quality per metric. Retain `owd_valid` and `loss_split_valid`. For one-way delay, show clock synchronization,
+  whether the error bound is known and whether it meets the caller's accuracy budget. A missing bound cannot satisfy a
+  finite budget. RTT can remain usable when a one-way result is unavailable (§11 #30)
+- Package the P1 example as `gotwamp selftest` for Full and Light. `gotwamp doctor` checks clocks, timestamp sources,
+  permissions and buffers locally. Only an explicit target enables a bounded probe. Report the last successful stage,
+  selected ports and suggested checks without inferring an ACL failure from silence
+- **DoD**: run the fallback example above through both execution paths and repeat with the extensions enabled and required.
+  Assert matching reasons in table, JSON, JSON Lines and gRPC output. Test unknown clock error, exceeded budget, no replies
+  and a legacy SQLite record. The local checks finish without external traffic and release their sockets
+
+##### Applications and integrations
 
 1. **Thresholds.** `gotwamp ping` takes conditions on the summary (for example `--fail-on 'loss>1%,rtt.p95>20ms'`; the syntax is the
    SPEC's to settle) and tells a breach by its exit status, so that scripts, CI jobs and agents need not parse the output. A
    monitoring session takes the same conditions as `thresholds`; a breach shows as a metric, a log record and an event of
-   `WatchResults` and JSON Lines. No SNMP
-   - DoD: the exit status of a breach differs from those of SPEC §10.4 and is the same with `--direct`; docs/ops/metrics.md has an
-     alert on the new metric; tests with `testing/synctest` where time is involved
+   `WatchResults` and JSON Lines. Define a separate outcome for insufficient samples or unusable metrics. A missing value
+   cannot pass a threshold. Add DSCP and payload-size comparisons with the same schedule, a shared traffic budget and per-row
+   sample counts, loss, RTT percentiles and observed DSCP where available. These work with separate connections before P4
+   - DoD: the exit status of a breach differs from those of SPEC §10.4 and is the same with `--direct`. Test a comparison
+     where only one class breaches and another lacks samples. Document an alert in docs/ops/metrics.md
 2. **Entry points for AI agents.**
-   - An MCP server over stdio (`gotwamp mcp`, in the outer layers; an ADR on its tools and on what it may change): `ping`, `status`,
-     `stats`, the session and reflector lists; read-only unless started otherwise, like `read_only_names` (§11 #7)
+   - Publish `capabilities --json` for local or daemon support. Provide offline configuration resolution and a ping dry run
+     that show defaults and profile overrides, redact secrets and leave peer capabilities unknown
+   - Start the stdio MCP server (`gotwamp mcp`) with status, stats and paged lists. Follow page tokens and report any
+     dropped events. Keep `RunTest` outside read-only access (ADR 0010). Enable active tools only with explicit authority,
+     destination and traffic limits, bounded duration and an audit record (§11 #31)
    - gRPC reflection on the API, classified as a read-only RPC
    - A JSON Schema of the configuration file, generated from the configuration types, checked in CI against docs/ops/config.md's keys
    - A document of the JSON output (docs/ops/output.md): the shape of each command's output, protojson's conventions (64-bit integers
      and durations as strings, enum names), and from which version the shape is kept stable
-   - AGENTS.md that points to CLAUDE.md, for agents that do not read the latter
+   - AGENTS.md that points to CLAUDE.md and maps common changes to the relevant SPEC sections, packages and test commands
    - This plan: the Result and Status blocks of finished items move to a history document, so that the open work comes first
-   - DoD: an MCP client runs a measurement and reads a session's statistics in a test; `grpcurl` lists the services without the proto
-     files; an editor validates a configuration against the schema; the output document is checked by a test against the real output
+   - DoD: a read-only MCP client lists sessions across pages, reads statistics and cannot send packets. An authorized client completes a
+     bounded test and is refused outside policy. `grpcurl` lists services without proto files. Check the schema in an editor
+     and test the output document against real success, fallback and error responses
 3. **A public Go library.** `internal/twamp/{wire,ntptime,errest}` and `internal/stats` move to `pkg/` (§3 has planned for it; they
    use the standard library only and do no I/O). An ADR settles the import paths, what v0.x promises, and how `declscope shrink`
    treats identifiers that are exported for other modules. The sender and the reflector stay internal for now (§11 #27)
@@ -783,17 +835,22 @@ keys, flags and API fields go to the SPEC first, and a new dependency is the own
    - DoD: the deviates match the test vectors; a test compares the keys of `-M` with twping's on the same run in the perfSONAR
      interop suite
 6. **Kubernetes.** Example manifests in `deploy/kubernetes/`: the reflector as a DaemonSet, a sender with its configuration in a
-   ConfigMap, and the scrape configuration. A Helm chart only if someone asks for it
+   ConfigMap, a NetworkPolicy covering negotiated UDP ports and the scrape configuration. Add a Helm chart on demand
    - DoD: the manifests are applied to a kind cluster in a CI job, and a measurement between two nodes succeeds
 
 - **Status (2026-12-26)**: not started
 
 #### P4: Protocol depth
 
-The largest item, and the one that changes the coverage table most. Its first part reverses a decision (ADR 0012, §11 #28), so it
-starts with an ADR. It needs the STAMP peers of P2 to be verified against.
+Begin RFC 8186 independently of the STAMP decision (§11 #28). Track the on-wire format, clock synchronization and timestamp
+source separately in the P3 results. The STAMP work needs the peers of P2 and an ADR superseding ADR 0012.
 
 - **Tasks**:
+  - RFC 8186, the PTPv2 timestamp format. Add `ptptime` beside `ntptime`, with the TAI offset supplied by the caller. Negotiate
+    Modes bit 9 in Full. Configure the format for Light and STAMP and support reply-in-kind where applicable (CMP-24).
+    Include boundary vectors, NTP fallback and inconsistent format indicators
+  - Reuse a Full control connection for compatible sessions (§11 #32). Exercise RFC 5938 with multiple SIDs, including
+    a DSCP comparison where one session stops while another keeps reporting. Keep separate connections for peers without ISC
   - STAMP beyond the base packet (RFC 8762, RFC 8972). Why: SR Linux and Junos OS Evolved implement STAMP (§8.1), and most of the
     extensions published since RFC 8762 are for STAMP (RFC 8972, 9503, 9534), not for TWAMP
     - The reflector identifies sessions by the SSID
@@ -802,9 +859,6 @@ starts with an ADR. It needs the STAMP peers of P2 to be verified against.
     - The authenticated mode: HMAC-SHA-256 truncated to 128 bits, with the keys of the keys file. It is not the authentication of
       TWAMP and does not interoperate with it
     - Golden files from the RFC figures, fuzz tests of the TLV decoder, and the cases of §8.3 against stamp-suite and teaparty
-  - RFC 8186, the PTPv2 timestamp format: a `ptptime` package beside `ntptime` (the TAI offset is a parameter, since the protocol
-    layer does not read the clock), Modes bit 9 in TWAMP Full, a configured format for Light and STAMP, and a reflector that answers in
-    the format of the packet it received (CMP-24)
   - Hardware timestamping on a NIC with a PHC (N6), and the correction of the difference between the PHC and CLOCK_REALTIME
     (SPEC §13)
 - **Not planned**, with the reason: RFC 7717 (the vendor research names no implementation to test against), the YANG model of
@@ -816,16 +870,17 @@ starts with an ADR. It needs the STAMP peers of P2 to be verified against.
   - gotwamp and one other STAMP implementation exchange each TLV above and authenticated packets, in both directions
   - A reflector answers a PTPv2 sender in PTPv2 and an NTP sender in NTP; the one-way delays agree between the formats within the
     Error Estimate
+  - Two SIDs start and stop independently. Losing a shared connection invalidates the affected runs and releases all sockets
   - The DoD of N6 is met
-- **Status (2026-12-26)**: not started; waits for §11 #28
+- **Status (2026-12-26)**: not started. The STAMP work awaits §11 #28 and connection reuse awaits #32
 
-#### P5: Other OSes for `ping --direct` (on demand)
+#### P5: CLI on other OSes (on demand)
 
-- **Tasks**: `gotwamp` (the CLI, with `ping --direct` only) builds and runs on macOS and Windows with user-space timestamps, and the
-  Error Estimate says so. gotwampd, the reflector and kernel timestamps stay Linux-only. CI builds and tests the CLI on both; goreleaser
-  adds the archives
-- **DoD**: the loopback tests of `--direct` pass on the macOS and Windows runners against a reflector in the same process; the README
-  says what each platform supports
+- **Tasks**: first assess whether the remote client alone meets the request (§11 #29). If local measurements are needed,
+  support `ping --direct` with user-space timestamps and report the timestamp source and clock uncertainty separately.
+  Keep gotwampd, the production reflector and kernel timestamps on Linux. Test each supported CLI in CI and ship archives
+- **DoD**: for remote access, test mTLS against a Linux daemon. For direct measurement, run loopback tests on macOS and Windows
+  against an in-process test peer. The README states which operations and timestamp sources each platform supports
 - **Status (2026-12-26)**: not started; taken up only when someone asks for it (§11 #29)
 
 ---
@@ -857,7 +912,9 @@ Research notes: research/oss-implementations.md, research/vendor-cisco.md, resea
 |------|------|----------|-------------------------------|------|
 | Required | perfSONAR `twampd` / `twping` | Docker `perfsonar/testpoint` (free) | **Full only**: twping → gotwampd reflector, gotwamp sender → twampd | OSS reference. **Does not support TWAMP Light**, so it cannot be used for Light verification. Main target for CI automation |
 | Required | gotwamp ⇄ gotwamp | — | All Full / Light combinations | Foundation for regression tests. Fault injection with netem |
-| High (v0.8 of this plan, P2) | Free open-source peers: stamp-suite, teaparty, nokia/twampy, ncode/twamp | GitHub; built into Docker images, pinned to a release or a commit (no account) | stamp-suite and teaparty: **STAMP sender and reflector**, TLVs included. twampy: **Light sender and responder**, Full Control-Client. ncode/twamp: **Full client and server** with A / E / M, RFC 5938 and RFC 6038 (a library with example programs) | They cover what perfSONAR lacks: Light, STAMP, RFC 5938 and RFC 6038. Known from research/oss-implementations.md: twampy's responder replies with 38 octets (its issue #17), which gotwamp discards (CMP-12); the maturity of ncode/twamp is unverified. Test peers only, not linked or redistributed |
+| High (P2) | getCUJO/twamp-light, nokia/twampy | Pinned source, Docker | Light sender and reflector | Check both directions independently. A 38-octet twampy reply (issue #17) falls below CMP-12's minimum |
+| High (P2) | stamp-suite, teaparty | Pinned source, Docker | STAMP sender and reflector | Test the base packet first, then each P4 extension separately |
+| High (P2) | ncode/twamp or halacs/twamp_nc | Pinned source, Docker | Full client and server | Confirm RFC 5938 and 6038 support at the selected revision before running I-15. Record which fork was used |
 | High | Juniper vJunos-router | juniper.net (free download, containerized with vrnetlab) | **Full Client+Server, Light Client+Server** (vMX-based, Light is 21.1R1+) | The only freely available device that "has an RFC 5357 Control-Client". The Server requires `client-list` (allowed CIDRs). Full on Junos OS is IPv4 only. Behavior on vJunos is not confirmed by primary sources (UNVERIFIED) |
 | High | Nokia SR Linux | `ghcr.io/nokia/srlinux` (free, no account required) | **Full Server+Reflector** (Unauth, default network-instance only), **STAMP reflector** (23.7+), **STAMP sender** (24.7+, OAM-PM IP). No Control-Client. STAMP is wire-compatible with TWAMP Light | Unconfirmed whether the `twamp` / `stamp` / `oam-pm-ip` feature flags are enabled in the container version (check with `info from state system features`). Without a license, the datapath is limited to 1000pps with weekly restarts. Receiver Port must be 862 or 49152–65535 |
 | Out of scope | Arista cEOS-lab | arista.com (free account) | EOS TWAMP is only link-delay for IS-IS FlexAlgo (TWAMP Light, 7280R3/7500R3/7800R3 hardware only, IPv4 only); there is no general-purpose server/reflector | Cannot be verified on cEOS-lab, so it is removed from the plan |
@@ -871,9 +928,9 @@ Research notes: research/oss-implementations.md, research/vendor-cisco.md, resea
 
 Key points:
 
-- The only peers with an external Control-Client that can verify gotwampd's **Server/Reflector (Full)** are perfSONAR twping and the Junos client (Cisco is reflector only)
-- gotwampd's **Light reflector** is verified with the Cisco XR/XE PM TWAMP Light querier, the Junos light client, the SR Linux STAMP sender (24.7+) and the SONiC sender. cEOS is out of scope
-- gotwamp's **Light sender** is verified with the SR Linux STAMP reflector (port 862), the Junos light server and the Cisco XR twamp-light responder
+- perfSONAR twping exercises gotwampd's **Full server and reflector** today. Junos and the Go clients above are candidates
+- For **Light**, try Junos and Cisco XR PM in both directions and SONiC as a sender where supported. Record runs against
+  SR Linux STAMP as cross-protocol tests. They do not establish native Light support on that platform
 - Some free images still require an account or entitlement on the vendor site, so in CI perfSONAR and gotwamp-to-gotwamp are required, while NOS tests "run if the image is available"
 - The open-source peers need no account and run in Docker, so they can run nightly beside perfSONAR (P2). They are the only peers at hand for STAMP TLVs, RFC 5938 and RFC 6038 until SR Linux runs
 
@@ -896,6 +953,9 @@ Key points:
 
 ### 8.3 Case list (excerpt)
 
+Use suite-qualified IDs in reports. For example, `plan/I-05` below covers NOS Light, while `perfsonar/I-05` in
+[the existing suite](ops/interop.md) covers Full security modes. Keep historical IDs in their respective suites.
+
 | ID | Direction | Mode | Content | Pass criteria |
 |----|------|--------|------|------|
 | I-01 | gotwamp → perfSONAR twampd | Full | Default parameters, 100 packets | loss 0, RTT consistent with ping |
@@ -912,13 +972,34 @@ Key points:
 | I-12 | STAMP sender (stamp-suite / teaparty) → gotwampd light | Light | 44-octet base packet | Reflected, and the sender obtains RTT |
 | I-13 | gotwamp `--light --stamp` → STAMP reflector (stamp-suite / teaparty) | Light | Base packet with and without an SSID, padding as an Extra Padding TLV | Reflected with the SSID copied and the same length; RTT obtained |
 | I-14 | nokia/twampy sender → gotwampd; gotwamp → twampy responder | Light | Default parameters, IPv4 and IPv6 | twampy reports its statistics with no loss. The other direction is recorded as it turns out: a 38-octet reply is discarded by gotwamp (§8.1) |
-| I-15 | gotwamp ⇄ ncode/twamp (its example client and server) | Full | Unauthenticated and A / E; RFC 5938 Start-N / Stop-N; RFC 6038 Reflect Octets and Symmetrical Size | Negotiated and measured in both directions, or each difference recorded with a capture and judged against the RFC text |
+| I-15 | gotwamp ⇄ Go peer from §8.1 | Full | Unauthenticated and A / E, RFC 5938 Start-N / Stop-N, RFC 6038 Reflect Octets and Symmetrical Size | Check negotiation and the resulting control messages, reflected octets and lengths separately for each direction |
+| I-16 | gotwamp ⇄ getCUJO/twamp-light | Light | Fixed ports, padding 0 / 27 / 1400, IPv4 and IPv6 where available | Match replies to requests, check lengths, TTL and DSCP, and record the reflector sequence policy |
+| I-17 | gotwamp → perfSONAR or a local peer offering no extensions | Full | Request ISC, Symmetrical Size and DSCP monitoring, then require each separately | Optional requests report fallback. Required requests fail before test traffic. Neither counts as a passed extension test |
+| I-18 | gotwamp ⇄ peer offering RFC 7750 | Full | With and without Reflect Octets, check padding around 27 + L and 30 + L for open and Mixed (§11 #18–#19) | Compare S-DSCP-ECN and returned octets with the packet capture. Document any length differences and keep independent verification open until a peer runs |
 
 ### 8.4 Automation
 
-- `make interop` brings up the containerlab topology, runs each case via `test/interop/run.sh`, and aggregates the results as JSON
-- Images that are free but require account registration (vJunos, cEOS, XRd, CSR1000v) are run only if they can be obtained via CI secrets; otherwise they are recorded as skipped
-- Captured pcaps are analyzed with tshark's `twamp` dissector and checked against expected field values
+- Today `make interop` runs perfSONAR with Docker Compose. `INTEROP_CLI=1` adds the CLI script. P2 adds separate jobs for
+  independent peers and containerlab, each producing the same result format. Keep licensed runs such as vJunos manual
+- Check captures against expected fields and retain sanitized fixtures from isolated labs. Record unsupported features,
+  unavailable images and skipped runs separately from failures
+
+### 8.5 Coverage and evidence (P2)
+
+The [IANA TWAMP registries](https://www.iana.org/assignments/twamp-parameters/twamp-parameters.xhtml) give two
+implementation counts at `c51a39c`. Full supports 8 of 10 assigned Modes bits (0–6 and 8) and 7 of 8 operational command
+numbers (2, 3, 5 and 7–10, excluding reserved, forbidden and experimental values). Bit 7 (RFC 7717), bit 9 (RFC 8186)
+and command 11 (RFC 9533) are defined but unsupported in sessions. These counts measure feature breadth. RFC conformance requires evidence
+for individual requirements, and STAMP has its own scope.
+
+- Start a machine-readable inventory with RFC 5357 and the extensions in I-15, I-17 and I-18. Give each requirement a
+  stable ID, RFC section and errata, role, MUST or SHOULD, applicability, implementation status and test references
+- Record peer and version, platform or image digest, direction, address family, settings, negotiated features, observed
+  behavior, outcome, date and evidence link. Distinguish documentation, loopback, independent software, virtual NOS and
+  hardware. A profile inherits only the evidence for its tested version and direction
+- Generate per-role totals for implemented, tested and independently verified requirements. Show the applicable
+  denominator and unreviewed sections. CI checks IDs, test references and generated tables. A skip, fallback or missing
+  peer cannot increase the verified count
 
 ---
 ## 9. Quality Criteria and Development Process
@@ -958,7 +1039,10 @@ Key points:
 
 ## 11. Open Questions / To Be Confirmed
 
-Updated on 2026-12-26 (v0.7 of this plan). Rows 1–8 come from v0.1, rows 9–12 from v0.2, rows 13–17 from v0.3, rows 18 and 19 from v0.4, rows 20–23 from v0.5 (which decided row 19); rows 22 and 23 were decided and row 24 was new in v0.6; v0.7 decided rows 17 and 24, completed row 7, and added row 25; v0.8 added rows 26–29, the decisions that §6 "Value phase" waits for.
+Updated on 2026-12-26 (v0.9 of this plan). Rows 1–8 come from v0.1, 9–12 from v0.2, 13–17 from v0.3 and 18–19 from v0.4.
+Version 0.5 decided row 19 and added rows 20–23. Version 0.6 decided rows 22 and 23 and added row 24.
+Version 0.7 decided rows 17 and 24, completed row 7 and added row 25. The value phase in §6 introduced rows 26–29 in v0.8
+and rows 30–33 in v0.9.
 
 | # | Item | Current choice / status | Decision timing |
 |---|------|--------------|----------|
@@ -989,8 +1073,12 @@ Updated on 2026-12-26 (v0.7 of this plan). Rows 1–8 come from v0.1, rows 9–1
 | 25 | The per-packet records when no reply arrives | The store keeps the records of "the latest run or window", but three cases disagree: a run that fails before sending keeps the records of the run before, a run that loses every packet leaves none, and a continuous run aborted just after a window opened discards the records of the window before. Nothing reads them through the API today (the store's `Packets` has no caller outside the tests and the SQLite store). Found by the review of #13 | Open; before the API exposes the records |
 | 26 | When to push `v0.1.0-rc.1` | Proposed: now, before P2. The release workflow, the signing and the ghcr.io package can only be verified by running them on a tag, and a release candidate promises nothing about interoperability. The alternative is to wait for the compatibility table of P2, so that the first release carries it | Open; the maintainer (P1) |
 | 27 | The scope of a public Go library | Proposed: the protocol layer first (`wire`, `ntptime`, `errest`, `stats`), which uses the standard library only and does no I/O; the sender and the reflector stay internal until their interfaces have settled, because a public API of them has to be kept stable through every refactoring of the daemon | Open; before P3 item 3 |
-| 28 | STAMP beyond the base packet | ADR 0012 limits STAMP to the base packet and the SSID. P4 proposes TLV processing, the authenticated mode and sessions by SSID, which reverses that decision and needs a new ADR. The reason to reconsider: STAMP is what SR Linux and Junos OS Evolved implement beside TWAMP, and where most new extensions go | Open; before P4 |
-| 29 | Other OSes | A non-goal since v0.1 (§1.3). P5 proposes `gotwamp ping --direct` on macOS and Windows with user-space timestamps, and nothing else there | Open; when someone asks for it |
+| 28 | STAMP beyond the base packet | ADR 0012 limits STAMP to the base packet and the SSID. P4 proposes TLV processing, the authenticated mode and sessions by SSID, which reverses that decision and needs a new ADR. The reason to reconsider: STAMP is what SR Linux and Junos OS Evolved implement beside TWAMP, and where most new extensions go | Open before the STAMP part of P4 |
+| 29 | Other OSes | A non-goal since v0.1 (§1.3). For macOS and Windows, decide whether to start with remote access to Linux or also support local `ping --direct` with user-space timestamps | Open on demand (P5) |
+| 30 | Result quality and thresholds | Decide how callers specify an accuracy budget and minimum sample count. Define how unavailable observations, unknown clock bounds, partial runs and threshold breaches appear in the API and CLI. Preserve the current exit statuses for invocations without thresholds | Open before P3 thresholds |
+| 31 | Delegating measurements | ADR 0010 already separates read-only and full clients. Decide how to authorize bounded measurements without granting session writes or reloads. Enforce allowed destinations after resolution and limit rate, concurrency and duration at the daemon across clients | Open before active MCP tools |
+| 32 | Sharing Full connections | Define which peer, source, security identity and negotiated features must match. Specify cancellation, reconnect and failure handling per SID before sharing a connection across runs | Open before P4 reuse |
+| 33 | Multi-site monitoring | Before building a mesh controller, test a small site matrix over existing mTLS APIs. Budget aggregate packets per second, ports, history and exporter capacity. Distinguish the 10,000 configured sessions of #23 from sustained concurrent measurements. Record drops, timing error and memory over a 72-hour follow-up to N7 | On demand after P3 |
 
 ---
 
@@ -1005,6 +1093,7 @@ Updated on 2026-12-26 (v0.7 of this plan). Rows 1–8 come from v0.1, rows 9–1
 - RFC 7750 Differentiated Service Code Point and Explicit Congestion Notification Monitoring in TWAMP
 - RFC 8186 Support of the IEEE 1588 Timestamp Format in TWAMP
 - RFC 8545 Well-Known Port Assignments for OWAMP and TWAMP
+- RFC 8913 TWAMP YANG Data Model, RFC 9533 OWAMP and TWAMP Extensions for Performance Measurement on a Link Aggregation Group
 - RFC 8762 Simple Two-Way Active Measurement Protocol (STAMP), RFC 8972 STAMP Optional Extensions
 - RFC 3393 IP Packet Delay Variation Metric, RFC 5481 Packet Delay Variation Applicability Statement, RFC 4737 Packet Reordering Metrics
 - perfSONAR owamp/twamp (https://github.com/perfsonar/owamp)
