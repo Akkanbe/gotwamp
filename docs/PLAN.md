@@ -751,7 +751,7 @@ Updated on 2026-12-26 (v0.3 of this plan). Rows 1–8 come from v0.1, rows 9–1
 | 13 | `daemon.limits.result_history` default against the RSS target | The default 1440 with 100 sessions and a full history holds at least 254MiB of heap; SPEC §12.1 asks for RSS below 200MiB. Options: lower the default, shrink `sender.Summary`, or restate the target | Undecided; before v0.1.0 |
 | 14 | A read-buffer setting for gotwampd | None: the sockets always ask for 1MiB (2MiB in effect when `rmem_max` allows). NFR-03 is met with it; whether to add a setting is open | Undecided |
 | 15 | The OTLP exporter in `gotwamp status` | Not shown (JSON Lines is not shown either). It would need an optional message in `GetStatusResponse` (endpoint, sent, dropped, failed, rejected points) | Undecided |
-| 16 | `CLAUDE.md` dependency diagram | It lacks `internal/testrun` (between `internal/{daemon,cli}` and `internal/{schedule,store,export,config}`); SPEC §4.3 and §5 of this plan have it | For the maintainer to update |
+| 16 | `CLAUDE.md` dependency diagram | `internal/testrun` added between `internal/{daemon,cli}` and `internal/{schedule,store,export,config}`, as in SPEC §4.3 and §5 of this plan (2026-12-26) | Decided |
 | 17 | Signing of the release artifacts | Not signed (ADR 0017) | Before v1.0 |
 
 ---
