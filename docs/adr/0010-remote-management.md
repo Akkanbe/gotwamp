@@ -35,7 +35,7 @@ On the other hand, the API can start measurements and create or delete sessions,
   - TLS flags without `--server` are an argument error.
   - The server certificate is verified against the host name in `--server`, which `--tls-server-name` can override.
 - **Certificate renewal**: Applied on restart. `daemon.api` is not subject to reload (ADR 0008).
-- **OTLP export**: Deferred for now (TODO). It can be added later as an exporter implementing `store.ResultSink` and does not affect this decision.
+- **OTLP export**: Deferred at the time; decided in ADR 0018. It can be added later as an exporter implementing `store.ResultSink` and does not affect this decision.
 
 ## Options considered
 

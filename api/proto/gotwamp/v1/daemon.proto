@@ -64,6 +64,10 @@ message GetStatusResponse {
   string config_path = 11;
   // The result store.
   StoreStatus store = 12;
+  // Hardware receive timestamps not used since start because they disagreed
+  // with the kernel's software timestamp by more than a millisecond: a sign
+  // that the card's clock is not synchronized to CLOCK_REALTIME.
+  uint64 hardware_timestamps_rejected = 13;
 }
 
 // StoreStatus describes the result store (store.backend).

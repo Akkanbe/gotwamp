@@ -69,7 +69,7 @@ func testService(t *testing.T) (*senderService, *store.Memory) {
 	live := &liveConfig{}
 	live.p.Store(c)
 	memory := store.NewMemory(10, 10)
-	run := newRunner(func() (bool, time.Duration) { return true, time.Millisecond }, newSIDSink(memory), nil)
+	run := newRunner(func() (bool, time.Duration) { return true, time.Millisecond }, nil, newSIDSink(memory), nil)
 	sched := schedule.New(schedule.Config{Runner: run, Sink: memory, Logger: slog.New(slog.DiscardHandler)})
 	t.Cleanup(sched.Close)
 	return newSenderService(t.Context(), live, run, sched, memory, memory.Delete, slog.New(slog.DiscardHandler)), memory

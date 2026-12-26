@@ -3,7 +3,6 @@ package daemon
 import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
-	"google.golang.org/protobuf/reflect/protoreflect"
 	"google.golang.org/protobuf/types/known/durationpb"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
@@ -11,113 +10,21 @@ import (
 	"github.com/Akkanbe/gotwamp/internal/config"
 	"github.com/Akkanbe/gotwamp/internal/control/keystore"
 	"github.com/Akkanbe/gotwamp/internal/schedule"
+	"github.com/Akkanbe/gotwamp/internal/testrun"
 )
 
 // Request limits besides those of the configuration schema (SPEC §9.5,
 // §12.3).
 const (
-	maxRunTestCount = 100_000
-	maxRunIDLength  = 64
-	maxWatchNames   = 1024
+	maxRunIDLength = 64
+	maxWatchNames  = 1024
 )
 
 // invalid is an InvalidArgument status.
+//
+//declscope:shared // RunTest refuses requests with it too
 func invalid(format string, args ...any) error {
 	return status.Errorf(codes.InvalidArgument, format, args...)
-}
-
-// knownEnum reports whether e is one of the values its enum defines.
-func knownEnum(e protoreflect.Enum) bool {
-	return e.Descriptor().Values().ByNumber(e.Number()) != nil
-}
-
-// checkDuration rejects a malformed Duration (out of range, or seconds and
-// nanos of different signs); nil is fine.
-func checkDuration(field string, d *durationpb.Duration) error {
-	if d == nil {
-		return nil
-	}
-	if err := d.CheckValid(); err != nil {
-		return invalid("%s: %v", field, err)
-	}
-	return nil
-}
-
-// checkTestSpecShape checks what the configuration schema cannot see: the
-// enum values and the encoding of the durations of a TestSpec.
-func checkTestSpecShape(s *gotwampv1.TestSpec) error {
-	enums := []struct {
-		field string
-		e     protoreflect.Enum
-	}{
-		{"mode", s.GetMode()},
-		{"ipv", s.GetIpv()},
-		{"padding_fill", s.GetPaddingFill()},
-		{"security", s.GetSecurity()},
-		{"compat.start_time", s.GetCompat().GetStartTime()},
-		{"compat.reflector_sequence", s.GetCompat().GetReflectorSequence()},
-	}
-	for _, e := range enums {
-		if !knownEnum(e.e) {
-			return invalid("%s: unknown value %d", e.field, e.e.Number())
-		}
-	}
-	// A Light test ignores the mode it would inherit from sender.defaults,
-	// but one the request asks for is a mistake (RFC 5357 Appendix I).
-	if s.GetMode() == gotwampv1.Mode_MODE_LIGHT && s.GetSecurity() > gotwampv1.SecurityMode_SECURITY_MODE_UNAUTHENTICATED {
-		return invalid("security: TWAMP Light is unauthenticated only")
-	}
-	for _, e := range s.GetExtensions() {
-		if _, ok := extensionName(e); !ok {
-			return invalid("extensions: unknown value %d", e)
-		}
-	}
-	durations := []struct {
-		field string
-		d     *durationpb.Duration
-	}{
-		{"interval", s.GetInterval()},
-		{"timeout", s.GetTimeout()},
-		{"control_timeout", s.GetControlTimeout()},
-		{"compat.end_delay", s.GetCompat().GetEndDelay()},
-	}
-	for _, d := range durations {
-		if err := checkDuration(d.field, d.d); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-// checkTestRequest validates an ad-hoc test request against the daemon's
-// configuration and plans it, without touching the network: the target is
-// resolved afterwards. Every failure is an InvalidArgument status.
-//
-//declscope:shared // RunTest validates requests with it
-func checkTestRequest(cfg *config.Config, keys keystore.Store, spec *gotwampv1.TestSpec) (testPlan, config.TestParams, error) {
-	if spec == nil {
-		return testPlan{}, config.TestParams{}, invalid("spec is required")
-	}
-	if err := checkTestSpecShape(spec); err != nil {
-		return testPlan{}, config.TestParams{}, err
-	}
-	params := cfg.Sender.Defaults
-	if err := overlayTest(&params, spec); err != nil {
-		return testPlan{}, config.TestParams{}, invalid("%v", err)
-	}
-	params.DropInherited(cfg.Sender.Defaults)
-	target, ipv, source := spec.GetTarget(), ipvName(spec.GetIpv()), spec.GetSourceAddress()
-	if err := config.ValidateTest(target, ipv, source, &params); err != nil {
-		return testPlan{}, config.TestParams{}, invalid("%v", err)
-	}
-	if params.Count > maxRunTestCount {
-		return testPlan{}, config.TestParams{}, invalid("count %d exceeds %d (RunTest cannot run continuously)", params.Count, maxRunTestCount)
-	}
-	plan, err := newPlan(target, ipv, source, params, cfg.Daemon, keys)
-	if err != nil {
-		return testPlan{}, config.TestParams{}, invalid("%v", err)
-	}
-	return plan, params, nil
 }
 
 // checkSessionRequest validates a session definition of the API against
@@ -128,18 +35,18 @@ func checkSessionRequest(cfg *config.Config, keys keystore.Store, ps *gotwampv1.
 	if ps == nil || ps.GetSpec() == nil {
 		return schedule.SessionSpec{}, invalid("spec and spec.spec are required")
 	}
-	if err := checkTestSpecShape(ps.GetSpec()); err != nil {
-		return schedule.SessionSpec{}, err
+	if err := testrun.CheckSpec(ps.GetSpec()); err != nil {
+		return schedule.SessionSpec{}, invalid("%v", err)
 	}
 	sc := ps.GetSchedule()
-	if !knownEnum(sc.GetType()) {
-		return schedule.SessionSpec{}, invalid("schedule.type: unknown value %d", sc.GetType())
+	if err := testrun.CheckEnum("schedule.type", sc.GetType()); err != nil {
+		return schedule.SessionSpec{}, invalid("%v", err)
 	}
 	for field, d := range map[string]*durationpb.Duration{
 		"schedule.frequency": sc.GetFrequency(), "schedule.jitter": sc.GetJitter(), "schedule.window": sc.GetWindow(),
 	} {
-		if err := checkDuration(field, d); err != nil {
-			return schedule.SessionSpec{}, err
+		if err := testrun.CheckDuration(field, d); err != nil {
+			return schedule.SessionSpec{}, invalid("%v", err)
 		}
 	}
 	def, err := sessionFromProto(cfg.Sender.Defaults, ps)
@@ -208,8 +115,8 @@ func checkSince(t *timestamppb.Timestamp) error {
 //
 //declscope:shared // ListReflectorSessions checks its request
 func checkReflectorKind(k gotwampv1.ReflectorKind) error {
-	if !knownEnum(k) {
-		return invalid("kind: unknown value %d", k)
+	if err := testrun.CheckEnum("kind", k); err != nil {
+		return invalid("%v", err)
 	}
 	return nil
 }

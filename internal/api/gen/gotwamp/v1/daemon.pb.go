@@ -203,9 +203,13 @@ type GetStatusResponse struct {
 	// Path of the configuration file in use. Empty when running on defaults.
 	ConfigPath string `protobuf:"bytes,11,opt,name=config_path,json=configPath,proto3" json:"config_path,omitempty"`
 	// The result store.
-	Store         *StoreStatus `protobuf:"bytes,12,opt,name=store,proto3" json:"store,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	Store *StoreStatus `protobuf:"bytes,12,opt,name=store,proto3" json:"store,omitempty"`
+	// Hardware receive timestamps not used since start because they disagreed
+	// with the kernel's software timestamp by more than a millisecond: a sign
+	// that the card's clock is not synchronized to CLOCK_REALTIME.
+	HardwareTimestampsRejected uint64 `protobuf:"varint,13,opt,name=hardware_timestamps_rejected,json=hardwareTimestampsRejected,proto3" json:"hardware_timestamps_rejected,omitempty"`
+	unknownFields              protoimpl.UnknownFields
+	sizeCache                  protoimpl.SizeCache
 }
 
 func (x *GetStatusResponse) Reset() {
@@ -320,6 +324,13 @@ func (x *GetStatusResponse) GetStore() *StoreStatus {
 		return x.Store
 	}
 	return nil
+}
+
+func (x *GetStatusResponse) GetHardwareTimestampsRejected() uint64 {
+	if x != nil {
+		return x.HardwareTimestampsRejected
+	}
+	return 0
 }
 
 // StoreStatus describes the result store (store.backend).
@@ -532,7 +543,7 @@ const file_gotwamp_v1_daemon_proto_rawDesc = "" +
 	"\fsynchronized\x18\x01 \x01(\bR\fsynchronized\x126\n" +
 	"\tmax_error\x18\x02 \x01(\v2\x19.google.protobuf.DurationR\bmaxError\x123\n" +
 	"\x06source\x18\x03 \x01(\x0e2\x1b.gotwamp.v1.ClockSyncSourceR\x06source\"\x12\n" +
-	"\x10GetStatusRequest\"\x95\x04\n" +
+	"\x10GetStatusRequest\"\xd7\x04\n" +
 	"\x11GetStatusResponse\x12\x18\n" +
 	"\aversion\x18\x01 \x01(\tR\aversion\x12\x16\n" +
 	"\x06commit\x18\x02 \x01(\tR\x06commit\x12\x1d\n" +
@@ -549,7 +560,8 @@ const file_gotwamp_v1_daemon_proto_rawDesc = "" +
 	" \x01(\rR\fsessionCount\x12\x1f\n" +
 	"\vconfig_path\x18\v \x01(\tR\n" +
 	"configPath\x12-\n" +
-	"\x05store\x18\f \x01(\v2\x17.gotwamp.v1.StoreStatusR\x05store\"\xb4\x01\n" +
+	"\x05store\x18\f \x01(\v2\x17.gotwamp.v1.StoreStatusR\x05store\x12@\n" +
+	"\x1chardware_timestamps_rejected\x18\r \x01(\x04R\x1ahardwareTimestampsRejected\"\xb4\x01\n" +
 	"\vStoreStatus\x12\x18\n" +
 	"\abackend\x18\x01 \x01(\tR\abackend\x12\x12\n" +
 	"\x04path\x18\x02 \x01(\tR\x04path\x12'\n" +

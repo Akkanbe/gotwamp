@@ -1,0 +1,206 @@
+package otlp
+
+import (
+	"maps"
+	"math"
+	"slices"
+	"time"
+
+	colmetricspb "go.opentelemetry.io/proto/otlp/collector/metrics/v1"
+	commonpb "go.opentelemetry.io/proto/otlp/common/v1"
+	metricspb "go.opentelemetry.io/proto/otlp/metrics/v1"
+	resourcepb "go.opentelemetry.io/proto/otlp/resource/v1"
+
+	"github.com/Akkanbe/gotwamp/internal/stats"
+	"github.com/Akkanbe/gotwamp/internal/store"
+)
+
+// scopeName is the instrumentation scope of the metrics.
+const scopeName = "github.com/Akkanbe/gotwamp"
+
+func strAttr(key, value string) *commonpb.KeyValue {
+	return &commonpb.KeyValue{Key: key, Value: &commonpb.AnyValue{Value: &commonpb.AnyValue_StringValue{StringValue: value}}}
+}
+
+// newResource returns the resource with the given attributes, sorted.
+//
+//declscope:shared // the exporter makes it once
+func newResource(attrs map[string]string) *resourcepb.Resource {
+	r := &resourcepb.Resource{}
+	for _, k := range slices.Sorted(maps.Keys(attrs)) {
+		r.Attributes = append(r.Attributes, strAttr(k, attrs[k]))
+	}
+	return r
+}
+
+// newRequest converts a batch of results into one export request. The data
+// points of a metric are in the order of the results.
+//
+//declscope:shared // the exporter sends it
+func newRequest(res *resourcepb.Resource, version string, delta bool, batch []result) *colmetricspb.ExportMetricsServiceRequest {
+	b := &metricsBuilder{byName: map[string]*metricspb.Metric{}, temporality: metricspb.AggregationTemporality_AGGREGATION_TEMPORALITY_CUMULATIVE}
+	if delta {
+		b.temporality = metricspb.AggregationTemporality_AGGREGATION_TEMPORALITY_DELTA
+	}
+	for i := range batch {
+		b.add(&batch[i])
+	}
+	return &colmetricspb.ExportMetricsServiceRequest{ResourceMetrics: []*metricspb.ResourceMetrics{{
+		Resource: res,
+		ScopeMetrics: []*metricspb.ScopeMetrics{{
+			Scope:   &commonpb.InstrumentationScope{Name: scopeName, Version: version},
+			Metrics: b.metrics,
+		}},
+	}}}
+}
+
+// metricsBuilder collects data points by metric.
+type metricsBuilder struct {
+	temporality metricspb.AggregationTemporality
+	metrics     []*metricspb.Metric
+	byName      map[string]*metricspb.Metric
+	// base are the attributes of the session of the result being added.
+	base []*commonpb.KeyValue
+}
+
+// attrs returns the session's attributes, with key=value unless key is
+// empty.
+func (b *metricsBuilder) attrs(key, value string) []*commonpb.KeyValue {
+	if key == "" {
+		return b.base
+	}
+	return append(slices.Clone(b.base), strAttr(key, value))
+}
+
+func unixNano(t time.Time) uint64 {
+	return uint64(max(t.UnixNano(), 0)) //nolint:gosec // G115: not negative
+}
+
+// sum adds a data point to a monotonic counter.
+func (b *metricsBuilder) sum(name, unit, help string, r *result, v uint64, key, value string) {
+	m := b.byName[name]
+	if m == nil {
+		m = &metricspb.Metric{Name: name, Unit: unit, Description: help, Data: &metricspb.Metric_Sum{Sum: &metricspb.Sum{
+			AggregationTemporality: b.temporality, IsMonotonic: true,
+		}}}
+		b.byName[name] = m
+		b.metrics = append(b.metrics, m)
+	}
+	s := m.GetSum()
+	s.DataPoints = append(s.DataPoints, &metricspb.NumberDataPoint{
+		Attributes: b.attrs(key, value), StartTimeUnixNano: unixNano(r.since), TimeUnixNano: unixNano(r.end),
+		Value: &metricspb.NumberDataPoint_AsInt{AsInt: int64(min(v, math.MaxInt64))}, //nolint:gosec // G115: clamped
+	})
+}
+
+// gauge adds a data point to a gauge, over the time range of the result.
+func (b *metricsBuilder) gauge(name, unit, help string, r *result, v float64, key, value string) {
+	m := b.byName[name]
+	if m == nil {
+		m = &metricspb.Metric{Name: name, Unit: unit, Description: help, Data: &metricspb.Metric_Gauge{Gauge: &metricspb.Gauge{}}}
+		b.byName[name] = m
+		b.metrics = append(b.metrics, m)
+	}
+	g := m.GetGauge()
+	g.DataPoints = append(g.DataPoints, &metricspb.NumberDataPoint{
+		Attributes: b.attrs(key, value), StartTimeUnixNano: unixNano(r.start), TimeUnixNano: unixNano(r.end),
+		Value: &metricspb.NumberDataPoint_AsDouble{AsDouble: v},
+	})
+}
+
+// add converts one result: the counters it advanced, and the statistics of
+// the run or window when they can be trusted (SPEC §9.6).
+func (b *metricsBuilder) add(r *result) {
+	info := r.event.Session
+	b.base = []*commonpb.KeyValue{strAttr("session", info.Name), strAttr("target", info.Target), strAttr("mode", info.Mode)}
+	for _, k := range slices.Sorted(maps.Keys(info.Labels)) {
+		b.base = append(b.base, strAttr(k, info.Labels[k]))
+	}
+
+	if r.event.Summary != nil {
+		for i, c := range counters {
+			b.sum(c.name, "{packet}", c.help, r, r.tally.packets[i], c.key, c.attr)
+		}
+	}
+	for i, name := range runResults {
+		b.sum("gotwamp.sender.runs", "{run}", "Runs and windows, by result.", r, r.tally.runs[i], "result", name)
+	}
+	if e := r.event.Error; e != nil {
+		b.sum("gotwamp.sender.run_errors", "{run}", "Failed runs, by the stage that failed.", r, r.tally.stage, "stage", e.Stage)
+	}
+	if !r.good && r.event.Kind != store.EventRunError {
+		return
+	}
+	b.gauge("gotwamp.sender.last_run.success", "", "1 when the run completed, 0 when it failed.", r, boolValue(r.good), "", "")
+	b.gauge("gotwamp.sender.last_run.timestamp", "s", "End time of the run or window, as a Unix time.", r, float64(r.end.UnixNano())/1e9, "", "")
+	if r.good {
+		b.statistics(r)
+	}
+}
+
+func boolValue(v bool) float64 {
+	if v {
+		return 1
+	}
+	return 0
+}
+
+// statistics adds the gauges of a completed run or window.
+func (b *metricsBuilder) statistics(r *result) {
+	s := r.event.Summary
+	b.gauge("gotwamp.sender.last_run.loss", "1", "Loss ratio of the run or window.", r, s.LossRatio, "", "")
+	b.gauge("gotwamp.sender.last_run.owd_valid", "", "1 when the one-way delays of the run or window are valid.", r, boolValue(s.OWDValid), "", "")
+	b.distribution("gotwamp.sender.last_run.rtt", "RTT statistics of the run or window.", r, s.RTT)
+	if s.OWDValid {
+		b.distribution("gotwamp.sender.last_run.forward_delay", "Forward delay statistics of the run or window, when valid.", r, s.Forward)
+		b.distribution("gotwamp.sender.last_run.reverse_delay", "Reverse delay statistics of the run or window, when valid.", r, s.Reverse)
+	}
+	j := s.Jitter
+	for _, x := range []struct {
+		kind    string
+		v       time.Duration
+		defined bool
+	}{
+		{"ipdv_mean", j.IPDVRTT.Mean, j.IPDVRTT.Count > 0},
+		{"ipdv_max", j.IPDVRTT.Max, j.IPDVRTT.Count > 0},
+		{"pdv_p95", j.PDV.P95, j.PDV.Count > 0},
+		{"pdv_p99", j.PDV.P99, j.PDV.Count > 0},
+		{"rfc3550", j.RFC3550, s.RTT.Count > 1},
+		{"p95_p50", j.P95P50, s.RTT.Count > 0},
+	} {
+		if x.defined {
+			b.gauge("gotwamp.sender.last_run.jitter", "s", "Delay variation of the run or window.", r, x.v.Seconds(), "kind", x.kind)
+		}
+	}
+	if s.DSCPReflected.Count > 0 {
+		b.gauge("gotwamp.sender.last_run.dscp_reflected", "", "Most frequent DSCP the reflector saw (RFC 7750).", r, float64(s.DSCPReflected.Mode), "", "")
+	}
+	const hops, hopsHelp = "gotwamp.sender.path.hops", "Most frequent hop count of the run or window."
+	if s.ForwardHops.Count > 0 {
+		b.gauge(hops, "{hop}", hopsHelp, r, float64(s.ForwardHops.Mode), "direction", "forward")
+	}
+	if s.ReverseHops.Count > 0 {
+		b.gauge(hops, "{hop}", hopsHelp, r, float64(s.ReverseHops.Mode), "direction", "reverse")
+	}
+}
+
+// distribution adds the statistics of d; an empty one has none (SPEC §7.5).
+func (b *metricsBuilder) distribution(name, help string, r *result, d stats.Distribution) {
+	if d.Count == 0 {
+		return
+	}
+	for _, s := range []struct {
+		stat string
+		v    time.Duration
+	}{
+		{"min", d.Min},
+		{"mean", d.Mean},
+		{"median", d.Median},
+		{"max", d.Max},
+		{"p95", d.P95},
+		{"p99", d.P99},
+		{"stddev", d.StdDev},
+	} {
+		b.gauge(name, "s", help, r, s.v.Seconds(), "stat", s.stat)
+	}
+}

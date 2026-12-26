@@ -6,14 +6,11 @@ import (
 	"testing"
 	"time"
 
-	"google.golang.org/grpc/codes"
-	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/durationpb"
 
 	gotwampv1 "github.com/Akkanbe/gotwamp/internal/api/gen/gotwamp/v1"
 	"github.com/Akkanbe/gotwamp/internal/config"
-	"github.com/Akkanbe/gotwamp/internal/twamp/wire"
 )
 
 // TestRunTestExtensions: an ad-hoc Full test with every TWAMP extension
@@ -62,39 +59,8 @@ func TestRunTestSTAMP(t *testing.T) {
 	}
 }
 
-// TestExtensionRequests: the extensions belong to Full, STAMP to Light.
-func TestExtensionRequests(t *testing.T) {
-	cfg := config.Default()
-	cfg.Sender.Enabled = true
-	for name, spec := range map[string]*gotwampv1.TestSpec{
-		"light with an extension": {Target: "x", Mode: gotwampv1.Mode_MODE_LIGHT, Extensions: []gotwampv1.Extension{gotwampv1.Extension_EXTENSION_SYMMETRICAL_SIZE}},
-		"full with stamp":         {Target: "x", Mode: gotwampv1.Mode_MODE_FULL, Stamp: proto.Bool(true)},
-		"unknown extension":       {Target: "x", Mode: gotwampv1.Mode_MODE_FULL, Extensions: []gotwampv1.Extension{9}},
-		"ssid without stamp":      {Target: "x", Mode: gotwampv1.Mode_MODE_LIGHT, Ssid: proto.Uint32(3)},
-	} {
-		if _, _, err := checkTestRequest(cfg, nil, spec); status.Code(err) != codes.InvalidArgument {
-			t.Errorf("%s: %v, want InvalidArgument", name, err)
-		}
-	}
-	// The defaults' extensions do not reach a Light test.
-	cfg.Sender.Defaults.Extensions = []string{"reflect_octets"}
-	plan, params, err := checkTestRequest(cfg, nil, &gotwampv1.TestSpec{Target: "x", Mode: gotwampv1.Mode_MODE_LIGHT})
-	if err != nil || len(params.Extensions) != 0 || plan.fc.Features != 0 {
-		t.Errorf("light inheriting extensions: %v, %+v", err, params)
-	}
-	// Either Reflect Octets field asks for the extension: the echo value
-	// and the length of padding to reflect.
-	plan, _, err = checkTestRequest(cfg, nil, &gotwampv1.TestSpec{Target: "x", Mode: gotwampv1.Mode_MODE_FULL, OctetsToReflect: proto.Uint32(4)})
-	if err != nil || plan.fc.Features != wire.ModeReflectOctets || plan.fc.OctetsToReflect != 4 {
-		t.Errorf("octets to reflect: %v, features %v", err, plan.fc.Features)
-	}
-	plan, _, err = checkTestRequest(cfg, nil, &gotwampv1.TestSpec{Target: "x", Mode: gotwampv1.Mode_MODE_FULL, PaddingToReflect: proto.Uint32(8), Padding: proto.Uint32(64)})
-	if err != nil || plan.fc.Features != wire.ModeReflectOctets || plan.fc.PaddingToReflect != 8 || plan.fc.OctetsToReflect != 0 {
-		t.Errorf("padding to reflect: %v, features %v", err, plan.fc.Features)
-	}
-	if m := featureModes([]string{"individual_session_control", "symmetrical_size"}, true); m != wire.ModeIndividualSessionControl|wire.ModeSymmetricalSize|wire.ModeReflectOctets {
-		t.Errorf("featureModes = %v", m)
-	}
+// TestExtensionsOffered: the control server offers the extensions by default.
+func TestExtensionsOffered(t *testing.T) {
 	if !strings.Contains(config.Default().Reflector.Control.Extensions[0], "individual") {
 		t.Error("the control server does not offer the extensions by default")
 	}

@@ -156,6 +156,13 @@ func TestPingFlags(t *testing.T) {
 		!strings.Contains(out, "padding the reflector must return unchanged") {
 		t.Errorf("ping --help on Reflect Octets:\n%s", out)
 	}
+	// The daemon picks the default padding, which depends on the mode.
+	if _, out, _ := h.run(t.Context(), "ping", "--help"); !strings.Contains(out, "padding octets (default 27, or 64 with --security auth or encrypted)\n") {
+		t.Errorf("ping --help on the default padding:\n%s", out)
+	}
+	if _, _, _ = h.run(t.Context(), "ping", "--security", "encrypted", "--key-id", "alice", "x"); h.fake.lastSpec().Padding != nil {
+		t.Errorf("padding sent without -s: %v", h.fake.lastSpec())
+	}
 	if _, _, _ = h.run(t.Context(), "ping", "--reflect-octets", "0xbeef", "x"); h.fake.lastSpec().GetOctetsToReflect() != 0xbeef {
 		t.Errorf("--reflect-octets 0xbeef: %v", h.fake.lastSpec())
 	}
@@ -350,16 +357,6 @@ func TestPingDeadlineFromResolvedSpec(t *testing.T) {
 	// Without -c the count is left to gotwampd.
 	if s := h.fake.lastSpec(); s.Count != nil {
 		t.Errorf("count sent without -c: %v", s.GetCount())
-	}
-}
-
-func TestRunDeadline(t *testing.T) {
-	s := &gotwampv1.TestSpec{
-		Count: proto.Uint32(40), Interval: dur(time.Second), Timeout: dur(2 * time.Second),
-		Compat: &gotwampv1.CompatOptions{EndDelay: dur(time.Second)},
-	}
-	if got := runDeadline(s, 30*time.Second); got != 73*time.Second {
-		t.Errorf("runDeadline = %v, want 73s", got)
 	}
 }
 

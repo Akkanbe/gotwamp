@@ -38,7 +38,17 @@ If you open `metrics.listen` on an external interface, use a firewall to restric
 | `gotwamp_sender_packets_lost_total` | counter | | Packets with no response before the timeout |
 | `gotwamp_sender_packets_duplicate_total` | counter | `direction` = `forward` / `reverse` | Duplicate responses. If the Reflector Sequence Number is the same, the duplicate occurred on the reverse path (`reverse`); if it differs, on the forward path (`forward`) |
 | `gotwamp_sender_packets_reordered_total` | counter | | Reordering (RFC 4737) |
-| `gotwamp_sender_packets_stray_total` | counter | | Responses not used for measurement: the sum of too-short responses (malformed), responses to packets that were not sent (stray), and responses after the timeout (late). JSON Lines reports `stray` and `late` separately |
+| `gotwamp_sender_replies_discarded_total` | counter | `reason` | Datagrams received on the test socket but not used for measurement. See the table below for `reason` |
+
+Values of `reason` (every one is always exported, at 0 too; SPEC §6.5, ADR 0016):
+
+| Value | Meaning |
+|----|------|
+| `malformed` | From the reflector but not decodable: shorter than 41 octets (44 with RFC 7750 monitoring, 112 in authenticated modes). With `tolerate_zero_multiplier: false`, also an Error Estimate Multiplier of 0 |
+| `auth` | Authenticated / Encrypted sessions: a valid length but an HMAC mismatch (a different key, or changed on the way) |
+| `late` | Arrived after `timeout`; the packet stays counted as lost. JSON Lines `late` |
+| `stray` | The Sender Sequence Number matches no packet in flight. JSON Lines `stray` |
+| `foreign_source` | From an address or port other than the target's, or a STAMP reply with another session's SSID |
 
 ### Anomaly counts
 
@@ -116,11 +126,12 @@ Values of `reason`:
 | Value | Applies to | Meaning |
 |----|------|------|
 | `acl` | Light | The source is not in `reflector.light.acl` |
-| `malformed` | Both | Shorter than 14 octets, or larger than `max_packet_size`. For Full Authenticated / Encrypted sessions, also includes packets shorter than 48 octets and HMAC mismatches (packets with a different key, or tampered packets). For Symmetrical Size (RFC 6038) sessions, also includes packets shorter than 41 octets (112 in authenticated modes) |
+| `malformed` | Both | Shorter than 14 octets, or larger than `max_packet_size`. For Full Authenticated / Encrypted sessions, also includes packets shorter than 48 octets. For Symmetrical Size (RFC 6038) sessions, also includes packets shorter than 41 octets (112 in authenticated modes) |
 | `unknown_session` | Full | The source does not match the session's Sender (`verify_sender`) |
 | `rate_limit` | Light | Exceeded the per-source `rate_limit_pps` |
 | `not_started` | Full | Arrived before Start-Sessions (or, when Start Time is enforced, before Start Time) |
 | `drained` | Full | Arrived after Stop-Sessions + Timeout |
+| `auth` | Full | Authenticated / Encrypted sessions: a valid length but an HMAC mismatch (a packet sealed with a different key, or tampered with) |
 
 The security mode of Full sessions (authenticated / encrypted / mixed) and the RFC 6038 / RFC 5938 extensions are not metric labels. Check each session's mode in the SECURITY column of `gotwamp reflector sessions`. The reasons for authentication failures on control connections (unknown KeyID, wrong passphrase, reused Client-IV) and HMAC mismatches are logged (troubleshooting.md §4, §5).
 
@@ -131,8 +142,48 @@ The security mode of Full sessions (authenticated / encrypted / mixed) and the R
 | `gotwamp_clock_synchronized` | gauge | | 1 if the clock is synchronized (reflects the `daemon.clock.sync` override) |
 | `gotwamp_clock_max_error_seconds` | gauge | | Maximum clock error |
 | `gotwamp_timestamping_mode` | gauge | `mode` = `hardware` / `kernel` / `userspace` | Timestamping method actually in use (value is always 1) |
+| `gotwamp_timestamping_hardware_rejected_total` | counter | | Only with `daemon.timestamping: hardware`. NIC receive timestamps, over all test sockets, not used because they differed from the kernel's by more than 1ms: the PHC is not synchronized to CLOCK_REALTIME. Transmit timestamps are counted in `gotwamp_sender_tx_timestamp_invalid_total` |
 | `gotwamp_jsonl_dropped_total` | counter | | Records dropped because they could not be written to JSON Lines (when `export.jsonl.enabled`). Includes cases where writing cannot keep up and where writing fails (such as a full disk; the file is reopened every second to resume, and failure and recovery are logged) |
+| `gotwamp_otlp_results_sent_total` | counter | | With `export.otlp.enabled`: results (runs, windows, failures) the OTLP receiver took |
+| `gotwamp_otlp_results_dropped_total` | counter | | With `export.otlp.enabled`: results not exported because the queue was full (the receiver is slow or away) or gotwampd stopped |
+| `gotwamp_otlp_results_failed_total` | counter | | With `export.otlp.enabled`: results the receiver refused, or that were retried for 5 minutes in vain. The log says why |
+| `gotwamp_otlp_points_rejected_total` | counter | | With `export.otlp.enabled`: data points the receiver refused out of requests it otherwise took |
 | `gotwamp_build_info` | gauge | `version`, `commit`, `go_version` | Build information (value is always 1) |
+
+<a id="otlp"></a>
+
+## OTLP metrics (`export.otlp`)
+
+With `export.otlp.enabled` ([config.md](config.md)), gotwampd pushes the results of the monitoring sessions to an OTLP
+receiver ([ADR 0018](../adr/0018-otlp-export.md)). Each run or window gives one data point per series, whose time
+is the end of that run or window and whose start time is its start (for a cumulative counter, the start of counting). The metrics are the sender metrics above under OpenTelemetry names.
+A Collector that exports them to Prometheus makes the names above out of them again, so the same dashboards and alerts
+work.
+
+| OTLP name | Unit | Extra attributes | Prometheus name |
+|-----------|------|------------------|-----------------|
+| `gotwamp.sender.packets.sent` / `.received` / `.lost` / `.reordered` | `{packet}` | | `gotwamp_sender_packets_sent_total` etc. |
+| `gotwamp.sender.packets.duplicate` | `{packet}` | `direction` | `gotwamp_sender_packets_duplicate_total` |
+| `gotwamp.sender.replies.discarded` | `{packet}` | `reason` | `gotwamp_sender_replies_discarded_total` |
+| `gotwamp.sender.invalid_rtt`, `.negative_owd`, `.tx_timestamp_missing`, `.tx_timestamp_invalid`, `.unsupported_timestamp_format`, `.reflected_mismatch`, `.dscp_remarked`, `.ecn_ce` | `{packet}` | | `gotwamp_sender_invalid_rtt_total` etc. |
+| `gotwamp.sender.runs` | `{run}` | `result` | `gotwamp_sender_runs_total` |
+| `gotwamp.sender.run_errors` | `{run}` | `stage` | `gotwamp_sender_run_errors_total` |
+| `gotwamp.sender.last_run.rtt` / `.forward_delay` / `.reverse_delay` | `s` | `stat` | `gotwamp_sender_last_run_rtt_seconds` etc. |
+| `gotwamp.sender.last_run.jitter` | `s` | `kind` | `gotwamp_sender_last_run_jitter_seconds` |
+| `gotwamp.sender.last_run.loss` | `1` | | `gotwamp_sender_last_run_loss_ratio` |
+| `gotwamp.sender.last_run.timestamp` | `s` | | `gotwamp_sender_last_run_timestamp_seconds` |
+| `gotwamp.sender.last_run.success` / `.owd_valid` / `.dscp_reflected` | | | `gotwamp_sender_last_run_success` etc. |
+| `gotwamp.sender.path.hops` | `{hop}` | `direction` | `gotwamp_sender_path_hops` |
+
+- Every data point has the attributes `session`, `target` and `mode`, and the session's `labels`. A label the session does
+  not have is left out, not empty.
+- The first six rows are monotonic sums, the others gauges. With `temporality: cumulative` (default) a sum is the total since
+  gotwampd started; a result that was dropped is still in the totals of the next one. With `delta` it is the count of that
+  run or window alone, and dropped results are missing from it.
+- Resource attributes: `service.name` = `gotwampd`, `service.version`, `host.name`, and `service.instance.id` = the host name.
+  In Prometheus the first and last become `job` and `instance`. `export.otlp.resource_attributes` changes or adds to them.
+- Not exported: the delay histograms, `gotwamp_sender_control_setup_seconds`, and the reflector and daemon metrics (scrape
+  `/metrics` for those), nor run IDs and error texts (JSON Lines and the log have them).
 
 ## Example alerts
 
@@ -164,6 +215,15 @@ groups:
           summary: "one-way delays are invalid while the clock is unsynchronized"
       - alert: TwampReflectorDropping
         expr: sum by (instance, reason) (rate(gotwamp_reflector_packets_dropped_total[5m])) > 10
+        for: 10m
+        labels: { severity: warning }
+      - alert: TwampAuthFailures
+        # Test packets that fail their HMAC: a key mismatch or tampering
+        expr: sum by (instance) (increase(gotwamp_reflector_packets_dropped_total{reason="auth"}[10m])) > 0 or sum by (instance) (increase(gotwamp_sender_replies_discarded_total{reason="auth"}[10m])) > 0
+        labels: { severity: warning }
+      - alert: TwampHardwareTimestampsRejected
+        # The NIC's receive timestamps are not used: the PHC is not synchronized to CLOCK_REALTIME
+        expr: rate(gotwamp_timestamping_hardware_rejected_total[10m]) > 0
         for: 10m
         labels: { severity: warning }
       - alert: TwampTxTimestampInvalid

@@ -29,6 +29,8 @@ type udpConn struct {
 	local netip.AddrPort
 	mode  Mode
 	hw    HardwareStatus
+	// onRejected is Options.OnHardwareRejected.
+	onRejected func(ifname string)
 
 	rxMu  sync.Mutex
 	rxOOB []byte
@@ -73,6 +75,8 @@ func Listen(network string, local netip.AddrPort, opts Options) (Conn, error) {
 		local: c.LocalAddr().(*net.UDPAddr).AddrPort(),
 		rxOOB: make([]byte, rxOOBSize),
 		txOOB: newTOSCmsg(v6),
+
+		onRejected: opts.OnHardwareRejected,
 	}
 	u.srcOOB, u.srcTOSLen = newSourceCmsgs(v6)
 	if err := u.setup(ttl, rbuf, opts); err != nil {
@@ -309,11 +313,20 @@ func (u *udpConn) ReadFrom(b []byte) (int, netip.AddrPort, RxMeta, error) {
 		// caller checks them with errors.Is.
 		return 0, netip.AddrPort{}, meta, err
 	}
-	parseRxCmsgs(u.rxOOB[:oobn], &meta)
+	u.decodeMeta(u.rxOOB[:oobn], &meta)
 	if !u.v6 {
 		from = netip.AddrPortFrom(from.Addr().Unmap(), from.Port())
 	}
 	return n, from, meta, nil
+}
+
+// decodeMeta fills meta from the control messages of a datagram and reports a
+// rejected hardware timestamp.
+func (u *udpConn) decodeMeta(oob []byte, meta *RxMeta) {
+	parseRxCmsgs(oob, meta)
+	if meta.HardwareRejected && u.onRejected != nil {
+		u.onRejected(u.hw.Interface)
+	}
 }
 
 func (u *udpConn) LocalAddr() netip.AddrPort { return u.local }

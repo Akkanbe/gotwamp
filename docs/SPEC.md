@@ -2,9 +2,9 @@
 
 | Item | Value |
 |------|------|
-| Version | 0.5 (draft) |
+| Version | 0.6 (draft) |
 | Created | 2026-10-03 |
-| Updated | 2026-11-15 (0.5) |
+| Updated | 2026-12-26 (0.6) |
 | Subject | gotwamp (a TWAMP Sender / Reflector implementation in Go) |
 | Related documents | [docs/PLAN.md](PLAN.md) implementation plan, [docs/research/](research/) research notes |
 
@@ -27,6 +27,7 @@ Version history:
 | 0.3 | 2026-10-04 | Reflects M7 (authenticated modes, hardware timestamping, TCP + mTLS) and the results of maintenance reviews A / B. The changes are listed in the "Changes in 0.3" table |
 | 0.4 | 2026-10-05 | (Same-day correction: aligned the SQLite storage format (version 2 compression) and the read range of `--since` in §9.4 and §13 with the implementation. Codex round 4 N2) Reflects the rest of M7 (RFC 5938 / RFC 6038 / STAMP, the SQLite result store) and the completed wiring into the daemon / CLI (A / E / M, hardware, daily rotation), and removes the "pending wiring" notes of 0.3. The Full reflector does not enforce Start Time by default (`enforce_start_time`, CMP-26). The changes are listed in the "Changes in 0.4" table |
 | 0.5 | 2026-11-15 | §5.6: loss of the control connection ends the `end_delay` wait; the summary of a bounded Full run is reported after Stop-Sessions, and is invalid when the control connection was lost or Stop-Sessions failed (the fixes taken from pull request #1). No other section changes |
+| 0.6 | 2026-12-26 | Reflects the next phase of the plan (N1, N4, N5, N6): `reflector.control.enforce_start_time` is wired, the default padding of the Authenticated / Encrypted modes is 64 (ADR 0015), HMAC mismatches are their own reason `auth` and the sender's discards are counted by reason (ADR 0016), rejected hardware timestamps are exported, OTLP export (ADR 0018), `gotwamp ping --direct` and the `internal/testrun` layer (ADR 0019). The "pending wiring" notes of 0.4 are removed. The changes are listed in the "Changes in 0.6" table |
 
 Changes in 0.2:
 
@@ -102,6 +103,18 @@ Changes in 0.4 (2026-10-05. Reflects M7-2 / M7-3 (RFC 5938, RFC 6038, STAMP), M7
 | §12.3 / §13 | Exceptions to the reply length (STAMP 44, A / E 112). Updated the reservations in §13 to implemented and corrected an error in the RFC 6038 reservation (counting MBZ as padding) | m7-ext proposal 5 |
 | Appendix A / Appendix B | Defaults of the new keys (extensions, stamp, modes, enforce_start_time, hardware_error, hardware_interface, rotate.daily, store.*, SQLite writer). Packet sizes for Symmetrical Size and STAMP | — |
 
+Changes in 0.6 (2026-12-26. Reflects the next phase of the plan, docs/PLAN.md §6 N1 / N4 / N5 / N6 / N7. What is implemented is taken as authoritative. Version 0.5 changed §5.6 only and has no table):
+
+| Section | Summary of changes | Source |
+|----|----------|------|
+| §5.3 / §5.9 / §9.2 / §10.3 / Appendix A / Appendix B | The default padding is 64 octets for Authenticated / Encrypted when `padding` is not specified (both directions carry 112 octets), and 27 otherwise (Unauthenticated, Mixed, Light). A written value is always honoured | ADR 0015, PLAN §11 #2 |
+| §6.4 / §9.2 / §11.2 (CMP-26) / Appendix A | `reflector.control.enforce_start_time` is wired to the configuration (default false; a change takes a restart). The "pending wiring" notes are removed | PLAN N1, §11 #10 |
+| §6.4 / §6.5 / §8.1 / §9 (label rule) / §9.5 / §9.6 | HMAC mismatches are their own reason `auth` on both ends (`DROP_REASON_AUTH`). `gotwamp_sender_packets_stray_total` becomes `gotwamp_sender_replies_discarded_total{reason="malformed\|auth\|late\|stray\|foreign_source"}`. Rejected hardware timestamps are exported (`gotwamp_timestamping_hardware_rejected_total`, `GetStatusResponse.hardware_timestamps_rejected`). `reason` is a reserved label name | ADR 0016, ADR 0014, PLAN §11 #11, N6 |
+| §9.10 | The systemd unit's `SystemCallFilter` (`@system-service` plus `adjtimex` / `clock_adjtime`) and why `ProtectClock=` stays off | ADR 0017, PLAN N1 |
+| §1 / §4.2 / §4.4 / §9.2 / §9.6 / §9.8 / new §9.11 / §13 / Appendix A | OTLP export: `export.otlp` (keys, validation, secret files), run and window summaries and failed and skipped runs as OTLP metrics over gRPC or HTTP, four self-metrics. OTLP is no longer out of scope or deferred | ADR 0018, PLAN N4 |
+| §1.1 / §4.1–§4.4 / §10.2–§10.4 / new §10.5 / Appendix A | `gotwamp ping --direct` (flags `--direct`, `--keys-file`, `--timestamping`; defaults, limits, exit statuses) and the `internal/testrun` layer shared by gotwampd and the CLI | ADR 0019, PLAN N5 |
+| §12.1 | The measurement methods name the actual harnesses (`make soak`, `make load`); the targets are unchanged | PLAN N7 |
+
 ---
 
 ## Table of Contents
@@ -139,7 +152,7 @@ gotwamp is a Go implementation of RFC 5357 TWAMP (Two-Way Active Measurement Pro
 
 The Sender side is split into the resident daemon `gotwampd` and the CLI `gotwamp`. `gotwampd` continuously measures the configured sessions
 and outputs to Prometheus / JSON Lines. `gotwamp` connects to `gotwampd` over gRPC (Unix domain socket)
-to run ad hoc measurements, manage monitoring sessions, and display statistics and status.
+to run ad hoc measurements, manage monitoring sessions, and display statistics and status. A single ad hoc measurement can also run without `gotwampd` (`gotwamp ping --direct`, §10.5).
 
 ### 1.2 Scope
 
@@ -154,7 +167,7 @@ The scope of the initial releases (v0.1–v0.3) is defined below. For the planne
 | Timestamping | SO_TIMESTAMPING software, user-space fallback | hardware timestamping |
 | Output | gRPC streaming, Prometheus, JSON Lines, structured logs | OTLP, persistent DB |
 
-In M7 (SPEC 0.3–0.4), the following items from the "Not included" column were implemented: Authenticated / Encrypted / Mixed (RFC 4656 / 5618), RFC 5938, RFC 6038, RFC 7750 (Light), STAMP (the base packet of RFC 8762 / 8972, §6.7), hardware timestamping (§8.1), result persistence with SQLite (§9.4), and gRPC over TCP + mTLS (§9.5). RFC 7717, RFC 8186 and OTLP remain out of scope.
+In M7 (SPEC 0.3–0.4), the following items from the "Not included" column were implemented: Authenticated / Encrypted / Mixed (RFC 4656 / 5618), RFC 5938, RFC 6038, RFC 7750 (Light), STAMP (the base packet of RFC 8762 / 8972, §6.7), hardware timestamping (§8.1), result persistence with SQLite (§9.4), and gRPC over TCP + mTLS (§9.5). OTLP export followed later (§9.11, ADR 0018). RFC 7717 and RFC 8186 remain out of scope.
 
 ### 1.3 Design Principles
 
@@ -182,7 +195,7 @@ The results of the interview (2026-10-03) are organised here as requirements. Fo
 | FR-06 | Implements Unauthenticated mode. Authenticated / Encrypted / Mixed are implemented in M7 (§5.4; whether they are offered depends on the configuration and keys file) | phased introduction of security modes |
 | FR-07 | `gotwampd` can enable the sender / reflector roles individually in the configuration file | two-binary architecture |
 | FR-08 | `gotwampd` can run monitoring sessions periodically (periodic) or continuously (continuous), and aggregates and retains the results | continuous monitoring |
-| FR-09 | The `gotwamp` CLI connects to `gotwampd` via gRPC over a Unix domain socket, runs ad hoc measurements, and displays the results in real time | ad hoc measurement |
+| FR-09 | The `gotwamp` CLI connects to `gotwampd` via gRPC over a Unix domain socket, runs ad hoc measurements, and displays the results in real time. With `ping --direct` it measures by itself, without `gotwampd` (§10.5) | ad hoc measurement |
 | FR-10 | The `gotwamp` CLI can add, delete, start, stop and list monitoring sessions and show their statistics, show daemon and reflector status, and validate and reload the configuration | operations |
 | FR-11 | `gotwampd` exposes metrics in Prometheus format and can write results as JSON Lines | output destinations |
 | FR-12 | Operates as sender / reflector over both IPv4 / IPv6, and automatically selects the address family of the destination | — |
@@ -275,7 +288,7 @@ The results of the interview (2026-10-03) are organised here as requirements. Fo
 ```
 
 - A single `gotwampd` process can enable both the sender and reflector roles at the same time (FR-07). Each role is switched on/off independently in the configuration file
-- `gotwamp` acts only as a gRPC client and never sends or receives packets itself. Ad hoc measurements are also performed by the daemon on its behalf through the `RunTest` RPC (FR-09)
+- `gotwamp` acts as a gRPC client: ad hoc measurements are performed by the daemon on its behalf through the `RunTest` RPC (FR-09). The one exception is `gotwamp ping --direct`, which sends and receives the packets in its own process and does not connect to a daemon (§10.5, ADR 0019)
 - The protocol implementation (`internal/twamp`, `control`, `sender`, `reflector`) is structured as libraries independent of the daemon, so that it can be published as `pkg/` in the future
 
 ### 4.2 Internal Components of gotwampd
@@ -284,6 +297,7 @@ The results of the interview (2026-10-03) are organised here as requirements. Fo
 |----------------|-----------|------|
 | config | `internal/config` | YAML loading, inheritance of defaults, validation, diff computation |
 | scheduler | `internal/schedule` | Launches runs for each monitoring session. periodic (frequency) / continuous (back-to-back windows) |
+| test run | `internal/testrun` | From a `TestSpec` to the events of its run: applying the defaults, checking, planning, running in Full or Light, conversion to `TestEvent`. Used by the monitoring sessions, `RunTest` and `gotwamp ping --direct` |
 | runner | `internal/sender` | Executes one run: for Full, negotiate as Control-Client → send/receive as Session-Sender → Stop-Sessions. For Light, send/receive only |
 | control client | `internal/control/client` | TWAMP-Control Control-Client state machine (§5.6) |
 | session sender | `internal/sender` | Transmit scheduler, receive matching, timeouts, per-run statistics (§6.5, §7) |
@@ -297,6 +311,7 @@ The results of the interview (2026-10-03) are organised here as requirements. Fo
 | keystore | `internal/control/keystore` | Loading of the keys file (pfs format) for A / E / M (§5.4) |
 | export/prom | `internal/export/prom` | Prometheus collector (§9.6) |
 | export/jsonl | `internal/export/jsonl` | JSON Lines writer (§9.7) |
+| export/otlp | `internal/export/otlp` | OTLP metrics exporter (§9.11) |
 | api | `internal/daemon` | gRPC service implementation (§9.5), UDS creation and permission setup, TCP + mTLS listener |
 | daemon | `internal/daemon` | Wiring, signal handling (SIGTERM/SIGHUP), graceful shutdown |
 
@@ -305,12 +320,14 @@ The results of the interview (2026-10-03) are organised here as requirements. Fo
 ```
 cmd/gotwampd, cmd/gotwamp
    └─ internal/daemon, internal/cli
-        └─ internal/{schedule, store, export/*, config, api(gen)}
-             └─ internal/{control, sender, reflector}
-                  └─ internal/{tstamp, clock, stats}
-                       └─ internal/twamp/{wire, ntptime, errest}   ← standard library only, no I/O
+        └─ internal/testrun
+             └─ internal/{schedule, store, export/*, config, api(gen)}
+                  └─ internal/{control, sender, reflector}
+                       └─ internal/{tstamp, clock, stats}
+                            └─ internal/twamp/{wire, ntptime, errest}   ← standard library only, no I/O
 ```
 
+- `internal/daemon` and `internal/cli` do not import each other. What both need for a measurement is in `internal/testrun` (ADR 0019)
 - `internal/twamp` does not depend on `net`, `time.Now`, or randomness. Random data (padding / SID / Challenge) is injected by the caller as an `io.Reader`
 - `internal/tstamp` and `internal/clock` are Linux-specific (`//go:build linux`). Stubs are provided for non-Linux targets, but their operation is not guaranteed (NFR: Linux only)
 
@@ -320,10 +337,11 @@ cmd/gotwampd, cmd/gotwamp
 |------|---------------|----------|
 | Monitoring session | One scheduler goroutine per session. When a run executes, a send goroutine and a receive goroutine are started | The session's `context.Context`. Cancelled on deletion or reload |
 | Ad hoc measurement (RunTest) | A runner is started per RPC. Events are sent to the stream | The RPC's context. On client disconnect, the run is aborted and Stop-Sessions is sent |
+| `gotwamp ping --direct` | One goroutine runs the test and queues its events; another hands them to the printer, so that a slow terminal does not hold up the run | The process. The first interrupt cancels the run, and Stop-Sessions is sent |
 | control server | listener goroutine + 1 goroutine per connection (state machine) + 1 reflection goroutine per session | Connection context. On disconnect, the sessions under it are released after Timeout |
 | light reflector | 1 receive goroutine per listener (N workers if needed). Replies are sent from the same goroutine | daemon context |
 | clock monitor | 1 goroutine, 1-second period | daemon context |
-| exporter | Prometheus: HTTP server goroutine; JSONL: 1 writer goroutine + buffered channel | daemon context |
+| exporter | Prometheus: HTTP server goroutine; JSONL: 1 writer goroutine + buffered channel; OTLP: 1 sending goroutine + buffered channel | daemon context |
 
 Principles:
 
@@ -403,7 +421,7 @@ This chapter is based on RFC 5357 §3 and RFC 4656 §3. For detailed rationale a
 | 16 | 16 | Sender Address | Local address of the control connection. For IPv4, the first 4 octets, with the remaining 12 set to 0 (MUST). All zeros with `zero_addresses` |
 | 32 | 16 | Receiver Address | The Server's address. Same as above |
 | 48 | 16 | SID | 0 (MUST) |
-| 64 | 4 | Padding Length | Configured number of padding octets (default 27) |
+| 64 | 4 | Padding Length | Configured number of padding octets (default 27, or 64 for A / E. §5.9) |
 | 68 | 8 | Start Time | Default: 0 (start immediately). With `start_time: now`, the current time at the moment of sending. With 0, packets are not dropped as "arrived before Start Time" even if the Server's clock lags |
 | 76 | 8 | Timeout | Seconds in NTP format. Same value as the loss timeout (default 2s) |
 | 84 | 4 | Type-P Descriptor | `DSCP << 24` (upper 2 bits 00, next 6 bits are the DSCP). All zeros for DSCP 0 |
@@ -581,7 +599,7 @@ The bind address is the same address, in the same address family, as the local a
 | Sender Port | Chosen at random from `sender_port_range` (default 49152–57343) and bound | `sender_port`, `sender_port_range` | The range is the intersection of 862 or 49152–65535, accepted by SR Linux / Junos Evolved, and the IOS-XR upper limit of 57343. If the peer defines test-sessions by 4-tuple, pin it with `sender_port` |
 | Receiver Port | Same value as Sender Port | `receiver_port` | Same behavior as twping / Junos. Requesting `862` is also possible (RFC 8545) |
 | Sender/Receiver Address | Addresses of both ends of the control connection | `zero_addresses` | Set to 0 for NAT traversal (equivalent to twping `-Z`) |
-| Padding Length | 27 | `padding` | 0–9000. To make the length equal to the reflected packet, 27 or more for Unauth and 64 or more for A / E (with the default 27 left as is, A / E becomes asymmetric: sender 75 octets, reflector 112 octets; the measurement itself is still correct). Whether to default to 64 when padding is not specified for A / E is undecided (a decision for the daemon / config side; see the note in Appendix A) |
+| Padding Length | 27 (Unauth / Mixed), 64 (A / E) | `padding` | 0–9000. To make the length equal to the reflected packet, 27 or more for Unauth / Mixed and 64 or more for A / E. When neither the test nor `sender.defaults` specifies it, the default is the smallest such value for the security mode of the test: 41 octets both ways, or 112 for A / E (ADR 0015). A specified value is always used as it is, including 0 and 27 (27 with A / E is asymmetric: sender 75 octets, reflector 112 octets; the measurement itself is still correct). `sender.Config.Padding` of the sender package is always taken as given |
 | Start Time | 0 | `start_time` (`zero` / `now`) | twping sends the real time (now + delay), but on a Server that enforces Start Time, packets are dropped as arriving before Start Time if the clock lags (SR Linux's `enforce-test-session-start-time` defaults to true). 0 means immediate. The gotwampd reflector does not enforce it by default (§6.4, CMP-26) |
 | Timeout | 2s | `timeout` | Shared with the loss timeout |
 | Type-P | DSCP 0 | `dscp` | 0–63. Names such as `ef`, `af41`, `cs5` are also accepted |
@@ -660,7 +678,7 @@ The following is done for each received packet. The order is fixed for accuracy.
 
 1. Take T2 at the moment of reception (kernel RX timestamp, or `time.Now()` right after `recvmsg` if unavailable)
 2. Verify the source (Full: §6.4.1, Light: §6.6). On mismatch, drop and increment `dropped_total{reason}`
-3. Verify the length. Unauth drops anything shorter than 14 octets. Authenticated / Encrypted test packets shorter than 48 octets or with an HMAC mismatch are dropped and counted as `malformed` (for whether an HMAC mismatch is split into a separate reason, see the note in §9.6). Such packets do not count as session reception (they do not extend REFWAIT) and are not used to pin the source under `verify_sender: none` (so forged packets cannot hijack a session). The upper bound is `max_packet_size` (default 9000). Full sessions are refused with Accept=3 at Request-TW-Session time when `header length + Padding Length > max_packet_size` (header length is 14 for Unauth and Mixed, 48 for A / E; with Symmetrical Size, 41 / 112 including the MBZ) (§5.5), so valid packets of an accepted session fit within this bound. All other lengths are accepted, and everything after the first 14 octets is treated as padding (this also lets the 44-octet packets of a STAMP sender be reflected)
+3. Verify the length. Unauth drops anything shorter than 14 octets. Authenticated / Encrypted test packets shorter than 48 octets are dropped as `malformed`, and those of a valid length with an HMAC mismatch as `auth` (ADR 0016). Such packets do not count as session reception (they do not extend REFWAIT) and are not used to pin the source under `verify_sender: none` (so forged packets cannot hijack a session). The upper bound is `max_packet_size` (default 9000). Full sessions are refused with Accept=3 at Request-TW-Session time when `header length + Padding Length > max_packet_size` (header length is 14 for Unauth and Mixed, 48 for A / E; with Symmetrical Size, 41 / 112 including the MBZ) (§5.5), so valid packets of an accepted session fit within this bound. All other lengths are accepted, and everything after the first 14 octets is treated as padding (this also lets the 44-octet packets of a STAMP sender be reflected)
 4. Build the reply in the receive buffer: copy the Sender Sequence Number / Timestamp / Error Estimate, set Sender TTL from the cmsg, and zero the MBZ fields
 5. Padding: copy the sent packet's padding to offset 41 onward and **truncate from the end (the higher-numbered side)** so that the reply length equals the received length (RFC 5357 §4.2.1 SHOULD). If the received length is less than 41, the reply is 41 octets (no padding); i.e. `reply_len = max(recv_len, 41)`. For Authenticated / Encrypted, the padding is moved to offset 112 onward and the last 64 octets are truncated, so `reply_len = max(recv_len, 112)`. Since the received length is at least 48, the amplification factor is at most 112/48 ≈ 2.3×, but only a Sender holding the key can pass the HMAC, so this cannot be used for reflection attacks. In Symmetrical Size (RFC 6038) sessions, the padding after the sender's MBZ (27 / 64) is placed as is at offset 41 (112 for A / E) onward, with no moving or truncation (reply length = received length). Reflect Octets is satisfied by this rule of keeping the start and truncating the end, together with the lower-bound length check at Request time (§5.5)
 6. Set the Sequence Number (per-session counter)
@@ -673,7 +691,7 @@ Other rules:
 - Every received packet is reflected, even duplicates (the Reflector keeps no records)
 - Packets arriving more than Timeout after Stop-Sessions is received, and packets after REFWAIT expires, are not reflected
 - Full sessions reflect from the moment Start-Sessions (Start-N-Sessions in ISC) is received. Packets arriving before Start-Sessions are dropped as `not_started`. **By default the Start Time of Request-TW-Session is not checked**: Start Time is on the sender's clock while the arrival time is on our clock, so if the sender's clock is ahead, the first packet sent right after Start Time becomes an "arrival before Start Time". As a real example, perfSONAR twping (owamp) adds the kernel's in-progress NTP offset (the adjtimex offset, a few ms) to its own time, so it ran a few ms ahead of our clock and lost the first 1–2 packets (interop testing in 2026-10). The sender cannot send before Start-Ack, so reflecting from Start-Sessions onward is sufficient
-- The compatibility knob `reflector.control.enforce_start_time: true` (CMP-26, default false) restores the old behavior of dropping packets as `not_started` until Start Time (equivalent to SR Linux's `enforce-test-session-start-time`). The reflector package (`FullConfig.EnforceStartTime`) is implemented, but wiring to the config key is not complete (as of v0.4)
+- The compatibility knob `reflector.control.enforce_start_time: true` (CMP-26, default false) restores the old behavior of dropping packets as `not_started` until Start Time (equivalent to SR Linux's `enforce-test-session-start-time`). It is `FullConfig.EnforceStartTime` of the reflector package. A change requires a restart, like every `reflector` key
 - Packets whose Error Estimate Multiplier is 0 are "corrupt" per the RFC, but because of a known NX-OS bug (CSCwa79808) the Reflector reflects them, and the Sender handles them by the rules in §7.6
 
 #### 6.4.1 Source Verification in Full Mode
@@ -700,8 +718,8 @@ Send goroutine:
 Receive goroutine:
 
 1. Receive with `recvmsg` and take T4 immediately (kernel RX timestamp preferred)
-2. Drop if the source is not the expected (address, port)
-3. Replies that cannot be decoded (e.g. shorter than 41) are dropped as `malformed`, replies arriving after `T1 + timeout` as `late` (that seq stays lost), and replies whose Sender Sequence Number matches no packet in flight (not yet sent, or a seq whose state has already been discarded) as `stray`. Duplicates arriving after the timeout also become `late` if the seq state still exists, or `stray` if it has been discarded (they are not counted as duplicates). The sum of the three is `packets_stray_total` (§9.6), and the summary reports `late` / `stray` separately
+2. Drop if the source is not the expected (address, port), or a STAMP reply carries another session's SSID (`foreign_source`)
+3. Replies that cannot be decoded (e.g. shorter than 41, or 112 for Authenticated / Encrypted), and those with an Error Estimate Multiplier of 0 when `tolerate_zero_multiplier` is off (§7.6), are dropped as `malformed`, replies of a valid length with an HMAC mismatch as `auth`, replies arriving after `T1 + timeout` as `late` (that seq stays lost), and replies whose Sender Sequence Number matches no packet in flight (not yet sent, or a seq whose state has already been discarded) as `stray`. Duplicates arriving after the timeout also become `late` if the seq state still exists, or `stray` if it has been discarded (they are not counted as duplicates). Each of these reasons, and `foreign_source` for step 2, is a label of `gotwamp_sender_replies_discarded_total{reason}` (§9.6, ADR 0016); the summary reports `late` / `stray`
 4. If the seq has already been accepted, record it as a duplicate (reverse-path duplicate if the Reflector Sequence Number is identical, forward-path duplicate if it differs)
 5. On first acceptance, finalize the packet record and update the metrics
 
@@ -864,7 +882,7 @@ Values are output even when `valid=false`, but the CLI displays them with `(unsy
 - When enabling the NIC for `hardware`, settings are only ever widened (receive filter to ALL; transmit turned ON only when it is OFF; transmit modes such as one-step PTP are preserved). They are not restored on exit
 - With `hardware`, sockets bound to a wildcard address need the interface on which timestamps are taken to be specified. The interface is `daemon.hardware_interface`; for a Light sender, if it is empty, the interface of the route to the destination is used. If it cannot be determined, it falls back to `kernel`. Sockets bound to a specific address use that address's interface. Changing `hardware_interface` requires a restart (it is not applied on reload). Specifying `hardware_interface` when `timestamping` is not `hardware` produces a warning
 - The NIC result for `hardware` is logged only once per combination of interface and result: a Warn with the reason if unusable, or an Info with the PHC device (`/dev/ptpN`, the target for phc2sys) if usable. The mode shown in the daemon status (`GetStatus`) is determined from the socket opened on the `hardware_interface` wildcard
-- The number of NIC times discarded on receive (`RxMeta.HardwareRejected`) is, as of v0.4, exposed in neither metrics nor logs (future work). Inconsistencies on the send side are visible via `tx_timestamp_invalid` (§8.2)
+- The number of NIC times discarded on receive (`RxMeta.HardwareRejected`), over all test sockets of the daemon, is the metric `gotwamp_timestamping_hardware_rejected_total` (§9.6), `GetStatusResponse.hardware_timestamps_rejected` and, when not 0, part of the `timestamping` line of `gotwamp status`. The first is logged at Warn, later ones at most once a minute with the number left out (`suppressed`). Inconsistencies on the send side are visible via `tx_timestamp_invalid` (§8.2)
 - A clock step during a run can produce a negative RTT. Negative `rtt` values are counted in `invalid_rtt_total` and excluded from statistics
 
 ### 8.2 Handling TX Timestamps
@@ -969,7 +987,7 @@ sender:
     count: 100
     interval: 100ms
     timeout: 2s
-    padding: 27
+    # padding: 27                        # Unset: 27, or 64 with security authenticated / encrypted (§5.9). A value set here applies to every security mode
     padding_fill: auto                   # auto (full: random, light: zero) | random | zero
     dscp: 0                              # 0-63 or ef/af11../cs0..
     ttl: 255
@@ -1034,7 +1052,7 @@ reflector:
     keys_file: ""                        # Keys for A / E / M (pfs format, 0600 or stricter). Read at startup (changes require a restart)
     modes: []                            # Security modes to offer. Empty = [unauthenticated] without keys_file, all 4 with it
     extensions: [individual_session_control, reflect_octets, symmetrical_size]   # Extensions to offer (all by default)
-    # enforce_start_time: false          # Drop arrivals before Start Time (CMP-26). Implemented in the reflector; the config key is pending wiring
+    enforce_start_time: false            # Drop arrivals before the Start Time of the request as not_started (CMP-26, §6.4)
   light:
     listeners:
       - listen: "0.0.0.0:862"
@@ -1060,6 +1078,26 @@ export:
       max_size: 100MiB
       max_files: 10
       daily: false                       # Switch to a new file on the first record of each day (§9.7)
+  otlp:                                  # Metrics to an OpenTelemetry Collector (§9.11)
+    enabled: false
+    protocol: grpc                       # grpc | http (protobuf bodies)
+    endpoint: ""                         # host:port, e.g. collector.example.net:4317 (HTTP: 4318). Required when enabled
+    url_path: /v1/metrics                # http only
+    compression: gzip                    # gzip | none
+    tls:
+      insecure: false                    # true = plaintext
+      ca: ""                             # PEM. Empty = the system's CAs
+      cert: ""                           # Client certificate and key (mTLS)
+      key: ""                            # 0600
+      server_name: ""                    # Name to verify when it is not the host of endpoint
+    headers: {}                          # Not for secrets
+    headers_file: ""                     # "name: value" per line, 0600. Wins over headers
+    resource_attributes: {}              # Added to, or replacing, service.name etc.
+    temporality: cumulative              # cumulative | delta
+    timeout: 10s                         # Per attempt
+    queue_size: 2048                     # Results waiting. When full, the newest is dropped
+    batch_size: 64                       # Results per request
+    flush_interval: 5s                   # How long a result waits for a batch to fill
 
 store:
   backend: memory                        # memory | sqlite (§9.4). Changes require a restart
@@ -1077,7 +1115,7 @@ Validation rules (excerpt):
 - continuous: `window / interval ≥ 10`
 - `padding ≤ max_padding on the reflector side` cannot be verified, so values above 1472 (the non-fragmenting limit for IPv4 with MTU 1500) produce a warning
 - `dscp` is 0–63 or a name. `ttl` 1–255. `interval ≥ 1ms`. `count` 1–1,000,000 (periodic)
-- `labels` keys match `[a-zA-Z_][a-zA-Z0-9_]*`. The metric label names `session` / `target` / `mode` / `direction` / `stat` / `kind` / `result` / `stage` / `le` are reserved
+- `labels` keys match `[a-zA-Z_][a-zA-Z0-9_]*`. The metric label names `session` / `target` / `mode` / `direction` / `stat` / `kind` / `result` / `stage` / `reason` / `le` are reserved
 - `dscp_ecn_monitoring` can be specified only with `mode: light` (negotiating Modes bit 8 in Full is not implemented)
 - Items that apply to only one mode (Full only: `security`, `extensions`, `octets_to_reflect`, `padding_to_reflect`. Light only: `stamp`, `ssid`, `dscp_ecn_monitoring`) produce a `does not apply to … mode` error when written on the session itself, and are ignored when inherited from `sender.defaults` (TWAMP Light is unauthenticated only)
 - `extensions` and `reflector.control.extensions` accept only `individual_session_control` / `reflect_octets` / `symmetrical_size`. `octets_to_reflect` / `padding_to_reflect` / `ssid` are 0–65535
@@ -1086,7 +1124,8 @@ Validation rules (excerpt):
 - `reflector.control.dscp` (the DSCP of control connections) is a reserved key and is not accepted in v0.x (§5.1)
 - DSCP values such as `dscp` are decimal (a leading 0 does not make them octal: `010` is 10), hexadecimal with a `0x` prefix, or a name
 - If `daemon.api.tcp.listen` is specified, `ca` / `cert` / `key` are required and must be absolute paths. A warning if `allowed_names` is empty. A warning if `listen` is empty but TLS items are present
-- Secret files (`daemon.api.tcp.key`, `sender.keys_file`, `reflector.control.keys_file`) must exist and be unreadable by anyone other than the owner (0600 or stricter). A violation is a configuration error
+- With `export.otlp.enabled`: `endpoint` is host:port; `tls.insecure` excludes the other `tls` items; `cert` and `key` go together; the paths are absolute; `timeout` and `flush_interval` are at most 5m, `queue_size` 1–1,000,000 and `batch_size` 1–1000. Header names the transport sets itself (`content-type`, `user-agent`, `grpc-*`, ...) are an error. Warnings: a name in `headers` that looks like a secret, and `headers_file` over plaintext
+- Secret files (`daemon.api.tcp.key`, `sender.keys_file`, `reflector.control.keys_file` and, when enabled, `export.otlp.tls.key` and `export.otlp.headers_file`) must exist and be unreadable by anyone other than the owner (0600 or stricter). A violation is a configuration error
 - If `security` is anything other than unauthenticated, `key_id` and `sender.keys_file` are required. If the keys file cannot be read, or the `key_id` in defaults is not in the file, it is a configuration error (exit code 1). If a session in the configuration file has an unknown `key_id`, startup fails, and a reload fails as a whole (InvalidArgument for RunTest / the session API). The keys file read at startup is retained and is not re-read on reload
 - `reflector.control.modes` takes the same 4 values as `security`. If it includes anything other than unauthenticated, `reflector.control.keys_file` is required
 - `daemon.hardware_interface` is an interface name (15 octets or fewer, without `/` or whitespace)
@@ -1274,6 +1313,7 @@ message TestEvent {
 - Failures inside the daemon (recovered panics, etc.) are returned as a RunError with stage `internal`, and the daemon does not stop
 - Specifying an item that applies to only one mode (§9.2) in a request for the other mode is InvalidArgument (Light `security` and extensions, Full `stamp` and `ssid`, etc.)
 - Other additions (0.4): `TIMESTAMPING_MODE_HARDWARE = 3` in `TimestampingMode`. `GetStatusResponse.store = 12` (`StoreStatus{backend, path, results_written, results_dropped, results_failed}`, §9.4). `FullReflectorSession.security = 13` (the SECURITY column of `gotwamp reflector sessions`)
+- Other additions (0.6): `DROP_REASON_AUTH = 7` in `DropReason` (§9.6, ADR 0016). `GetStatusResponse.hardware_timestamps_rejected = 13` (§8.1)
 - The same RPCs are available over the TCP + mTLS API. Keys for authenticated modes exist only in gotwampd's keys files; requests carry only `key_id` (keys never travel over the API)
 - Session CRUD takes the same schema as an element of `sessions[]` in the configuration (`SessionSpec = TestSpec + schedule + labels + name`)
 - API backward compatibility: fields in `gotwamp.v1` are reserved rather than deleted. `buf breaking` runs in CI
@@ -1303,7 +1343,7 @@ Labels: `session`, `target`, `mode` (+ user-defined labels). Ad hoc measurements
 | `gotwamp_sender_runs_total{result="success\|error\|skipped"}` | counter | Number of runs |
 | `gotwamp_sender_run_errors_total{stage}` | counter | By failure stage (stage is connect / greeting / setup / request / start / test / stop / internal) |
 | `gotwamp_sender_control_setup_seconds` | histogram | From connect to Start-Ack (Full) |
-| `gotwamp_sender_packets_stray_total` | counter | Discarded replies (malformed + late + stray, §6.5). JSONL `stray` counts only the stray part of this; `late` is a separate field and malformed is not output (same name, different scope. Splitting into `replies_discarded_total{reason}` is at the proposal stage) |
+| `gotwamp_sender_replies_discarded_total{reason="malformed\|auth\|late\|stray\|foreign_source"}` | counter | Datagrams received but not used for measurement (§6.5, ADR 0016). Every reason is always exported. `late` / `stray` are the JSONL fields of the same name; the others are not in JSONL |
 | `gotwamp_sender_negative_owd_total` / `gotwamp_sender_invalid_rtt_total` | counter | Negative one-way delay (§7.4) / negative rtt |
 | `gotwamp_sender_tx_timestamp_missing_total` | counter | Transmissions for which no kernel TX timestamp was obtained (§8.2) |
 | `gotwamp_sender_tx_timestamp_invalid_total` | counter | TX timestamps discarded by the sanity check (§8.2) |
@@ -1313,18 +1353,21 @@ Labels: `session`, `target`, `mode` (+ user-defined labels). Ad hoc measurements
 | `gotwamp_sender_reflected_mismatch_total` | counter | RFC 6038: replies that did not return the padding requested for reflection (§7.2) |
 | `gotwamp_reflector_packets_received_total{kind="full\|light",listener}` | counter | `listener` is the listener address for Light, and a comma-separated list of control listener addresses for Full (e.g. `0.0.0.0:862,[::]:862`; the counters of the per-session sockets are summed) |
 | `gotwamp_reflector_packets_reflected_total{kind,listener}` | counter | |
-| `gotwamp_reflector_packets_dropped_total{kind,reason="acl\|malformed\|unknown_session\|rate_limit\|not_started\|drained"}` | counter | `not_started` is arrival before Start-Sessions (with `enforce_start_time`, also before Start Time. §6.4) |
+| `gotwamp_reflector_packets_dropped_total{kind,reason="acl\|malformed\|unknown_session\|rate_limit\|not_started\|drained\|auth"}` | counter | `auth` is an HMAC mismatch (Full A / E). `not_started` is arrival before Start-Sessions (with `enforce_start_time`, also before Start Time. §6.4) |
 | `gotwamp_reflector_control_connections_active` / `_total{result}` | gauge / counter | |
 | `gotwamp_reflector_sessions_active{kind}` | gauge | Number of Full sessions / Light flows |
 | `gotwamp_reflector_light_flows_overflow_total` | counter | |
 | `gotwamp_clock_synchronized` | gauge | 0/1 |
 | `gotwamp_clock_max_error_seconds` | gauge | |
 | `gotwamp_timestamping_mode{mode="hardware\|kernel\|userspace"}` | gauge | 1 |
+| `gotwamp_timestamping_hardware_rejected_total` | counter | Only with `daemon.timestamping: hardware`. NIC receive times not used because they disagreed with the kernel's (§8.1) |
 | `gotwamp_build_info{version,commit,go_version}` | gauge | 1 |
 | `gotwamp_store_results_written_total` / `_dropped_total` / `_failed_total` | counter | Only with `store.backend: sqlite`. Results written to the DB / results not stored because the writer fell behind / results the DB rejected (§9.4) |
 | `gotwamp_jsonl_dropped_total` | counter | Records dropped while writing JSON Lines (buffer overflow, write failure, shutdown deadline exceeded. §9.7) |
+| `gotwamp_otlp_results_sent_total` / `_dropped_total` / `_failed_total` | counter | Only with `export.otlp.enabled`. Results the receiver took / dropped because the queue was full or gotwampd stopped / refused by the receiver or retried in vain (§9.11) |
+| `gotwamp_otlp_points_rejected_total` | counter | Only with `export.otlp.enabled`. Data points refused out of requests that were otherwise taken (OTLP partial success) |
 
-HMAC mismatches in authenticated modes are counted as `dropped_total{reason="malformed"}` on the reflector and as malformed (stray) on the sender. Whether to split them into `DROP_REASON_AUTH` (label `auth`) is undecided. In Symmetrical Size sessions, packets shorter than the header including MBZ (41 / 112) are also `malformed`. Security modes and extensions are not metric labels (check them with the SECURITY column of `gotwamp reflector sessions` and the startup log).
+HMAC mismatches in authenticated modes are counted with `reason="auth"` on both the reflector (`DROP_REASON_AUTH` in the API) and the sender, apart from `malformed`: a wrong key or tampering is an operational and security signal distinct from corruption (ADR 0016). Mismatches on control messages are not test packets: they close the connection and are logged (§5.10). In Symmetrical Size sessions, packets shorter than the header including MBZ (41 / 112) are also `malformed`. Security modes and extensions are not metric labels (check them with the SECURITY column of `gotwamp reflector sessions` and the startup log).
 
 Cardinality controls: per-packet values go only into histograms, and labelled gauges are per run. Up to 8 user labels.
 
@@ -1354,7 +1397,7 @@ One record per line. Common fields: `type`, `time` (RFC 3339 with nanoseconds), 
 - Monitoring session logs carry session, run_id, and target (plus SID for Full); ad hoc measurement logs carry run_id, target, and mode. The startup log includes the actual timestamping mode
 - Time values are output as strings of the form `43.5ms` in both JSON and text (not as nanosecond integers)
 - Failures to read the clock state are logged once at Warn when they begin and once at Info on recovery (even if the state itself does not change)
-- Secrets (keys, passphrases, pfs contents) appear in neither logs nor errors
+- Secrets (keys, passphrases, pfs contents, OTLP header values) appear in neither logs nor errors
 
 ### 9.9 Reflector Operational Parameters
 
@@ -1375,7 +1418,7 @@ One record per line. Common fields: `type`, `time` (RFC 3339 with nanoseconds), 
 
 - Dedicated user/group `gotwamp`. `/run/gotwamp` (UDS) and `/var/lib/gotwamp` (JSONL, SQLite result store) are created with systemd `RuntimeDirectory=` / `StateDirectory=`. In the container image, `/var/lib/gotwamp` is owned by nonroot
 - Binding port 862 (tcp/udp) requires `AmbientCapabilities=CAP_NET_BIND_SERVICE`. SO_TIMESTAMPING, IP_TTL, IP_TOS, IP_RECVTTL, IP_RECVTOS, and adjtimex (read-only) require no privileges
-- The systemd unit sets `NoNewPrivileges=yes`, `ProtectSystem=strict`, `ProtectHome=yes`, `PrivateTmp=yes`, `RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK`
+- The systemd unit sets `NoNewPrivileges=yes`, `ProtectSystem=strict`, `ProtectHome=yes`, `PrivateTmp=yes`, `RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK`, `SystemCallFilter=@system-service` plus `adjtimex` / `clock_adjtime` (which `@system-service` does not include; `ProtectClock=` stays off, as it would forbid them)
 - The UDS is `0660` + group `gotwamp`. Users of the CLI are added to the group
 - gRPC is exposed over TCP only when explicitly configured with `daemon.api.tcp`, and mTLS is mandatory (ADR 0010). TLS 1.3 only, and client certificates must be signed by the CA in `ca`. If `allowed_names` is set, a connection is allowed only when the certificate's CN or any SAN (DNS, IP, URI, email) matches. Certificate revocation (CRL / OCSP) is not checked, so to revoke a client, remove it from `allowed_names` or replace the CA. The `daemon.api.tcp` items (certificate, key, CA, `allowed_names`) are read at startup, and changes require a restart. TLS handshakes must complete within 10 seconds, with up to 64 concurrent (excess connections are closed immediately, with at most one Warn line per second). Transient Accept failures (EMFILE, etc.) are retried with a 5ms–1s backoff. Rejected connections are logged at Warn with the reason
 - The Prometheus listen address is loopback by default
@@ -1383,6 +1426,22 @@ One record per line. Common fields: `type`, `time` (RFC 3339 with nanoseconds), 
 - The container image uses `gotwamp status --rpc-timeout 3s` as its HEALTHCHECK (healthy if the API responds). The image's configuration uses `socket_group: ""` (because the image has no gotwamp group)
 - `CAP_NET_ADMIN` is needed only when gotwampd is to change NIC settings for `hardware` timestamping. It is unnecessary if timestamping is enabled beforehand with `hwstamp_ctl`. The distributed systemd unit does not grant `CAP_NET_ADMIN` (operators who need it add it)
 - Keys files (`sender.keys_file`, `reflector.control.keys_file`) and TLS private keys are 0600 or stricter and owned by the gotwamp user (§9.2). The CLI does not handle keys
+
+### 9.11 OTLP Export
+
+With `export.otlp.enabled`, the results of the monitoring sessions are sent as OTLP metrics over gRPC or HTTP (protobuf) to an OpenTelemetry Collector or another OTLP receiver (ADR 0018). Ad hoc measurements and per-packet results are not exported.
+
+- Every run and window summary, failed run and skipped run yields data points. The point's time is the end of the run or window, and its start time the start (for a cumulative sum, the start of counting); a failed or skipped run is an instant
+- The counts of §9.6 are monotonic sums, and the `last_run_*` values are gauges. The names are the Prometheus names with dots for the word boundaries and without the unit and `_total` (`gotwamp.sender.packets.sent`, `gotwamp.sender.last_run.rtt` in `s`); the attributes are the Prometheus labels. The OpenTelemetry-to-Prometheus translation gives the names of §9.6 back. The histograms and `control_setup` are not exported. The full list is in docs/ops/metrics.md
+- As in §9.6, the statistics gauges are sent only for a summary that is neither aborted nor invalid, and the one-way delays only when valid
+- Sums are cumulative from the start of the exporter by default, and restart when a session is deleted or its target, mode or labels change. They count a result even if it is then dropped. `temporality: delta` sends the counts of each run or window instead
+- Resource attributes: `service.name` (`gotwampd`), `service.version`, `host.name`, `service.instance.id` (the host name). `resource_attributes` adds to or overrides them
+- Sending never holds up a measurement: a result goes into a queue of `queue_size`, and when it is full, the new result is dropped and counted (§9.6)
+- One goroutine sends batches of up to `batch_size` results, `flush_interval` after the first at the latest, one request at a time. A request above 3 MiB is split. Errors that OTLP defines as retryable (gRPC `UNAVAILABLE`, `DEADLINE_EXCEEDED` and the like; HTTP 429, 502, 503, 504; failed connections) are retried after 1 s, doubling up to 30 s, with jitter, and no sooner than the receiver asks for; after 5 minutes the batch counts as failed. Other errors fail the batch at once
+- The start of a failure is logged once at Warn, and the recovery once at Info. An unreachable receiver does not prevent startup; an unreadable certificate or header file does
+- On shutdown the queue is flushed for up to 2 seconds, beside the other steps of §9.1; the rest is dropped and counted
+- TLS 1.2 or later. HTTP redirects are not followed, so that the headers go to the configured host only
+- `tls.*` and `headers_file` are read at startup. Every `export.otlp` item needs a restart to change (ADR 0008)
 
 ---
 
@@ -1399,7 +1458,7 @@ One record per line. Common fields: `type`, `time` (RFC 3339 with nanoseconds), 
 
 | Command | Description |
 |---------|------|
-| `gotwamp ping TARGET [flags]` | Ad hoc measurement. Streams per-packet lines and prints a summary at the end |
+| `gotwamp ping TARGET [flags]` | Ad hoc measurement. Streams per-packet lines and prints a summary at the end. `--direct` needs no daemon (§10.5) |
 | `gotwamp session list` | List monitoring sessions (name, target, mode, schedule, state, last result) |
 | `gotwamp session show NAME` | Details (spec and the most recent summary) |
 | `gotwamp session add -f FILE.yaml` / `gotwamp session add NAME --target ... [same flags as ping] --frequency 60s` | Add (API-originated) |
@@ -1428,7 +1487,7 @@ Follows twping's short options and adds long names alongside them.
 | `-c, --count N` | 100 | Number of packets |
 | `-i, --interval D` | 100ms | Send interval (`0.1`, `100ms`, `1s`) |
 | `-L, --timeout D` | 2s | Loss timeout / Timeout field |
-| `-s, --padding N` | 27 | Padding octets |
+| `-s, --padding N` | 27 (64 with `--security auth` / `encrypted`) | Padding octets. When omitted, the daemon applies `sender.defaults.padding` or this default (§5.9) |
 | `--padding-fill auto\|random\|zero` | auto | Padding contents (auto: random for Full, 0 for Light) |
 | `-D, --dscp VALUE` | 0 | DSCP value or name |
 | `--ttl N` | 255 | |
@@ -1441,13 +1500,16 @@ Follows twping's short options and adds long names alongside them.
 | `--dscp-ecn` | off | Read the RFC 7750 S-DSCP-ECN (Light only) |
 | `--rpc-timeout D` (common to all commands) | 30s | Timeout for RPCs to the daemon |
 | `--security unauthenticated\|auth\|encrypted\|mixed` | unauthenticated | TWAMP-Control mode (`auth` is short for `authenticated`). Full only (combining it with `--light` is an error) |
-| `--key-id ID` | (empty) | KeyID for A / E / M. The key is looked up in gotwampd's `sender.keys_file` (the CLI does not handle keys). Cannot be combined with `--light` |
+| `--key-id ID` | (empty) | KeyID for A / E / M. The key is looked up in gotwampd's `sender.keys_file` (the CLI does not handle keys, except with `--direct`: `--keys-file`). Cannot be combined with `--light` |
 | `--isc` | off | Request RFC 5938 Individual Session Control (Full only. Not used if the Server does not offer it) |
 | `--symmetrical` | off | Request RFC 6038 Symmetrical Size (Full only. Same as above) |
 | `--reflect-octets N` | 0 | RFC 6038 Octets to be reflected: the 2-octet value the Server returns unchanged in Accept-Session (0–65535, hexadecimal with `0x` also allowed. Full only) |
 | `--padding-to-reflect N` | 0 | RFC 6038 Length of padding to reflect: the length of padding the reflector returns unchanged (0–65535, must be smaller than `-s`. Full only). Specifying either this or `--reflect-octets` requests Reflect Octets |
 | `--stamp` | off | Send as STAMP (§6.7. `--light` only) |
 | `--ssid N` | 0 | STAMP SSID (0–65535. Requires `--stamp`) |
+| `--direct` | off | Measure in the CLI's own process, without gotwampd (§10.5) |
+| `--keys-file PATH` | (empty; environment variable `GOTWAMP_KEYS_FILE`) | With `--direct` only: keys file for A / E / M (pfs format, §5.4), of mode 0600 or less |
+| `--timestamping auto\|kernel\|userspace` | auto | With `--direct` only: timestamping mode (§8.1). `hardware` is refused |
 | `-q, --quiet` | off | Summary only |
 | `--json` | off | Short for `--output json` |
 
@@ -1487,6 +1549,20 @@ When one-way delay is invalid, both the forward and reverse lines get `(unsync: 
 | 3 | Cannot connect to the daemon |
 | 4 | Protocol/control error (Server refusal, timeout, Modes mismatch) |
 | 130 | Interrupted (SIGINT). ping prints the summary up to the point of interruption |
+
+The exit codes are the same with `ping --direct`, where 3 does not occur.
+
+### 10.5 `gotwamp ping --direct`
+
+Carries out the measurement in the CLI's own process, for ad hoc use where no gotwampd runs: in containers, on a host under investigation (ADR 0019). `TARGET`, the test flags of §10.3, the output formats, the interruption behavior and the exit codes are those of a run through gotwampd: both use `internal/testrun` and the same printer.
+
+- **Defaults**: flags left unset take the sender defaults of Appendix A, including the Sender Port range 49152–57343 and the padding of §5.9. No configuration file is read
+- **Refused flags** (exit code 2): `--socket`, `--server`, `--tls-*` and `--rpc-timeout` together with `--direct`; `--keys-file` (as a flag) and `--timestamping` without it. The environment variables of the daemon's address are ignored. `--direct` has no environment variable, and `ping` never falls back to it by itself
+- **Security modes**: `--security` other than unauthenticated needs `--key-id` and `--keys-file` (or `GOTWAMP_KEYS_FILE`). A file that others than its owner may read is refused, as gotwampd does (§9.2)
+- **Timestamping and clock**: `auto` takes kernel timestamps and falls back to user space (§8.1). The clock state is read from the kernel (§8.3). Neither needs privileges
+- **Interruption**: the first Ctrl-C ends the run (Full sends Stop-Sessions) and prints the aborted summary. The second gives up on it; the process waits at most 0.5 s for the run to end
+- **Results** go to the standard output only: they are neither stored nor exported (ADR 0009)
+- `--count` is limited to 100,000, as in `RunTest`
 
 ---
 
@@ -1537,7 +1613,7 @@ Requirements derived from the research notes (research/oss-implementations.md, r
 | CMP-23 | (fixed behavior) | — | The Light sender does not change its source port during a run (one socket per session) | Huawei / SONiC 4-tuple sessions |
 | CMP-24 | (not implemented) | — | The Reflector replies in the timestamp format matching the Z bit of the received packet (reply-in-kind). v0.x is NTP only | Nokia SR OS, SONiC (PTP format) |
 | CMP-25 | (fixed behavior) | — | Always compute the IPv6 UDP checksum (Nokia drops 0 by default). Go UDP sockets always compute it | Nokia `allow-ipv6-udp-checksum-zero` |
-| CMP-26 | reflector `control.enforce_start_time` | false | Whether the Full reflector drops packets arriving before the Start Time of Request-TW-Session as `not_started`. The default false reflects everything after Start-Sessions, preventing loss of the first packets due to the sender's clock running ahead (twping runs a few ms ahead due to an NTP offset being adjusted) (§6.4). true matches the SR Linux default behavior. Implemented in the reflector package; wiring to the config key is not yet done (as of v0.4) | Interoperability testing with perfSONAR twping (2026-10), SR Linux `enforce-test-session-start-time` |
+| CMP-26 | reflector `control.enforce_start_time` | false | Whether the Full reflector drops packets arriving before the Start Time of Request-TW-Session as `not_started`. The default false reflects everything after Start-Sessions, preventing loss of the first packets due to the sender's clock running ahead (twping runs a few ms ahead due to an NTP offset being adjusted) (§6.4). true matches the SR Linux default behavior. | Interoperability testing with perfSONAR twping (2026-10), SR Linux `enforce-test-session-start-time` |
 
 ### 11.3 Unverified Items to Confirm by Testing
 
@@ -1559,9 +1635,9 @@ Requirements derived from the research notes (research/oss-implementations.md, r
 
 | Item | Target | Measurement method |
 |------|------|----------|
-| Sender scale | 100 sessions × 10pps (1,000pps total) at less than 50% of one CPU core | Nightly load test |
-| Reflector throughput | Light 10,000pps (padding 27) with zero misses on one core | netns + a pktgen-like sending tool |
-| Send interval accuracy | Deviation p99 < 1ms (interval ≥ 10ms, no load) | Statistics of send records |
+| Sender scale | 100 sessions × 10pps (1,000pps total) at less than 50% of one CPU core | `make soak SOAK_SESSIONS=100` |
+| Reflector throughput | Light 10,000pps (padding 27) with zero misses on one core | `make load`: a paced generator in its own process over loopback (docs/ops/performance.md) |
+| Send interval accuracy | Deviation p99 < 1ms (interval ≥ 10ms, no load) | `make soak` with `-soak.interval-stats`: differences of consecutive T1 (docs/ops/performance.md) |
 | Added error | Median RTT error < 50µs with kernel timestamps | Comparison against a known delay with veth + netem |
 | Memory | RSS < 200MiB with 100 resident sessions | soak test |
 | Startup time | Within 5 seconds with 1,000 configured sessions | — |
@@ -1597,9 +1673,9 @@ Requirements derived from the research notes (research/oss-implementations.md, r
 | RFC 8186 PTPv2 timestamps | A `ptptime` conversion alongside `ntptime` and interpretation of the Z bit. Modes bit 9 |
 | RFC 5938 Individual Session Control | **Implemented (M7-2, §5.3, §5.6, §5.7)**. Start-N / Stop-N (`wire.SessionControl`), per-SID start/stop on the server, `StartN` / `StopN` on the client. gotwampd's sender remains one session per run |
 | STAMP (RFC 8762/8972) | **Base packet compatibility implemented (M7-3, §6.7, ADR 0012)**. STAMP mode of the Light reflector and STAMP sending by the Light sender (`internal/twamp/wire/stamp.go`). Authenticated mode, actual TLV processing and session identification by SSID are out of scope. The hook on the Light reply path (`reflector.Deps.Hook`) is kept |
-| Hardware timestamping | **Implemented (M7-4, §8.1, §8.4, ADR 0014)**. `tstamp`'s `ModeHardware`, `Options.Interface`, `RxMeta.Hardware` / `HardwareRejected`, `HardwareReporter`. Settings `timestamping: hardware` / `hardware_interface` / `clock.hardware_error`, proto `TIMESTAMPING_MODE_HARDWARE`. Correcting the difference between the PHC and CLOCK_REALTIME (PTP_SYS_OFFSET) and making `HardwareRejected` visible are future work |
+| Hardware timestamping | **Implemented (M7-4, §8.1, §8.4, ADR 0014)**. `tstamp`'s `ModeHardware`, `Options.Interface`, `RxMeta.Hardware` / `HardwareRejected`, `HardwareReporter`. Settings `timestamping: hardware` / `hardware_interface` / `clock.hardware_error`, proto `TIMESTAMPING_MODE_HARDWARE`. Correcting the difference between the PHC and CLOCK_REALTIME (PTP_SYS_OFFSET) is future work |
 | Control connection reuse / multiple sessions | The Control-Client is kept as a state machine that can send multiple Request-TW-Session messages in the IDLE state (§5.6). If ISC (RFC 5938) is negotiated, sessions can also be added while ACTIVE (the client package supports this). gotwampd's sender remains one connection and one session per run (continuous uses a single connection for the whole run) |
-| Remote management (gRPC over TCP + mTLS), OTLP | gRPC over TCP + mTLS is **implemented (M7-5, ADR 0010, §9.5, §9.10)**. OTLP is deferred. Exports can be added via the `ResultSink` interface |
+| Remote management (gRPC over TCP + mTLS), OTLP | gRPC over TCP + mTLS is **implemented (M7-5, ADR 0010, §9.5, §9.10)**. OTLP export is **implemented (ADR 0018, §9.11)**. Further exports can be added via the `ResultSink` interface |
 | Result persistence | **Implemented with SQLite (M7-7, §9.4, ADR 0013)**. The `store.Store` interface is unchanged, and `sqlite.Store` has `store.Memory` in front of it. `since` in `GetSessionStats` reaches back as far as `retention` using the DB's `Range`. Persistence of per-packet records and automatic VACUUM are out of scope |
 
 ---
@@ -1613,7 +1689,7 @@ Requirements derived from the research notes (research/oss-implementations.md, r
 | Common | Control port | 862/tcp |
 | Common | Light reflection port | 862/udp |
 | Sender | count / interval / timeout | 100 / 100ms / 2s |
-| Sender | padding / padding_fill | 27 / auto (Full: random, Light: zero) |
+| Sender | padding / padding_fill | 27 (A / E: see below) / auto (Full: random, Light: zero) |
 | Sender | dscp / ttl | 0 / 255 |
 | Sender | sender_port_range | 49152-57343 |
 | Sender | receiver_port (Full) | Same as Sender Port |
@@ -1624,7 +1700,7 @@ Requirements derived from the research notes (research/oss-implementations.md, r
 | Sender | security / key_id / keys_file | unauthenticated / (empty) / (empty) |
 | Sender | extensions / octets_to_reflect / padding_to_reflect | (none) / 0 / 0 |
 | Sender | stamp / ssid | false / 0 |
-| Sender | padding (A / E) | 27 (64 for symmetry. Whether to make the default 64 for A / E is undecided) |
+| Sender | padding (A / E) | 64 when not specified (symmetric at 112 octets, §5.9, ADR 0015). Mixed: 27 |
 | Reflector | servwait / refwait / partial_message_timeout | 900s / 900s / 60s |
 | Reflector | max_connections / max_sessions_per_connection / max_sessions | 64 / 16 / 1024 |
 | Reflector | test_port_range | 20000-29999 |
@@ -1636,7 +1712,7 @@ Requirements derived from the research notes (research/oss-implementations.md, r
 | Reflector | Greeting Count (pbkdf2_count) | 2048 |
 | Reflector | Offered security modes (control.modes) / control.keys_file | empty = unauthenticated only if there is no keys_file, all four if there is one / (empty) |
 | Reflector | Offered extensions (control.extensions) | individual_session_control, reflect_octets, symmetrical_size |
-| Reflector | control.enforce_start_time | false (everything after Start-Sessions is reflected. The config key is pending wiring) |
+| Reflector | control.enforce_start_time | false (everything after Start-Sessions is reflected) |
 | Reflector | light.stamp | false |
 | Reflector | Client-IV reuse detection | Most recent 4096 |
 | daemon | timestamping / clock.userspace_error / clock.kernel_error / clock.hardware_error | auto / 50µs / 5µs / 1µs |
@@ -1647,14 +1723,18 @@ Requirements derived from the research notes (research/oss-implementations.md, r
 | daemon | result_history / max_samples_per_run | 1440 / 100,000 |
 | daemon | max_concurrent_tests / max_watchers | 16 / 32 |
 | daemon | export.jsonl: path / records / rotate.max_size / rotate.max_files / rotate.daily | /var/lib/gotwamp/results.jsonl / run_summary, window_summary, run_error / 100MiB / 10 / false |
+| daemon | export.otlp: enabled / protocol / url_path / compression / tls.insecure / temporality | false / grpc / /v1/metrics / gzip / false / cumulative |
+| daemon | export.otlp: timeout / queue_size / batch_size / flush_interval | 10s / 2048 / 64 / 5s |
+| daemon | OTLP retry backoff / give-up time / request size limit / shutdown flush | 1s–30s / 5 min / 3 MiB / 2s (constants) |
 | daemon | store.backend | memory |
 | daemon | store.sqlite: path / retention / max_size / on_corrupt | /var/lib/gotwamp/results.db / 720h (30 days, 0 = unlimited) / 0 (no warning) / reset |
 | daemon | SQLite writer: queue / records per transaction / retention deletion interval | 4096 records / 256 records / 1h (and at startup) |
 | daemon | JSONL reopen wait / shutdown deadline | 1s / remainder of the shutdown budget (4.5s) |
 | daemon | Tolerance between NIC time and software time with timestamping: hardware | ±1ms |
 | CLI | RPC timeout | 30s |
+| CLI | `ping --direct`: timestamping / keys file / other test parameters | auto / (empty) / the Sender rows above |
 
-### Appendix B. Packet Size Quick Reference (Unauthenticated)
+### Appendix B. Packet Size Quick Reference (Unauthenticated / Mixed)
 
 | padding | Sender UDP payload | Reflector UDP payload | Notes |
 |---------|----------------------|--------------------------|------|
@@ -1669,8 +1749,8 @@ Authenticated / Encrypted:
 | padding | Sender UDP payload | Reflector UDP payload | Notes |
 |---------|----------------------|--------------------------|------|
 | 0 | 48 | 112 | Minimum. Reflected side is 64 octets larger (amplification factor 2.3) |
-| 27 | 75 | 112 | With the default padding |
-| 64 | 112 | 112 | Symmetric |
+| 27 | 75 | 112 | Reflected side is 37 octets larger |
+| 64 | 112 | 112 | Default. Symmetric |
 | 1424 | 1472 | 1472 | Upper limit without fragmentation at IPv4 MTU 1500 |
 
 RFC 6038 Symmetrical Size and STAMP (padding denoted P):

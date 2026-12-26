@@ -593,7 +593,7 @@ func TestSTAMPLoopback(t *testing.T) {
 	if len(replies) != 10 {
 		t.Errorf("%d replies", len(replies))
 	}
-	if c := light.Status().Counters; c.Reflected != 10 {
-		t.Errorf("reflector counters %+v", c)
-	}
+	// The reflector counts a reply after sendmsg returns, which may be just
+	// after the sender has read it.
+	waitFor(t, func() bool { return light.Status().Counters.Reflected == 10 })
 }

@@ -1,6 +1,7 @@
 package config
 
 import (
+	"fmt"
 	"reflect"
 	"testing"
 )
@@ -54,6 +55,37 @@ reflector:
 		Restart:           []string{"daemon.metrics", "reflector"},
 	}
 	if got := Diff(old, updated); !reflect.DeepEqual(got, want) {
+		t.Errorf("Diff = %+v\nwant %+v", got, want)
+	}
+}
+
+// TestDiffDefaultPadding: writing out the padding a session had by default
+// changes neither it nor what runs; enforce_start_time takes a restart (ADR
+// 0008).
+func TestDiffDefaultPadding(t *testing.T) {
+	const doc = `
+sender:
+  enabled: true
+  keys_file: /k
+  sessions:
+    - {name: a, target: x, security: encrypted, key_id: k, schedule: {frequency: 1m}%s}
+reflector: {control: {enforce_start_time: %t}}
+`
+	parse := func(padding string, enforce bool) *Config {
+		t.Helper()
+		c, err := Parse(fmt.Appendf(nil, doc, padding, enforce))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return c
+	}
+	old := parse("", false)
+	next := parse(", padding: 64", true)
+	if old.Reflector.Control.EnforceStartTime || !next.Reflector.Control.EnforceStartTime {
+		t.Error("enforce_start_time was not read")
+	}
+	want := Changes{SessionsUnchanged: []string{"a"}, Restart: []string{"reflector"}}
+	if got := Diff(old, next); !reflect.DeepEqual(got, want) {
 		t.Errorf("Diff = %+v\nwant %+v", got, want)
 	}
 }

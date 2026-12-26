@@ -13,6 +13,8 @@ import (
 
 // appendCmsg appends one control message with the given data, padded to
 // CMSG_ALIGN, as the kernel lays it out.
+//
+//declscope:shared // conn_linux_test.go hands a socket control messages with it
 func appendCmsg(b []byte, level, typ uint32, data []byte) []byte {
 	m := make([]byte, unix.CmsgSpace(len(data)))
 	putCmsgHeader(m, uint32(unix.CmsgLen(len(data))), level, typ)

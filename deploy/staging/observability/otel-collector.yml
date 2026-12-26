@@ -1,0 +1,22 @@
+# OpenTelemetry Collector of the staging environment: takes the sender's
+# results over OTLP and shows them as Prometheus metrics on :9464
+# (127.0.0.1:19464 on the host) and, in short, in its log. Prometheus does not
+# scrape it: it scrapes the same metrics from gotwampd itself.
+receivers:
+  otlp:
+    protocols:
+      grpc:
+        endpoint: "0.0.0.0:4317"
+      http:
+        endpoint: "0.0.0.0:4318"
+exporters:
+  prometheus:
+    endpoint: "0.0.0.0:9464"
+    metric_expiration: 5m
+  debug:
+    verbosity: basic
+service:
+  pipelines:
+    metrics:
+      receivers: [otlp]
+      exporters: [prometheus, debug]

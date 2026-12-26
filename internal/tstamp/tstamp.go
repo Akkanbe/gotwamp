@@ -94,6 +94,10 @@ type Options struct {
 	// RouteInterface). Packets that arrive on another interface carry
 	// software timestamps.
 	Interface string
+	// OnHardwareRejected, when not nil, is called by ReadFrom for every
+	// datagram with RxMeta.HardwareRejected, with the interface whose card
+	// timestamps the socket (HardwareStatus.Interface). It must not block.
+	OnHardwareRejected func(ifname string)
 }
 
 // RxMeta is what the kernel reported about a received datagram.

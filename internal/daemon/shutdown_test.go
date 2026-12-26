@@ -105,6 +105,7 @@ func TestShutdownStopsFullSessions(t *testing.T) {
 		TestParams: func() config.TestParams {
 			p := c.Sender.Defaults
 			p.Mode, p.ControlPort, p.Count, p.Interval, p.Timeout = "full", port, 10_000, 10*time.Millisecond, time.Second
+			p.Resolve(p)
 			return p
 		}(),
 	}}
@@ -152,6 +153,21 @@ func TestShutdownStopsFullSessions(t *testing.T) {
 	if len(conns) != 2 {
 		t.Fatalf("%d control connections, want 2", len(conns))
 	}
+	// The far end reads the Stop-Sessions on its own goroutine: it may still
+	// be in the socket buffer when the daemon has stopped.
+	waitFor(t, "the far end to read both Stop-Sessions", func() bool {
+		for _, rc := range conns {
+			if _, err := rc.stopSessions(); err != nil {
+				return false
+			}
+		}
+		for _, s := range srv.Sessions() {
+			if s.State == server.SessionActive {
+				return false
+			}
+		}
+		return true
+	})
 	for i, rc := range conns {
 		stop, err := rc.stopSessions()
 		if err != nil {

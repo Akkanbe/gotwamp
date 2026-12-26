@@ -369,8 +369,9 @@ func TestFullAuthenticated(t *testing.T) {
 				if st := s.Stats(); st.Received != before {
 					t.Errorf("forged packets counted for the session: %+v", st)
 				}
-				if got := h.full.Counters().Dropped[reflector.DropMalformed]; got != 3 {
-					t.Errorf("malformed drops = %d, want 3", got)
+				// Only a packet of a valid length can fail its HMAC.
+				if d := h.full.Counters().Dropped; d[reflector.DropAuth] != 1 || d[reflector.DropMalformed] != 2 {
+					t.Errorf("drops: auth %d, malformed %d; want 1 and 2", d[reflector.DropAuth], d[reflector.DropMalformed])
 				}
 				// The reflector numbers only what it reflects.
 				out = send(c, authPacket(sc, 9, 64), fullSender)

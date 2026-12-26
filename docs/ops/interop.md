@@ -59,6 +59,7 @@ The authenticated cases (I-05 / I-06) check all of the following against perfSON
 `test/interop/perfsonar/run.sh` runs I-01 / I-02 / I-05 / I-06 with the **release binaries** (`gotwampd` + `gotwamp ping`) (confirmed passing on both IPv4 and IPv6).
 - It creates a temporary configuration from `gotwampd.yaml.in`. For the authenticated cases, it copies `conf/twamp-server-test-only.pfs` into the working directory with mode 0600 and sets it as `sender.keys_file` and `reflector.control.keys_file`.
 - It starts gotwampd and runs twping against it (`twping -A A|E|M -u gotwamp -k ...`), and measures twampd with `gotwamp ping --output jsonl [--security ... --key-id gotwamp]`.
+- I-01 and I-05 run twice, through gotwampd and with `gotwamp ping --direct` (`--keys-file` for I-05).
 - It can be tuned with the environment variables `CASES` (`"I-01 I-02 I-05 I-06"`), `COUNT`, and `GOTWAMPD` / `GOTWAMP` (to use existing binaries).
 
 ### Trying authenticated interoperability manually
@@ -163,7 +164,7 @@ gotwamp supports STAMP in unauthenticated mode only, implemented as a switch on 
   - twping (perfSONAR's owamp library) adds the NTP offset the kernel is still slewing (adjtimex `offset`) to its own time. As a result, T1 and the Start Time in the Request can be a few ms ahead of the system clock (5 ms on this host).
   - twping's `-i` is an exponential distribution with the given mean interval, so the first packet is often sent a few ms after the Start Time.
   - Reflectors that discard packets arriving before the Start Time (SR Linux `enforce-test-session-start-time`, older gotwampd) lose the first one or two packets.
-  - gotwampd's Full reflector ignores the Start Time by default and reflects all packets after Start-Sessions. The compatibility setting to enforce the Start Time is `reflector.FullConfig.EnforceStartTime` (planned to be wired as the configuration key `reflector.control.enforce_start_time`, default false).
+  - gotwampd's Full reflector ignores the Start Time by default and reflects all packets after Start-Sessions. To enforce the Start Time, set `reflector.control.enforce_start_time: true` (default false, [config.md](config.md)).
   - Previously, in I-02 / I-06, one to three cases per run occasionally lost one or two packets.
   - The tests judge twping's loss using the reflector's counters. If gotwampd received a packet but did not reflect it, the test fails. Only when gotwampd reflected everything but twping still lost packets (a delay on the twping side) is the case retried once.
 - twping picks the Sender Port from 8760–9960 and requests the same number as the Receiver Port. If that port is in use on the gotwampd host, gotwampd returns an alternate port from `test_port_range` (default 20000–29999), and twping accepts it.

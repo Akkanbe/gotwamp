@@ -4,7 +4,7 @@
 reflectors, each running gotwampd in its own container, on a dedicated
 IPv4 / IPv6 bridge. You can impair the links with tc / netem and watch the
 statistics (RTT, one-way delays, IPDV, loss) follow. Optional profiles add a
-perfSONAR twampd, and Prometheus with Grafana.
+perfSONAR twampd, and Prometheus with Grafana and an OpenTelemetry Collector.
 
 It is a test bench, not a deployment model: the containers run gotwampd as
 root, the API socket is world-writable, and the shared secrets are published
@@ -19,14 +19,14 @@ test keys. For production, use the packages or `deploy/docker/` (see the README)
   Debian kernels ship both, and the kernel loads them on first use (also
   from a container).
 - Free subnets `172.31.80.0/24` and `fd00:6a77:7374::/64` and host ports
-  19862, 19871–19873, 19090 and 13000 (all bound to 127.0.0.1). To change
+  19862, 19871–19873, 19090, 13000 and 19464 (all bound to 127.0.0.1). To change
   them, edit `deploy/staging/docker-compose.yml`.
 
 ## Starting and stopping
 
 ```sh
 make staging-up                                      # sender + reflector1..3
-make staging-up PROFILES=observability               # + Prometheus and Grafana
+make staging-up PROFILES=observability               # + Prometheus, Grafana and OpenTelemetry Collector
 make staging-up PROFILES="observability perfsonar"   # + perfSONAR twampd
 make staging-status                                  # containers, gotwampd status, sessions
 make staging-down                                    # remove containers, network and volumes
@@ -63,7 +63,8 @@ line of `go.mod` cannot build. Without make, use
  │              │ │ (keys file)    │ │ + STAMP (Light) │ │ perfsonar)       │
  │ :19871       │ │ :19872         │ │ :19873          │ └──────────────────┘
  └──────────────┘ └────────────────┘ └─────────────────┘
-   prometheus .30 (:19090) and grafana .31 (:13000): profile observability
+   prometheus .30 (:19090), grafana .31 (:13000) and otel-collector .32 (:19464):
+   profile observability
 ```
 
 | Service | IPv4 / IPv6 | Configuration | Host port (127.0.0.1) |
@@ -75,6 +76,7 @@ line of `go.mod` cannot build. Without make, use
 | `perfsonar` (profile `perfsonar`) | 172.31.80.20 / ::20 | perfSONAR `twampd`, all modes (`-a AEMO`), the configuration of `make interop` | — |
 | `prometheus` (profile `observability`) | 172.31.80.30 / ::30 | `observability/prometheus.yml`: scrapes the four gotwampd every 5 s | 19090 |
 | `grafana` (profile `observability`) | 172.31.80.31 / ::31 | Anonymous Viewer; the Prometheus data source and `docs/ops/grafana-dashboard.json` are provisioned | 13000 |
+| `otel-collector` (profile `observability`) | 172.31.80.32 / ::32 | `observability/otel-collector.yml`: takes the sender's results over OTLP/gRPC and shows them as Prometheus metrics | 19464 (metrics) |
 
 The services reach each other by name (`reflector1`, ...). Each name resolves
 to both addresses, and `-4` / `-6` (`ipv` in the configuration) picks one.
@@ -266,7 +268,7 @@ differ and the split is reported.
 ## Scenarios
 
 `make staging-scenarios` (`deploy/staging/scenarios/all.sh`) runs the
-following against a running staging, about 13 minutes in all;
+following against a running staging, about 16 minutes in all;
 `all.sh modes loss` runs only those. Each scenario clears its impairments when it ends and
 exits non-zero when a check fails:
 
@@ -280,6 +282,7 @@ exits non-zero when a check fails:
 | `netem-matrix.sh` | reflector2 `--in delay 8ms 1ms loss 3% duplicate 2%` with `--out delay 4ms 1ms loss 3% reorder 10%`; sender `--out --peer reflector1 loss 20%` with `--in --peer reflector3 delay 12ms` | each delay, loss estimate, duplicate and reordering on its own direction, in auth, encrypted and Light; per-peer impairments leave the other reflectors untouched |
 | `rate-padding.sh` | reflector3 `rate 2mbit`, then `rate 1mbit` | the serialization time of 1,400-octet padding (about 5.9 ms) in Full, Full with Symmetrical Size over IPv6 and STAMP; under overload, the RTT climbs to the timeout and late replies count as lost |
 | `monitoring.sh` | three phases of changes on all reflectors | the six monitoring sessions (periodic and continuous) follow each change in Prometheus within 27 s: RTT median, loss ratio, IPDV, the histogram quantile, the loss counter; all back to normal after clearing. Needs the `observability` profile |
+| `otlp.sh` | OpenTelemetry Collector stopped for 40 s | the results of all six sessions reach the Collector over OTLP with the values of `/metrics`; while it is away the sessions measure on, and afterwards the queued results arrive with none dropped. Needs the `observability` profile |
 | `reload.sh` | none | a session added and one changed by reload; an invalid file refused; SIGHUP back to the original; API sessions kept |
 | `outage.sh` | reflector stopped, paused, cut off and killed; sender restarted | how the runs fail (connect, greeting timeout, aborted and invalid) and that every session recovers; the SQLite history survives a sender restart |
 
@@ -295,6 +298,7 @@ new scenarios.
 | http://127.0.0.1:19871/metrics ... 19873 | reflectors: `gotwamp_reflector_*` |
 | http://127.0.0.1:19090 | Prometheus (profile `observability`) |
 | http://127.0.0.1:13000 | Grafana, dashboard "gotwamp overview" (profile `observability`) |
+| http://127.0.0.1:19464/metrics | OpenTelemetry Collector: the sender's results as received over OTLP (profile `observability`) |
 
 The metrics of the latest run or window follow an impairment within one
 schedule period (10 s):

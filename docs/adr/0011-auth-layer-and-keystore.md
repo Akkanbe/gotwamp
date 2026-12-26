@@ -45,7 +45,7 @@ Before implementing, the following had to be decided.
     - The Token's Challenge does not match (wrong passphrase)
     - A Client-IV was reused within the last 4096
   - If a control message HMAC does not match, disconnect (RFC 4656 §6.10) and log at Warn.
-  - Test packets with a mismatched HMAC are dropped (`malformed`) and are used neither to refresh REFWAIT nor to pin the VerifyNone source.
+  - Test packets with a mismatched HMAC are dropped (`auth` since ADR 0016, `malformed` before) and are used neither to refresh REFWAIT nor to pin the VerifyNone source.
 - **Key store**:
   - `internal/control/keystore` provides the `Store` interface (identity -> passphrase). It reads perfSONAR's pfs format: one `identity hex-passphrase` per line.
   - The daemon reads `sender.keys_file` and `reflector.control.keys_file` once at startup. It does not start if permissions exceed 0600 (same rule as ADR 0010).

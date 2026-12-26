@@ -42,6 +42,14 @@ type StoreStats struct {
 	Written, Dropped, Failed uint64
 }
 
+// OTLPStats are the counters of the OTLP exporter.
+type OTLPStats struct {
+	// Sent, Dropped and Failed count results.
+	Sent, Dropped, Failed uint64
+	// RejectedPoints counts data points refused out of accepted requests.
+	RejectedPoints uint64
+}
+
 // Config parameterizes a Collector. Every source is optional; the metrics
 // of a missing one are not exported.
 type Config struct {
@@ -57,8 +65,14 @@ type Config struct {
 	Timestamping string
 	// Version and Commit identify the build in gotwamp_build_info.
 	Version, Commit string
+	// HardwareRejected reports the hardware receive timestamps not used
+	// because they disagreed with the kernel's; nil without hardware
+	// timestamping.
+	HardwareRejected func() uint64
 	// JSONLDropped reports the JSON Lines records dropped.
 	JSONLDropped func() uint64
+	// OTLP reports the counters of the OTLP exporter; nil without one.
+	OTLP func() OTLPStats
 	// Store reports the counters of a database result store; nil without
 	// one.
 	Store func() StoreStats
@@ -86,7 +100,7 @@ type sessionMetrics struct {
 	// The per-packet anomalies of SPEC §7.4, §7.6, §8.1 and §8.2.
 	invalidRTT, negativeOWD, txMissing, txInvalid uint64
 	unsupported                                   uint64
-	stray                                         uint64
+	discarded                                     discards
 	// reflectedMismatch counts the replies that did not return the padding
 	// asked to be reflected (RFC 6038).
 	reflectedMismatch            uint64
@@ -98,6 +112,36 @@ type sessionMetrics struct {
 	lastTime                     time.Time
 	runsOK, runsFailed, runsSkip uint64
 	runErrors                    map[string]uint64
+}
+
+// discards counts the replies not used for measurement by the reason label of
+// gotwamp_sender_replies_discarded_total (SPEC §6.5, ADR 0016).
+type discards struct {
+	malformed, auth, late, stray, foreignSource uint64
+}
+
+func (d *discards) add(s *sender.Summary) {
+	d.malformed += s.Malformed
+	d.auth += s.AuthFailed
+	d.late += s.Late
+	d.stray += s.Stray
+	d.foreignSource += s.ForeignSource
+}
+
+// collect exports every reason, those at zero too.
+func (d *discards) collect(e emitter, desc *prometheus.Desc, lv []string) {
+	for _, x := range []struct {
+		reason string
+		n      uint64
+	}{
+		{"malformed", d.malformed},
+		{"auth", d.auth},
+		{"late", d.late},
+		{"stray", d.stray},
+		{"foreign_source", d.foreignSource},
+	} {
+		e.value(desc, prometheus.CounterValue, float64(x.n), with(lv, x.reason)...)
+	}
 }
 
 type histogram struct {
@@ -200,9 +244,7 @@ func (c *Collector) Publish(e store.Event) {
 		m.txInvalid += s.TxInvalid
 		m.reflectedMismatch += s.ReflectedMismatch
 		m.unsupported += s.Unsupported
-		// SPEC §6.5: replies too short, for a packet never sent, or after
-		// the timeout.
-		m.stray += s.Stray + s.Late + s.Malformed
+		m.discarded.add(s)
 		m.dscpRemarked += s.DSCPReflected.Remarked
 		m.ecnCE += s.DSCPReflected.CE
 		// A run cut short, or one whose results may be wrong, is no success.
@@ -262,7 +304,7 @@ var labelName = regexp.MustCompile(`^[a-zA-Z_][a-zA-Z0-9_]*$`)
 // reserved are the label names the Collector uses itself.
 var reserved = map[string]bool{
 	"session": true, "target": true, "mode": true, "direction": true, "stat": true,
-	"kind": true, "result": true, "stage": true, "le": true,
+	"kind": true, "result": true, "stage": true, "reason": true, "le": true,
 }
 
 // emitter builds the metrics of one scrape.
@@ -314,7 +356,7 @@ type descs struct {
 	sent, received, lost, dup, reordered   *prometheus.Desc
 	invalidRTT, negativeOWD                *prometheus.Desc
 	txMissing, txInvalid, unsupported      *prometheus.Desc
-	stray, reflectedMismatch               *prometheus.Desc
+	discarded, reflectedMismatch           *prometheus.Desc
 	dscpRemarked, ecnCE, lastDSCP          *prometheus.Desc
 	rtt, forward, reverse, refl, setup     *prometheus.Desc
 	lastRTT, lastForward, lastReverse      *prometheus.Desc
@@ -336,7 +378,7 @@ func newDescs(e emitter) descs {
 		dscpRemarked:      e.desc("gotwamp_sender_dscp_remarked_total", "Test packets whose DSCP the forward path changed (RFC 7750)."),
 		ecnCE:             e.desc("gotwamp_sender_ecn_ce_total", "Test packets marked Congestion Experienced on the forward path (RFC 7750)."),
 		lastDSCP:          e.desc("gotwamp_sender_last_run_dscp_reflected", "Most frequent DSCP the reflector saw in the latest run or window (RFC 7750)."),
-		stray:             e.desc("gotwamp_sender_packets_stray_total", "Replies discarded as too short, for no packet sent, or after the timeout."),
+		discarded:         e.desc("gotwamp_sender_replies_discarded_total", "Datagrams received but not used for measurement, by reason.", "reason"),
 		reflectedMismatch: e.desc("gotwamp_sender_reflected_mismatch_total", "Replies that did not return the padding asked to be reflected (RFC 6038 Reflect Octets)."),
 		unsupported:       e.desc("gotwamp_sender_unsupported_timestamp_format_total", "Replies with timestamps in an unsupported format (PTPv2), left out of the delays."),
 		rtt:               e.desc("gotwamp_sender_rtt_seconds", "Round-trip time excluding the reflector's processing time."),
@@ -382,7 +424,7 @@ func (c *Collector) collectSession(e emitter, d descs, m *sessionMetrics, lv []s
 	e.value(d.txMissing, counter, float64(m.txMissing), lv...)
 	e.value(d.txInvalid, counter, float64(m.txInvalid), lv...)
 	e.value(d.unsupported, counter, float64(m.unsupported), lv...)
-	e.value(d.stray, counter, float64(m.stray), lv...)
+	m.discarded.collect(e, d.discarded, lv)
 	e.value(d.reflectedMismatch, counter, float64(m.reflectedMismatch), lv...)
 	e.value(d.dscpRemarked, counter, float64(m.dscpRemarked), lv...)
 	e.value(d.ecnCE, counter, float64(m.ecnCE), lv...)
@@ -509,9 +551,20 @@ func (c *Collector) collectDaemon(sess emitter) {
 	if c.cfg.Timestamping != "" {
 		e.value(e.desc("gotwamp_timestamping_mode", "The timestamping mode in effect.", "mode"), gauge, 1, c.cfg.Timestamping)
 	}
+	if c.cfg.HardwareRejected != nil {
+		e.value(e.desc("gotwamp_timestamping_hardware_rejected_total", "Hardware receive timestamps not used because they disagreed with the kernel's by more than a millisecond."),
+			counter, float64(c.cfg.HardwareRejected()))
+	}
 	if c.cfg.JSONLDropped != nil {
 		e.value(e.desc("gotwamp_jsonl_dropped_total", "JSON Lines records dropped because the writer fell behind."),
 			counter, float64(c.cfg.JSONLDropped()))
+	}
+	if c.cfg.OTLP != nil {
+		s := c.cfg.OTLP()
+		e.value(e.desc("gotwamp_otlp_results_sent_total", "Results the OTLP receiver took."), counter, float64(s.Sent))
+		e.value(e.desc("gotwamp_otlp_results_dropped_total", "Results not exported because the OTLP queue was full or gotwampd stopped."), counter, float64(s.Dropped))
+		e.value(e.desc("gotwamp_otlp_results_failed_total", "Results the OTLP receiver refused or that were retried in vain."), counter, float64(s.Failed))
+		e.value(e.desc("gotwamp_otlp_points_rejected_total", "Data points the OTLP receiver refused out of requests it took."), counter, float64(s.RejectedPoints))
 	}
 	if c.cfg.Store != nil {
 		s := c.cfg.Store()

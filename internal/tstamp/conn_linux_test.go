@@ -4,6 +4,7 @@ package tstamp
 
 import (
 	"bytes"
+	"encoding/binary"
 	"errors"
 	"net"
 	"net/netip"
@@ -553,5 +554,33 @@ func TestWriteToFromDoesNotAllocate(t *testing.T) {
 	})
 	if allocs != 0 {
 		t.Errorf("WriteToFrom+ReadFrom allocate %v times per packet", allocs)
+	}
+}
+
+// TestHardwareRejectedReported: a socket whose card's clock is off reports
+// every datagram whose hardware timestamp it did not use, with the interface.
+func TestHardwareRejectedReported(t *testing.T) {
+	var got []string
+	conn := listenLoopback(t, families[0], Options{OnHardwareRejected: func(ifname string) { got = append(got, ifname) }}).(*udpConn)
+	conn.hw.Interface = "eth0"
+	// The loopback device takes no hardware timestamps: hand the socket the
+	// control messages of a card on CLOCK_REALTIME and of one on TAI.
+	sw := time.Now()
+	for _, hw := range []time.Time{sw, sw.Add(37 * time.Second)} {
+		var ts [3]unix.Timespec
+		ts[0], ts[2] = unix.NsecToTimespec(sw.UnixNano()), unix.NsecToTimespec(hw.UnixNano())
+		var data []byte
+		for _, x := range ts {
+			data = binary.NativeEndian.AppendUint64(data, uint64(x.Sec))
+			data = binary.NativeEndian.AppendUint64(data, uint64(x.Nsec))
+		}
+		var meta RxMeta
+		conn.decodeMeta(appendCmsg(nil, unix.SOL_SOCKET, unix.SO_TIMESTAMPING_NEW, data), &meta)
+		if rejected := !hw.Equal(sw); meta.HardwareRejected != rejected || meta.Hardware == rejected {
+			t.Errorf("card off by %v: meta %+v", hw.Sub(sw), meta)
+		}
+	}
+	if len(got) != 1 || got[0] != "eth0" {
+		t.Errorf("reported %v, want one of eth0", got)
 	}
 }

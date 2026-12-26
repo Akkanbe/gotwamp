@@ -2,7 +2,8 @@
 
 // Package cli implements the gotwamp command (SPEC §10): a thin gRPC client
 // of gotwampd over its Unix domain socket, or over TCP with mutual TLS
-// (--server, ADR 0010).
+// (--server, ADR 0010). Only "ping --direct" does without gotwampd: it
+// measures in its own process, with package testrun (ADR 0019).
 package cli
 
 import (
@@ -100,6 +101,11 @@ type globals struct {
 	softStop atomic.Pointer[func()]
 }
 
+// getenv reads the environment.
+//
+//declscope:shared // ping takes defaults of its flags from it
+func (g *globals) getenv(key string) string { return g.env.Getenv(key) }
+
 // onInterrupt makes f handle the first interrupt; nil restores canceling.
 //
 //declscope:shared // ping stops its run gracefully through it
@@ -186,8 +192,12 @@ func newRootCommand(g *globals) *cobra.Command {
 		SilenceUsage:  true,
 		SilenceErrors: true,
 		PersistentPreRunE: func(cmd *cobra.Command, _ []string) error {
-			if err := g.remote.check(cmd.Flags().Changed); err != nil {
-				return err
+			// ping --direct has no gotwampd to connect to: it refuses the
+			// flags itself and ignores their environment.
+			if d := cmd.Flags().Lookup("direct"); d == nil || d.Value.String() != "true" {
+				if err := g.remote.check(cmd.Flags().Changed); err != nil {
+					return err
+				}
 			}
 			if g.json {
 				g.output = "json"

@@ -27,3 +27,16 @@ reflector:
       - listen: "0.0.0.0:862"
       - listen: "[::]:862"
     acl: []
+
+# Results as metrics to an OpenTelemetry Collector or another OTLP receiver.
+# Every key is in docs/ops/config.md.
+#export:
+#  otlp:
+#    enabled: true
+#    protocol: grpc                  # grpc (port 4317) or http (port 4318)
+#    endpoint: otelcol.example.net:4317
+#    tls:
+#      insecure: false               # true: plaintext, for a Collector on this host
+#      ca: ""                        # PEM file; empty uses the system's CAs
+#    headers_file: ""                # "name: value" per line, e.g. a token; mode 0600
+#    resource_attributes: {}         # e.g. {deployment.environment.name: production}

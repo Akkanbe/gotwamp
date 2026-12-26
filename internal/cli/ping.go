@@ -80,22 +80,35 @@ func newTestFlags() *pingFlags { return &pingFlags{} }
 //
 //declscope:shared // a subcommand of the root
 func newPingCommand(g *globals) *cobra.Command {
-	var pf pingFlags
+	var (
+		pf     pingFlags
+		direct directFlags
+	)
 	cmd := &cobra.Command{
 		Use:   "ping TARGET",
-		Short: "Run an ad-hoc measurement through gotwampd",
+		Short: "Run an ad-hoc measurement through gotwampd, or without it (--direct)",
 		Long: "Run an ad-hoc TWAMP measurement through gotwampd, printing each reply as it\n" +
-			"arrives and a summary at the end. Flags left unset take gotwampd's sender.defaults.",
+			"arrives and a summary at the end. Flags left unset take gotwampd's sender.defaults.\n\n" +
+			"With --direct, gotwamp measures by itself and needs no gotwampd. Flags left unset\n" +
+			"then take the built-in defaults.",
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			spec, err := pf.spec(cmd.Flags(), args[0])
 			if err != nil {
 				return err
 			}
-			return runPing(cmd.Context(), g, cmd.OutOrStdout(), spec, pf.quiet)
+			if err := direct.check(cmd.Flags().Changed); err != nil {
+				return err
+			}
+			open := g.runTest
+			if direct.on {
+				open = direct.runTest
+			}
+			return runPing(cmd.Context(), g, cmd.OutOrStdout(), open, spec, pf.quiet)
 		},
 	}
 	pf.register(cmd.Flags())
+	direct.register(cmd.Flags(), g.getenv)
 	cmd.Flags().BoolVarP(&pf.quiet, "quiet", "q", false, "print the summary only")
 	return cmd
 }
@@ -114,7 +127,7 @@ func (pf *pingFlags) register(f *pflag.FlagSet) {
 	f.VarP(&pf.interval, "interval", "i", "interval between packets (0.1, 100ms, 1s)")
 	pf.timeout = seconds(2 * time.Second)
 	f.VarP(&pf.timeout, "timeout", "L", "loss timeout")
-	f.Uint32VarP(&pf.padding, "padding", "s", 27, "padding octets")
+	f.Uint32VarP(&pf.padding, "padding", "s", 0, "padding octets (default 27, or 64 with --security auth or encrypted)")
 	f.StringVar(&pf.paddingFill, "padding-fill", "auto", "padding content: auto, random or zero")
 	f.StringVarP(&pf.dscp, "dscp", "D", "0", "DSCP value or name (ef, af41, cs5, ...)")
 	f.Uint32Var(&pf.ttl, "ttl", 255, "TTL / Hop Limit")
@@ -129,8 +142,8 @@ func (pf *pingFlags) register(f *pflag.FlagSet) {
 		"how the reflector numbers replies: stateful or copy_sender (no loss split)")
 	f.BoolVar(&pf.dscpECN, "dscp-ecn", false, "read the DSCP and ECN the reflector received (RFC 7750, Light only)")
 	f.StringVar(&pf.security, "security", "unauthenticated",
-		"TWAMP-Control mode: unauthenticated, auth, encrypted or mixed (Full only; the key comes from gotwampd's sender.keys_file)")
-	f.StringVar(&pf.keyID, "key-id", "", "KeyID of the shared secret in gotwampd's sender.keys_file")
+		"TWAMP-Control mode: unauthenticated, auth, encrypted or mixed (Full only; the key comes from gotwampd's sender.keys_file, or --keys-file with --direct)")
+	f.StringVar(&pf.keyID, "key-id", "", "KeyID of the shared secret in gotwampd's sender.keys_file, or in --keys-file with --direct")
 	f.BoolVar(&pf.isc, "isc", false, "use Individual Session Control where the server offers it (RFC 5938, Full)")
 	f.BoolVar(&pf.symmetrical, "symmetrical", false, "use Symmetrical Size where the server offers it (RFC 6038, Full)")
 	f.Uint32Var(&pf.reflectOctets, "reflect-octets", 0,
@@ -336,89 +349,43 @@ func fragmentWarning(s *gotwampv1.RunStarted) string {
 	return ""
 }
 
-// runDeadline is how long a run of the resolved spec may take from its
-// start: count × interval + timeout + end_delay, plus slack for the
-// summary and the Stop-Sessions exchange.
-func runDeadline(spec *gotwampv1.TestSpec, slack time.Duration) time.Duration {
-	run := time.Duration(spec.GetCount())*spec.GetInterval().AsDuration() +
-		spec.GetTimeout().AsDuration() + spec.GetCompat().GetEndDelay().AsDuration()
-	return max(run, 0) + slack
-}
-
-// runPing streams one RunTest and prints it in the chosen output format.
-func runPing(ctx context.Context, g *globals, w io.Writer, spec *gotwampv1.TestSpec, quiet bool) error {
-	conn, err := g.conn()
+// runPing carries out one run and prints its events in the chosen output
+// format.
+func runPing(ctx context.Context, g *globals, w io.Writer, open openRun, spec *gotwampv1.TestSpec, quiet bool) error {
+	src, err := open(ctx, spec)
 	if err != nil {
 		return err
 	}
-	defer conn.Close()
-	// The RPC lasts as long as the measurement (SPEC §10.1). Only gotwampd
-	// knows the parameters the request left to sender.defaults, so the
-	// deadline covers the setup until RunStarted brings the resolved spec,
-	// and then the run itself (see runDeadline).
-	rpcCtx, cancel := context.WithCancel(ctx)
-	defer cancel()
-	var expired atomic.Bool
-	deadline := time.AfterFunc(2*g.timeout, func() {
-		expired.Store(true)
-		cancel()
-	})
-	defer deadline.Stop()
-	stream, err := gotwampv1.NewSenderServiceClient(conn).RunTest(rpcCtx, &gotwampv1.RunTestRequest{Spec: spec})
-	if err != nil {
-		return g.rpcError(err)
-	}
+	defer src.close()
 
-	// The first interrupt asks gotwampd to stop the run, which then streams
-	// the aborted summary; a second one gives up on the RPC (Main cancels
-	// ctx).
-	var (
-		runID   atomic.Pointer[string]
-		stopped atomic.Bool
-	)
+	// The first interrupt stops the run, which then delivers the aborted
+	// summary; a second one gives up on it (Main cancels ctx).
+	var stopped atomic.Bool
 	g.onInterrupt(func() {
 		stopped.Store(true)
-		id := runID.Load()
-		if id == nil {
-			cancel()
-			return
-		}
-		go func() {
-			stopCtx, stopCancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
-			defer stopCancel()
-			if _, err := gotwampv1.NewSenderServiceClient(conn).StopTest(stopCtx, &gotwampv1.StopTestRequest{RunId: *id}); err != nil {
-				cancel()
-			}
-		}()
+		src.stop()
 	})
 	defer g.onInterrupt(nil)
 
 	out := newPingPrinter(w, g.output, quiet)
 	for {
-		ev, err := stream.Recv()
+		ev, err := src.recv()
 		if errors.Is(err, io.EOF) {
 			break
 		}
 		if err != nil {
-			if expired.Load() {
-				return exitf(ExitFailure, "gotwampd did not finish the run in time (--rpc-timeout %v beyond the measurement)", g.timeout)
-			}
-			if ctx.Err() != nil || stopped.Load() {
-				// Interrupted before gotwampd could deliver the summary:
-				// show what arrived.
+			_, overdue := errors.AsType[overdueError](err)
+			if !overdue && (ctx.Err() != nil || stopped.Load()) {
+				// Interrupted before the run could deliver the summary: show
+				// what arrived.
 				return errors.Join(out.interrupted(), exitf(ExitInterrupted, ""))
 			}
-			return g.rpcError(err)
+			return err
 		}
 		if s := ev.GetStarted(); s != nil {
-			deadline.Reset(runDeadline(s.GetSpec(), g.timeout))
 			if msg := fragmentWarning(s); msg != "" {
 				g.warn(msg)
 			}
-		}
-		if runID.Load() == nil && ev.GetRunId() != "" {
-			id := ev.GetRunId()
-			runID.Store(&id)
 		}
 		if err := out.event(ev); err != nil {
 			return err

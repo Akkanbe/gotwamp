@@ -16,12 +16,8 @@ import (
 	"google.golang.org/protobuf/types/known/durationpb"
 
 	gotwampv1 "github.com/Akkanbe/gotwamp/internal/api/gen/gotwamp/v1"
-	"github.com/Akkanbe/gotwamp/internal/config"
 	"github.com/Akkanbe/gotwamp/internal/schedule"
-	"github.com/Akkanbe/gotwamp/internal/sender"
-	"github.com/Akkanbe/gotwamp/internal/stats"
 	"github.com/Akkanbe/gotwamp/internal/store"
-	"github.com/Akkanbe/gotwamp/internal/twamp/wire"
 )
 
 // lightSpec is a Light test of count packets to target.
@@ -375,87 +371,6 @@ func TestRunTestSenderDisabled(t *testing.T) {
 	}
 }
 
-func TestPlanDefaults(t *testing.T) {
-	c := testConfig(t)
-	c.Sender.Defaults.Mode = "light"
-	c.Sender.Defaults.Padding = 100
-	c.Sender.Defaults.DSCP = 34
-	c.Sender.Defaults.PaddingFill = "random"
-	c.Sender.Defaults.SenderPort = 50000
-	c.Sender.Defaults.TolerateZeroMultiplier = false
-	c.Daemon.Clock.UserspaceError = 70 * time.Microsecond
-	c.Daemon.Clock.KernelError = 3 * time.Microsecond
-	c.Sender.Defaults.ReflectorSequence = "copy_sender"
-	c.Sender.Defaults.DSCPECNMonitoring = true
-
-	p, err := newPlan("reflector.example", "", "", c.Sender.Defaults, c.Daemon, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	want := sender.Config{
-		Count:              100,
-		Interval:           100 * time.Millisecond,
-		Timeout:            2 * time.Second,
-		Padding:            100,
-		PaddingFill:        sender.PaddingRandom,
-		DSCP:               34,
-		TTL:                255,
-		UserspaceError:     70 * time.Microsecond,
-		KernelError:        3 * time.Microsecond,
-		HardwareError:      time.Microsecond,
-		StatelessReflector: true,
-		DSCPECNMonitoring:  true,
-		DropZeroMultiplier: true,
-		MaxSamples:         100_000,
-		TxTimestampWait:    time.Millisecond,
-	}
-	if p.test != want || p.full || p.receiverPort != 862 || p.senderPort != 50000 || p.senderPorts != (config.PortRange{First: 49152, Last: 57343}) {
-		t.Errorf("plan = %+v\nwant test %+v", p, want)
-	}
-
-	// tx_timestamp_wait 0 does not wait, which the sender spells negative.
-	c.Sender.Defaults.TxTimestampWait = 0
-	if p, err := newPlan("x", "", "", c.Sender.Defaults, c.Daemon, nil); err != nil || p.test.TxTimestampWait >= 0 {
-		t.Errorf("tx_timestamp_wait 0: %v, %v", p.test.TxTimestampWait, err)
-	}
-
-	// Explicit zeros in a request override non-zero defaults.
-	params := c.Sender.Defaults
-	if err := overlayTest(&params, &gotwampv1.TestSpec{Padding: proto.Uint32(0), Dscp: proto.Uint32(0), SenderPort: proto.Uint32(0), Mode: gotwampv1.Mode_MODE_FULL}); err != nil {
-		t.Fatal(err)
-	}
-	if params.Padding != 0 || params.DSCP != 0 || params.SenderPort != 0 || params.Mode != "full" {
-		t.Errorf("overlay = %+v", params)
-	}
-
-	r := &runner{resolve: func(_ context.Context, network, host string) ([]netip.Addr, error) {
-		if host != "reflector.example" {
-			return nil, errors.New("no such host")
-		}
-		all := []netip.Addr{netip.MustParseAddr("2001:db8::10"), netip.MustParseAddr("192.0.2.10")}
-		if network == "ip4" {
-			return all[1:], nil
-		}
-		return all, nil
-	}}
-	for _, tc := range []struct {
-		ipv    string
-		source netip.Addr
-		want   string
-	}{
-		{"", netip.Addr{}, "2001:db8::10"},
-		{"4", netip.Addr{}, "192.0.2.10"},
-		{"", netip.MustParseAddr("192.0.2.1"), "192.0.2.10"},
-	} {
-		if got, err := r.target(t.Context(), "reflector.example", tc.ipv, tc.source); err != nil || got.String() != tc.want {
-			t.Errorf("target(ipv %q, source %v) = %v, %v; want %s", tc.ipv, tc.source, got, err, tc.want)
-		}
-	}
-	if _, err := r.target(t.Context(), "other.example", "", netip.Addr{}); err == nil {
-		t.Error("unresolvable target accepted")
-	}
-}
-
 // TestStopTestWithStalledClient: a client that stops reading cannot keep
 // StopTest from ending the run: the run never waits for the stream.
 func TestStopTestWithStalledClient(t *testing.T) {
@@ -483,7 +398,7 @@ func TestStopTestWithStalledClient(t *testing.T) {
 	})
 	// Reading again delivers the aborted summary. (Whether per-packet
 	// events were dropped depends on the stream's flow-control window;
-	// TestEventQueue covers the dropping.)
+	// testrun.TestEventQueue covers the dropping.)
 	var aborted bool
 	for {
 		ev, err := stream.Recv()
@@ -494,37 +409,6 @@ func TestStopTestWithStalledClient(t *testing.T) {
 	}
 	if !aborted {
 		t.Error("no aborted summary")
-	}
-}
-
-func TestRunSummaryInvalid(t *testing.T) {
-	var s sender.Summary
-	s.Invalid, s.Aborted = true, true
-	if p := runSummary(s, "", "r", nil, nil, gotwampv1.SummaryKind_SUMMARY_KIND_RUN); !p.GetInvalid() || !p.GetAborted() {
-		t.Errorf("runSummary dropped Invalid: %v", p)
-	}
-}
-
-// TestRunSummaryCounters: the counters and flags of sender.Summary reach
-// the RunSummary (B21).
-func TestRunSummaryCounters(t *testing.T) {
-	var s sender.Summary
-	s.SID = wire.SID{1}
-	s.NegativeOWD, s.InvalidRTT, s.TxMissing, s.TxInvalid, s.Unsupported = 1, 2, 3, 4, 5
-	s.MaxClockErrorUnknown, s.TxTimestamps = true, true
-	s.Jitter.IPDVForward = stats.Distribution{Count: 2, Max: 3 * time.Millisecond, P95: 2 * time.Millisecond}
-	s.Jitter.IPDVReverse = stats.Distribution{Count: 2, Max: 5 * time.Millisecond, P95: 4 * time.Millisecond}
-	p := runSummary(s, "", "r", nil, nil, gotwampv1.SummaryKind_SUMMARY_KIND_RUN)
-	j := p.GetJitter()
-	if len(p.GetSid()) != 16 || p.GetSid()[0] != 1 || p.GetNegativeOwd() != 1 || p.GetInvalidRtt() != 2 ||
-		p.GetTxTimestampMissing() != 3 || p.GetTxTimestampInvalid() != 4 || p.GetUnsupportedTimestampFormat() != 5 ||
-		!p.GetClock().GetMaxClockErrorUnknown() || !p.GetClock().GetTxTimestamps() || p.GetDscpReflected() != nil ||
-		j.GetIpdvFwdMax().AsDuration() != 3*time.Millisecond || j.GetIpdvFwdP95().AsDuration() != 2*time.Millisecond ||
-		j.GetIpdvRevMax().AsDuration() != 5*time.Millisecond || j.GetIpdvRevP95().AsDuration() != 4*time.Millisecond {
-		t.Errorf("runSummary = %v", p)
-	}
-	if ev := runError("internal", "panic", 0); ev.GetError().GetStage() != gotwampv1.RunStage_RUN_STAGE_INTERNAL {
-		t.Errorf("stage internal = %v", ev.GetError().GetStage())
 	}
 }
 
@@ -581,19 +465,6 @@ func TestLightSocketFailureStage(t *testing.T) {
 	evs := collect(t, mustRunTest(t, gotwampv1.NewSenderServiceClient(r.conn), spec))
 	if len(evs) != 1 || evs[0].GetError().GetStage() != gotwampv1.RunStage_RUN_STAGE_TEST {
 		t.Errorf("events = %v, want one error in the test stage", evs)
-	}
-}
-
-// TestRecovered: a panic in an ad-hoc run becomes an internal-stage error
-// (B30).
-func TestRecovered(t *testing.T) {
-	_, err := recovered(func() (sender.Summary, error) { panic("boom") })
-	se, ok := errors.AsType[*schedule.StageError](err)
-	if !ok || se.Stage != "internal" || !strings.Contains(err.Error(), "boom") {
-		t.Errorf("err = %v", err)
-	}
-	if _, err := recovered(func() (sender.Summary, error) { return sender.Summary{}, nil }); err != nil {
-		t.Errorf("err = %v", err)
 	}
 }
 

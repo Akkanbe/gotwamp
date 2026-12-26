@@ -4,10 +4,8 @@ import (
 	"context"
 	"encoding/hex"
 	"errors"
-	"fmt"
 	"log/slog"
 	"math"
-	"net/netip"
 	"slices"
 	"sync"
 	"sync/atomic"
@@ -19,9 +17,8 @@ import (
 
 	gotwampv1 "github.com/Akkanbe/gotwamp/internal/api/gen/gotwamp/v1"
 	"github.com/Akkanbe/gotwamp/internal/schedule"
-	"github.com/Akkanbe/gotwamp/internal/sender"
 	"github.com/Akkanbe/gotwamp/internal/store"
-	"github.com/Akkanbe/gotwamp/internal/ulid"
+	"github.com/Akkanbe/gotwamp/internal/testrun"
 )
 
 // senderService implements gotwamp.v1.SenderService: ad-hoc tests and the
@@ -73,118 +70,55 @@ func (s *senderService) RunTest(req *gotwampv1.RunTestRequest, stream gotwampv1.
 	if !cfg.Sender.Enabled {
 		return status.Error(codes.FailedPrecondition, "the sender role is disabled (sender.enabled: false)")
 	}
-	spec := req.GetSpec()
-	plan, params, err := checkTestRequest(cfg, s.cfg.keys, spec)
+	test, err := testrun.NewAdHoc(cfg, s.cfg.keys, req.GetSpec())
 	if err != nil {
-		return err
+		return invalid("%v", err)
 	}
-	target, ipv, source := spec.GetTarget(), ipvName(spec.GetIpv()), spec.GetSourceAddress()
-	if plan.addr, err = s.runner.target(stream.Context(), target, ipv, plan.source); err != nil {
-		return status.Error(codes.InvalidArgument, err.Error())
+	if err := test.ResolveTarget(stream.Context(), &s.runner.tests); err != nil {
+		return invalid("%v", err)
 	}
-	resolved := testSpecProto(target, ipv, source, params)
 
 	// The run ends when the client goes away, StopTest is called or the
 	// daemon stops.
 	ctx, cancel := context.WithCancel(stream.Context())
 	defer cancel()
 	defer context.AfterFunc(s.runCtx, cancel)()
-	runID := ulid.New(time.Now(), nil)
 	s.mu.Lock()
 	if len(s.runs) >= s.maxTests {
 		s.mu.Unlock()
 		return status.Errorf(codes.ResourceExhausted, "%d ad-hoc tests are running (daemon.limits.max_concurrent_tests)", s.maxTests)
 	}
-	s.runs[runID] = cancel
+	s.runs[test.ID] = cancel
 	s.mu.Unlock()
 
-	// The run goes on its own goroutines and only queues its events; this
-	// handler alone sends them on the stream.
-	q := newEventQueue(runID)
-	var sid []byte
-	hooks := sender.Hooks{
-		Packet: func(r sender.PacketResult) {
-			if ev := packetEvent(r); ev != nil {
-				q.offer(ev)
-			}
-		},
-		Lost: func(l sender.LostPacket) {
-			q.offer(&gotwampv1.TestEvent{Event: &gotwampv1.TestEvent_Lost{Lost: &gotwampv1.PacketLost{Seq: l.Seq, T1: timestamppb.New(l.T1)}}})
-		},
-		Summary: func(sum sender.Summary) {
-			q.put(&gotwampv1.TestEvent{Event: &gotwampv1.TestEvent_Summary{Summary: runSummary(sum, "", runID, resolved, sid, gotwampv1.SummaryKind_SUMMARY_KIND_RUN)}})
-		},
-	}
-	started := func(local, remote netip.AddrPort, id []byte) {
-		sid = id
-		q.put(&gotwampv1.TestEvent{Event: &gotwampv1.TestEvent_Started{Started: &gotwampv1.RunStarted{
-			Spec: resolved, Local: protoEndpoint(local), Remote: protoEndpoint(remote), Sid: id, StartedAt: timestamppb.Now(),
-		}}})
-	}
-
-	log := s.log.With("run_id", runID, "target", target, "mode", params.Mode)
-	log.Info("ad-hoc test started", "count", params.Count)
-	type outcome struct{ err error }
-	done := make(chan outcome, 1)
+	log := s.log.With("run_id", test.ID, "target", req.GetSpec().GetTarget(), "mode", test.Params.Mode)
+	log.Info("ad-hoc test started", "count", test.Params.Count)
+	// The run goes on its own goroutine and only queues its events; another
+	// one sends them on the stream.
+	done := make(chan error, 1)
 	go func() {
-		sum, err := recovered(func() (sender.Summary, error) {
-			return s.runner.run(ctx, &plan, plan.test, hooks, started, nil)
-		})
+		sum, err := test.Run(ctx, &s.runner.tests)
 		// The slot is free once the run is over, even while a client that
 		// stopped reading holds up the delivery of its last events.
 		s.mu.Lock()
-		delete(s.runs, runID)
+		delete(s.runs, test.ID)
 		s.mu.Unlock()
-		log.Info("ad-hoc test ended", "remote", sum.Remote, "sid", hex.EncodeToString(sid), "sent", sum.Sent,
+		log.Info("ad-hoc test ended", "remote", sum.Remote, "sid", hex.EncodeToString(test.SID()), "sent", sum.Sent,
 			"received", sum.Received, "lost", sum.Lost, "aborted", sum.Aborted, "error", err)
-		done <- outcome{err}
+		done <- err
 	}()
 
-	// One goroutine sends. A Send to a client that does not read returns
+	// A Send to a client that does not read returns
 	// only when the RPC ends, that is when this handler returns, so the
 	// handler must not wait on it without a limit.
-	finished := make(chan struct{}) // the run is over and its last events are queued
-	sent := make(chan error, 1)     // the sender's outcome once it has sent them
-	go func() {
-		var sendErr error
-		for {
-			last := false
-			select {
-			case <-q.ready():
-			case <-finished:
-				last = true
-			}
-			for _, ev := range q.take() {
-				if sendErr != nil {
-					continue // the client is gone: discard
-				}
-				if sendErr = stream.Send(ev); sendErr != nil {
-					cancel() // stop the run; nobody reads its results
-				}
-			}
-			if last {
-				sent <- sendErr
-				return
-			}
-		}
-	}()
+	sent := make(chan error, 1) // the outcome once the last events are sent
+	go func() { sent <- test.Deliver(stream.Send, cancel) }()
 
-	o := <-done
-	var se *schedule.StageError
-	switch err := o.err; {
-	case err == nil:
-	case s.runCtx.Err() != nil:
-		q.put(runError("test", "gotwampd is shutting down", 0))
-	case errors.Is(err, context.Canceled) && stream.Context().Err() == nil:
-		// StopTest: the aborted summary has been queued.
-	case errors.Is(err, context.Canceled):
-		// The client went away; there is no one to tell.
-	case errors.As(err, &se):
-		q.put(runError(se.Stage, se.Err.Error(), se.Accept))
-	default:
-		q.put(runError("test", err.Error(), 0))
+	err = <-done
+	if err != nil && s.runCtx.Err() != nil {
+		err = errors.New("gotwampd is shutting down")
 	}
-	close(finished)
+	test.End(err)
 	return s.deliver(sent, log)
 }
 
@@ -243,17 +177,6 @@ func mergeWatchers(ctx context.Context, watchers []*store.Watcher) <-chan store.
 		close(out)
 	}()
 	return out
-}
-
-// recovered runs f; a panic in it fails the run instead of the daemon
-// (SPEC §12.2), as the scheduler does for monitoring sessions.
-func recovered(f func() (sender.Summary, error)) (sum sender.Summary, err error) {
-	defer func() {
-		if v := recover(); v != nil {
-			err = &schedule.StageError{Stage: "internal", Err: fmt.Errorf("panic: %v", v)}
-		}
-	}()
-	return f()
 }
 
 // StopTest ends an ad-hoc test; its stream then delivers the aborted summary.
@@ -316,7 +239,7 @@ func (s *senderService) sessionView(st schedule.Status) *gotwampv1.Session {
 	for i := len(events) - 1; i >= 0; i-- {
 		e := events[i]
 		if e.Kind == store.EventRunError && v.LastSummary == nil && v.LastError == nil {
-			v.LastError = runError(e.Error.Stage, e.Error.Message, e.Error.Accept).GetError()
+			v.LastError = testrun.ErrorEvent(e.Error.Stage, e.Error.Message, e.Error.Accept).GetError()
 			continue
 		}
 		if e.Kind == store.EventRunSummary || e.Kind == store.EventWindowSummary {

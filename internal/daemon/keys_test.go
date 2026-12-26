@@ -16,6 +16,7 @@ import (
 
 	gotwampv1 "github.com/Akkanbe/gotwamp/internal/api/gen/gotwamp/v1"
 	"github.com/Akkanbe/gotwamp/internal/config"
+	"github.com/Akkanbe/gotwamp/internal/testrun"
 	"github.com/Akkanbe/gotwamp/internal/tstamp"
 	"github.com/Akkanbe/gotwamp/internal/twamp/wire"
 )
@@ -47,6 +48,7 @@ func TestSessionSecurityKeys(t *testing.T) {
 			c.Sender.KeysFile = tc.keysFile
 			p := c.Sender.Defaults
 			p.Security, p.KeyID = "authenticated", tc.keyID
+			p.Resolve(p)
 			c.Sender.Sessions = []config.Session{{Name: "auth", Target: "127.0.0.1", Schedule: config.Schedule{Type: "periodic", Frequency: time.Hour, Jitter: time.Hour}, TestParams: p}}
 			ctx, cancel := context.WithCancel(t.Context())
 			defer cancel()
@@ -106,6 +108,14 @@ func TestRunTestSecurity(t *testing.T) {
 			if sum.GetReceived() != 3 || sum.GetSpec().GetSecurity() != mode {
 				t.Fatalf("summary = %v (events %v)", sum, evs)
 			}
+			// Without a padding, both directions carry packets of one size.
+			want := uint32(64)
+			if mode == gotwampv1.SecurityMode_SECURITY_MODE_MIXED {
+				want = 27
+			}
+			if got := sum.GetSpec().GetPadding(); got != want {
+				t.Errorf("padding = %d, want %d", got, want)
+			}
 		})
 	}
 	if n := strings.Count(r.logs.String(), "client authenticated"); n != 3 {
@@ -122,6 +132,59 @@ func TestRunTestSecurity(t *testing.T) {
 	}
 	if err == nil || !strings.Contains(err.Error(), `key_id "bob" is not in sender.keys_file`) {
 		t.Errorf("unknown key: %v", err)
+	}
+}
+
+// TestRequestDefaultPadding: ad-hoc tests and sessions of the API that set
+// no padding get the default of the security mode they resolve to, whether
+// they or sender.defaults set the mode; a padding set in either place wins,
+// 0 and 27 included (SPEC §5.9, ADR 0015).
+func TestRequestDefaultPadding(t *testing.T) {
+	const (
+		unset     = gotwampv1.SecurityMode_SECURITY_MODE_UNSPECIFIED
+		unauth    = gotwampv1.SecurityMode_SECURITY_MODE_UNAUTHENTICATED
+		encrypted = gotwampv1.SecurityMode_SECURITY_MODE_ENCRYPTED
+		full      = gotwampv1.Mode_MODE_FULL
+	)
+	for _, tc := range []struct {
+		name     string
+		defaults string // keys of sender.defaults
+		mode     gotwampv1.Mode
+		security gotwampv1.SecurityMode
+		padding  *uint32
+		want     int
+	}{
+		{"unauthenticated", "", full, unset, nil, 27},
+		{"encrypted", "", full, encrypted, nil, 64},
+		{"encrypted by default", "security: encrypted", full, unset, nil, 64},
+		{"unauthenticated over the default", "security: encrypted", full, unauth, nil, 27},
+		{"light ignores the default mode", "security: encrypted", gotwampv1.Mode_MODE_LIGHT, unset, nil, 27},
+		{"explicit 27", "", full, encrypted, proto.Uint32(27), 27},
+		{"explicit 0", "", full, encrypted, proto.Uint32(0), 0},
+		{"default padding 27", "padding: 27", full, encrypted, nil, 27},
+		{"request over the default padding", "padding: 27", full, encrypted, proto.Uint32(100), 100},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			cfg, err := config.Parse([]byte("sender: {enabled: true, keys_file: " + writePFS(t) + ", defaults: {key_id: alice, " + tc.defaults + "}}"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			keys, err := loadKeys(cfg)
+			if err != nil {
+				t.Fatal(err)
+			}
+			spec := &gotwampv1.TestSpec{Target: "192.0.2.1", Mode: tc.mode, Security: tc.security, Padding: tc.padding}
+			test, err := testrun.NewAdHoc(cfg, keys.sender, spec)
+			if err != nil || test.Params.Padding != tc.want {
+				t.Errorf("ad-hoc test: %+v, want padding %d (%v)", test, tc.want, err)
+			}
+			session, err := checkSessionRequest(cfg, keys.sender, &gotwampv1.SessionSpec{
+				Name: "s", Spec: spec, Schedule: &gotwampv1.Schedule{Frequency: durationpb.New(time.Minute)},
+			})
+			if err != nil || session.Test.Padding != tc.want || session.Info.Padding != tc.want {
+				t.Errorf("session: padding %d, reported %d, want %d (%v)", session.Test.Padding, session.Info.Padding, tc.want, err)
+			}
+		})
 	}
 }
 
@@ -165,7 +228,7 @@ func TestHardwareSockets(t *testing.T) {
 		t.Errorf("configured interface: %+v", hw)
 	}
 	_ = c.Close()
-	if timestampingMode("hardware") != tstamp.ModeHardware || protoTimestamping(tstamp.ModeHardware) != gotwampv1.TimestampingMode_TIMESTAMPING_MODE_HARDWARE {
+	if testrun.TimestampingMode("hardware") != tstamp.ModeHardware || testrun.TimestampingProto(tstamp.ModeHardware) != gotwampv1.TimestampingMode_TIMESTAMPING_MODE_HARDWARE {
 		t.Error("hardware mode not mapped")
 	}
 	// Without a card, the daemon reports what its sockets get.

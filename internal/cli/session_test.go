@@ -225,7 +225,7 @@ func TestReflectorAndReload(t *testing.T) {
 	code, out, _ := h.run(t.Context(), "reflector", "status")
 	for _, want := range []string{
 		"light  0.0.0.0:862  7         6", "full   0.0.0.0:862  -         -", "control connections: 1 open, 4 accepted, 0 rejected",
-		"light flows: 2", "light  7         6          acl 1",
+		"light flows: 2", "light  7         6          acl 1, auth 2",
 	} {
 		if code != ExitOK || !strings.Contains(out, want) {
 			t.Errorf("reflector status lacks %q:\n%s", want, out)

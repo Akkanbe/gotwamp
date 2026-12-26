@@ -27,9 +27,11 @@ import (
 	"github.com/Akkanbe/gotwamp/internal/clock"
 	"github.com/Akkanbe/gotwamp/internal/config"
 	"github.com/Akkanbe/gotwamp/internal/export/jsonl"
+	"github.com/Akkanbe/gotwamp/internal/export/otlp"
 	"github.com/Akkanbe/gotwamp/internal/export/prom"
 	"github.com/Akkanbe/gotwamp/internal/schedule"
 	"github.com/Akkanbe/gotwamp/internal/store"
+	"github.com/Akkanbe/gotwamp/internal/testrun"
 	"github.com/Akkanbe/gotwamp/internal/tstamp"
 )
 
@@ -70,6 +72,7 @@ type Daemon struct {
 	tsMode tstamp.Mode
 	sched  *schedule.Scheduler
 	jsonl  *jsonl.Writer
+	otlp   *otlp.Exporter // nil when off
 	// results is the result store; with sqlite, shutdown writes it out.
 	results *resultStore
 	metrics *metricsServer
@@ -155,9 +158,15 @@ func Start(ctx context.Context, cfg *config.Config, opts Options) (_ *Daemon, er
 		}
 		sinks = append(sinks, d.jsonl)
 	}
+	if d.otlp, err = openOTLP(cfg, opts.Version, d.log.With("component", "otlp")); err != nil {
+		return nil, fmt.Errorf("%w: %w", ErrStartup, err)
+	}
+	if d.otlp != nil {
+		sinks = append(sinks, d.otlp)
+	}
 	var collector *prom.Collector
 	if cfg.Daemon.Metrics.Listen != "" {
-		collector = d.newCollector(cfg, opts)
+		collector = d.newCollector(cfg, opts, open)
 		sinks = append(sinks, collector)
 		if d.metrics, err = listenMetrics(cfg.Daemon.Metrics.Listen, collector); err != nil {
 			return nil, fmt.Errorf("%w: %w", ErrStartup, err)
@@ -173,12 +182,14 @@ func Start(ctx context.Context, cfg *config.Config, opts Options) (_ *Daemon, er
 		if collector != nil {
 			collector.Forget(name)
 		}
+		if d.otlp != nil {
+			d.otlp.Forget(name)
+		}
 	}
 	if collector != nil {
 		controlSetup = collector.ObserveControlSetup
 	}
-	run := newRunner(d.clock.Status, sids, controlSetup)
-	run.open = open
+	run := newRunner(d.clock.Status, open.listenTo, sids, controlSetup)
 	if cfg.Sender.Enabled {
 		d.sched = schedule.New(schedule.Config{Runner: run, Sink: sids, Logger: d.log.With("component", "schedule")})
 		specs, err := configSessions(cfg, keys.sender)
@@ -209,7 +220,7 @@ func Start(ctx context.Context, cfg *config.Config, opts Options) (_ *Daemon, er
 		d.log.Info("API listening over TCP with mutual TLS", "address", d.remote.Addr().String(), "allowed_names", t.AllowedNames)
 	}
 	d.grpc = grpc.NewServer()
-	gotwampv1.RegisterDaemonServiceServer(d.grpc, newDaemonService(live, opts, started, d.clock, d.tsMode, d.sched, d.rl, d.results))
+	gotwampv1.RegisterDaemonServiceServer(d.grpc, newDaemonService(live, opts, started, d.clock, d.tsMode, d.sched, d.rl, d.results, open))
 	gotwampv1.RegisterReflectorServiceServer(d.grpc, reflectorService(d.refl))
 	gotwampv1.RegisterSenderServiceServer(d.grpc, newSenderService(d.runCtx, live, run, d.sched, d.results, drop, d.log))
 
@@ -243,7 +254,7 @@ func Start(ctx context.Context, cfg *config.Config, opts Options) (_ *Daemon, er
 }
 
 // newCollector returns the Prometheus collector of the daemon.
-func (d *Daemon) newCollector(cfg *config.Config, opts Options) *prom.Collector {
+func (d *Daemon) newCollector(cfg *config.Config, opts Options, open *socketOpener) *prom.Collector {
 	pc := prom.Config{
 		Buckets: cfg.Daemon.Metrics.RTTBuckets,
 		Clock:   d.clock,
@@ -251,12 +262,16 @@ func (d *Daemon) newCollector(cfg *config.Config, opts Options) *prom.Collector 
 		Commit:  opts.Commit,
 	}
 	pc.Timestamping = d.tsMode.String()
+	if testrun.TimestampingMode(cfg.Daemon.Timestamping) == tstamp.ModeHardware {
+		pc.HardwareRejected = open.rejected.count
+	}
 	if d.refl != nil {
 		pc.Reflector = prom.ReflectorSourceFunc(d.refl.snapshot)
 	}
 	if w := d.jsonl; w != nil {
 		pc.JSONLDropped = w.Dropped
 	}
+	pc.OTLP = otlpStats(d.otlp)
 	pc.Store = d.results.stats()
 	// /healthz is 200 while the API answers (SPEC §12.4).
 	socket := cfg.Daemon.API.Socket
@@ -283,6 +298,7 @@ func (d *Daemon) release() {
 	if d.jsonl != nil {
 		_ = d.jsonl.Close()
 	}
+	stopOTLP(d.otlp, time.Now(), d.log)() // no results yet
 	_ = d.results.close()
 	if d.remote != nil {
 		_ = d.remote.Close()
@@ -318,6 +334,7 @@ func (d *Daemon) shutdown() {
 	if d.sched != nil && !within(deadline.Add(-2*time.Second), d.sched.Close) {
 		d.log.Warn("monitoring sessions did not stop in time; leaving them")
 	}
+	defer stopOTLP(d.otlp, deadline, d.log)()
 	if !within(deadline.Add(-time.Second), d.grpc.GracefulStop) {
 		d.log.Warn("RPCs did not finish in time; closing them")
 		d.grpc.Stop()

@@ -120,7 +120,7 @@ reflector:
 sender:
   enabled: true
   sessions:
-    - {name: a, target: x, labels: {stage: s, kind: k}}
+    - {name: a, target: x, labels: {stage: s, kind: k, reason: r}}
 `))
 	if err == nil {
 		t.Fatal("accepted")
@@ -128,6 +128,7 @@ sender:
 	for _, w := range []string{
 		"reflector.control.max_padding: 0 is out of range", "reflector.control.pbkdf2_count: 3000 is not a power of 2",
 		"sender.sessions[0].labels.stage: label name is reserved", "sender.sessions[0].labels.kind: label name is reserved",
+		"sender.sessions[0].labels.reason: label name is reserved",
 	} {
 		if !strings.Contains(err.Error(), w) {
 			t.Errorf("missing %q in:\n%v", w, err)

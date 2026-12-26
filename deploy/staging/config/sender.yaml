@@ -88,3 +88,13 @@ store:
   sqlite:
     path: /var/lib/gotwamp/results.db
     retention: 72h
+
+# To the OpenTelemetry Collector of the profile observability. Without the
+# profile the name does not resolve: gotwampd warns once and drops the
+# results of this export, and nothing else is affected.
+export:
+  otlp:
+    enabled: true
+    endpoint: otel-collector:4317
+    tls: {insecure: true}
+    resource_attributes: {deployment.environment.name: staging}
