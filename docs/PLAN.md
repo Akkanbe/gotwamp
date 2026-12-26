@@ -308,6 +308,10 @@ ends with a **Result** that takes its DoD clause by clause.
     (`deploy/containerlab/configs/vjunos.set`) follows the vendor documentation but is unverified, because containerlab is not available.
   - Wireshark: not met (see M1, tshark)
   - 2026-12-26: `interop.yml` has passed every night since 2026-12-10, so the perfSONAR clause is met in CI. Wireshark: see M1.
+    With the changes of 2026-12-26 (the default padding of 64 for A / E, `--direct`), the suite was run once in Docker on the
+    development container against perfSONAR testpoint, over IPv4 only (the container has no IPv6): every IPv4 case of the Go tests
+    passed in both directions, and so did `run.sh` with I-01, I-02, I-05 and I-06, the `--direct` cases included (100 packets each,
+    none lost). The IPv6 cases wait for the nightly run
     SR Linux / vJunos-router: still not met (N3)
 
 ### M4: Measurement accuracy (M)
