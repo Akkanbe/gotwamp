@@ -73,6 +73,7 @@ Even if a client disappears without sending Stop-Sessions, its sessions are rele
 
 ## 2. Privileges
 
+- `gotwamp ping --direct` (measuring without gotwampd) needs no privileges.
 - Binding port 862 (below 1024) needs `CAP_NET_BIND_SERVICE`. The systemd unit (`deploy/systemd/gotwampd.service`) grants it to the dedicated user `gotwamp` with `AmbientCapabilities=CAP_NET_BIND_SERVICE`.
 - When starting manually: `sudo setcap cap_net_bind_service=+ep /usr/bin/gotwampd`, or use a listen port of 1024 or higher.
 - Containers: Docker by default sets the unprivileged port floor inside the container to 0 (`net.ipv4.ip_unprivileged_port_start=0`), so the image's nonroot user can bind 862. This does not apply with `--network host`; there, run as root with `--cap-add NET_BIND_SERVICE`, or change the port.
@@ -97,7 +98,7 @@ The NIC stamps receive (and transmit) times with its PTP hardware clock (PHC). T
 
 - Hosts whose system clock is set by NTP: sync the PHC to the system clock with `phc2sys -s CLOCK_REALTIME -c <interface> -O 0`.
 - Hosts where ptp4l syncs the PHC to a grandmaster: the PHC runs on TAI (37 seconds ahead of UTC), and gotwamp (v0.x) does not correct for this. The protection below only makes receive times fall back to software, so use `kernel`. Measuring and correcting the PHC/CLOCK_REALTIME offset with PTP_SYS_OFFSET is a possible future extension.
-- Protection: if a received packet's NIC time differs from the kernel software time of the same packet by 1ms or more, the NIC time is discarded and the software time is used (the PHC is not synchronized, or is still on TAI). The transmit time T1' is discarded by the sender's sanity check (SPEC §8.2) and counted as `tx_timestamp_invalid`. If one-way delay is off by tens of seconds, or `tx_timestamp_invalid` keeps increasing, check the PHC synchronization.
+- Protection: if a received packet's NIC time differs from the kernel software time of the same packet by 1ms or more, the NIC time is discarded and the software time is used (the PHC is not synchronized, or is still on TAI). These are counted in `gotwamp_timestamping_hardware_rejected_total` and the `timestamping` line of `gotwamp status`, and logged at Warn (`hardware receive timestamp rejected`) at most once a minute. The transmit time T1' is discarded by the sender's sanity check (SPEC §8.2) and counted as `tx_timestamp_invalid`. If one-way delay is off by tens of seconds, or either count keeps increasing, check the PHC synchronization.
 
 **Checking NIC support** (`ethtool -T <interface>`):
 
@@ -143,7 +144,7 @@ Hardware Receive Filter Modes:
 2. Reflector side: list the NIC address in `reflector.light.listeners` and start gotwampd with `timestamping: hardware`. Confirm there is no Warn in the startup log and that `gotwamp status` shows `hardware`.
 3. Set the sender side to `timestamping: hardware` as well and run `gotwamp ping --light <reflector NIC address> -c 1000 -i 10ms`. Confirm the output shows `timestamps: hardware`.
 4. Run the same measurement with `timestamping: kernel` and compare: the rtt stddev and ipdv should be smaller with hardware.
-5. Stop `phc2sys` and offset the PHC (`phc_ctl <if> adj 0.01` for 10ms). Confirm that receive times fall back to software (the receive-time difference protection) and that `tx_timestamp_invalid` increases.
+5. Stop `phc2sys` and offset the PHC (`phc_ctl <if> adj 0.01` for 10ms). Confirm that receive times fall back to software (the receive-time difference protection), that `gotwamp_timestamping_hardware_rejected_total` increases, and that `tx_timestamp_invalid` increases.
 
 ### One-way delay missing / invalid
 
@@ -190,6 +191,13 @@ If a clock step (ntpdate, chrony makestep, a leap second) happens during a run, 
 
 ## 4. Cannot connect / measurement fails (sender side)
 
+To tell a problem of the path or the peer from one of the local gotwampd, repeat the measurement without the daemon: `gotwamp ping --direct TARGET` (SPEC §10.5). It needs no configuration and no privileges, and its output, stages and exit codes are the same.
+
+- **It works with `--direct` and fails through gotwampd**: look at what only the daemon has: `sender.defaults` (`--direct` uses the built-in defaults), `sender.keys_file`, `daemon.timestamping`, the sandbox of the systemd unit or container, and firewall rules by user.
+- **It fails in the same way**: the cause is the path or the peer. Go on with the table below.
+- With `--security`, name the keys file: `--keys-file PATH`. It must belong to the user who runs the command, with mode 0600; `sender.keys_file` is usually readable by `gotwamp` only.
+- In the container image: `docker run --rm --entrypoint /usr/bin/gotwamp ghcr.io/akkanbe/gotwamp ping --direct TARGET`.
+
 When `gotwamp ping` exits with code 4 (or `gotwamp_sender_run_errors_total{stage}` increases), narrow it down by the stage that failed.
 
 | Stage / message | Cause | Fix |
@@ -234,10 +242,13 @@ Check `gotwamp_reflector_packets_dropped_total{reason}`.
 |--------|------|------|
 | `acl` | Rejected by the Light ACL | Add the source to `reflector.light.acl` |
 | `rate_limit` | Per-source rate exceeded | Raise `rate_limit_pps`. Check the measurement rate |
-| `malformed` | Under 14 octets, or over `max_packet_size`. For Full Authenticated / Encrypted, also an HMAC mismatch | Check the sender's padding. If it keeps increasing in authenticated modes, the test packet key (derived from the control connection key and the SID) does not match. Suspect an interoperability problem in the peer's implementation |
+| `malformed` | Under 14 octets, or over `max_packet_size` (under 48 octets for Full Authenticated / Encrypted) | Check the sender's padding |
 | `unknown_session` | Full: the source does not match the session's Sender | Behind NAT / PAT use `verify_sender: none`; if only the source port changes, use `address` (default) |
 | `not_started` | Full: arrived before Start-Sessions (and, when Start Time is enforced, before the Start Time) | The sender is sending without waiting for Start-Ack. If Start Time is enforced, the first packets are dropped when the sender's clock is ahead (during an NTP adjustment, for example), so stop enforcing it (default) |
 | `drained` | Full: arrived after Stop-Sessions + Timeout | Increase the sender's Timeout |
+| `auth` | Full Authenticated / Encrypted: an HMAC mismatch | The test packet key (derived from the control connection key and the SID) does not match, or packets are changed or forged on the way. If every packet of a session is dropped, suspect an interoperability problem in the peer's implementation |
+
+On the sender side, replies that arrive but are not measured are counted in `gotwamp_sender_replies_discarded_total{reason}` ([metrics.md](metrics.md)): `late` means the `timeout` is shorter than the round trip, `auth` a key mismatch or tampering, `foreign_source` that replies come from another address or port than the target (NAT, or a reflector answering from another address).
 
 If the Light Sequence Number resets to 0 mid-run, the sender is sending at intervals longer than `flow_timeout` (default 900s), or `max_flows` has been exceeded.
 

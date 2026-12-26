@@ -849,7 +849,7 @@ func TestDropReasonNames(t *testing.T) {
 	for _, r := range reflector.DropReasons() {
 		names = append(names, r.String())
 	}
-	if !slices.Equal(names, []string{"acl", "malformed", "unknown_session", "rate_limit", "not_started", "drained"}) {
+	if !slices.Equal(names, []string{"acl", "malformed", "unknown_session", "rate_limit", "not_started", "drained", "auth"}) {
 		t.Errorf("names = %v", names)
 	}
 	if reflector.DropReason(200).String() != "unknown" {

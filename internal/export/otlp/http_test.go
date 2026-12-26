@@ -1,0 +1,98 @@
+package otlp
+
+import (
+	"compress/gzip"
+	"encoding/pem"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	colmetricspb "go.opentelemetry.io/proto/otlp/collector/metrics/v1"
+	"google.golang.org/protobuf/proto"
+)
+
+// TestHTTPDelivery: OTLP/HTTP posts a protobuf request to the URL path, over
+// TLS, compressed or not.
+func TestHTTPDelivery(t *testing.T) {
+	for _, zip := range []bool{true, false} {
+		var got colmetricspb.ExportMetricsServiceRequest
+		var header http.Header
+		srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			header = r.Header
+			var body io.Reader = r.Body
+			if r.Header.Get("Content-Encoding") == "gzip" {
+				zr, err := gzip.NewReader(body)
+				if err != nil {
+					t.Error(err)
+					return
+				}
+				body = zr
+			}
+			b, _ := io.ReadAll(body)
+			if r.Method != http.MethodPost || r.URL.Path != "/otlp/v1/metrics" || proto.Unmarshal(b, &got) != nil {
+				t.Errorf("%s %s with %d octets", r.Method, r.URL.Path, len(b))
+			}
+			b, _ = proto.Marshal(&colmetricspb.ExportMetricsServiceResponse{PartialSuccess: &colmetricspb.ExportMetricsPartialSuccess{RejectedDataPoints: 1}})
+			_, _ = w.Write(b)
+		}))
+		ca := filepath.Join(t.TempDir(), "ca.pem")
+		if err := os.WriteFile(ca, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: srv.Certificate().Raw}), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		x := newExporter(t, Config{
+			Endpoint: srv.Listener.Addr().String(), HTTP: true, URLPath: "/otlp/v1/metrics", Gzip: zip, TLS: TLS{CA: ca},
+			Headers: map[string]string{"authorization": "Basic Zm9v"}, Version: "v1",
+		})
+		publish(x, 2)
+		if err := stop(t, x, 10*time.Second); err != nil {
+			t.Error(err)
+		}
+		wantStats(t, x, Stats{Sent: 2, RejectedPoints: 1})
+		if n := size(&got); n != 2 || header.Get("Authorization") != "Basic Zm9v" ||
+			header.Get("Content-Type") != "application/x-protobuf" || header.Get("User-Agent") != "gotwampd/v1" {
+			t.Errorf("gzip %v: %d results, headers %v", zip, n, header)
+		}
+		srv.Close()
+	}
+}
+
+// TestHTTPErrors: what may be retried, and no redirect is followed.
+func TestHTTPErrors(t *testing.T) {
+	var code int
+	var hits []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hits = append(hits, r.URL.Path)
+		w.Header().Set("Retry-After", "9")
+		w.Header().Set("Location", "/elsewhere")
+		w.WriteHeader(code)
+	}))
+	defer srv.Close()
+	tr := newHTTPTransport(Config{Endpoint: srv.Listener.Addr().String(), URLPath: "/v1/metrics"}, nil)
+	defer func() { _ = tr.close() }()
+	for _, tc := range []struct {
+		code  int
+		retry bool
+	}{{429, true}, {502, true}, {503, true}, {504, true}, {400, false}, {401, false}, {404, false}, {500, false}, {307, false}} {
+		code = tc.code
+		_, err := tr.send(t.Context(), &colmetricspb.ExportMetricsServiceRequest{})
+		se, ok := err.(*sendError) //nolint:errorlint // send documents the type
+		if !ok || se.retry != tc.retry || (se.after == 9*time.Second) != tc.retry {
+			t.Errorf("%d: %#v", tc.code, err)
+		}
+	}
+	for _, p := range hits {
+		if strings.Contains(p, "elsewhere") {
+			t.Error("a redirect was followed")
+		}
+	}
+
+	srv.Close()
+	if _, err := tr.send(t.Context(), &colmetricspb.ExportMetricsServiceRequest{}); err == nil || !err.(*sendError).retry { //nolint:errorlint // as above
+		t.Errorf("connection refused: %v", err)
+	}
+}

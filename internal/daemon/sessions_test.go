@@ -339,6 +339,7 @@ func TestMetricsAndJSONL(t *testing.T) {
 	}
 }
 
+//declscope:shared // the tests of other files read /metrics with it
 func httpGet(t *testing.T, url string) string {
 	t.Helper()
 	resp, err := http.Get(url) //nolint:gosec,noctx // a test URL
@@ -512,6 +513,22 @@ func TestMetricsWithoutReflector(t *testing.T) {
 	}
 	if got := httpGet(t, base+"/healthz"); strings.HasPrefix(got, "ok") {
 		t.Errorf("/healthz without the API = %q, want an error", got)
+	}
+}
+
+// TestMetricsHardwareRejected: the rejected hardware timestamps are exported by
+// a daemon configured for hardware timestamping only.
+func TestMetricsHardwareRejected(t *testing.T) {
+	for _, mode := range []string{"hardware", "auto"} {
+		c := testConfig(t)
+		c.Daemon.Timestamping = mode
+		c.Daemon.Metrics.Listen = "127.0.0.1:0"
+		r := start(t, c, Options{})
+		m := httpGet(t, "http://"+r.d.MetricsAddr().String()+"/metrics")
+		if got := strings.Contains(m, "gotwamp_timestamping_hardware_rejected_total 0"); got != (mode == "hardware") {
+			t.Errorf("%s: metric exported = %v", mode, got)
+		}
+		r.stop(t)
 	}
 }
 

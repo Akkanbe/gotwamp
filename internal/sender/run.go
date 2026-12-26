@@ -111,6 +111,7 @@ type window struct {
 	sendDone bool
 	// The counters are used by the receiver only.
 	malformed, foreign   uint64
+	authFailed           uint64
 	reflectedMismatch    uint64
 	txMissing, txInvalid uint64
 }
@@ -440,8 +441,12 @@ func (r *run) handle(n int, from netip.AddrPort, meta tstamp.RxMeta) {
 		newest.foreign++
 		return
 	}
-	p, ok := r.decodeReply(r.rbuf[:n])
-	if !ok || r.cfg.DropZeroMultiplier && !p.ErrorEstimate.Valid() {
+	p, err := r.decodeReply(r.rbuf[:n])
+	if errors.Is(err, wire.ErrIntegrity) {
+		newest.authFailed++
+		return
+	}
+	if err != nil || r.cfg.DropZeroMultiplier && !p.ErrorEstimate.Valid() {
 		newest.malformed++
 		return
 	}
@@ -499,21 +504,28 @@ func (r *run) handle(n int, from netip.AddrPort, meta tstamp.RxMeta) {
 
 // decodeReply decodes a reply, which in the authenticated and encrypted
 // modes must first pass its HMAC (RFC 4656 §4.2: MUST be discarded
-// otherwise). With DSCP and ECN monitoring the unauthenticated header is 44
+// otherwise); a mismatch matches wire.ErrIntegrity. With DSCP and ECN monitoring the unauthenticated header is 44
 // octets, and a shorter reply is malformed (RFC 7750 §2.1).
-func (r *run) decodeReply(b []byte) (wire.ReflectorPacket, bool) {
+func (r *run) decodeReply(b []byte) (wire.ReflectorPacket, error) {
 	p := wire.ReflectorPacket{HasDSCPECN: r.cfg.DSCPECNMonitoring}
 	if r.rxCrypto == nil {
-		return p, len(b) >= wire.ReflectorHeaderSize && p.Decode(b) == nil
+		if len(b) < wire.ReflectorHeaderSize {
+			return p, wire.ErrShortBuffer
+		}
+		err := p.Decode(b)
+		return p, err
 	}
 	a := wire.AuthReflectorPacket{HasDSCPECN: r.cfg.DSCPECNMonitoring}
-	if r.rxCrypto.OpenReflector(b) != nil || a.Decode(b) != nil {
-		return p, false
+	if err := r.rxCrypto.OpenReflector(b); err != nil {
+		return p, err
+	}
+	if err := a.Decode(b); err != nil {
+		return p, err
 	}
 	p.Seq, p.Timestamp, p.ErrorEstimate, p.ReceiveTimestamp = a.Seq, a.Timestamp, a.ErrorEstimate, a.ReceiveTimestamp
 	p.SenderSeq, p.SenderTimestamp, p.SenderErrorEstimate = a.SenderSeq, a.SenderTimestamp, a.SenderErrorEstimate
 	p.SenderTTL, p.DSCPECN, p.Padding = a.SenderTTL, a.DSCPECN, a.Padding
-	return p, true
+	return p, nil
 }
 
 // windowOf returns the open window that sent seq, or the newest one, whose
@@ -601,6 +613,7 @@ func (r *run) emit(w *window, now time.Time, aborted bool) {
 		EndedAt:           now,
 		Aborted:           aborted,
 		Malformed:         w.malformed,
+		AuthFailed:        w.authFailed,
 		ReflectedMismatch: w.reflectedMismatch,
 		ForeignSource:     w.foreign,
 		TxTimestamps:      r.tx != nil,

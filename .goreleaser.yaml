@@ -2,9 +2,10 @@
 # tarballs, deb/rpm packages with the systemd unit, and checksums.
 #
 #   make release-snapshot     # local build into dist/, no publishing
-#   goreleaser release        # on a pushed tag, from CI
+#   goreleaser release        # on a pushed v* tag: .github/workflows/release.yml
 #
-# The container image is built from deploy/docker/Dockerfile.
+# The container image is not built here: release.yml builds it from
+# deploy/docker/Dockerfile (docs/adr/0017-release-and-image-publication.md).
 version: 2
 project_name: gotwamp
 
@@ -20,8 +21,9 @@ builds:
     goos: [linux]
     goarch: [amd64, arm64]
     flags: [-trimpath]
-    ldflags:
-      - -s -w -X main.version={{ .Version }} -X main.commit={{ .ShortCommit }}
+    # The version has the tag's "v", as in the Makefile (git describe).
+    ldflags: &ldflags
+      - -s -w -X main.version=v{{ .Version }} -X main.commit={{ .ShortCommit }}
   - id: gotwamp
     main: ./cmd/gotwamp
     binary: gotwamp
@@ -29,8 +31,7 @@ builds:
     goos: [linux]
     goarch: [amd64, arm64]
     flags: [-trimpath]
-    ldflags:
-      - -s -w -X main.version={{ .Version }} -X main.commit={{ .ShortCommit }}
+    ldflags: *ldflags
 
 archives:
   - id: tarball
@@ -48,7 +49,9 @@ nfpms:
   - id: packages
     ids: [gotwampd, gotwamp]
     package_name: gotwamp
-    file_name_template: "{{ .ConventionalFileName }}"
+    # The conventional names, but without the "~" of a pre-release version:
+    # GitHub renames such assets, and checksums.txt would not match them.
+    file_name_template: '{{ replace .ConventionalFileName "~" "-" }}'
     vendor: gotwamp
     homepage: https://github.com/Akkanbe/gotwamp
     maintainer: gotwamp maintainers <https://github.com/Akkanbe/gotwamp>
@@ -98,4 +101,12 @@ release:
   github:
     owner: Akkanbe
     name: gotwamp
+  # release.yml publishes the draft once the binaries and the container image
+  # are verified. A rerun replaces the draft a failed run left.
   draft: true
+  replace_existing_draft: true
+  # Tags with a pre-release part (v0.1.0-rc.1) become GitHub pre-releases.
+  prerelease: auto
+  footer: |
+    Notable changes: [CHANGELOG.md](https://github.com/Akkanbe/gotwamp/blob/{{ .Tag }}/CHANGELOG.md).
+    Container image: `ghcr.io/akkanbe/gotwamp:{{ .Version }}` (linux amd64 / arm64).

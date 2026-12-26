@@ -261,10 +261,12 @@ func (s *fullSession) serve() {
 		// A packet that fails its HMAC is not the Session-Sender's: it must
 		// neither count for REFWAIT nor fix the source of VerifyNone
 		// (RFC 4656 §4.2: it MUST be discarded).
-		if s.sealer != nil && (n < s.header || n > s.f.cfg.MaxPacketSize || s.sealer.crypto.OpenSender(buf[:n]) != nil) {
-			s.f.counters.received.Add(1)
-			s.f.counters.dropped[DropMalformed].Add(1)
-			continue
+		if s.sealer != nil {
+			if reason, ok := s.authenticate(buf[:n]); !ok {
+				s.f.counters.received.Add(1)
+				s.f.counters.dropped[reason].Add(1)
+				continue
+			}
 		}
 		if reason, ok := s.admit(n, from, rx.At); !ok {
 			s.f.counters.dropped[reason].Add(1)
@@ -290,6 +292,19 @@ func (s *fullSession) serve() {
 		s.reflected.Add(1)
 		s.f.counters.reflected.Add(1)
 	}
+}
+
+// authenticate opens the packet b of an authenticated or encrypted session in
+// place. Of a packet whose length is wrong the HMAC says nothing: it is
+// malformed, and only one of a valid length can fail authentication.
+func (s *fullSession) authenticate(b []byte) (DropReason, bool) {
+	if len(b) < s.header || len(b) > s.f.cfg.MaxPacketSize {
+		return DropMalformed, false
+	}
+	if s.sealer.crypto.OpenSender(b) != nil {
+		return DropAuth, false
+	}
+	return 0, true
 }
 
 // admit counts a datagram and decides whether to reflect it: the source must

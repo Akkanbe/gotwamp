@@ -1,0 +1,118 @@
+package cli
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"sync/atomic"
+	"time"
+
+	"google.golang.org/grpc"
+
+	gotwampv1 "github.com/Akkanbe/gotwamp/internal/api/gen/gotwamp/v1"
+)
+
+// daemonRun is a run of gotwampd, over the RunTest stream.
+type daemonRun struct {
+	g      *globals
+	conn   *grpc.ClientConn
+	client gotwampv1.SenderServiceClient
+	stream gotwampv1.SenderService_RunTestClient
+	cancel context.CancelFunc
+	// deadline cancels the RPC when gotwampd overstays the run's length;
+	// expired tells that it did.
+	deadline *time.Timer
+	expired  atomic.Bool
+	// runID is what StopTest takes, known from the first event.
+	runID atomic.Pointer[string]
+}
+
+// runTest starts a run on gotwampd.
+//
+//declscope:shared // ping measures through it without --direct
+func (g *globals) runTest(ctx context.Context, spec *gotwampv1.TestSpec) (eventSource, error) {
+	conn, err := g.conn()
+	if err != nil {
+		return nil, err
+	}
+	// The RPC lasts as long as the measurement (SPEC §10.1). Only gotwampd
+	// knows the parameters the request left to sender.defaults, so the
+	// deadline covers the setup until RunStarted brings the resolved spec,
+	// and then the run itself (see runDeadline).
+	ctx, cancel := context.WithCancel(ctx)
+	r := &daemonRun{g: g, conn: conn, client: gotwampv1.NewSenderServiceClient(conn), cancel: cancel}
+	r.deadline = time.AfterFunc(2*g.timeout, func() {
+		r.expired.Store(true)
+		cancel()
+	})
+	if r.stream, err = r.client.RunTest(ctx, &gotwampv1.RunTestRequest{Spec: spec}); err != nil {
+		r.close()
+		return nil, g.rpcError(err)
+	}
+	return r, nil
+}
+
+func (r *daemonRun) recv() (*gotwampv1.TestEvent, error) {
+	ev, err := r.stream.Recv()
+	switch {
+	case errors.Is(err, io.EOF):
+		return nil, io.EOF
+	case err != nil && r.expired.Load():
+		return nil, exitf(ExitFailure, "%w", overdueError{r.g.timeout})
+	case err != nil:
+		return nil, r.g.rpcError(err)
+	}
+	if s := ev.GetStarted(); s != nil {
+		r.deadline.Reset(runDeadline(s.GetSpec(), r.g.timeout))
+	}
+	if id := ev.GetRunId(); id != "" && r.runID.Load() == nil {
+		r.runID.Store(&id)
+	}
+	return ev, nil
+}
+
+// stop asks gotwampd to stop the run, which then streams the aborted
+// summary. It does not wait for the answer.
+func (r *daemonRun) stop() {
+	id := r.runID.Load()
+	if id == nil {
+		r.cancel()
+		return
+	}
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		if _, err := r.client.StopTest(ctx, &gotwampv1.StopTestRequest{RunId: *id}); err != nil {
+			r.cancel()
+		}
+	}()
+}
+
+func (r *daemonRun) close() {
+	r.deadline.Stop()
+	r.cancel()
+	_ = r.conn.Close()
+}
+
+// overdueError tells that gotwampd did not end a run in time, which is
+// reported even after an interrupt.
+//
+//declscope:shared // ping tells it from an interrupted run
+type overdueError struct {
+	//declscope:private
+	timeout time.Duration
+}
+
+func (e overdueError) Error() string {
+	return fmt.Sprintf("gotwampd did not finish the run in time (--rpc-timeout %v beyond the measurement)", e.timeout)
+}
+
+// runDeadline is how long a run of the resolved spec may take from its
+// start: count × interval + timeout + end_delay, plus slack for the
+// summary and the Stop-Sessions exchange.
+func runDeadline(spec *gotwampv1.TestSpec, slack time.Duration) time.Duration {
+	run := time.Duration(spec.GetCount())*spec.GetInterval().AsDuration() +
+		spec.GetTimeout().AsDuration() + spec.GetCompat().GetEndDelay().AsDuration()
+	return max(run, 0) + slack
+}

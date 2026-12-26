@@ -1025,7 +1025,7 @@ func (l *authLink) Close() error              { return nil }
 
 // TestAuthenticatedRun runs the Session-Sender in the authenticated and
 // encrypted modes: it seals its packets, opens the replies, and counts the
-// replies that fail their HMAC as malformed (RFC 4656 §4.2).
+// replies that fail their HMAC apart from the malformed ones (RFC 4656 §4.2).
 func TestAuthenticatedRun(t *testing.T) {
 	for _, mode := range []wire.SecurityMode{wire.SecurityAuthenticated, wire.SecurityEncrypted} {
 		t.Run(mode.String(), func(t *testing.T) {
@@ -1048,7 +1048,7 @@ func TestAuthenticatedRun(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				if sum.Sent != 5 || sum.Received != 4 || sum.Malformed != 1 || sum.Lost != 1 {
+				if sum.Sent != 5 || sum.Received != 4 || sum.AuthFailed != 1 || sum.Malformed != 0 || sum.Lost != 1 {
 					t.Errorf("summary %+v", sum)
 				}
 				if l.sizes[0] != wire.AuthSenderHeaderSize+64 {

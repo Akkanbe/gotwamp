@@ -1,6 +1,6 @@
 // Command gotwamp is the command line client of gotwampd. It talks to the
-// daemon over gRPC on a Unix domain socket (SPEC §10). The command itself
-// is internal/cli.
+// daemon over gRPC on a Unix domain socket (SPEC §10); only "ping --direct"
+// measures by itself. The command is internal/cli.
 package main
 
 import (

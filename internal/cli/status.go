@@ -61,6 +61,9 @@ func printStatus(w io.Writer, st *gotwampv1.GetStatusResponse) error {
 	if ts == "unspecified" {
 		ts = "auto (no socket open)"
 	}
+	if n := st.GetHardwareTimestampsRejected(); n > 0 {
+		ts += fmt.Sprintf(" (%d receive timestamps rejected: check that the card's clock follows CLOCK_REALTIME)", n)
+	}
 	cfg := st.GetConfigPath()
 	if cfg == "" {
 		cfg = "(built-in defaults)"

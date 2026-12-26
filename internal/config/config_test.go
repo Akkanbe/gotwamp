@@ -47,7 +47,6 @@ sender:
     count: 100
     interval: 100ms
     timeout: 2s
-    padding: 27
     padding_fill: auto
     dscp: 0
     ttl: 255
@@ -100,6 +99,7 @@ reflector:
     verify_sender: address
     max_padding: 9000
     pbkdf2_count: 2048
+    enforce_start_time: false
   light:
     listeners:
       - listen: "0.0.0.0:862"
@@ -205,6 +205,50 @@ sender:
 	}
 	if !c.Reflector.Enabled {
 		t.Error("reflector.enabled should keep its default (true)")
+	}
+}
+
+// TestDefaultPadding: a session without a padding gets the one that makes
+// both directions equally long in its mode, 64 octets where the test packets
+// are authenticated or encrypted and 27 elsewhere; one set in the session or
+// in sender.defaults is kept as it is (SPEC §5.9, ADR 0015).
+func TestDefaultPadding(t *testing.T) {
+	const head = "sender:\n  enabled: true\n  keys_file: /k\n  defaults: {key_id: a"
+	for _, tc := range []struct {
+		name, defaults, session string
+		want                    int
+	}{
+		{"unauthenticated", "", "", 27},
+		{"authenticated", "", ", security: authenticated", 64},
+		{"encrypted", "", ", security: encrypted", 64},
+		{"mixed", "", ", security: mixed", 27},
+		{"inherited mode", ", security: encrypted", "", 64},
+		{"mode over the inherited one", ", security: encrypted", ", security: unauthenticated", 27},
+		{"light ignores the inherited mode", ", security: encrypted", ", mode: light", 27},
+		{"session padding 27", "", ", security: encrypted, padding: 27", 27},
+		{"session padding 0", "", ", security: encrypted, padding: 0", 0},
+		{"default padding 27", ", padding: 27", ", security: encrypted", 27},
+		{"default padding 0", ", padding: 0", ", security: encrypted", 0},
+		{"session over the default padding", ", padding: 100", ", security: encrypted, padding: 27", 27},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			c, err := Parse([]byte(head + tc.defaults + "}\n  sessions:\n    - {name: s, target: x, schedule: {frequency: 1m}" + tc.session + "}\n"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := c.Sender.Sessions[0].Padding; got != tc.want {
+				t.Errorf("padding = %d, want %d", got, tc.want)
+			}
+		})
+	}
+	// A negative padding is a mistake, not an unset one.
+	for _, doc := range []string{
+		"sender: {defaults: {padding: -1}}",
+		"sender: {enabled: true, sessions: [{name: s, target: x, padding: -1, schedule: {frequency: 1m}}]}",
+	} {
+		if _, err := Parse([]byte(doc)); err == nil || !strings.Contains(err.Error(), "padding: -1 is out of range") {
+			t.Errorf("Parse(%q) = %v", doc, err)
+		}
 	}
 }
 

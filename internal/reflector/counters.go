@@ -10,11 +10,12 @@ type DropReason uint8
 // Drop reasons, in the order of the gRPC enum.
 const (
 	DropACL            DropReason = iota // source not allowed by the ACL (Light)
-	DropMalformed                        // too short or too long, or failed its HMAC (Full)
+	DropMalformed                        // too short or too long
 	DropUnknownSession                   // source does not match the Full session
 	DropRateLimit                        // per-source rate limit exceeded (Light)
 	DropNotStarted                       // Full session not started yet
 	DropDrained                          // after Stop-Sessions plus Timeout (Full)
+	DropAuth                             // failed its HMAC: another key, or changed on the way (Full)
 	numDropReasons
 )
 
@@ -25,6 +26,7 @@ var dropReasonNames = [numDropReasons]string{
 	DropRateLimit:      "rate_limit",
 	DropNotStarted:     "not_started",
 	DropDrained:        "drained",
+	DropAuth:           "auth",
 }
 
 // String returns the metric label of r.
@@ -37,7 +39,7 @@ func (r DropReason) String() string {
 
 // DropReasons lists every reason, in label order for metrics.
 func DropReasons() []DropReason {
-	return []DropReason{DropACL, DropMalformed, DropUnknownSession, DropRateLimit, DropNotStarted, DropDrained}
+	return []DropReason{DropACL, DropMalformed, DropUnknownSession, DropRateLimit, DropNotStarted, DropDrained, DropAuth}
 }
 
 // Counters is a snapshot of packet counters.

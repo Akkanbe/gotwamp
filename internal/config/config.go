@@ -12,6 +12,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"os"
 	"path/filepath"
 	"slices"
@@ -147,7 +148,7 @@ type TestParams struct {
 	Count                  int           `yaml:"count"`
 	Interval               time.Duration `yaml:"interval"`
 	Timeout                time.Duration `yaml:"timeout"`
-	Padding                int           `yaml:"padding"`
+	Padding                int           `yaml:"padding"`      // paddingUnset in sender.defaults that set none
 	PaddingFill            string        `yaml:"padding_fill"` // auto | random | zero
 	DSCP                   DSCP          `yaml:"dscp"`
 	TTL                    int           `yaml:"ttl"`
@@ -245,6 +246,9 @@ type ControlServer struct {
 	// (RFC 5938), reflect_octets and symmetrical_size (RFC 6038). The client
 	// picks among them, so offering costs nothing; all three by default.
 	Extensions []string `yaml:"extensions"`
+	// EnforceStartTime drops the test packets that arrive before the Start
+	// Time of their Request-TW-Session, by the reflector's clock (CMP-26).
+	EnforceStartTime bool `yaml:"enforce_start_time"`
 }
 
 // LightReflector configures the TWAMP Light reflector.
@@ -294,6 +298,7 @@ type SQLiteStore struct {
 // Export configures the result outputs.
 type Export struct {
 	JSONL JSONL `yaml:"jsonl"`
+	OTLP  OTLP  `yaml:"otlp"`
 }
 
 // JSONL configures the JSON Lines writer.
@@ -310,6 +315,53 @@ type Rotate struct {
 	MaxFiles int  `yaml:"max_files"`
 	// Daily also starts a new file at the first record of each day.
 	Daily bool `yaml:"daily"`
+}
+
+// OTLP configures the export of the results as OTLP metrics to an
+// OpenTelemetry Collector or another OTLP receiver (ADR 0018).
+type OTLP struct {
+	Enabled  bool   `yaml:"enabled"`
+	Protocol string `yaml:"protocol"` // grpc | http
+	// Endpoint is the host:port of the receiver.
+	Endpoint string `yaml:"endpoint"`
+	// URLPath is the path of the metrics service with protocol http.
+	URLPath     string  `yaml:"url_path"`
+	Compression string  `yaml:"compression"` // gzip | none
+	TLS         OTLPTLS `yaml:"tls"`
+	// Headers go with every request. They are not meant for secrets, which
+	// belong in HeadersFile.
+	Headers map[string]string `yaml:"headers"`
+	// HeadersFile holds more headers, one "name: value" per line. It must be
+	// readable by its owner only.
+	HeadersFile string `yaml:"headers_file"`
+	// ResourceAttributes are added to the resource attributes that identify
+	// gotwampd, or replace them.
+	ResourceAttributes map[string]string `yaml:"resource_attributes"`
+	// Temporality is that of the counters.
+	Temporality string `yaml:"temporality"` // cumulative | delta
+	// Timeout bounds each attempt to send a request.
+	Timeout time.Duration `yaml:"timeout"`
+	// QueueSize is how many results may wait; more are dropped.
+	QueueSize int `yaml:"queue_size"`
+	// BatchSize is how many results go into one request, FlushInterval how
+	// long a result waits for others to fill it.
+	BatchSize     int           `yaml:"batch_size"`
+	FlushInterval time.Duration `yaml:"flush_interval"`
+}
+
+// OTLPTLS secures the connection to the OTLP receiver.
+type OTLPTLS struct {
+	// Insecure sends in plaintext.
+	Insecure bool `yaml:"insecure"`
+	// CA is the PEM bundle that signs the receiver's certificate; empty
+	// uses the CAs of the system.
+	CA string `yaml:"ca"`
+	// Cert and Key are the client certificate and private key for mutual
+	// TLS. Key must be readable by its owner only.
+	Cert string `yaml:"cert"`
+	Key  string `yaml:"key"`
+	// ServerName overrides the host name verified in the certificate.
+	ServerName string `yaml:"server_name"`
 }
 
 // Default returns the configuration used when no file exists: the reflector
@@ -344,7 +396,7 @@ func Default() *Config {
 				Count:                  100,
 				Interval:               100 * time.Millisecond,
 				Timeout:                2 * time.Second,
-				Padding:                27,
+				Padding:                paddingUnset,
 				PaddingFill:            "auto",
 				TTL:                    255,
 				ControlTimeout:         15 * time.Second,
@@ -395,6 +447,10 @@ func Default() *Config {
 				Records: []string{"run_summary", "window_summary", "run_error"},
 				Rotate:  Rotate{MaxSize: 100 << 20, MaxFiles: 10},
 			},
+			OTLP: OTLP{
+				Protocol: "grpc", URLPath: "/v1/metrics", Compression: "gzip", Temporality: "cumulative",
+				Timeout: 10 * time.Second, QueueSize: 2048, BatchSize: 64, FlushInterval: 5 * time.Second,
+			},
 		},
 	}
 }
@@ -429,9 +485,8 @@ func Load(path string) (*Config, error) {
 //
 // The document is decoded twice: strictly into Default, which reports
 // unknown keys with their lines, and then each session again on top of a
-// copy of sender.defaults, so that the keys a session leaves out inherit.
-//
-//declscope:ignore overexported // the configuration API (Load / Parse) of the M2 task; gRPC session definitions parse bytes in M5
+// copy of sender.defaults, so that the keys a session leaves out inherit;
+// Resolve then settles what depends on the session's mode.
 func Parse(b []byte) (*Config, error) {
 	c := Default()
 	dec := yaml.NewDecoder(bytes.NewReader(b))
@@ -448,11 +503,16 @@ func Parse(b []byte) (*Config, error) {
 		return nil, fmt.Errorf("yaml: %w", err)
 	}
 	for i := range raw.Sender.Sessions {
+		// The strict decoding dropped an item without a value ("- "), so
+		// the two lists would no longer line up.
+		if n := &raw.Sender.Sessions[i]; n.IsZero() || n.ShortTag() == "!!null" {
+			return nil, fmt.Errorf("yaml: sender.sessions[%d]: empty session", i)
+		}
 		s := Session{TestParams: c.Sender.Defaults}
 		if err := raw.Sender.Sessions[i].Decode(&s); err != nil {
 			return nil, fmt.Errorf("yaml: sender.sessions[%d]: %w", i, err)
 		}
-		s.DropInherited(c.Sender.Defaults)
+		s.Resolve(c.Sender.Defaults)
 		c.Sender.Sessions[i] = s
 	}
 	if err := c.Validate(); err != nil {
@@ -461,11 +521,40 @@ func Parse(b []byte) (*Config, error) {
 	return c, nil
 }
 
-// DropInherited clears the values p inherited from defaults that do not
-// apply to its mode: the Full extensions of a Light test, and STAMP of a
-// Full one. So a Light session may inherit sender.defaults written for Full
-// tests; a value the session sets itself stays, and Validate refuses it.
-func (p *TestParams) DropInherited(defaults TestParams) {
+// paddingUnset is the padding of sender.defaults when the file sets none:
+// the length then depends on the security mode of each test (Resolve). It is
+// far outside the valid range, so that no padding someone writes, 0 and
+// negative numbers included, reads as unset (ADR 0005).
+//
+//declscope:shared // Validate (validate.go) accepts it in sender.defaults
+const paddingUnset = math.MinInt
+
+// The padding of a test that sets none: the shortest with which the
+// reflector's packets are as long as the sender's (SPEC §5.9, ADR 0015).
+const (
+	defaultPadding     = 27 // 41 octets both ways
+	defaultAuthPadding = 64 // 112 octets both ways, authenticated and encrypted
+)
+
+// Resolve completes the parameters of one test, which started as a copy of
+// defaults and were overlaid with the values the test sets itself. Every
+// test goes through it: the sessions of the file, those of the API, and
+// ad-hoc tests.
+//
+// It clears the values p inherited that do not apply to its mode: the Full
+// extensions of a Light test, and STAMP of a Full one. So a Light session
+// may inherit sender.defaults written for Full tests; a value the session
+// sets itself stays, and Validate refuses it. And it gives a test without a
+// padding the default of its security mode.
+func (p *TestParams) Resolve(defaults TestParams) {
+	if p.Padding == paddingUnset {
+		p.Padding = defaultPadding
+		// Light ignores the security mode it inherits. The test packets of
+		// the mixed mode are unauthenticated ones.
+		if p.Mode == "full" && (p.Security == "authenticated" || p.Security == "encrypted") {
+			p.Padding = defaultAuthPadding
+		}
+	}
 	switch p.Mode {
 	case "light":
 		if slices.Equal(p.Extensions, defaults.Extensions) {

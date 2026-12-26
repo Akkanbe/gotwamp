@@ -1,0 +1,269 @@
+package otlp
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"fmt"
+	"log/slog"
+	"strings"
+	"testing"
+	"testing/synctest"
+	"time"
+
+	colmetricspb "go.opentelemetry.io/proto/otlp/collector/metrics/v1"
+
+	"github.com/Akkanbe/gotwamp/internal/store"
+)
+
+// fakeTransport records when requests arrive; answer decides their fate.
+type fakeTransport struct {
+	reqs   []*colmetricspb.ExportMetricsServiceRequest
+	at     []time.Time
+	answer func(ctx context.Context, attempt int) error
+	closed bool
+}
+
+func (f *fakeTransport) send(ctx context.Context, req *colmetricspb.ExportMetricsServiceRequest) (*colmetricspb.ExportMetricsServiceResponse, error) {
+	f.at = append(f.at, time.Now())
+	if f.answer != nil {
+		if err := f.answer(ctx, len(f.at)); err != nil {
+			return nil, err
+		}
+	}
+	f.reqs = append(f.reqs, req)
+	return &colmetricspb.ExportMetricsServiceResponse{}, nil
+}
+
+func (f *fakeTransport) close() error {
+	f.closed = true
+	return nil
+}
+
+var (
+	errDown    = &sendError{err: errors.New("connection refused"), retry: true}
+	errRefused = &sendError{err: errors.New("permission denied")}
+)
+
+func TestBatchAndFlushInterval(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		f := &fakeTransport{}
+		x := start(Config{BatchSize: 3, FlushInterval: 5 * time.Second}, f)
+		began := time.Now()
+		publish(x, 4) // a full batch goes out at once, the rest waits
+		synctest.Wait()
+		if len(f.reqs) != 1 || size(f.reqs[0]) != 3 {
+			t.Fatalf("%d requests after a full batch", len(f.reqs))
+		}
+		time.Sleep(4 * time.Second)
+		publish(x, 1)
+		time.Sleep(2 * time.Second)
+		synctest.Wait()
+		if len(f.reqs) != 2 || size(f.reqs[1]) != 2 || f.at[1].Sub(began) != 5*time.Second {
+			t.Fatalf("requests at %v, want the second 5s after its first result", f.at)
+		}
+		publish(x, 1)
+		if err := stop(t, x, time.Second); err != nil || len(f.reqs) != 3 || !f.closed {
+			t.Errorf("Shutdown = %v with %d requests, closed %v", err, len(f.reqs), f.closed)
+		}
+		publish(x, 1) // after the shutdown
+		wantStats(t, x, Stats{Sent: 6, Dropped: 1})
+		if err := stop(t, x, time.Second); err != nil {
+			t.Errorf("second Shutdown = %v", err)
+		}
+	})
+}
+
+func TestNotExported(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		f := &fakeTransport{}
+		x := start(Config{}, f)
+		x.Publish(store.Event{Kind: store.EventPacket, Session: alpha})
+		x.Publish(store.Event{Kind: store.EventLost, Session: alpha})
+		x.Publish(summaryEvent(store.EventRunSummary, &store.SessionInfo{Target: "192.0.2.1", Mode: "light"}, time.Now())) // ad hoc (ADR 0009)
+		if err := stop(t, x, time.Second); err != nil || len(f.reqs) != 0 {
+			t.Errorf("%d requests, %v", len(f.reqs), err)
+		}
+		wantStats(t, x, Stats{})
+	})
+}
+
+// TestBackoff: a receiver that is down is retried after growing pauses, and
+// the results reach it once it is back.
+func TestBackoff(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		var logs bytes.Buffer
+		f := &fakeTransport{answer: func(_ context.Context, n int) error {
+			if n <= 7 {
+				return errDown
+			}
+			return nil
+		}}
+		x := start(Config{BatchSize: 1, Logger: slog.New(slog.NewTextHandler(&logs, nil))}, f)
+		publish(x, 2)
+		time.Sleep(3 * time.Minute)
+		synctest.Wait()
+		wantStats(t, x, Stats{Sent: 2})
+		limit := time.Second
+		for i := 1; i < 8; i++ {
+			if d := f.at[i].Sub(f.at[i-1]); d > limit || d < limit/2 {
+				t.Errorf("pause %d = %v, want %v-%v", i, d, limit/2, limit)
+			}
+			limit = min(2*limit, 30*time.Second)
+		}
+		if n := strings.Count(logs.String(), "OTLP export failing"); n != 1 || !strings.Contains(logs.String(), "OTLP export recovered") {
+			t.Errorf("logs:\n%s", logs.String())
+		}
+		_ = stop(t, x, time.Second)
+	})
+}
+
+// TestRetryAfter: the pause the receiver asks for is kept.
+func TestRetryAfter(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		f := &fakeTransport{answer: func(_ context.Context, n int) error {
+			if n == 1 {
+				return &sendError{err: errors.New("throttled"), retry: true, after: 42 * time.Second}
+			}
+			return nil
+		}}
+		x := start(Config{BatchSize: 1}, f)
+		publish(x, 1)
+		time.Sleep(time.Minute)
+		synctest.Wait()
+		if len(f.at) != 2 || f.at[1].Sub(f.at[0]) != 42*time.Second {
+			t.Errorf("attempts at %v", f.at)
+		}
+		_ = stop(t, x, time.Second)
+	})
+}
+
+// TestGiveUp: what the receiver refuses, or cannot take for five minutes, is
+// counted as failed and makes way for the next batch.
+func TestGiveUp(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		f := &fakeTransport{answer: func(context.Context, int) error { return errRefused }}
+		x := start(Config{BatchSize: 2}, f)
+		publish(x, 4)
+		synctest.Wait()
+		if len(f.at) != 2 {
+			t.Errorf("%d attempts, want one per batch", len(f.at))
+		}
+		wantStats(t, x, Stats{Failed: 4})
+
+		f.answer = func(context.Context, int) error { return errDown }
+		publish(x, 2)
+		time.Sleep(4 * time.Minute)
+		wantStats(t, x, Stats{Failed: 4})
+		time.Sleep(2 * time.Minute)
+		synctest.Wait()
+		wantStats(t, x, Stats{Failed: 6})
+		_ = stop(t, x, time.Second)
+	})
+}
+
+// TestQueueFull: Publish drops and counts when the queue is full, and the
+// totals still count what was dropped.
+func TestQueueFull(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		up := make(chan struct{})
+		f := &fakeTransport{answer: func(ctx context.Context, _ int) error {
+			select {
+			case <-up:
+				return nil
+			case <-ctx.Done():
+				return &sendError{err: ctx.Err(), retry: true}
+			}
+		}}
+		x := start(Config{BatchSize: 1, QueueSize: 3, Timeout: time.Hour}, f)
+		publish(x, 1)
+		synctest.Wait() // in flight
+		publish(x, 10)
+		wantStats(t, x, Stats{Dropped: 7})
+		close(up)
+		synctest.Wait()
+		wantStats(t, x, Stats{Sent: 4, Dropped: 7})
+		publish(x, 1)
+		synctest.Wait()
+		p := points(f.reqs...)["gotwamp.sender.packets.sent{"+alphaAttrs+"}"]
+		if n := len(p); n != 5 || p[n-1].GetAsInt() != 1200 {
+			t.Errorf("packets.sent after 12 results = %v", p)
+		}
+		_ = stop(t, x, time.Second)
+	})
+}
+
+// TestShutdown: with the receiver down, the shutdown makes one last attempt
+// at once; with a receiver that stalls it returns at its deadline. What is
+// left is counted as dropped.
+func TestShutdown(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		f := &fakeTransport{answer: func(context.Context, int) error { return errDown }}
+		x := start(Config{BatchSize: 2}, f)
+		publish(x, 7)
+		time.Sleep(time.Minute) // in a long pause
+		synctest.Wait()
+		n, began := len(f.at), time.Now()
+		if err := stop(t, x, 2*time.Second); err == nil || time.Since(began) != 0 || len(f.at) != n+1 {
+			t.Errorf("down: Shutdown = %v after %v and %d more attempts", err, time.Since(began), len(f.at)-n)
+		}
+		wantStats(t, x, Stats{Dropped: 7})
+
+		f = &fakeTransport{answer: func(ctx context.Context, _ int) error {
+			<-ctx.Done()
+			return &sendError{err: ctx.Err(), retry: true}
+		}}
+		x = start(Config{}, f)
+		publish(x, 7)
+		began = time.Now()
+		if err := stop(t, x, 2*time.Second); err == nil || time.Since(began) != 2*time.Second || !f.closed {
+			t.Errorf("stalled: Shutdown = %v after %v, closed %v", err, time.Since(began), f.closed)
+		}
+		wantStats(t, x, Stats{Dropped: 7})
+	})
+}
+
+// TestLargeBatch: a request beyond what gRPC receivers accept is split.
+func TestLargeBatch(t *testing.T) {
+	big := *alpha
+	big.Labels = map[string]string{}
+	for i := range 8 {
+		big.Labels[fmt.Sprintf("label%d", i)] = strings.Repeat("x", 256)
+	}
+	const n = 100
+	run := func(f *fakeTransport) *Exporter {
+		x := start(Config{BatchSize: n}, f)
+		for range n {
+			x.Publish(summaryEvent(store.EventRunSummary, &big, time.Now()))
+		}
+		return x
+	}
+	synctest.Test(t, func(t *testing.T) {
+		f := &fakeTransport{}
+		x := run(f)
+		synctest.Wait()
+		got := 0
+		for _, r := range f.reqs {
+			got += size(r)
+		}
+		if len(f.reqs) < 2 || got != n {
+			t.Errorf("%d results in %d requests", got, len(f.reqs))
+		}
+		_ = stop(t, x, time.Second)
+		wantStats(t, x, Stats{Sent: n})
+
+		// A shutdown between the parts counts every result once.
+		f = &fakeTransport{answer: func(_ context.Context, attempt int) error {
+			if attempt > 1 {
+				return errDown
+			}
+			return nil
+		}}
+		x = run(f)
+		synctest.Wait()
+		_ = stop(t, x, time.Second)
+		if s := x.Stats(); s.Sent == 0 || s.Sent+s.Dropped != n {
+			t.Errorf("after a cut short delivery: %+v", s)
+		}
+	})
+}

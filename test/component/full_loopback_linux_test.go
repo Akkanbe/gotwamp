@@ -29,7 +29,7 @@ func TestFullLoopback(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			ln, err := net.Listen("tcp", netip.AddrPortFrom(c.addr, 0).String())
 			if err != nil {
-				t.Skipf("cannot listen on %v: %v", c.addr, err)
+				skipUnmet(t, "cannot listen on %v: %v", c.addr, err)
 			}
 			full, err := reflector.NewFull(reflector.FullConfig{}, reflector.Deps{})
 			if err != nil {

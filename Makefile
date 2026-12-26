@@ -13,6 +13,8 @@ COMMIT  ?= $(shell git rev-parse --short HEAD 2>/dev/null || echo unknown)
 LDFLAGS := -s -w -X main.version=$(VERSION) -X main.commit=$(COMMIT)
 
 COMMANDS := gotwampd gotwamp
+# Build tags of the test suites that a plain build does not compile.
+TEST_TAGS := integration,interop,soak,load
 GEN_DIR  := internal/api/gen
 # Go sources checked by gofumpt (generated code is excluded).
 GO_FILES = $(shell find . -name '*.go' -not -path './.git/*' -not -path './$(GEN_DIR)/*')
@@ -47,7 +49,8 @@ test: ## Run the tests with the race detector
 	CGO_ENABLED=1 $(GO) test $(RACE) ./...
 
 # Soak test (test/soak): SOAK_SESSIONS sessions at SOAK_PPS packets per second
-# for SOAK_DURATION. The 24-hour M5 run: make soak SOAK_SESSIONS=100 SOAK_DURATION=24h
+# for SOAK_DURATION. The 24-hour run and the flags for SOAK_ARGS are in
+# docs/ops/performance.md.
 SOAK_SESSIONS ?= 20
 SOAK_PPS      ?= 10
 SOAK_DURATION ?= 60s
@@ -55,12 +58,51 @@ SOAK_ARGS     ?=
 
 .PHONY: soak
 soak: ## Run the soak test: sessions, exporters and a loopback reflector in one process, checked for leaks
-	CGO_ENABLED=0 $(GO) test -tags soak -count=1 -timeout 0 -v -run TestSoak ./test/soak/ \
+	CGO_ENABLED=0 $(GO) test -tags soak -count=1 -timeout 0 -v ./test/soak/ \
 		-args -soak.sessions=$(SOAK_SESSIONS) -soak.pps=$(SOAK_PPS) -soak.duration=$(SOAK_DURATION) $(SOAK_ARGS)
+
+# Load test of the Light reflector (test/load, SPEC NFR-03). LOAD_READ_BUFFER is
+# the SO_RCVBUF it asks for in octets, 0 what gotwampd uses; raise
+# net.core.rmem_max first (docs/ops/performance.md).
+LOAD_PPS         ?= 10000
+LOAD_DURATION    ?= 60s
+LOAD_FLOWS       ?= 10
+LOAD_READ_BUFFER ?= 0
+LOAD_ARGS        ?=
+
+.PHONY: load
+load: ## Run the reflector load test: 10,000 pps over loopback for 60 seconds, every loss accounted for
+	CGO_ENABLED=0 $(GO) test -tags load -count=1 -timeout 0 -v ./test/load/ \
+		-args -load.pps=$(LOAD_PPS) -load.duration=$(LOAD_DURATION) -load.flows=$(LOAD_FLOWS) \
+		-load.read-buffer=$(LOAD_READ_BUFFER) $(LOAD_ARGS)
 
 .PHONY: test-component
 test-component: ## Run the netns + netem component tests (needs sudo)
 	CGO_ENABLED=1 $(GO) test $(RACE) -tags integration -exec sudo -count=1 ./test/component/...
+
+.PHONY: test-component-ci
+test-component-ci: ## Run the component tests as CI does: verbose, a missing tool or privilege fails, without the accuracy measurement
+	CGO_ENABLED=1 $(GO) test $(RACE) -tags integration -exec sudo -count=1 -v -skip '^TestAccuracy' ./test/component/... \
+		-args -component.strict
+
+# Accuracy measurement (docs/ops/accuracy.md). The report goes to
+# ACCURACY_OUT.json and ACCURACY_OUT.md. Without the race detector, which
+# slows the user-space timestamps.
+ACCURACY_OUT   ?= $(BIN_DIR)/accuracy
+ACCURACY_COUNT ?= 1000
+
+.PHONY: accuracy
+accuracy: ## Measure the RTT error over veth and veth + netem (needs sudo); report in ACCURACY_OUT.json and .md
+	@mkdir -p $(dir $(ACCURACY_OUT))
+	CGO_ENABLED=0 $(GO) test -tags integration -exec sudo -count=1 -v -run '^TestAccuracy' ./test/component/... \
+		-args -component.strict -component.accuracy-count=$(ACCURACY_COUNT) -component.accuracy-out=$(abspath $(ACCURACY_OUT))
+
+# How long make fuzz fuzzes each target.
+FUZZTIME ?= 1m
+
+.PHONY: fuzz
+fuzz: ## Fuzz every Fuzz* target in turn for FUZZTIME each (nightly in CI: 10m)
+	GO="$(GO)" .github/scripts/fuzz.sh all $(FUZZTIME)
 
 # perfSONAR testpoint for make interop (test/interop/perfsonar/compose.yaml).
 INTEROP_COMPOSE := docker compose -f test/interop/perfsonar/compose.yaml
@@ -88,8 +130,9 @@ lint-fmt: ## Check gofumpt formatting
 	if [ -n "$$out" ]; then echo "gofumpt: files need formatting:"; echo "$$out"; exit 1; fi
 
 .PHONY: lint-vet
-lint-vet: ## Run go vet
+lint-vet: ## Run go vet, also on the files behind the test build tags
 	$(GO) vet ./...
+	$(GO) vet -tags $(TEST_TAGS) ./...
 
 .PHONY: lint-golangci
 lint-golangci: ## Run golangci-lint
@@ -99,6 +142,7 @@ lint-golangci: ## Run golangci-lint
 lint-declscope: ## Run declscope shrink, then the declscope analyzer
 	declscope shrink ./...
 	declscope ./...
+	GOFLAGS=-tags=$(TEST_TAGS) declscope ./...
 
 .PHONY: lint-proto
 lint-proto: ## Run buf lint and check buf formatting

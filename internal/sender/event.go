@@ -66,8 +66,12 @@ type Summary struct {
 	// and those dropped for an Error Estimate Multiplier of 0 with
 	// DropZeroMultiplier.
 	Malformed uint64
+	// AuthFailed counts replies of a valid length that failed the HMAC of an
+	// authenticated or encrypted session: sealed with another key, or changed
+	// on the way. They are not in Malformed.
+	AuthFailed uint64
 	// ForeignSource counts datagrams from any address or port other than
-	// the target.
+	// the target, and STAMP replies with the SSID of another session.
 	ForeignSource uint64
 	// Local is the address and port the packets were sent from.
 	Local netip.AddrPort

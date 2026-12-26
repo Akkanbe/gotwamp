@@ -1,6 +1,7 @@
 # syntax=docker/dockerfile:1
 #
 # gotwamp container image: gotwampd and the gotwamp CLI on distroless.
+# Releases publish it as ghcr.io/akkanbe/gotwamp (.github/workflows/release.yml).
 #
 #   docker build -f deploy/docker/Dockerfile -t gotwamp .
 #   docker run -d --name gotwampd -p 862:862/tcp -p 862:862/udp gotwamp
@@ -31,6 +32,11 @@ RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache
 RUN mkdir -p /out/run/gotwamp /out/var/lib/gotwamp
 
 FROM gcr.io/distroless/static-debian13:nonroot
+# release.yml adds the version, the revision and the creation time.
+LABEL org.opencontainers.image.title="gotwamp" \
+      org.opencontainers.image.description="TWAMP (RFC 5357) sender and reflector daemon with CLI, Full and Light." \
+      org.opencontainers.image.source="https://github.com/Akkanbe/gotwamp" \
+      org.opencontainers.image.licenses="Apache-2.0"
 COPY --from=build /out/usr/bin/ /usr/bin/
 COPY --from=build --chown=65532:65532 /out/run/gotwamp /run/gotwamp
 COPY --from=build --chown=65532:65532 /out/var/lib/gotwamp /var/lib/gotwamp

@@ -2,10 +2,10 @@
 
 | Item | Value |
 |------|------|
-| Version | 0.2 |
+| Version | 0.3 |
 | Created | 2026-10-03 |
-| Updated | 2026-10-14 |
-| Target specification | [docs/SPEC.md](SPEC.md) v0.4 |
+| Updated | 2026-12-26 |
+| Target specification | [docs/SPEC.md](SPEC.md) v0.6 |
 | Research notes | [docs/research/](research/) (RFC review / OSS implementation survey / vendor implementation survey) |
 
 Version history:
@@ -14,11 +14,15 @@ Version history:
 |----|------|----------|
 | 0.1 | 2026-10-03 | Initial version (draft) |
 | 0.2 | 2026-10-14 | Records where the project stands after M0–M7 and the publication on GitHub. §6: the status of each milestone (dates, each DoD clause met or not, and why), the status of each M7 item, and a new plan for the next phase (N1–N7, each with a DoD). §11: the open questions updated (publication, persistence, remote management and others). §3 and §5: the deliverables and the repository layout match the actual tree (`deploy/staging`, `internal/store/sqlite`, `docs/README.md`, …). §1.3 and §2 #10: notes on what has changed since the interview (M7 scope, documentation now in English) |
+| 0.3 | 2026-12-26 | Records where the project stands after the first pass over the next phase (N1–N7). §6: dated notes (2026-12-26) on the milestone table and on the Result clauses that changed, M7 items 5 and 6 done, and a Status block for each of N1–N7 that takes its tasks and DoD clause by clause. §11: rows 2, 5, 9, 10, 11 and 12 closed (ADRs 0015–0019), rows 13–17 new. §3 and §5: the deliverables and the layout match the tree (`internal/testrun`, `internal/export/otlp`, `test/load`, `release.yml`, `fuzz.yml`, docs/ops accuracy / performance / release) |
 
-Status as of 2026-10-14 in one paragraph: M0–M7 were implemented on 2026-10-04 and 2026-10-05, except OTLP export and `gotwamp ping --direct`
-(M7). The code was published on GitHub on 2026-10-14 (`github.com/Akkanbe/gotwamp`, one initial commit). Every check so far ran on a single
-development host (a QEMU VM with 4 vCPUs, no root, no PTP-capable NIC): no GitHub Actions run has been recorded yet, and v0.1.0 has not
-been released. The DoD clauses that were not met are listed in §6 with their reasons; the next phase (§6, "Next phase") closes them.
+Status as of 2026-12-26 in one paragraph: M0–M7 are implemented, OTLP export and `gotwamp ping --direct` included (they were the two
+open M7 items). On `main`, the scheduled `ci.yml` has passed 14 times in a row since 2026-12-12 and `interop.yml` every night since
+2026-12-10. The first pass over the next phase (N1–N7) was made on 2026-12-26 in a development container (4 vCPUs, root, netns and veth,
+but no IPv6, no netem and no systemd): the code and the workflows of N1, N2, N4, N5 and N7 are written, and so is the code part of N6.
+What only GitHub Actions can show has not run yet: the release workflow on a tag, the `package` job under systemd, the nightly fuzzing
+and the veth + netem accuracy figures. v0.1.0 has not been released. N3 (real devices), the real-NIC part of N6 and the 24-hour soak
+of N7 are not done. The Status block of each item in §6 "Next phase" says what is done, what is unverified and what remains.
 
 ---
 
@@ -81,24 +85,24 @@ Decisions confirmed in the interview on 2026-10-03. See SPEC §2 for the detaile
 
 ## 3. Deliverables
 
-Status as of 2026-10-14 (v0.2 of this plan). "Not yet" marks the parts that are planned in the next phase (§6).
+Status as of 2026-12-26 (v0.3 of this plan). What has not run yet is said in each row; §6 "Next phase" has the details.
 
 | Deliverable | Description |
 |--------|------|
-| `gotwampd` | Resident daemon. Sender role (Control-Client / Session-Sender / scheduler / result store / exporter), reflector role (Server / Session-Reflector / Light reflector, STAMP mode), gRPC API over the UDS and optionally TCP + mTLS, Prometheus HTTP (`/metrics`, `/healthz`), JSON Lines writer, result store in memory or SQLite |
-| `gotwamp` | CLI. `ping` (ad hoc measurement), `session list\|show\|add\|update\|remove\|start\|stop`, `stats`, `watch`, `status`, `reflector status\|sessions`, `config validate\|reload`, `version`; `--server` / `--tls-*` for a remote daemon |
+| `gotwampd` | Resident daemon. Sender role (Control-Client / Session-Sender / scheduler / result store / exporter), reflector role (Server / Session-Reflector / Light reflector, STAMP mode), gRPC API over the UDS and optionally TCP + mTLS, Prometheus HTTP (`/metrics`, `/healthz`), JSON Lines writer, OTLP export (ADR 0018), result store in memory or SQLite |
+| `gotwamp` | CLI. `ping` (ad hoc measurement), `session list\|show\|add\|update\|remove\|start\|stop`, `stats`, `watch`, `status`, `reflector status\|sessions`, `config validate\|reload`, `version`; `--server` / `--tls-*` for a remote daemon; `ping --direct` measures without the daemon (ADR 0019) |
 | `api/proto/gotwamp/v1/*.proto` | gRPC API definitions (`daemon`, `sender`, `reflector`, `types`); the generated code is in `internal/api/gen/gotwamp/v1` |
 | `internal/twamp` and other libraries | Protocol implementation. Structured so it can later become a public API under `pkg/` |
-| `deploy/systemd/gotwampd.service` | systemd unit (CAP_NET_BIND_SERVICE, dedicated user, hardening). Not yet started under a real systemd |
+| `deploy/systemd/gotwampd.service` | systemd unit (CAP_NET_BIND_SERVICE, dedicated user, hardening). The CI `package` job installs the deb and starts the unit under systemd (passed on 2026-12-26, run 51905574610) |
 | `deploy/config/gotwampd.yaml` | Example configuration installed by the packages |
-| `deploy/docker/` | distroless-based container image (`Dockerfile`, `gotwampd.yaml`; `make docker`). Not yet published to a registry |
-| `.goreleaser.yaml`, `deploy/nfpm/` | linux/amd64 and arm64 tar.gz, deb and rpm (with the systemd unit), checksums. Built only as a local snapshot (`make release-snapshot`) so far; no release workflow yet |
+| `deploy/docker/` | distroless-based container image (`Dockerfile`, `gotwampd.yaml`; `make docker`). Published to `ghcr.io/akkanbe/gotwamp` by the release workflow (ADR 0017); no tag has been pushed yet |
+| `.goreleaser.yaml`, `deploy/nfpm/` | linux/amd64 and arm64 tar.gz, deb and rpm (with the systemd unit), checksums. `release.yml` runs goreleaser on a `v*` tag (docs/ops/release.md); so far built only locally (snapshot, and a locally tagged clone) |
 | `deploy/containerlab/` | Interop topology (`gotwamp-interop.clab.yml`: perfSONAR / SR Linux / vJunos-router), the lab image, and NOS configurations (`configs/srl.cli`, `configs/vjunos.set`). Not yet deployed |
 | `deploy/staging/` | docker compose test bench on one host: a sender, three reflectors (default, authenticated modes, extensions + STAMP), tc / netem impairment, scenarios, optional perfSONAR and Prometheus + Grafana (`make staging-*`, docs/ops/staging.md) |
-| `test/` | `golden/` (byte sequences from the RFC figures), `component/` (netns + netem, tshark), `soak/`, `interop/perfsonar/` (perfSONAR in Docker, `make interop`) |
-| `docs/` | Documentation index and glossary (README.md), specification (SPEC.md), this plan, research notes (research/), ADRs 0001–0014 (adr/), operations guide (ops/: config, metrics with an example Grafana dashboard, troubleshooting, interop, staging) |
+| `test/` | `golden/` (byte sequences from the RFC figures), `component/` (netns + netem, tshark, the accuracy measurement; `make test-component`, `make accuracy`), `soak/` (`make soak`, with send-interval statistics), `load/` (reflector load, `make load`), `interop/perfsonar/` (perfSONAR in Docker, `make interop`) |
+| `docs/` | Documentation index and glossary (README.md), specification (SPEC.md), this plan, research notes (research/), ADRs 0001–0019 (adr/), operations guide (ops/: config, metrics with an example Grafana dashboard, troubleshooting, interop, staging, accuracy, performance, release) |
 | `README.md`, `CHANGELOG.md`, `LICENSE` | Project overview and quick start, the change log (Keep a Changelog; everything is still under "Unreleased"), Apache-2.0 |
-| CI | GitHub Actions: `ci.yml` (build for amd64 / arm64, unit tests with race and coverage, component, short soak, lint including declscope, proto, govulncheck; also nightly) and `interop.yml` (perfSONAR, nightly). No run result recorded yet. Release on a tag: not yet |
+| CI | GitHub Actions: `ci.yml` (build for amd64 / arm64, unit tests with race and coverage, component, short soak, lint including declscope, proto, govulncheck, `package`: the deb under systemd; also nightly), `interop.yml` (perfSONAR, nightly), `fuzz.yml` (every fuzz target, nightly) and `release.yml` (on a `v*` tag). `ci.yml` and `interop.yml` are green on `main` (see §6, N2); `fuzz.yml`, `release.yml` and the `package` job have not run yet |
 
 ---
 
@@ -107,7 +111,7 @@ Status as of 2026-10-14 (v0.2 of this plan). "Not yet" marks the parts that are 
 | Category | Tool | Notes |
 |------|--------|------|
 | Language | Go 1.27 (development machine: go1.27.4 linux/amd64) | The `go` directive in `go.mod` is 1.27. No CGO required (`CGO_ENABLED=0`) |
-| Main dependencies | `google.golang.org/grpc`, `google.golang.org/protobuf`, `github.com/spf13/cobra`, `github.com/prometheus/client_golang`, `golang.org/x/sys`, `gopkg.in/yaml.v3` | The protocol layer (`internal/twamp`) uses the standard library only |
+| Main dependencies | `google.golang.org/grpc`, `google.golang.org/protobuf`, `github.com/spf13/cobra`, `github.com/prometheus/client_golang`, `golang.org/x/sys`, `gopkg.in/yaml.v3`, `modernc.org/sqlite`, `go.opentelemetry.io/proto/otlp` | The protocol layer (`internal/twamp`) uses the standard library only |
 | proto generation | `buf` (`buf generate`, `buf lint`, `buf breaking`) | `protoc-gen-go`, `protoc-gen-go-grpc` |
 | Static analysis | `golangci-lint`, `go vet`, `govulncheck`, `gofumpt` | Required in CI |
 | Testing | `go test -race`, `go test -fuzz`, `testing/synctest` (Go 1.25+) | Time-dependent logic is verified deterministically with synctest |
@@ -120,7 +124,7 @@ Status as of 2026-10-14 (v0.2 of this plan). "Not yet" marks the parts that are 
 
 ## 5. Repository Layout
 
-The actual tree as of 2026-10-14 (v0.2 of this plan; v0.1 showed the planned layout).
+The actual tree as of 2026-12-26 (v0.3 of this plan; v0.1 showed the planned layout).
 
 ```
 gotwamp/
@@ -153,10 +157,12 @@ gotwamp/
 │   │   └── storetest/       # contract tests shared by the memory and SQLite stores
 │   ├── export/
 │   │   ├── prom/            # Prometheus collector
-│   │   └── jsonl/           # JSON Lines writer (rotation)
+│   │   ├── jsonl/           # JSON Lines writer (rotation)
+│   │   └── otlp/            # OTLP metrics exporter (ADR 0018; gRPC and HTTP)
 │   ├── config/              # YAML schema, validation, diff application
+│   ├── testrun/             # one test run, shared by gotwampd and `gotwamp ping --direct` (ADR 0019)
 │   ├── daemon/              # gotwampd service wiring, gRPC server (UDS, TCP + mTLS), signals/reload
-│   ├── cli/                 # gotwamp subcommand implementations (gRPC client + display)
+│   ├── cli/                 # gotwamp subcommand implementations (gRPC client + display, direct mode)
 │   ├── api/gen/gotwamp/v1/  # generated protobuf / gRPC code
 │   ├── buildinfo/           # version / commit / Go version shared by both binaries
 │   ├── ulid/                # run IDs
@@ -170,8 +176,9 @@ gotwamp/
 │   └── staging/             # docker compose staging: configs, test-only keys, netem.sh, scenarios/, observability/
 ├── test/
 │   ├── golden/              # fixed byte sequences derived from RFC figures (encode/decode verification)
-│   ├── component/           # integration tests using loopback / netns + netem, tshark decoding
-│   ├── soak/                # soak test (make soak)
+│   ├── component/           # integration tests using loopback / netns + netem, tshark decoding, accuracy measurement
+│   ├── soak/                # soak test (make soak), send-interval statistics
+│   ├── load/                # reflector load test (make load)
 │   └── interop/perfsonar/   # perfSONAR interop tests (compose, Go tests, run.sh, twampd configuration)
 ├── docs/
 │   ├── README.md            # documentation index and glossary
@@ -179,9 +186,10 @@ gotwamp/
 │   ├── PLAN.md              # this document
 │   ├── adr/                 # Architecture Decision Records
 │   ├── research/            # RFC / OSS / vendor research
-│   └── ops/                 # operations guide (configuration, metrics, troubleshooting, interop, staging)
-├── .github/workflows/       # ci.yml, interop.yml
-├── Makefile                 # build / test / lint / proto / soak / interop / staging / release-snapshot
+│   └── ops/                 # operations guide (configuration, metrics, troubleshooting, interop, staging, accuracy, performance, release)
+├── .github/workflows/       # ci.yml, interop.yml, fuzz.yml, release.yml
+├── .github/scripts/         # helpers of the workflows (fuzz.sh, go-test-report.sh)
+├── Makefile                 # build / test / lint / proto / fuzz / soak / load / test-component / accuracy / interop / staging / release-snapshot
 ├── buf.yaml, buf.gen.yaml
 ├── .golangci.yml, .declscope.yaml
 ├── .goreleaser.yaml
@@ -192,7 +200,7 @@ gotwamp/
 └── README.md
 ```
 
-Dependency direction principle (SPEC §4.3): `cmd` → `daemon`/`cli` → (`schedule`, `store`, `export`, `config`) → (`control`, `sender`, `reflector`) → (`tstamp`, `clock`, `stats`) → `twamp` (innermost layer).
+Dependency direction principle (SPEC §4.3): `cmd` → `daemon`/`cli` → `testrun` → (`schedule`, `store`, `export`, `config`) → (`control`, `sender`, `reflector`) → (`tstamp`, `clock`, `stats`) → `twamp` (innermost layer).
 The `twamp` package is a pure encoding layer that does not depend even on `net`, and is hardened with fuzz tests and golden tests.
 
 ---
@@ -201,21 +209,21 @@ The `twamp` package is a pure encoding layer that does not depend even on `net`,
 
 Each milestone is delimited by "something that works". Effort is an estimate for one person working on it full-time (S: up to 2 days, M: 3–5 days, L: 1–2 weeks).
 
-**Status (v0.2 of this plan, 2026-10-14).** M0–M7 were built by several agents working in parallel, so the effort estimates above were not
+**Status (v0.2 of this plan, 2026-10-14; the notes dated 2026-12-26 are from v0.3).** M0–M7 were built by several agents working in parallel, so the effort estimates above were not
 used as a schedule. The dates below are those of the completion reports. Every check ran on one development host (a QEMU VM with 4 vCPUs and
 a virtio NIC, without root or passwordless sudo, shared with other work); Docker was available, containerlab was not. Each milestone below
 ends with a **Result** that takes its DoD clause by clause.
 
 | Milestone | Completed | DoD |
 |-----------|-----------|-----|
-| M0 | 2026-10-04 | Partly met: local yes; no CI run recorded |
-| M1 | 2026-10-04 | Partly met: golden vectors yes; fuzzing 12.2 minutes in total but about 1 minute per target; tshark not run |
-| M2 | 2026-10-04 | Partly met: loopback yes; netem tests never run; SR Linux STAMP not achieved |
-| M3 | 2026-10-04 | Partly met: perfSONAR in both directions passes locally in Docker, not yet in CI; SR Linux / vJunos-router not run; tshark not run |
-| M4 | 2026-10-04 | Partly met: fallback tests yes; the 50µs RTT-error measurement on veth + netem not done |
-| M5 | 2026-10-04 (longer soak 2026-10-05) | Partly met: reload yes; the 24-hour soak not run (10 minutes and 2 × 30 minutes passed) |
-| M6 | 2026-10-04 (follow-ups 2026-10-05) | Not met: no release on a tag, nightly interop never run; v0.1.0 not released |
-| M7 | 2026-10-04 to 2026-10-05 | 5 of 7 items done; OTLP export and `--direct` not done (table at the end of M7) |
+| M0 | 2026-10-04 | Met (2026-12-26): local yes; `ci.yml` is green on `main` |
+| M1 | 2026-10-04 | Partly met: golden vectors yes; fuzzing 12.2 minutes in total but about 1 minute per target; tshark not run. 2026-12-26: the tshark test passes (in the development container; in CI by indirect evidence, N2); 10 minutes per target waits for the first `fuzz.yml` run |
+| M2 | 2026-10-04 | Partly met: loopback yes; netem tests never run; SR Linux STAMP not achieved. 2026-12-26: the `component` job is green on `main` (direct proof with the strict run pending, N2); SR Linux still not achieved (N3) |
+| M3 | 2026-10-04 | Partly met: perfSONAR in both directions passes locally in Docker, not yet in CI; SR Linux / vJunos-router not run; tshark not run. 2026-12-26: perfSONAR passes nightly in CI; SR Linux / vJunos-router still not run (N3) |
+| M4 | 2026-10-04 | Partly met: fallback tests yes; the 50µs RTT-error measurement on veth + netem not done. 2026-12-26: met; the median error is 15µs with kernel timestamps on a GitHub runner (N2, docs/ops/accuracy.md) |
+| M5 | 2026-10-04 (longer soak 2026-10-05) | Partly met: reload yes; the 24-hour soak not run (10 minutes and 2 × 30 minutes passed). 2026-12-26: NFR-03 on the reflector side is met; the 24-hour soak still not run (N7) |
+| M6 | 2026-10-04 (follow-ups 2026-10-05) | Not met: no release on a tag, nightly interop never run; v0.1.0 not released. 2026-12-26: nightly interop runs and passes; the release workflow is written, no tag pushed yet (N1) |
+| M7 | 2026-10-04 to 2026-10-05 | 5 of 7 items done; OTLP export and `--direct` not done (table at the end of M7). 2026-12-26: all 7 done (ADR 0018, ADR 0019) |
 
 ### M0: Project foundation (S)
 
@@ -227,6 +235,7 @@ ends with a **Result** that takes its DoD clause by clause.
   - Locally: met. `make build test lint` passed on 2026-10-04 and again on 2026-10-14 (lint includes `buf lint`). A separate `make proto`
     run is not recorded; the CI `proto` job checks that the generated code is up to date.
   - In CI: not met. No GitHub Actions run has been recorded (the CI jobs are now in `.github/workflows/ci.yml`; see "Next phase", N2)
+  - 2026-12-26: met in CI. The scheduled `ci.yml` has passed on `main` 14 times in a row since 2026-12-12
 
 ### M1: Protocol core (M)
 
@@ -247,6 +256,9 @@ ends with a **Result** that takes its DoD clause by clause.
     (2.67 million executions, no crash).
   - tshark: not met. tshark is not installed on the development host. `TestFullDecodedByTshark` (test/component) exists but has never run,
     and its dissector field names were written from memory
+  - 2026-12-26: the fuzz targets number 28 and `fuzz.yml` runs each for 10 minutes nightly (first run pending); a 20-second run of each
+    found one crash, in `config.Parse` (fixed, N2). `TestFullDecodedByTshark` was fixed on CI runners on 2026-11-15 and passes in the
+    development container
 
 ### M2: TWAMP Light (the first end-to-end working form) (L)
 
@@ -268,6 +280,8 @@ ends with a **Result** that takes its DoD clause by clause.
   - SR Linux STAMP: not met. SR Linux v26.7.2 was started alone in Docker:
     - The default models (7220 IXR-D3L and D2L) have no `/oam` tree, so neither the STAMP reflector nor the TWAMP server could be enabled.
     - The service-provider models did not finish booting without containerlab, which is not available on the development host.
+  - 2026-12-26: the netem tests run in the CI `component` job, which is green on `main`; its logs do not list the tests, so the direct
+    proof waits for the strict run (N2). SR Linux: still not met (N3)
 
 ### M3: TWAMP Full (control protocol) (L)
 
@@ -293,6 +307,12 @@ ends with a **Result** that takes its DoD clause by clause.
   - SR Linux / vJunos-router: not met. Neither has been run. SR Linux: see M2. The vJunos-router configuration
     (`deploy/containerlab/configs/vjunos.set`) follows the vendor documentation but is unverified, because containerlab is not available.
   - Wireshark: not met (see M1, tshark)
+  - 2026-12-26: `interop.yml` has passed every night since 2026-12-10, so the perfSONAR clause is met in CI. Wireshark: see M1.
+    With the changes of 2026-12-26 (the default padding of 64 for A / E, `--direct`), the suite was run once in Docker on the
+    development container against perfSONAR testpoint, over IPv4 only (the container has no IPv6): every IPv4 case of the Go tests
+    passed in both directions, and so did `run.sh` with I-01, I-02, I-05 and I-06, the `--direct` cases included (100 packets each,
+    none lost). The IPv6 cases wait for the nightly run
+    SR Linux / vJunos-router: still not met (N3)
 
 ### M4: Measurement accuracy (M)
 
@@ -314,6 +334,8 @@ ends with a **Result** that takes its DoD clause by clause.
       4.0–5.5µs.
     - The worst cases were 4.3ms on receive and 0.57ms on transmit (garbage collection and scheduling).
   - Median RTT error < 50µs on veth + netem: not measured. It needs root for veth and netem (N2)
+  - 2026-12-26: `TestAccuracyVethNetem` and docs/ops/accuracy.md exist. On a bare veth the median error is 3.3–3.7µs with kernel
+    timestamps and 32–33µs with user-space timestamps (N2 has the table). The netem figures wait for the first CI run
 
 ### M5: Continuous monitoring daemon features (L)
 
@@ -344,6 +366,8 @@ ends with a **Result** that takes its DoD clause by clause.
     - Every loss was a receive-buffer overflow while other users kept the host's CPU busy: `rmem_max` 212,992 gives about 44ms of buffering
       at 10k pps.
     - The reflector itself used about 20% of a core, with no allocations per packet.
+  - 2026-12-26: NFR-03 is met on the reflector side: 10,000 pps for 60 seconds, 600,000 of 600,000 reflected (N7). The 24-hour soak
+    is still not run
 
 ### M6: Operability, distribution, interop suite (M)
 
@@ -366,6 +390,9 @@ ends with a **Result** that takes its DoD clause by clause.
   - Nightly interop: not verified. `interop.yml` is scheduled, but no run has been recorded.
   - Release v0.1.0: not done. There is no tag, and CHANGELOG.md keeps everything under "Unreleased". The steps above (a release workflow and
     green CI) come first (N1, N2)
+  - 2026-12-26: `release.yml` runs goreleaser on a `v*` tag and publishes the image to ghcr.io (ADR 0017); no tag has been pushed. The
+    snapshot's `commit none` was goreleaser's placeholder for a tree without a commit (the snapshot predates the first commit), not a
+    configuration fault. The nightly interop runs and passes. The CI `package` job starts the unit under systemd (passed on 2026-12-26, run 51905574610: active, `gotwamp status` answers, port 862 bound with CAP_NET_BIND_SERVICE only)
 
 ### M7 (later): Extensions
 
@@ -380,24 +407,30 @@ Priorities are revisited based on usage.
 7. Result persistence (SQLite, etc.), long-term history
 
 **Result (2026-10-04 to 2026-10-05)**: items 1, 2, 3, 4 and 7 are implemented and wired into the daemon and the CLI (SPEC 0.3 and 0.4). Item 5 is
-half done (mTLS yes, OTLP no), and item 6 is not done.
+half done (mTLS yes, OTLP no), and item 6 is not done. Update (2026-12-26): OTLP export and item 6 are done; see rows 5 and 6.
 
 | # | Item | Status | How it was verified | What remains |
 |---|------|--------|---------------------|--------------|
-| 1 | Authenticated / Encrypted / Mixed, keys file, authenticated interop with perfSONAR | Done (ADR 0011) | Key derivation, AES-CBC and HMAC match vectors made independently with Python / openssl. Loopback tests. perfSONAR in both directions: A / E / M × IPv4 / IPv6 × padding 27 and 1000, and a wrong key refused | TWAMP Light authentication and RFC 7717 are not supported. Whether A / E default to padding 64 is undecided (§11) |
+| 1 | Authenticated / Encrypted / Mixed, keys file, authenticated interop with perfSONAR | Done (ADR 0011) | Key derivation, AES-CBC and HMAC match vectors made independently with Python / openssl. Loopback tests. perfSONAR in both directions: A / E / M × IPv4 / IPv6 × padding 27 and 1000, and a wrong key refused | TWAMP Light authentication and RFC 7717 are not supported. A / E default to padding 64 since 2026-12-26 (ADR 0015) |
 | 2 | RFC 6038, RFC 7750, RFC 5938 | RFC 6038 and RFC 5938: done. RFC 7750: TWAMP Light only | Golden files from the RFC figures, loopback tests (measured lengths), daemon tests, `FuzzServerConn` | perfSONAR does not support these extensions, so they are untested against other implementations (N3). Full-mode RFC 7750 would need Modes bit 8, which the Server does not offer. An ISC Stop-N cannot ask to discard results |
 | 3 | STAMP base-packet reflector / sender | Done: base packet and the RFC 8972 SSID (ADR 0012) | Golden files, loopback and daemon tests | TLV processing and STAMP authentication are out of scope. Untested against other implementations, SR Linux included (N3) |
-| 4 | Hardware timestamping | Implemented and wired; not verified on hardware (ADR 0014) | A fake ioctl for the code paths. The real ioctl on loopback falls back to kernel timestamps. The development host's virtio NIC has no PHC | Verification on a NIC with a PHC. Timestamps rejected by the PHC guard (`HardwareRejected`) are not yet shown in metrics or logs (N6) |
-| 5 | gRPC over TCP + mTLS; OTLP export | mTLS: done (ADR 0010). OTLP: not done | `TestRemoteAPI` and the CLI tests on loopback. The CLI with `--server` and certificates made with openssl. A test between two hosts was not run | OTLP export (N4). The grpc update for GO-2026-6443 (CHANGELOG TODO; N1) |
-| 6 | Daemon-independent CLI (`gotwamp ping --direct`) | Not done; undecided | — | Decide by ADR (N5) |
+| 4 | Hardware timestamping | Implemented and wired; not verified on hardware (ADR 0014) | A fake ioctl for the code paths. The real ioctl on loopback falls back to kernel timestamps. The development host's virtio NIC has no PHC | Verification on a NIC with a PHC. Timestamps rejected by the PHC guard are exported since 2026-12-26 (`gotwamp_timestamping_hardware_rejected_total`, N6) |
+| 5 | gRPC over TCP + mTLS; OTLP export | mTLS: done (ADR 0010). OTLP: done on 2026-12-26 (ADR 0018, N4) | `TestRemoteAPI` and the CLI tests on loopback. The CLI with `--server` and certificates made with openssl. A test between two hosts was not run. OTLP: an in-process receiver in the tests, and a real OpenTelemetry Collector v0.167.0 run locally | The Docker staging scenario `otlp.sh` has not run against real containers. `gotwamp status` does not show the exporter (§11 #15) |
+| 6 | Daemon-independent CLI (`gotwamp ping --direct`) | Done on 2026-12-26 (ADR 0019, N5) | `TestDirectMatchesDaemon`: 27 cases compare the output, the JSON shape and the exit status with and without the daemon. The real binary as an unprivileged user | The perfSONAR `--direct` cases of `run.sh` and the IPv6 case have not run |
 | 7 | Result persistence (SQLite) | Done (ADR 0013) | Contract tests shared with the memory store, the 30-minute soak, `gotwamp stats --since` reading back to the retention. The fixes of Codex review round 4 (lock order, cache bound, recovery after a failed commit) have regression tests | Per-packet records stay in memory only. No test of disk failure or power loss |
 
 Also left from M7: the configuration key `reflector.control.enforce_start_time` (SPEC CMP-26) is not wired; the reflector's default (no
 enforcement) applies (N1).
+Update (2026-12-26): the key is wired (config, daemon, a daemon-level test), and the HMAC-mismatch and rejected-timestamp counters of rows 1
+and 4 exist (ADR 0016).
 
 ### Next phase (from 2026-10-14)
 
 Ordered by priority. Each item closes DoD clauses that §6 lists as not met.
+
+Each item ends with a **Status (2026-12-26)** block (v0.3 of this plan). "Unverified" means written but not yet run where it has to run;
+the block names the workflow or job that will show it. The work of 2026-12-26 was done in a development container: 4 vCPUs, root,
+netns and veth, Docker; no IPv6, no netem qdisc, no systemd.
 
 #### N1: Preparing the v0.1.0 release
 
@@ -413,6 +446,22 @@ Ordered by priority. Each item closes DoD clauses that §6 lists as not met.
 - **DoD**: a pre-release tag (e.g. `v0.1.0-rc.1`) produces the tar.gz, deb, rpm, checksums and the container image from CI. The binaries
   report the tag's version and commit. The packaged unit starts under systemd and the daemon answers `gotwamp status`
 
+- **Status (2026-12-26)**:
+  - Release workflow: done, unverified on GitHub. `release.yml` makes a draft release with goreleaser, fails unless the amd64 binaries
+    report the tag and the commit, builds and pushes the image, and publishes the release last (docs/ops/release.md). Locally:
+    `goreleaser check`, a snapshot, and a clone tagged `v0.1.0-rc.1` whose binaries report `v0.1.0-rc.1` and the commit
+  - Container image: decided, `ghcr.io/akkanbe/gotwamp`, amd64 and arm64, `latest` only for releases that are not pre-releases
+    (ADR 0017). Unverified until a tag is pushed. A new ghcr.io package starts private: it has to be made public once
+  - `enforce_start_time`: done. Wired through the configuration and the daemon, with a daemon-level test
+  - grpc v1.85.0: done (2026-11-14)
+  - The deb under systemd: done as the CI `package` job (install, `enable --now`, `gotwamp status`, port 862 and its owner, the
+    capability sets, a journal check for adjtimex and seccomp failures, removal); unverified until its first run. Locally the daemon
+    from the deb ran as `nobody` with CAP_NET_BIND_SERVICE only, and every system call it made is in the unit's filter
+  - CHANGELOG: not done on purpose. "Unreleased" moves to `[0.1.0]` when v0.1.0 is tagged, not for the release candidate
+  - Decisions due before v0.1.0 (§11): #2 A / E default padding 64 (ADR 0015), #11 drop and discard reasons (ADR 0016), #12 the registry
+    (ADR 0017). All done
+  - DoD: not met yet. Remaining: push `v0.1.0-rc.1` (the maintainer's action), the first run of `release.yml` (the `package` job passed on 2026-12-26, run 51905574610),
+    and making the ghcr.io package public
 #### N2: Stabilizing CI
 
 - **Tasks**:
@@ -430,6 +479,30 @@ Ordered by priority. Each item closes DoD clauses that §6 lists as not met.
   - The M4 measurement is recorded. A median error of 50µs or more is explained, or the guideline is revised
   - v0.1.0 is released
 
+- **Status (2026-12-26)**:
+  - Runs on GitHub: on `main`, the scheduled `ci.yml` has passed 14 times in a row since 2026-12-12, and `interop.yml` every night since
+    2026-12-10. Of the 72 scheduled CI runs before that, 28 failed, most on vulncheck or component. These counts are for the code before
+    the changes of 2026-12-26 and must hold again after they are merged
+  - Component and tshark tests: the old logs cannot prove that they ran, because the job printed only `ok` (the indirect evidence is
+    strong: netem loaded, the tools installed, and the same job failed inside these tests before their fixes). `-component.strict` now
+    turns a skip for a missing tool or privilege into a failure, and the job lists every test. Verified on 2026-12-26 (run 51905574610): 19 tests passed and none was
+    skipped, `TestFullAcrossNetem` (IPv4 and IPv6) and `TestFullDecodedByTshark` among them
+  - M4 accuracy: `TestAccuracyVethNetem`, `make accuracy` and docs/ops/accuracy.md are done. Measured in the development container on a
+    bare veth, on a busy machine (median / p99 error): Light kernel 3.7 / 14.1µs, Full kernel 3.3 / 5.6µs, Light user space
+    32.3 / 74.2µs, Full user space 33.2 / 71.9µs. The veth + netem 10ms figures come from the first `component` run with the
+    test (2026-12-26, run 51905574610, GitHub-hosted runner; in docs/ops/accuracy.md): with kernel timestamps a median error of 15.3µs
+    (Light) and 15.1µs (Full), p99 77.4µs and 27.7µs; with user-space timestamps a median of 45.6µs and 45.3µs. The 50µs guideline
+    of M4 and NFR-01 is met
+  - Nightly fuzzing: `fuzz.yml` and `make fuzz` are done, 28 targets, one job each. Unverified until its first run. A 20-second run of
+    each target found one crash: `config.Parse` on an empty item of `sender.sessions`, which crashed gotwampd at startup. Fixed, with
+    the input kept as a regression case
+  - Flaky tests: three found and fixed, all checks made before the far end had finished: `TestSTAMPLoopback` (failed in CI on 10-14,
+    10-18 and 10-22), `TestShutdownStopsFullSessions` (11-10) and `TestReflectorService` (2 of 60 runs locally)
+  - Lint: plain `declscope ./...` does not see the files behind the build tags `soak`, `load`, `integration` and `interop`. They are
+    clean when run with the tags; CI does not run that yet
+  - DoD: 10 CI runs and 7 interop nights in a row: met for the code before 2026-12-26. Fuzzing 10 minutes per target: not yet (first
+    `fuzz.yml` run). tshark test: passes (directly in the development container, in CI by the evidence above). M4 measurement: not yet
+    (first `component` run). v0.1.0: not released
 #### N3: Interoperability with real devices
 
 - **Tasks**:
@@ -443,6 +516,11 @@ Ordered by priority. Each item closes DoD clauses that §6 lists as not met.
     with the evidence
   - The CHANGELOG TODO on real-device interoperability of STAMP, RFC 6038 and RFC 5938 is closed, or narrowed to named devices
 
+- **Status (2026-12-26)**: not done.
+  - SR Linux: in the development container the image could not be pulled; the session's network policy does not allow the blob storage
+    of ghcr.io. The container also has no IPv6 and no netem
+  - vJunos-router: the image needs a download from Juniper with an account
+  - Nothing in `deploy/containerlab` changed. The item needs a host with containerlab, root and unrestricted access to the images
 #### N4: OTLP export
 
 - **Tasks**:
@@ -455,6 +533,17 @@ Ordered by priority. Each item closes DoD clauses that §6 lists as not met.
   - A slow or unreachable collector never holds up a measurement; drops are counted
   - docs/ops/config.md and metrics.md are updated
 
+- **Status (2026-12-26)**: done (ADR 0018, SPEC §9.11).
+  - `internal/export/otlp` sends run and window summaries and failed and skipped runs as OTLP metrics, over gRPC or HTTP, with TLS /
+    mTLS and headers from a 0600 file. It uses `go.opentelemetry.io/proto/otlp` directly, not the SDK. The metric names are those of
+    `/metrics`; a test checks the parity. Any change to `export.otlp` takes a restart
+  - DoD, collector in an automated test: met with an in-process OTLP receiver. In addition gotwampd ran against a real OpenTelemetry
+    Collector v0.167.0 locally, over gRPC and HTTP. The Docker staging (`observability` profile, `scenarios/otlp.sh`) is unverified
+    against real containers
+  - DoD, never holds up a measurement: met. `Publish` only counts and queues; a full queue drops the newest result and counts it;
+    retries back off from 1 s to 30 s
+  - DoD, documents: met (docs/ops/config.md, metrics.md, staging.md)
+  - Not included: the delay histograms; `gotwamp status` does not show the exporter (§11 #15)
 #### N5: Deciding on `--direct`
 
 - **Tasks**: an ADR that decides whether `gotwamp ping` gets a mode that runs without the daemon. It weighs the convenience for ad hoc use
@@ -463,6 +552,14 @@ Ordered by priority. Each item closes DoD clauses that §6 lists as not met.
   - The ADR is accepted and §11 #5 is closed
   - If the answer is yes: `--direct` gives the same output and exit statuses as through the daemon, with tests
 
+- **Status (2026-12-26)**: done; the answer is yes (ADR 0019, SPEC §10.5). §11 #5 is closed.
+  - The code of one test run moved from `internal/daemon` to `internal/testrun`, which gotwampd and the CLI share; `ping` prints from
+    one event source interface in both modes
+  - DoD, same output and exit statuses: met. `TestDirectMatchesDaemon` compares 27 cases. The real binary ran as an unprivileged user
+    with kernel timestamps
+  - Flags: `--direct`, `--keys-file` (`GOTWAMP_KEYS_FILE`), `--timestamping auto|kernel|userspace`. The daemon's connection flags are
+    refused with `--direct`. No config file is read, nothing is stored or exported, at most 100,000 packets
+  - Unverified: the `--direct` cases added to `test/interop/perfsonar/run.sh` (next nightly `interop.yml`), and the IPv6 case
 #### N6: Hardware timestamping on a real NIC
 
 - **Tasks**:
@@ -475,6 +572,11 @@ Ordered by priority. Each item closes DoD clauses that §6 lists as not met.
   - The rejected-timestamp counter is exported
   - ADR 0014's assumptions are confirmed or revised
 
+- **Status (2026-12-26)**: partly done.
+  - The rejected-timestamp counter: done. `gotwamp_timestamping_hardware_rejected_total`, `GetStatusResponse.hardware_timestamps_rejected`,
+    the timestamping line of `gotwamp status`, and a Warn log at most once a minute. Tested with synthetic control messages, not on a NIC
+  - The other clauses (status shows `hardware` on a real NIC, the comparison with kernel timestamping, ADR 0014's assumptions): not
+    done. No NIC with a PHC is available
 #### N7: 24-hour soak and load
 
 - **Tasks**:
@@ -486,6 +588,24 @@ Ordered by priority. Each item closes DoD clauses that §6 lists as not met.
   - M5's DoD is met: memory, goroutines and file descriptors stop growing once the result history is full, with no loss
   - NFR-03 is met: the reflector handles 10,000 pps for 60 seconds with no loss
   - NFR-02 is measured, and the results are recorded
+- **Status (2026-12-26)**: partly done. The harnesses are written (docs/ops/performance.md); one of three measurements is taken.
+  - NFR-03: met. `make load` on 2026-12-26: 10,000 pps for 60 seconds over 10 flows, 600,000 of 600,000 reflected, 0 lost. The
+    reflector used 11.7% of one core (11.7µs per packet) with 0.0011 allocations per packet. `rmem_max` 8MiB, SO_RCVBUF 2MiB in
+    effect, a container with 4 vCPUs, host load 1.6. The harness runs the Light reflector; TWAMP Full is not covered
+  - NFR-02: the soak harness measures the send-interval error from T1 of consecutive packets (`-soak.interval-stats`,
+    `-soak.max-interval-p99`). So far it was measured only on a loaded host (load average 6–27): p50 about 0.3ms, p99 1.4–4.2ms,
+    above the 1ms bound. A 10-minute run on the same container
+    with no other load (2026-12-26, 100 sessions × 10pps, SQLite; 505,807 intervals, every T1 a kernel timestamp) gave mean 330µs,
+    p50 262µs, p99 1.016ms, max 5.9ms: not below 1ms, by a hair. The host itself is the limit here: a bare Go timer on an absolute
+    100ms deadline wakes up late by 0.5–0.65ms at the median and 1.19ms at p99 in this VM, before any gotwamp code runs. NFR-02 is
+    therefore neither met nor refuted; it has to be measured on a host whose timers are better than the bound (bare metal, or a VM
+    with a high-resolution clock event device). The same run lost nothing of 508,852 packets and showed no growth trend
+  - 24-hour soak: not run. The command needs no attendance now: the CSV is written as it goes, an interrupted run still reports, and
+    growth is judged by the trend over the second half of the run
+  - Finding: the harness history grew with the duration (370MiB of heap for 24 hours); it is capped at 120 results per session now.
+    The product default has the same problem: `daemon.limits.result_history` 1440 with 100 sessions and a full history holds at least
+    254MiB of heap, against the RSS target below 200MiB of SPEC §12.1 (§11 #13)
+  - Finding: gotwampd has no read-buffer setting; it always asks for 1MiB (§11 #14)
 
 ---
 
@@ -612,22 +732,27 @@ Key points:
 
 ## 11. Open Questions / To Be Confirmed
 
-Updated on 2026-10-14 (v0.2 of this plan). Rows 1–8 come from v0.1; rows 9–12 are new.
+Updated on 2026-12-26 (v0.3 of this plan). Rows 1–8 come from v0.1, rows 9–12 from v0.2; rows 13–17 are new.
 
 | # | Item | Current choice / status | Decision timing |
 |---|------|--------------|----------|
 | 1 | Go module path / GitHub owner, publication | `github.com/Akkanbe/gotwamp`, Apache-2.0. Published on GitHub on 2026-10-14, in one initial commit. SPEC.md, PLAN.md and research/ are now part of the public repository (the .gitignore exclusion was removed), and every document is in English | Decided |
-| 2 | Default padding (Unauth) | 27 octets (symmetric: sender 41 B / reflector 41 B; SPEC Appendix A). Whether the authenticated modes (A / E) default to 64, which would make them symmetric too, is still undecided (SPEC §5.9, Appendix A) | Decided for Unauth; A / E before v0.1.0 (N1) |
+| 2 | Default padding | 27 octets for Unauthenticated, Mixed and Light (symmetric: sender 41 B / reflector 41 B). 64 octets for Authenticated / Encrypted when `padding` is not set (symmetric: 112 B / 112 B; ADR 0015, SPEC Appendix A). A written value is always honoured | Decided (2026-12-26) |
 | 3 | Light reflector sequence number scheme | Per-flow counter (default) + `copy_sender` option (ADR 0003) | Decided |
 | 4 | Whether to use multiple sessions per control connection in Full mode | The Control-Client can request several sessions on one connection and supports ISC (RFC 5938). The daemon still runs one session per run; a continuous Full session keeps one control connection (ADR 0007) | Decided for now (one session per run) |
-| 5 | Daemon-independent CLI mode | None (daemon required); not implemented in M7 | Undecided (N5) |
+| 5 | Daemon-independent CLI mode | `gotwamp ping --direct` (ADR 0019, N5) | Decided (2026-12-26) |
 | 6 | Result persistence | `store.backend`: `memory` (default) or `sqlite` (ADR 0013), with retention and a size limit. Per-packet records are not persisted | Decided (M7) |
 | 7 | Remote exposure of gRPC (TCP + mTLS) | Opt-in `daemon.api.tcp` with mutual TLS 1.3 and `allowed_names` (ADR 0010); the UDS stays the default. Per-RPC authorization and certificate reload are not implemented | Decided (M7) |
 | 8 | Final list of NOS interop targets | perfSONAR (required), vJunos-router and SR Linux (high), SONiC-VS / VyOS (optional). cEOS is out of scope. SR Linux v26.7.2 has no `/oam` on its default models (7220 IXR-D3L / D2L) when run alone in Docker; the service-provider models remain to be checked under containerlab | Decided (the SR Linux feature check remains, N3) |
-| 9 | OTLP export | Not implemented; SPEC lists it as out of scope (CHANGELOG TODO) | N4 |
-| 10 | `reflector.control.enforce_start_time` | The reflector does not enforce the Start Time (SPEC CMP-26), but the configuration key is not wired yet | N1 |
-| 11 | Metrics: `DROP_REASON_AUTH`, splitting `packets_stray_total` | HMAC mismatches count as `malformed`; whether to add an `auth` reason, and whether to split the sender's stray counter into `replies_discarded_total{reason}` (a proposal), are undecided (SPEC §9.6) | Before v0.1.0 (N1) |
-| 12 | Container image publication | Built with `make docker`; no registry chosen | N1 |
+| 9 | OTLP export | Implemented as OTLP metrics over gRPC or HTTP (ADR 0018, SPEC §9.11) | Decided (2026-12-26, N4) |
+| 10 | `reflector.control.enforce_start_time` | Wired (SPEC CMP-26; default false, a change takes a restart) | Decided (2026-12-26, N1) |
+| 11 | Metrics: `DROP_REASON_AUTH`, splitting `packets_stray_total` | The reflector has the reason `auth`. `gotwamp_sender_replies_discarded_total{reason}` (malformed, auth, late, stray, foreign_source) replaces `packets_stray_total`, without an alias (ADR 0016, SPEC §9.6) | Decided (2026-12-26, N1) |
+| 12 | Container image publication | `ghcr.io/akkanbe/gotwamp`, pushed by `release.yml` on a tag (ADR 0017). The package has to be made public after the first push | Decided (2026-12-26, N1) |
+| 13 | `daemon.limits.result_history` default against the RSS target | The default 1440 with 100 sessions and a full history holds at least 254MiB of heap; SPEC §12.1 asks for RSS below 200MiB. Options: lower the default, shrink `sender.Summary`, or restate the target | Undecided; before v0.1.0 |
+| 14 | A read-buffer setting for gotwampd | None: the sockets always ask for 1MiB (2MiB in effect when `rmem_max` allows). NFR-03 is met with it; whether to add a setting is open | Undecided |
+| 15 | The OTLP exporter in `gotwamp status` | Not shown (JSON Lines is not shown either). It would need an optional message in `GetStatusResponse` (endpoint, sent, dropped, failed, rejected points) | Undecided |
+| 16 | `CLAUDE.md` dependency diagram | It lacks `internal/testrun` (between `internal/{daemon,cli}` and `internal/{schedule,store,export,config}`); SPEC §4.3 and §5 of this plan have it | For the maintainer to update |
+| 17 | Signing of the release artifacts | Not signed (ADR 0017) | Before v1.0 |
 
 ---
 

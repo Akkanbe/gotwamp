@@ -1,6 +1,7 @@
 # gotwamp staging environment (docs/ops/staging.md): one sender and three
 # reflectors on a dual-stack bridge, each able to shape its traffic with
-# tc / netem (netem.sh), and optional perfSONAR and Prometheus + Grafana.
+# tc / netem (netem.sh), and optional perfSONAR, and Prometheus + Grafana +
+# OpenTelemetry Collector.
 #
 #   make staging-up                       # build and start
 #   deploy/staging/netem.sh reflector2 delay 10ms 2ms
@@ -120,6 +121,18 @@ services:
     networks:
       staging: {ipv4_address: 172.31.80.31, ipv6_address: "fd00:6a77:7374::31"}
     depends_on: [prometheus]
+
+  # Takes the sender's results over OTLP (export.otlp in config/sender.yaml).
+  otel-collector:
+    profiles: [observability]
+    image: ${OTELCOL_IMAGE:-otel/opentelemetry-collector-contrib:latest}
+    command: ["--config=/etc/otelcol/config.yaml"]
+    volumes:
+      - ./observability/otel-collector.yml:/etc/otelcol/config.yaml:ro
+    ports:
+      - "127.0.0.1:19464:9464"              # the results as Prometheus metrics
+    networks:
+      staging: {ipv4_address: 172.31.80.32, ipv6_address: "fd00:6a77:7374::32"}
 
 networks:
   staging:

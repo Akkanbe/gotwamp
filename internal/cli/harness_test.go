@@ -229,7 +229,7 @@ func (f *fakeDaemon) GetReflectorStatus(context.Context, *gotwampv1.GetReflector
 		ControlConnectionsActive: 1, ControlConnectionsAccepted: 4, FullSessionsActive: 1, LightFlowsActive: 2,
 		Counters: []*gotwampv1.ReflectorCounters{{
 			Kind: gotwampv1.ReflectorKind_REFLECTOR_KIND_LIGHT, PacketsReceived: 7, PacketsReflected: 6,
-			Dropped: []*gotwampv1.DropCount{{Reason: gotwampv1.DropReason_DROP_REASON_ACL, Count: 1}},
+			Dropped: []*gotwampv1.DropCount{{Reason: gotwampv1.DropReason_DROP_REASON_ACL, Count: 1}, {Reason: gotwampv1.DropReason_DROP_REASON_AUTH, Count: 2}},
 		}},
 	}, nil
 }

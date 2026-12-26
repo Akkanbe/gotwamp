@@ -1,4 +1,6 @@
-package daemon
+//declscope:namespace adhoc
+
+package testrun
 
 import (
 	"sync"
@@ -10,9 +12,9 @@ import (
 // behind its run before they are dropped.
 const eventQueueSize = 1024
 
-// eventQueue hands the events of an ad-hoc run from the run's goroutines to
-// the RPC handler, which alone sends on the stream. Queueing never blocks,
-// so that neither a slow client nor a stalled stream holds up the run's
+// eventQueue hands the events of an ad hoc run from the run's goroutines to
+// the one goroutine that delivers them (AdHoc.Deliver). Queueing never blocks,
+// so that neither a slow client nor a stalled stream or terminal holds up the run's
 // receive loop, whose timestamps it would distort, or keeps StopTest and
 // cancellation from ending the run (SPEC §4.4, §6.5). Per-packet events
 // beyond eventQueueSize are dropped and reported with an EventsDropped
@@ -27,16 +29,12 @@ type eventQueue struct {
 }
 
 // newEventQueue returns an empty queue for the events of run runID.
-//
-//declscope:shared // RunTest streams through it
 func newEventQueue(runID string) *eventQueue {
 	return &eventQueue{runID: runID, notify: make(chan struct{}, 1)}
 }
 
 // offer queues a per-packet event, or drops it when eventQueueSize of them
 // are waiting.
-//
-//declscope:shared // the packet and loss hooks of RunTest
 func (q *eventQueue) offer(ev *gotwampv1.TestEvent) {
 	q.mu.Lock()
 	if q.packets >= eventQueueSize {
@@ -49,14 +47,12 @@ func (q *eventQueue) offer(ev *gotwampv1.TestEvent) {
 }
 
 // put queues an event that must not be dropped.
-//
-//declscope:shared // RunTest's start, summary and error events
 func (q *eventQueue) put(ev *gotwampv1.TestEvent) {
 	q.mu.Lock()
 	q.add(ev)
 }
 
-// add appends ev, unlocks and wakes the handler. q.mu is held.
+// add appends ev, unlocks and wakes the receiver. q.mu is held.
 func (q *eventQueue) add(ev *gotwampv1.TestEvent) {
 	ev.RunId = q.runID
 	q.events = append(q.events, ev)
@@ -68,14 +64,10 @@ func (q *eventQueue) add(ev *gotwampv1.TestEvent) {
 }
 
 // ready is signaled when events are waiting.
-//
-//declscope:shared // RunTest waits on it
 func (q *eventQueue) ready() <-chan struct{} { return q.notify }
 
 // take returns the waiting events, preceded by an EventsDropped event when
 // per-packet events were dropped.
-//
-//declscope:shared // RunTest sends what it takes
 func (q *eventQueue) take() []*gotwampv1.TestEvent {
 	q.mu.Lock()
 	defer q.mu.Unlock()

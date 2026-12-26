@@ -1,0 +1,225 @@
+package testrun
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	mrand "math/rand/v2"
+	"net"
+	"net/netip"
+	"syscall"
+	"time"
+
+	"github.com/Akkanbe/gotwamp/internal/control/client"
+	"github.com/Akkanbe/gotwamp/internal/schedule"
+	"github.com/Akkanbe/gotwamp/internal/sender"
+	"github.com/Akkanbe/gotwamp/internal/tstamp"
+	"github.com/Akkanbe/gotwamp/internal/twamp/wire"
+)
+
+// Observer is told of the progress of a run besides its packets. Its
+// functions may be nil.
+type Observer struct {
+	// Started is told where the run sends from and to once that is known: at
+	// once for Light, after Accept-Session for Full. sid is nil for Light.
+	Started func(local, remote netip.AddrPort, sid []byte)
+	// ControlSetup is told how long a Full run took from connecting to
+	// Start-Ack.
+	ControlSetup func(time.Duration)
+}
+
+// Runner carries out test runs, in TWAMP Light or Full. The zero value looks
+// names up with the system's resolver, opens sockets with tstamp.Listen and
+// reports an unsynchronized clock.
+type Runner struct {
+	// Resolve looks host names up; nil means net.DefaultResolver.
+	Resolve func(ctx context.Context, network, host string) ([]netip.Addr, error)
+	// Clock reports the state of the local clock.
+	Clock func() (synced bool, maxErr time.Duration)
+	// Listen opens the test sockets; nil means tstamp.Listen. target is the
+	// address the socket sends to, or the zero Addr where the local address
+	// already follows from the control connection.
+	Listen func(network string, local netip.AddrPort, opts tstamp.Options, target netip.Addr) (tstamp.Conn, error)
+}
+
+// listen opens a test socket.
+func (r *Runner) listen(network string, local netip.AddrPort, opts tstamp.Options, target netip.Addr) (tstamp.Conn, error) {
+	if r.Listen != nil {
+		return r.Listen(network, local, opts, target)
+	}
+	return tstamp.Listen(network, local, opts)
+}
+
+// Run carries out one run of p with the test parameters cfg (the plan's, or
+// the scheduler's for a continuous session). Control protocol failures come
+// back as *schedule.StageError.
+func (r *Runner) Run(ctx context.Context, p *Plan, cfg sender.Config, hooks sender.Hooks, obs Observer) (sender.Summary, error) {
+	if obs.Started == nil {
+		obs.Started = func(netip.AddrPort, netip.AddrPort, []byte) {}
+	}
+	addr := p.addr
+	if !addr.IsValid() {
+		var err error
+		if addr, err = r.target(ctx, p); err != nil {
+			return sender.Summary{}, &schedule.StageError{Stage: "connect", Err: err}
+		}
+	}
+	opts := []sender.Option{sender.WithHooks(hooks)}
+	if r.Clock != nil {
+		opts = append(opts, sender.WithClock(r.Clock))
+	}
+	if p.Full {
+		return r.runFull(ctx, p, cfg, addr, opts, obs)
+	}
+
+	target := netip.AddrPortFrom(addr, p.receiverPort)
+	// Light has no control exchange: a socket that cannot be opened is a
+	// local failure of the test stage, not a protocol error (B6).
+	conn, err := r.openLight(p, target, cfg)
+	if err != nil {
+		return sender.Summary{}, &schedule.StageError{Stage: "test", Err: err}
+	}
+	defer conn.Close()
+	cfg.Target = target
+	snd, err := sender.New(cfg, append(opts, sender.WithConn(conn))...)
+	if err != nil {
+		return sender.Summary{}, &schedule.StageError{Stage: "test", Err: err}
+	}
+	defer snd.Close()
+	obs.Started(displayLocal(conn.LocalAddr(), target), target, nil)
+	return snd.Run(ctx)
+}
+
+func (r *Runner) runFull(ctx context.Context, p *Plan, cfg sender.Config, addr netip.Addr, opts []sender.Option, obs Observer) (sender.Summary, error) {
+	fc := p.fc
+	fc.Server = netip.AddrPortFrom(addr, p.ControlPort)
+	if p.source.IsValid() {
+		cfg.Source = netip.AddrPortFrom(p.source, 0)
+	}
+	var local netip.AddrPort
+	fc.Listen = func(network string, l netip.AddrPort, o tstamp.Options) (tstamp.Conn, error) {
+		c, err := r.listen(network, l, o, netip.Addr{})
+		if err == nil {
+			local = c.LocalAddr()
+		}
+		return c, err
+	}
+	begin := time.Now()
+	fc.Accepted = func(sid wire.SID, reflector netip.AddrPort) {
+		obs.Started(local, reflector, sid[:])
+	}
+	// The control setup ends at Start-Ack (gotwamp_sender_control_setup_seconds).
+	fc.Started = func() {
+		if obs.ControlSetup != nil {
+			obs.ControlSetup(time.Since(begin))
+		}
+	}
+	sum, err := sender.RunFull(ctx, cfg, fc, opts...)
+	var ce *client.Error
+	if errors.As(err, &ce) {
+		// The stage is a field of its own; the cause keeps the sentinels.
+		err = &schedule.StageError{Stage: ce.Stage.String(), Accept: int(ce.Accept), Err: ce.Err}
+	}
+	return sum, err
+}
+
+// target resolves the target of p in the address family the plan asks for,
+// or that of its source address.
+//
+//declscope:shared // an ad hoc test resolves its target before it starts (adhoc.go)
+func (r *Runner) target(ctx context.Context, p *Plan) (netip.Addr, error) {
+	host, ipv, source := p.host, p.ipv, p.source
+	resolve := r.Resolve
+	if resolve == nil {
+		resolve = net.DefaultResolver.LookupNetIP
+	}
+	network := "ip"
+	switch {
+	case ipv == "4":
+		network = "ip4"
+	case ipv == "6":
+		network = "ip6"
+	case source.IsValid() && source.Is4():
+		network = "ip4"
+	case source.IsValid():
+		network = "ip6"
+	}
+	addrs, err := resolve(ctx, network, host)
+	if err != nil {
+		return netip.Addr{}, fmt.Errorf("cannot resolve %q: %w", host, err)
+	}
+	for _, a := range addrs {
+		a = a.Unmap()
+		if (network == "ip4" && !a.Is4()) || (network == "ip6" && a.Is4()) {
+			continue
+		}
+		if source.IsValid() && source.Is4() != a.Is4() {
+			continue
+		}
+		return a, nil
+	}
+	return netip.Addr{}, fmt.Errorf("%q has no %s address", host, map[string]string{"ip": "usable", "ip4": "IPv4", "ip6": "IPv6"}[network])
+}
+
+// openLight binds the Sender socket of a Light run: on the configured
+// source address or the wildcard, at the fixed Sender Port or a free one of
+// the range scanned from a random start.
+func (r *Runner) openLight(p *Plan, target netip.AddrPort, cfg sender.Config) (tstamp.Conn, error) {
+	network, src := "udp6", netip.IPv6Unspecified()
+	if target.Addr().Is4() {
+		network, src = "udp4", netip.IPv4Unspecified()
+	}
+	if p.source.IsValid() {
+		src = p.source
+	}
+	opts := tstamp.Options{
+		TTL: cfg.TTL, TOS: cfg.DSCP << 2, Mode: cfg.Timestamping, ReadBuffer: cfg.ReadBuffer,
+		TxTimestamps: cfg.Timestamping != tstamp.ModeUserspace, // T1' (SPEC §8.2)
+	}
+	if p.senderPort != 0 {
+		return r.listen(network, netip.AddrPortFrom(src, p.senderPort), opts, target.Addr())
+	}
+	lo, hi := int(p.senderPorts.First), int(p.senderPorts.Last)
+	size := hi - lo + 1
+	start := mrand.IntN(size) //nolint:gosec // G404: a port choice, not a secret
+	var err error
+	for i := range size {
+		port := uint16(lo + (start+i)%size) //nolint:gosec // G115: within the range by construction
+		var c tstamp.Conn
+		if c, err = r.listen(network, netip.AddrPortFrom(src, port), opts, target.Addr()); err == nil {
+			return c, nil
+		}
+		if !errors.Is(err, syscall.EADDRINUSE) && !errors.Is(err, syscall.EACCES) {
+			break
+		}
+	}
+	return nil, fmt.Errorf("no usable sender port in %d-%d: %w", lo, hi, err)
+}
+
+// displayLocal replaces a wildcard local address with the source address
+// the route to target uses, which is what the reflector sees.
+func displayLocal(local, target netip.AddrPort) netip.AddrPort {
+	if !local.Addr().IsUnspecified() {
+		return local
+	}
+	c, err := net.DialUDP("udp", nil, net.UDPAddrFromAddrPort(target))
+	if err != nil {
+		return local
+	}
+	defer c.Close()
+	src := c.LocalAddr().(*net.UDPAddr).AddrPort().Addr().Unmap()
+	return netip.AddrPortFrom(src, local.Port())
+}
+
+// recovered runs f; a panic in it fails the run instead of the process
+// (SPEC §12.2), as the scheduler does for monitoring sessions.
+//
+//declscope:shared // ad hoc runs go through it (adhoc.go)
+func recovered(f func() (sender.Summary, error)) (sum sender.Summary, err error) {
+	defer func() {
+		if v := recover(); v != nil {
+			err = &schedule.StageError{Stage: "internal", Err: fmt.Errorf("panic: %v", v)}
+		}
+	}()
+	return f()
+}

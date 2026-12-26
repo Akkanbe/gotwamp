@@ -54,8 +54,8 @@ type ReflectorListener struct {
 type ReflectorDrops struct {
 	// Kind is "full" or "light".
 	Kind string
-	// Reason is acl, malformed, unknown_session, rate_limit, not_started
-	// or drained.
+	// Reason is acl, malformed, unknown_session, rate_limit, not_started,
+	// drained or auth.
 	Reason string
 	// Count is the number of packets.
 	Count uint64

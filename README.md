@@ -16,8 +16,9 @@ and reflects the test packets of other TWAMP implementations.
   TWAMP-Control) and TWAMP Light.
 - **Daemon and CLI**: the daemon `gotwampd` runs the reflector and the monitoring sessions; the CLI `gotwamp`
   talks to it over gRPC on a Unix domain socket, or from another host over TCP with mutual TLS (`--server`).
-- **Monitoring**: periodic or continuous sessions, with results exported as Prometheus metrics and JSON Lines,
-  and kept in memory or in SQLite.
+  `gotwamp ping --direct` measures without a daemon.
+- **Monitoring**: periodic or continuous sessions, with results exported as Prometheus metrics, JSON Lines and
+  OTLP metrics (OpenTelemetry Collector), and kept in memory or in SQLite.
 - **Security modes**: Unauthenticated, and for TWAMP Full Authenticated / Encrypted / Mixed
   (RFC 4656 / 5357 / 5618). Keys files are compatible with perfSONAR's pfs format.
 - **Extensions**: Individual Session Control (RFC 5938), Reflect Octets / Symmetrical Size (RFC 6038),
@@ -43,11 +44,13 @@ sudo setcap cap_net_bind_service=+ep "$(go env GOPATH)/bin/gotwampd"   # to bind
 
 ### deb / rpm packages (systemd)
 
-The release deb and rpm packages (linux amd64 / arm64) contain `gotwampd`, `gotwamp`, a systemd unit and an
-example configuration. Installing them creates the user `gotwamp`, but does not enable the service.
+The deb and rpm packages (linux amd64 / arm64) on the [releases page](https://github.com/Akkanbe/gotwamp/releases)
+contain `gotwampd`, `gotwamp`, a systemd unit and an example configuration; `checksums.txt` has their SHA-256 sums.
+Installing them creates the user `gotwamp`, but does not enable the service. The tar.gz has the same files, to
+install by hand.
 
 ```sh
-sudo dpkg -i gotwamp_<version>_amd64.deb        # or: sudo rpm -i gotwamp-<version>-1.x86_64.rpm
+sudo apt-get install ./gotwamp_<version>_amd64.deb   # or: sudo dnf install ./gotwamp-<version>-1.x86_64.rpm
 sudoedit /etc/gotwamp/gotwampd.yaml              # review the configuration (docs/ops/config.md)
 sudo systemctl enable --now gotwampd
 sudo usermod -aG gotwamp "$USER"                 # users of the CLI need the API socket (log in again)
@@ -60,16 +63,20 @@ configuration.
 
 ### Docker
 
-`deploy/docker/Dockerfile` builds a distroless (nonroot) image with both binaries.
+Releases publish a distroless (nonroot) image with both binaries, for linux amd64 and arm64:
+`ghcr.io/akkanbe/gotwamp:<version>` (without the `v` of the tag), and `latest` for the newest release that is not a
+pre-release.
 
 ```sh
-make docker IMAGE=gotwamp:dev
-docker run -d --name gotwampd -p 862:862/tcp -p 862:862/udp -p 9862:9862 gotwamp:dev
+docker pull ghcr.io/akkanbe/gotwamp:latest
+docker run -d --name gotwampd -p 862:862/tcp -p 862:862/udp -p 9862:9862 ghcr.io/akkanbe/gotwamp:latest
 docker exec gotwampd gotwamp status
 docker exec gotwampd gotwamp ping --light 192.0.2.10
 ```
 
-Replace `/etc/gotwamp/gotwampd.yaml` in the image (`deploy/docker/gotwampd.yaml`) to change the configuration.
+Mount a file over `/etc/gotwamp/gotwampd.yaml` (`-v "$PWD/gotwampd.yaml:/etc/gotwamp/gotwampd.yaml:ro"`, readable
+by uid 65532) to change the configuration; the image's own is `deploy/docker/gotwampd.yaml`. To build the image from
+source: `make docker IMAGE=gotwamp:dev`.
 The image's HEALTHCHECK checks that the API answers with `gotwamp status`
 (`docker inspect -f '{{.State.Health.Status}}' gotwampd`). For `--network host`, see
 [docs/ops/troubleshooting.md](docs/ops/troubleshooting.md).
@@ -117,6 +124,13 @@ reverse  min/median/max = 4.10/4.22/4.61 ms
 ...
 ```
 
+Without a gotwampd on the sender host, `--direct` measures from the CLI itself, with the built-in defaults and no
+privileges:
+
+```sh
+gotwamp ping --direct 192.0.2.10
+```
+
 Ctrl-C during `ping` stops the measurement and prints the summary so far (exit status 130); a second Ctrl-C
 exits at once.
 
@@ -137,6 +151,7 @@ make staging-down
 
 ```sh
 gotwamp ping --security encrypted --key-id alice 192.0.2.10   # security mode (key in gotwampd's sender.keys_file)
+gotwamp ping --direct --security encrypted --key-id alice --keys-file keys.pfs 192.0.2.10   # the same without gotwampd
 gotwamp ping --symmetrical --reflect-octets 0xbeef --padding-to-reflect 8 -s 64 192.0.2.10   # RFC 6038, when offered
 gotwamp ping --light --stamp --ssid 7 192.0.2.10               # as a STAMP (RFC 8762) sender
 gotwamp status                                    # state of the daemon
@@ -202,6 +217,7 @@ default and its validation are in [docs/ops/config.md](docs/ops/config.md).
 - [docs/ops/interop.md](docs/ops/interop.md): interoperability tests (perfSONAR automated; SR Linux and
   vJunos-router in a containerlab lab)
 - [docs/ops/staging.md](docs/ops/staging.md): a docker compose test bench (a sender, three reflectors, impaired links)
+- [docs/ops/release.md](docs/ops/release.md): cutting and verifying a release
 - [docs/SPEC.md](docs/SPEC.md): the implementation specification; [docs/PLAN.md](docs/PLAN.md): the
   implementation plan; [docs/research/](docs/research/): research on the RFCs, other implementations and vendors
 - [docs/adr/](docs/adr/): Architecture Decision Records. New ADRs start from `docs/adr/0000-template.md`
@@ -223,6 +239,7 @@ make docker  # container image (deploy/docker/Dockerfile)
 make release-snapshot  # tar.gz / deb / rpm into dist/ with goreleaser (skipped without goreleaser)
 make interop # interoperability tests with perfSONAR (needs Docker, docs/ops/interop.md)
 make soak    # soak test: sessions, exporters and a loopback reflector, checked for leaks
+make load    # load test of the reflector: 10,000 pps for 60 seconds (docs/ops/performance.md)
 make staging-up      # docker compose staging environment (docs/ops/staging.md)
 ```
 
@@ -258,14 +275,16 @@ gotwamp/
 │   ├── reflector/           # Session-Reflector (Full) and Light reflector
 │   ├── tstamp/, clock/      # timestamping and the clock synchronization state (Linux)
 │   ├── schedule/, store/    # scheduler of the monitoring sessions, result store (memory, SQLite)
-│   ├── export/              # Prometheus / JSON Lines
+│   ├── export/              # Prometheus / JSON Lines / OTLP
 │   ├── config/              # configuration file
+│   ├── testrun/             # one test run, from the request to its events (for gotwampd and ping --direct)
 │   ├── daemon/              # wiring of gotwampd, gRPC server
 │   └── cli/                 # gotwamp subcommands
 ├── test/
 │   ├── golden/              # fixed byte sequences taken from the RFC figures
 │   ├── component/           # loopback, netns + netem component tests (netns ones behind the integration tag)
 │   ├── soak/                # long-running leak test (build tag soak)
+│   ├── load/                # load test of the Light reflector (build tag load)
 │   └── interop/perfsonar/   # interoperability tests with perfSONAR (build tag interop, Docker)
 ├── deploy/
 │   ├── systemd/             # gotwampd.service
@@ -285,7 +304,7 @@ gotwamp/
 Dependencies point one way, from the outside in:
 
 ```
-cmd → internal/{daemon,cli} → internal/{schedule,store,export,config,api/gen}
+cmd → internal/{daemon,cli} → internal/testrun → internal/{schedule,store,export,config,api/gen}
     → internal/{control,sender,reflector} → internal/{tstamp,clock,stats}
     → internal/twamp/{wire,ntptime,errest}
 ```
@@ -348,7 +367,7 @@ to the file" and "shared within the package", and checks them. gotwamp requires 
 ## Status
 
 gotwamp is at v0.x. TWAMP Full / Light measurement, the reflector, monitoring sessions, the Prometheus / JSON
-Lines / SQLite outputs, the Authenticated / Encrypted / Mixed modes (TWAMP Full), the RFC 5938 / RFC 6038
+Lines / OTLP / SQLite outputs, the Authenticated / Encrypted / Mixed modes (TWAMP Full), the RFC 5938 / RFC 6038
 extensions, the STAMP compatible mode, hardware timestamping and remote management over TCP + mTLS work.
 Open items are listed under TODO in [CHANGELOG.md](CHANGELOG.md).
 

@@ -497,13 +497,47 @@
       "options": {}
     },
     {
+      "id": 21,
+      "title": "Discarded replies per second by reason",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 31,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "expr": "sum by (session, reason) (rate(gotwamp_sender_replies_discarded_total{instance=~\"$instance\", session=~\"$session\"}[5m])) > 0",
+          "legendFormat": "{{session}} {{reason}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "pps"
+        },
+        "overrides": []
+      },
+      "options": {},
+      "description": "late points at a timeout that is too short; auth at a key mismatch or tampering; foreign_source at other hosts sending to the sender's port."
+    },
+    {
       "id": 11,
       "type": "row",
       "title": "Reflector",
       "collapsed": false,
       "gridPos": {
         "x": 0,
-        "y": 31,
+        "y": 39,
         "w": 24,
         "h": 1
       },
@@ -519,7 +553,7 @@
       },
       "gridPos": {
         "x": 0,
-        "y": 32,
+        "y": 40,
         "w": 12,
         "h": 8
       },
@@ -552,7 +586,7 @@
       },
       "gridPos": {
         "x": 12,
-        "y": 32,
+        "y": 40,
         "w": 12,
         "h": 8
       },
@@ -574,7 +608,7 @@
         "overrides": []
       },
       "options": {},
-      "description": "acl / rate_limit point at unwanted senders; unknown_session at NAT/PAT (see verify_sender); drained / not_started at clients that send outside their session."
+      "description": "acl / rate_limit point at unwanted senders; auth at a wrong key or tampering; unknown_session at NAT/PAT (see verify_sender); drained / not_started at clients that send outside their session."
     },
     {
       "id": 14,
@@ -586,7 +620,7 @@
       },
       "gridPos": {
         "x": 0,
-        "y": 40,
+        "y": 48,
         "w": 12,
         "h": 8
       },
@@ -628,7 +662,7 @@
       },
       "gridPos": {
         "x": 12,
-        "y": 40,
+        "y": 48,
         "w": 12,
         "h": 8
       },
@@ -667,7 +701,7 @@
       "collapsed": false,
       "gridPos": {
         "x": 0,
-        "y": 48,
+        "y": 56,
         "w": 24,
         "h": 1
       },
@@ -683,7 +717,7 @@
       },
       "gridPos": {
         "x": 0,
-        "y": 49,
+        "y": 57,
         "w": 6,
         "h": 5
       },
@@ -737,7 +771,7 @@
       },
       "gridPos": {
         "x": 6,
-        "y": 49,
+        "y": 57,
         "w": 6,
         "h": 5
       },
@@ -770,7 +804,7 @@
       },
       "gridPos": {
         "x": 12,
-        "y": 49,
+        "y": 57,
         "w": 6,
         "h": 5
       },
@@ -808,7 +842,7 @@
       },
       "gridPos": {
         "x": 18,
-        "y": 49,
+        "y": 57,
         "w": 6,
         "h": 5
       },
@@ -829,6 +863,40 @@
         "overrides": []
       },
       "options": {}
+    },
+    {
+      "id": 22,
+      "title": "Hardware receive timestamps rejected per second",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 62,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "expr": "rate(gotwamp_timestamping_hardware_rejected_total{instance=~\"$instance\"}[5m])",
+          "legendFormat": "{{instance}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "pps"
+        },
+        "overrides": []
+      },
+      "options": {},
+      "description": "Only with daemon.timestamping: hardware. Not zero: the card's clock is not synchronized to CLOCK_REALTIME (phc2sys)."
     }
   ]
 }

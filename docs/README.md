@@ -48,6 +48,11 @@ New records start from [0000-template.md](adr/0000-template.md).
 | [0012](adr/0012-stamp-compatibility-scope.md) | STAMP as base-packet compatibility of TWAMP Light |
 | [0013](adr/0013-sqlite-result-store.md) | Results persist in SQLite behind an in-memory front |
 | [0014](adr/0014-hardware-timestamping-phc.md) | Hardware timestamping only when asked for; the PHC must follow CLOCK_REALTIME |
+| [0015](adr/0015-auth-default-padding.md) | 64 octets of default padding in the authenticated and encrypted modes |
+| [0016](adr/0016-drop-and-discard-reasons.md) | HMAC mismatches are their own drop reason; the sender counts discarded replies by reason |
+| [0017](adr/0017-release-and-image-publication.md) | Releases are published from a tag; the container image is on ghcr.io |
+| [0018](adr/0018-otlp-export.md) | Run and window summaries are exported as OTLP metrics, with the protocol's own Go package |
+| [0019](adr/0019-direct-mode.md) | `gotwamp ping --direct` measures without gotwampd, on the daemon's own run code |
 
 ### Operations ([ops/](ops/))
 
@@ -57,9 +62,14 @@ New records start from [0000-template.md](adr/0000-template.md).
   [grafana-dashboard.json](ops/grafana-dashboard.json).
 - [troubleshooting.md](ops/troubleshooting.md): exposing a reflector safely, privileges, timestamping and
   clocks, and how to isolate common failures.
+- [performance.md](ops/performance.md): how the send-interval accuracy, the reflector load and the 24-hour soak are measured, and
+  the results.
 - [interop.md](ops/interop.md): interoperability tests (perfSONAR automated; SR Linux and vJunos-router in
   containerlab) and the known differences between implementations.
+- [accuracy.md](ops/accuracy.md): how accurate the measured RTT is, how that is measured (veth + netem), and the
+  results against the 50 µs guideline.
 - [staging.md](ops/staging.md): a docker compose test bench with a sender, three reflectors and impaired links.
+- [release.md](ops/release.md): cutting a release from a tag, what the workflow produces, and how to verify it.
 
 ## Glossary
 

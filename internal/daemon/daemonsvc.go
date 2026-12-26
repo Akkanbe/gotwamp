@@ -21,6 +21,7 @@ import (
 	"github.com/Akkanbe/gotwamp/internal/config"
 	"github.com/Akkanbe/gotwamp/internal/control/keystore"
 	"github.com/Akkanbe/gotwamp/internal/schedule"
+	"github.com/Akkanbe/gotwamp/internal/testrun"
 	"github.com/Akkanbe/gotwamp/internal/tstamp"
 )
 
@@ -157,13 +158,14 @@ type daemonService struct {
 	sched    *schedule.Scheduler
 	reloader *reloader
 	results  *resultStore
+	open     *socketOpener
 }
 
 // newDaemonService returns the DaemonService of a daemon started at started.
 //
 //declscope:shared // Start registers it
-func newDaemonService(cfg *liveConfig, opts Options, started time.Time, clk *clock.Monitor, ts tstamp.Mode, sched *schedule.Scheduler, rl *reloader, results *resultStore) *daemonService {
-	return &daemonService{cfg: cfg, opts: opts, started: started, clock: clk, tsMode: ts, sched: sched, reloader: rl, results: results}
+func newDaemonService(cfg *liveConfig, opts Options, started time.Time, clk *clock.Monitor, ts tstamp.Mode, sched *schedule.Scheduler, rl *reloader, results *resultStore, open *socketOpener) *daemonService {
+	return &daemonService{cfg: cfg, opts: opts, started: started, clock: clk, tsMode: ts, sched: sched, reloader: rl, results: results, open: open}
 }
 
 func (s *daemonService) GetStatus(context.Context, *gotwampv1.GetStatusRequest) (*gotwampv1.GetStatusResponse, error) {
@@ -185,7 +187,7 @@ func (s *daemonService) GetStatus(context.Context, *gotwampv1.GetStatusRequest) 
 		Uptime:           durationpb.New(time.Since(s.started)),
 		SenderEnabled:    cfg.Sender.Enabled,
 		ReflectorEnabled: cfg.Reflector.Enabled,
-		TimestampingMode: protoTimestamping(s.tsMode),
+		TimestampingMode: testrun.TimestampingProto(s.tsMode),
 		Clock: &gotwampv1.ClockStatus{
 			Synchronized: synced,
 			MaxError:     durationpb.New(maxErr),
@@ -194,6 +196,8 @@ func (s *daemonService) GetStatus(context.Context, *gotwampv1.GetStatusRequest) 
 		SessionCount: count32(sessions),
 		ConfigPath:   s.opts.ConfigPath,
 		Store:        s.results.status(),
+
+		HardwareTimestampsRejected: s.open.rejected.count(),
 	}, nil
 }
 

@@ -1,4 +1,6 @@
-package daemon
+//declscope:namespace adhoc
+
+package testrun
 
 import (
 	"testing"

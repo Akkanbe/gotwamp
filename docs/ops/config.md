@@ -58,7 +58,7 @@ reflector:
 | `daemon` | — | Process-wide settings |
 | `sender` | — | Sender role |
 | `reflector` | — | Reflector role |
-| `export` | — | Result export (JSON Lines) |
+| `export` | — | Result export (JSON Lines, OTLP) |
 
 At least one of `sender.enabled` and `reflector.enabled` must be `true`.
 
@@ -192,7 +192,7 @@ Files written by perfSONAR's `pfstore` use the same format.
 | `count` | `100` | 1–1,000,000 (not checked for continuous) | Number of packets per run | |
 | `interval` | `100ms` | 1ms or more | Send interval | |
 | `timeout` | `2s` | Positive | Loss timeout. For Full, also used as the Timeout in Request-TW-Session | |
-| `padding` | `27` | 0–9000 (warning above 1458: fragmentation at IPv4 MTU 1500) | Number of Packet Padding octets. 27 makes both directions the same length | |
+| `padding` | `27`; `64` with `security: authenticated` / `encrypted` | 0–9000 (warning above 1458: fragmentation at IPv4 MTU 1500) | Number of Packet Padding octets. The default makes both directions the same length (41 octets, or 112 in the authenticated and encrypted modes). It applies when neither the session nor `defaults` sets the key; a value in `defaults` applies to every security mode | |
 | `padding_fill` | `auto` | `auto` / `random` / `zero` | Padding content. `auto` is random for Full and all zeros for Light | CMP-07 |
 | `dscp` | `0` | DSCP | DSCP of test packets. For Full, also conveyed to the reflector as Type-P | |
 | `ttl` | `255` | 1–255 | Send TTL / Hop Limit | CMP-06 |
@@ -230,7 +230,7 @@ In addition to the test parameters, each session has the following keys. Test pa
 | `schedule.frequency` | — | Positive for periodic. At least `count × interval + timeout + 1s` | Interval between runs |
 | `schedule.jitter` | `0s` | 0 or greater | Maximum random offset of the run start time |
 | `schedule.window` | — | Positive for continuous. At least 10 times `interval` | Aggregation boundary. The packet count is `window / interval` |
-| `labels` | `{}` | Up to 8. Names match `^[a-zA-Z_][a-zA-Z0-9_]*$`. `session` / `target` / `mode` / `direction` / `stat` / `kind` / `result` / `stage` / `le` are reserved. Values are UTF-8 of at most 256 octets | User labels attached to metrics |
+| `labels` | `{}` | Up to 8. Names match `^[a-zA-Z_][a-zA-Z0-9_]*$`. `session` / `target` / `mode` / `direction` / `stat` / `kind` / `result` / `stage` / `reason` / `le` are reserved. Values are UTF-8 of at most 256 octets | User labels attached to metrics |
 
 ## `reflector`
 
@@ -260,6 +260,7 @@ In addition to the test parameters, each session has the following keys. Test pa
 | `keys_file` | (empty) | **Permissions 0600 or stricter**, must exist | File holding the Control-Client shared secret per KeyID (compatible with perfSONAR's `twampd.pfs`). Read at startup | |
 | `extensions` | All three | `individual_session_control` / `reflect_octets` / `symmetrical_size`, no duplicates | TWAMP extensions to offer (RFC 5938, RFC 6038). The client chooses whether to use them, so offering all of them does no harm. `[]` offers none | |
 | `modes` | (empty) | A list of `unauthenticated` / `authenticated` / `encrypted` / `mixed`, no duplicates. Anything other than unauthenticated requires `keys_file` | Security modes to offer. If empty: unauthenticated only without `keys_file`, all four with it (equivalent to twampd's default AEMO). To require authentication, write e.g. `[authenticated, encrypted]` | |
+| `enforce_start_time` | `false` | — | Drop test packets that arrive before the Start Time of the request, by this host's clock (counted as `not_started`), like SR Linux's `enforce-test-session-start-time`. By default everything after Start-Sessions is reflected, so that a sender whose clock runs ahead does not lose its first packets | CMP-26 |
 
 ### `reflector.light` (TWAMP Light Reflector)
 
@@ -286,6 +287,56 @@ In addition to the test parameters, each session has the following keys. Test pa
 | `rotate.max_size` | `100MiB` | Size | Size at which the file is rotated |
 | `rotate.max_files` | `10` | 0–1,000,000 | Number of rotated files to keep |
 | `rotate.daily` | `false` | — | Also rotate on the first record after the date changes (combined with the size limit) |
+
+## `export.otlp`
+
+Sends the results of the monitoring sessions as metrics to an OpenTelemetry Collector, or to any backend that takes OTLP
+([ADR 0018](../adr/0018-otlp-export.md)). [metrics.md](metrics.md#otlp) lists the metrics. Changes take effect on restart.
+
+| Key | Default | Validation | Description |
+|------|------|------|------|
+| `enabled` | `false` | — | Export results over OTLP |
+| `protocol` | `grpc` | `grpc` / `http` | OTLP/gRPC, or OTLP/HTTP with protobuf bodies |
+| `endpoint` | (empty) | `host:port`. Required when `enabled` | The receiver. By convention port 4317 for gRPC and 4318 for HTTP |
+| `url_path` | `/v1/metrics` | Starts with `/` | Path of the metrics service; `http` only |
+| `compression` | `gzip` | `gzip` / `none` | Compression of the requests |
+| `tls.insecure` | `false` | Excludes the other `tls` keys | Plaintext, for a receiver on the same host or a trusted network |
+| `tls.ca` | (empty) | Absolute path | CA certificates (PEM) to verify the receiver with. Empty means the system's |
+| `tls.cert` / `tls.key` | (empty) | Absolute paths, both or neither. **Key permissions 0600 or stricter** | Client certificate for mTLS |
+| `tls.server_name` | (empty) | — | Name the receiver's certificate must have, when it is not the host of `endpoint` |
+| `headers` | `{}` | Printable ASCII | Headers sent with every request. A name that looks like a secret gives a warning: use `headers_file` |
+| `headers_file` | (empty) | Absolute path. **Permissions 0600 or stricter** | Headers with secrets, one `name: value` per line (`#` starts a comment line). They win over `headers` and appear in no log |
+| `resource_attributes` | `{}` | — | Added to, or replacing, `service.name`, `service.version`, `host.name` and `service.instance.id` (the host name) |
+| `temporality` | `cumulative` | `cumulative` / `delta` | Whether the counters are totals since the start or the counts of each run or window. Prometheus-like backends want `cumulative` |
+| `timeout` | `10s` | At most 5m | Time for one attempt to send |
+| `queue_size` | `2048` | 1–1,000,000 | Results (runs, windows, failures) that may wait. When full, new results are dropped and counted |
+| `batch_size` | `64` | 1–1000 | Results per request at most |
+| `flush_interval` | `5s` | At most 5m | How long a result waits for a batch to fill |
+
+A receiver that is slow or away never holds up a measurement. gotwampd retries for up to 5 minutes per batch while later
+results queue, and logs `OTLP export failing` once and `OTLP export recovered` once. Size `queue_size` for the outage to
+bridge: with 50 sessions of 10 s windows, 2048 results last almost 7 minutes. The queue is in memory and is lost when
+gotwampd stops.
+
+A Collector on the same host, and a hosted backend that wants a token:
+
+```yaml
+export:
+  otlp:
+    enabled: true
+    endpoint: 127.0.0.1:4317
+    tls: {insecure: true}
+```
+
+```yaml
+export:
+  otlp:
+    enabled: true
+    protocol: http
+    endpoint: otlp.example.net:443
+    headers_file: /etc/gotwamp/otlp-headers      # authorization: Bearer ...
+    resource_attributes: {deployment.environment.name: production}
+```
 
 ## `store`
 

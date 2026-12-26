@@ -19,6 +19,7 @@ import (
 	"github.com/Akkanbe/gotwamp/internal/control/server"
 	"github.com/Akkanbe/gotwamp/internal/export/prom"
 	"github.com/Akkanbe/gotwamp/internal/reflector"
+	"github.com/Akkanbe/gotwamp/internal/testrun"
 	"github.com/Akkanbe/gotwamp/internal/tstamp"
 	"github.com/Akkanbe/gotwamp/internal/twamp/wire"
 )
@@ -73,12 +74,13 @@ func startReflectors(cfg *config.Config, keys keystore.Store, open *socketOpener
 		verify = reflector.VerifyNone
 	}
 	r.full, err = reflector.NewFull(reflector.FullConfig{
-		VerifySender:   verify,
-		TTL:            cfg.Reflector.TTL,
-		MaxPacketSize:  cfg.Reflector.MaxPacketSize,
-		Timestamping:   timestampingMode(cfg.Daemon.Timestamping),
-		UserspaceError: cfg.Daemon.Clock.UserspaceError,
-		KernelError:    cfg.Daemon.Clock.KernelError,
+		VerifySender:     verify,
+		TTL:              cfg.Reflector.TTL,
+		MaxPacketSize:    cfg.Reflector.MaxPacketSize,
+		Timestamping:     testrun.TimestampingMode(cfg.Daemon.Timestamping),
+		UserspaceError:   cfg.Daemon.Clock.UserspaceError,
+		KernelError:      cfg.Daemon.Clock.KernelError,
+		EnforceStartTime: c.EnforceStartTime,
 	}, reflector.Deps{Listen: open.listen, Clock: clockState, Logger: log.With("component", "full")})
 	if err != nil {
 		r.close()
@@ -143,7 +145,7 @@ func controlConfig(c config.ControlServer, keys keystore.Store) (server.Config, 
 		IgnoreRequestedPort:      !c.HonorRequestedPort,
 		MaxPadding:               uint32(max(c.MaxPadding, 0)),  //nolint:gosec // G115: validated to 0-65507
 		Count:                    uint32(max(c.PBKDF2Count, 0)), //nolint:gosec // G115: validated to 1024-32768
-		Modes:                    offeredModes(c) | featureModes(c.Extensions, false),
+		Modes:                    offeredModes(c) | testrun.FeatureModes(c.Extensions, false),
 	}
 	if keys != nil {
 		// A nil Store in the interface would read as a configured one.
@@ -170,7 +172,7 @@ func lightConfig(cfg *config.Config) (reflector.Config, error) {
 		DSCPFixed:      uint8(r.Light.DSCPFixed),
 		TTL:            r.TTL,
 		MaxPacketSize:  r.MaxPacketSize,
-		Timestamping:   timestampingMode(cfg.Daemon.Timestamping),
+		Timestamping:   testrun.TimestampingMode(cfg.Daemon.Timestamping),
 		UserspaceError: cfg.Daemon.Clock.UserspaceError,
 		KernelError:    cfg.Daemon.Clock.KernelError,
 		// Light takes RFC 7750 from configuration (RFC 7750 §2.2.3).
@@ -288,7 +290,7 @@ func timestampingInEffect(r *reflectors, configured, iface string) tstamp.Mode {
 	if m, ok := r.timestamping(); ok {
 		return m
 	}
-	opts := tstamp.Options{Mode: timestampingMode(configured)}
+	opts := tstamp.Options{Mode: testrun.TimestampingMode(configured)}
 	probes := []struct {
 		network string
 		addr    netip.AddrPort
@@ -380,9 +382,9 @@ func (r *reflectors) ListReflectorSessions(_ context.Context, req *gotwampv1.Lis
 		for _, s := range r.control.Sessions() {
 			resp.FullSessions = append(resp.FullSessions, &gotwampv1.FullReflectorSession{
 				Sid:              s.SID[:],
-				ControlPeer:      protoEndpoint(s.ControlPeer),
-				Sender:           protoEndpoint(s.Sender),
-				Reflector:        protoEndpoint(s.Reflector),
+				ControlPeer:      testrun.Endpoint(s.ControlPeer),
+				Sender:           testrun.Endpoint(s.Sender),
+				Reflector:        testrun.Endpoint(s.Reflector),
 				State:            gotwampv1.FullSessionState(s.State), //nolint:gosec // G115: the states share their numbers
 				Padding:          s.Padding,
 				Dscp:             uint32(s.DSCP),
@@ -398,8 +400,8 @@ func (r *reflectors) ListReflectorSessions(_ context.Context, req *gotwampv1.Lis
 	if r.light != nil && kind != gotwampv1.ReflectorKind_REFLECTOR_KIND_FULL {
 		for _, f := range r.light.Flows() {
 			resp.LightFlows = append(resp.LightFlows, &gotwampv1.LightFlow{
-				Source:           protoEndpoint(f.Source),
-				Destination:      protoEndpoint(f.Destination),
+				Source:           testrun.Endpoint(f.Source),
+				Destination:      testrun.Endpoint(f.Destination),
 				NextSeq:          f.NextSeq,
 				PacketsReceived:  f.Received,
 				PacketsReflected: f.Reflected,
@@ -466,27 +468,4 @@ func (r *reflectors) snapshot() prom.ReflectorSnapshot {
 		s.SessionsActive["full"] = st.SessionsActive
 	}
 	return s
-}
-
-// protoEndpoint converts an address and UDP port.
-//
-//declscope:shared // the sender service reports endpoints too
-func protoEndpoint(ap netip.AddrPort) *gotwampv1.Endpoint {
-	return &gotwampv1.Endpoint{Address: ap.Addr().String(), Port: uint32(ap.Port())}
-}
-
-// timestampingMode parses daemon.timestamping.
-//
-//declscope:shared // test plans use the same mode
-func timestampingMode(s string) tstamp.Mode {
-	switch s {
-	case "hardware":
-		return tstamp.ModeHardware
-	case "kernel":
-		return tstamp.ModeKernel
-	case "userspace":
-		return tstamp.ModeUserspace
-	default:
-		return tstamp.ModeAuto
-	}
 }

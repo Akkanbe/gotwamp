@@ -70,6 +70,9 @@ const (
 	maxLabelValue       = 256
 	maxConcurrency      = 1024
 	maxKeyID            = 80 // RFC 4656 §3.1
+	maxOTLPQueue        = 1_000_000
+	maxOTLPBatch        = 1000
+	maxOTLPWait         = 5 * time.Minute
 )
 
 var (
@@ -77,7 +80,7 @@ var (
 	labelKeyRE    = regexp.MustCompile(`^[a-zA-Z_][a-zA-Z0-9_]*$`)
 	// reservedLabel are the label names the Prometheus exporter uses itself
 	// on session metrics (export/prom's reserved).
-	reservedLabel = []string{"session", "target", "mode", "direction", "stat", "kind", "result", "stage", "le"}
+	reservedLabel = []string{"session", "target", "mode", "direction", "stat", "kind", "result", "stage", "reason", "le"}
 	jsonlRecords  = []string{"run_summary", "window_summary", "run_error", "packet"}
 )
 
@@ -172,6 +175,9 @@ func (c *Config) Validate() error {
 			k.oneOf(fmt.Sprintf("export.jsonl.records[%d]", i), r, jsonlRecords...)
 		}
 		k.between("export.jsonl.rotate.max_files", j.Rotate.MaxFiles, 0, 1_000_000)
+	}
+	if c.Export.OTLP.Enabled {
+		k.otlp(&c.Export.OTLP)
 	}
 	c.warnings = k.warnings
 	return k.err()
@@ -391,7 +397,9 @@ func (k *checker) params(path string, p *TestParams, checkCount bool) {
 	k.atMost(path+".interval", p.Interval, maxTestDuration)
 	k.positive(path+".timeout", p.Timeout)
 	k.atMost(path+".timeout", p.Timeout, maxTestDuration)
-	k.between(path+".padding", p.Padding, 0, maxPadding)
+	if p.Padding != paddingUnset {
+		k.between(path+".padding", p.Padding, 0, maxPadding)
+	}
 	if p.Padding > unfragmentedLimit-14 {
 		k.warnf(path+".padding", "%d makes the packet larger than %d octets, which fragments on a 1500-octet IPv4 path", p.Padding, unfragmentedLimit)
 	}
@@ -596,6 +604,69 @@ func (k *checker) store(s *Store) {
 	k.oneOf("store.sqlite.on_corrupt", q.OnCorrupt, "reset", "fail")
 }
 
+// otlp checks the OTLP exporter.
+func (k *checker) otlp(o *OTLP) {
+	const path = "export.otlp"
+	k.oneOf(path+".protocol", o.Protocol, "grpc", "http")
+	if o.Endpoint == "" {
+		k.errorf(path+".endpoint", "is required when export.otlp.enabled is true")
+	} else if host, port, err := net.SplitHostPort(o.Endpoint); err != nil || !validTarget(host) {
+		k.errorf(path+".endpoint", "%q is not host:port", o.Endpoint)
+	} else if p, err := strconv.ParseUint(port, 10, 16); err != nil || p == 0 {
+		k.errorf(path+".endpoint", "port %q is not 1-65535", port)
+	}
+	if !strings.HasPrefix(o.URLPath, "/") {
+		k.errorf(path+".url_path", "%q does not begin with /", o.URLPath)
+	}
+	k.oneOf(path+".compression", o.Compression, "gzip", "none")
+	k.oneOf(path+".temporality", o.Temporality, "cumulative", "delta")
+	k.otlpTLS(path+".tls", &o.TLS)
+
+	for _, name := range slices.Sorted(maps.Keys(o.Headers)) {
+		p := path + ".headers." + name
+		if err := checkOTLPHeader(name, o.Headers[name]); err != nil {
+			k.errorf(p, "%v", err)
+		}
+		if l := strings.ToLower(name); l == "authorization" || strings.Contains(l, "token") || strings.Contains(l, "key") {
+			k.warnf(p, "looks like a secret; export.otlp.headers_file keeps it out of the configuration file")
+		}
+	}
+	if o.HeadersFile != "" {
+		if !filepath.IsAbs(o.HeadersFile) {
+			k.errorf(path+".headers_file", "%q is not an absolute path", o.HeadersFile)
+		}
+		if o.TLS.Insecure {
+			k.warnf(path+".headers_file", "is sent in plaintext with export.otlp.tls.insecure")
+		}
+	}
+	for _, name := range slices.Sorted(maps.Keys(o.ResourceAttributes)) {
+		if v := o.ResourceAttributes[name]; name == "" || !utf8.ValidString(name) || !utf8.ValidString(v) || len(v) > maxLabelValue {
+			k.errorf(path+".resource_attributes."+name, "name and value must be valid UTF-8, the value at most %d octets", maxLabelValue)
+		}
+	}
+	k.positive(path+".timeout", o.Timeout)
+	k.atMost(path+".timeout", o.Timeout, maxOTLPWait)
+	k.positive(path+".flush_interval", o.FlushInterval)
+	k.atMost(path+".flush_interval", o.FlushInterval, maxOTLPWait)
+	k.between(path+".queue_size", o.QueueSize, 1, maxOTLPQueue)
+	k.between(path+".batch_size", o.BatchSize, 1, maxOTLPBatch)
+}
+
+func (k *checker) otlpTLS(path string, t *OTLPTLS) {
+	files := []struct{ key, value string }{{"ca", t.CA}, {"cert", t.Cert}, {"key", t.Key}}
+	for _, f := range files {
+		if f.value != "" && !filepath.IsAbs(f.value) {
+			k.errorf(path+"."+f.key, "%q is not an absolute path", f.value)
+		}
+	}
+	if t.Insecure && (t.CA != "" || t.Cert != "" || t.Key != "" || t.ServerName != "") {
+		k.errorf(path+".insecure", "sends in plaintext and excludes the other tls settings")
+	}
+	if (t.Cert == "") != (t.Key == "") {
+		k.errorf(path, "cert and key go together")
+	}
+}
+
 // controlModes checks the security modes the control server offers: the
 // modes other than unauthenticated need the keys file.
 func (k *checker) controlModes(c ControlServer) {
@@ -622,21 +693,37 @@ func (k *checker) controlModes(c ControlServer) {
 //declscope:shared // Load checks the files of the configuration it read
 func (c *Config) checkSecretFiles() error {
 	var k checker
-	for _, f := range []struct{ key, path string }{
+	files := []struct{ key, path string }{
 		{"daemon.api.tcp.key", c.Daemon.API.TCP.Key},
 		{"sender.keys_file", c.Sender.KeysFile},
 		{"reflector.control.keys_file", c.Reflector.Control.KeysFile},
-	} {
+	}
+	if o := c.Export.OTLP; o.Enabled {
+		files = append(files, []struct{ key, path string }{
+			{"export.otlp.tls.key", o.TLS.Key},
+			{"export.otlp.headers_file", o.HeadersFile},
+		}...)
+	}
+	for _, f := range files {
 		if f.path == "" {
 			continue
 		}
-		fi, err := os.Stat(f.path)
-		switch {
-		case err != nil:
+		if err := CheckSecretFile(f.path); err != nil {
 			k.errorf(f.key, "%v", err)
-		case fi.Mode().Perm()&0o077 != 0:
-			k.errorf(f.key, "%s has mode %v; a secret must be readable by its owner only (0600 or less)", f.path, fi.Mode().Perm())
 		}
 	}
 	return k.err()
+}
+
+// CheckSecretFile refuses a private key or a file of shared secrets that
+// others than its owner may read (mode beyond 0600) or that does not exist.
+func CheckSecretFile(path string) error {
+	fi, err := os.Stat(path)
+	if err != nil {
+		return err
+	}
+	if mode := fi.Mode().Perm(); mode&0o077 != 0 {
+		return fmt.Errorf("%s has mode %v; a secret must be readable by its owner only (0600 or less)", path, mode)
+	}
+	return nil
 }

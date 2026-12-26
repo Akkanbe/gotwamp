@@ -27,6 +27,7 @@ import (
 	"github.com/Akkanbe/gotwamp/internal/config"
 	"github.com/Akkanbe/gotwamp/internal/sender"
 	"github.com/Akkanbe/gotwamp/internal/store"
+	"github.com/Akkanbe/gotwamp/internal/testrun"
 	"github.com/Akkanbe/gotwamp/internal/twamp/errest"
 	"github.com/Akkanbe/gotwamp/internal/twamp/ntptime"
 	"github.com/Akkanbe/gotwamp/internal/twamp/wire"
@@ -102,7 +103,7 @@ func TestGetStatus(t *testing.T) {
 	}
 	// The mode the reflector's socket actually got (kernel where the
 	// platform has SO_TIMESTAMPING, userspace otherwise).
-	if mode, _ := r.d.refl.timestamping(); st.GetTimestampingMode() != protoTimestamping(mode) ||
+	if mode, _ := r.d.refl.timestamping(); st.GetTimestampingMode() != testrun.TimestampingProto(mode) ||
 		st.GetTimestampingMode() == gotwampv1.TimestampingMode_TIMESTAMPING_MODE_UNSPECIFIED {
 		t.Errorf("timestamping = %v, want the socket's %v", st.GetTimestampingMode(), mode)
 	}
@@ -152,6 +153,12 @@ func TestReflectorService(t *testing.T) {
 	}
 
 	client := gotwampv1.NewReflectorServiceClient(r.conn)
+	// The reflector counts a reply after sendmsg returns, which may be just
+	// after reflectOnce has read it.
+	waitFor(t, "the reflector to count the reply", func() bool {
+		st, err := client.GetReflectorStatus(t.Context(), &gotwampv1.GetReflectorStatusRequest{})
+		return err == nil && len(st.GetListeners()) > 0 && st.GetListeners()[0].GetPacketsReflected() == 1
+	})
 	st, err := client.GetReflectorStatus(t.Context(), &gotwampv1.GetReflectorStatusRequest{})
 	if err != nil {
 		t.Fatal(err)

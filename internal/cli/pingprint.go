@@ -102,8 +102,8 @@ func (p *pingPrinter) finish() error {
 	return p.printf("%s\n", b)
 }
 
-// interrupted reports a run cut short by SIGINT, whose summary the daemon
-// could no longer deliver.
+// interrupted reports a run cut short by SIGINT, whose summary could
+// no longer be delivered.
 //
 //declscope:shared // runPing reports interruptions through it
 func (p *pingPrinter) interrupted() error {
@@ -117,7 +117,7 @@ func (p *pingPrinter) interrupted() error {
 }
 
 // localStage reports whether a run failed on this side (the test packets,
-// gotwampd itself) rather than in the exchange with the server.
+// the sending process itself) rather than in the exchange with the server.
 func localStage(s gotwampv1.RunStage) bool {
 	return s == gotwampv1.RunStage_RUN_STAGE_TEST || s == gotwampv1.RunStage_RUN_STAGE_INTERNAL
 }
@@ -137,7 +137,7 @@ func (p *pingPrinter) exitStatus() error {
 		return exitf(code, "%s: %s", stageName(e.GetStage()), e.GetMessage())
 	}
 	if p.summary == nil {
-		return exitf(ExitFailure, "gotwampd ended the run without a summary")
+		return exitf(ExitFailure, "the run ended without a summary")
 	}
 	// A control failure after the summary (control connection lost,
 	// Stop-Sessions failed) leaves results marked invalid (SPEC §5.6): they

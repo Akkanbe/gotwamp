@@ -94,6 +94,9 @@ const (
 	DropReason_DROP_REASON_NOT_STARTED DropReason = 5
 	// Arrived after Stop-Sessions plus Timeout.
 	DropReason_DROP_REASON_DRAINED DropReason = 6
+	// Failed the HMAC check of an authenticated or encrypted Full session: another
+	// key, or a packet changed on the way.
+	DropReason_DROP_REASON_AUTH DropReason = 7
 )
 
 // Enum value maps for DropReason.
@@ -106,6 +109,7 @@ var (
 		4: "DROP_REASON_RATE_LIMIT",
 		5: "DROP_REASON_NOT_STARTED",
 		6: "DROP_REASON_DRAINED",
+		7: "DROP_REASON_AUTH",
 	}
 	DropReason_value = map[string]int32{
 		"DROP_REASON_UNSPECIFIED":     0,
@@ -115,6 +119,7 @@ var (
 		"DROP_REASON_RATE_LIMIT":      4,
 		"DROP_REASON_NOT_STARTED":     5,
 		"DROP_REASON_DRAINED":         6,
+		"DROP_REASON_AUTH":            7,
 	}
 )
 
@@ -976,7 +981,7 @@ const file_gotwamp_v1_reflector_proto_rawDesc = "" +
 	"\rReflectorKind\x12\x1e\n" +
 	"\x1aREFLECTOR_KIND_UNSPECIFIED\x10\x00\x12\x17\n" +
 	"\x13REFLECTOR_KIND_FULL\x10\x01\x12\x18\n" +
-	"\x14REFLECTOR_KIND_LIGHT\x10\x02*\xcc\x01\n" +
+	"\x14REFLECTOR_KIND_LIGHT\x10\x02*\xe2\x01\n" +
 	"\n" +
 	"DropReason\x12\x1b\n" +
 	"\x17DROP_REASON_UNSPECIFIED\x10\x00\x12\x13\n" +
@@ -985,7 +990,8 @@ const file_gotwamp_v1_reflector_proto_rawDesc = "" +
 	"\x1bDROP_REASON_UNKNOWN_SESSION\x10\x03\x12\x1a\n" +
 	"\x16DROP_REASON_RATE_LIMIT\x10\x04\x12\x1b\n" +
 	"\x17DROP_REASON_NOT_STARTED\x10\x05\x12\x17\n" +
-	"\x13DROP_REASON_DRAINED\x10\x06*\x97\x01\n" +
+	"\x13DROP_REASON_DRAINED\x10\x06\x12\x14\n" +
+	"\x10DROP_REASON_AUTH\x10\a*\x97\x01\n" +
 	"\x10FullSessionState\x12\"\n" +
 	"\x1eFULL_SESSION_STATE_UNSPECIFIED\x10\x00\x12\x1f\n" +
 	"\x1bFULL_SESSION_STATE_ACCEPTED\x10\x01\x12\x1d\n" +

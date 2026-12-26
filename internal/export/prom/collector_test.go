@@ -248,6 +248,8 @@ func TestLint(t *testing.T) {
 		Reflector:    ReflectorSourceFunc(snapshot),
 		Timestamping: "kernel",
 		JSONLDropped: func() uint64 { return 0 },
+
+		HardwareRejected: func() uint64 { return 0 },
 	})
 	scenario(c)
 	problems, err := testutil.CollectAndLint(c)
@@ -285,6 +287,8 @@ func TestDaemonMetrics(t *testing.T) {
 		Version:      "v0.1.0",
 		Commit:       "abc1234",
 		JSONLDropped: func() uint64 { return 3 },
+
+		HardwareRejected: func() uint64 { return 37 },
 	})
 	want := `
 # HELP gotwamp_build_info Build information.
@@ -324,6 +328,9 @@ gotwamp_reflector_packets_reflected_total{kind="light",listener="0.0.0.0:862"} 9
 # TYPE gotwamp_reflector_sessions_active gauge
 gotwamp_reflector_sessions_active{kind="full"} 1
 gotwamp_reflector_sessions_active{kind="light"} 3
+# HELP gotwamp_timestamping_hardware_rejected_total Hardware receive timestamps not used because they disagreed with the kernel's by more than a millisecond.
+# TYPE gotwamp_timestamping_hardware_rejected_total counter
+gotwamp_timestamping_hardware_rejected_total 37
 # HELP gotwamp_timestamping_mode The timestamping mode in effect.
 # TYPE gotwamp_timestamping_mode gauge
 gotwamp_timestamping_mode{mode="userspace"} 1
@@ -421,7 +428,7 @@ func TestAnomalyCounters(t *testing.T) {
 	info := &store.SessionInfo{Name: "x", Target: "192.0.2.1", Mode: "full"}
 	c.Publish(store.Event{Kind: store.EventRunSummary, Time: end, Session: info, Summary: &sender.Summary{
 		Summary:   stats.Summary{Sent: 5, InvalidRTT: 1, NegativeOWD: 2, Unsupported: 4, Stray: 1, Late: 2},
-		TxMissing: 3, TxInvalid: 7, Invalid: true, EndedAt: end, Malformed: 3, ReflectedMismatch: 8,
+		TxMissing: 3, TxInvalid: 7, Invalid: true, EndedAt: end, Malformed: 3, AuthFailed: 4, ForeignSource: 5, ReflectedMismatch: 8,
 	}})
 	lv := `mode="full",session="x",target="192.0.2.1"`
 	want := `
@@ -440,9 +447,13 @@ gotwamp_sender_tx_timestamp_invalid_total{` + lv + `} 7
 # HELP gotwamp_sender_unsupported_timestamp_format_total Replies with timestamps in an unsupported format (PTPv2), left out of the delays.
 # TYPE gotwamp_sender_unsupported_timestamp_format_total counter
 gotwamp_sender_unsupported_timestamp_format_total{` + lv + `} 4
-# HELP gotwamp_sender_packets_stray_total Replies discarded as too short, for no packet sent, or after the timeout.
-# TYPE gotwamp_sender_packets_stray_total counter
-gotwamp_sender_packets_stray_total{` + lv + `} 6
+# HELP gotwamp_sender_replies_discarded_total Datagrams received but not used for measurement, by reason.
+# TYPE gotwamp_sender_replies_discarded_total counter
+gotwamp_sender_replies_discarded_total{` + sortedLabels(lv, `reason="auth"`) + `} 4
+gotwamp_sender_replies_discarded_total{` + sortedLabels(lv, `reason="foreign_source"`) + `} 5
+gotwamp_sender_replies_discarded_total{` + sortedLabels(lv, `reason="late"`) + `} 2
+gotwamp_sender_replies_discarded_total{` + sortedLabels(lv, `reason="malformed"`) + `} 3
+gotwamp_sender_replies_discarded_total{` + sortedLabels(lv, `reason="stray"`) + `} 1
 # HELP gotwamp_sender_reflected_mismatch_total Replies that did not return the padding asked to be reflected (RFC 6038 Reflect Octets).
 # TYPE gotwamp_sender_reflected_mismatch_total counter
 gotwamp_sender_reflected_mismatch_total{` + lv + `} 8
@@ -454,7 +465,7 @@ gotwamp_sender_runs_total{` + sortedLabels(lv, `result="success"`) + `} 0
 `
 	names := []string{
 		"gotwamp_sender_invalid_rtt_total", "gotwamp_sender_negative_owd_total", "gotwamp_sender_tx_timestamp_missing_total",
-		"gotwamp_sender_tx_timestamp_invalid_total", "gotwamp_sender_unsupported_timestamp_format_total", "gotwamp_sender_runs_total", "gotwamp_sender_packets_stray_total",
+		"gotwamp_sender_tx_timestamp_invalid_total", "gotwamp_sender_unsupported_timestamp_format_total", "gotwamp_sender_runs_total", "gotwamp_sender_replies_discarded_total",
 		"gotwamp_sender_reflected_mismatch_total",
 	}
 	if err := testutil.CollectAndCompare(c, strings.NewReader(want), names...); err != nil {
@@ -552,5 +563,31 @@ gotwamp_store_results_written_total 5
 	if err := testutil.CollectAndCompare(c, strings.NewReader(want),
 		"gotwamp_store_results_written_total", "gotwamp_store_results_dropped_total", "gotwamp_store_results_failed_total"); err != nil {
 		t.Error(err)
+	}
+}
+
+// TestOTLPMetrics: the counters of the OTLP exporter.
+func TestOTLPMetrics(t *testing.T) {
+	c := New(Config{OTLP: func() OTLPStats { return OTLPStats{Sent: 5, Dropped: 1, Failed: 2, RejectedPoints: 7} }})
+	want := `
+# HELP gotwamp_otlp_points_rejected_total Data points the OTLP receiver refused out of requests it took.
+# TYPE gotwamp_otlp_points_rejected_total counter
+gotwamp_otlp_points_rejected_total 7
+# HELP gotwamp_otlp_results_dropped_total Results not exported because the OTLP queue was full or gotwampd stopped.
+# TYPE gotwamp_otlp_results_dropped_total counter
+gotwamp_otlp_results_dropped_total 1
+# HELP gotwamp_otlp_results_failed_total Results the OTLP receiver refused or that were retried in vain.
+# TYPE gotwamp_otlp_results_failed_total counter
+gotwamp_otlp_results_failed_total 2
+# HELP gotwamp_otlp_results_sent_total Results the OTLP receiver took.
+# TYPE gotwamp_otlp_results_sent_total counter
+gotwamp_otlp_results_sent_total 5
+`
+	if err := testutil.CollectAndCompare(c, strings.NewReader(want), "gotwamp_otlp_results_sent_total", "gotwamp_otlp_results_dropped_total",
+		"gotwamp_otlp_results_failed_total", "gotwamp_otlp_points_rejected_total"); err != nil {
+		t.Error(err)
+	}
+	if problems, err := testutil.CollectAndLint(c); err != nil || len(problems) > 0 {
+		t.Errorf("lint: %v, %v", problems, err)
 	}
 }

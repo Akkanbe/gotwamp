@@ -47,5 +47,5 @@ NIC hardware timestamps improve the accuracy of T2 / T4 (and the sender's T1') b
 ## Consequences
 
 - On hosts with a supported NIC and phc2sys, T2 / T4 / T1' get NIC accuracy.
-- When the assumption breaks, receive automatically falls back to software timestamps, and transmit problems are detectable through `tx_timestamp_invalid`. Exposing the `HardwareRejected` count as a metric is future work.
+- When the assumption breaks, receive automatically falls back to software timestamps, and transmit problems are detectable through `tx_timestamp_invalid`. The receive rejections (`HardwareRejected`) are counted in `gotwamp_timestamping_hardware_rejected_total` and `gotwamp status`, and logged at Warn at most once a minute (added 2026-12-26).
 - Not yet verified on a real NIC (the development environment is virtio). The manual verification procedure is in [troubleshooting.md](../ops/troubleshooting.md) §3.
