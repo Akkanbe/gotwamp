@@ -64,6 +64,7 @@ func (f *fakeDaemon) GetStatus(context.Context, *gotwampv1.GetStatusRequest) (*g
 		TimestampingMode: gotwampv1.TimestampingMode_TIMESTAMPING_MODE_USERSPACE,
 		Clock:            &gotwampv1.ClockStatus{Synchronized: true, MaxError: durationpb.New(250 * time.Microsecond), Source: gotwampv1.ClockSyncSource_CLOCK_SYNC_SOURCE_KERNEL},
 		Store:            &gotwampv1.StoreStatus{Backend: "sqlite", Path: "/var/lib/gotwamp/results.db", ResultsWritten: 12, ResultsDropped: 1},
+		Otlp:             &gotwampv1.OTLPStatus{Endpoint: "collector:4317", Protocol: "grpc", ResultsSent: 9, LastError: "down"},
 	}, nil
 }
 

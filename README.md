@@ -22,7 +22,7 @@ and reflects the test packets of other TWAMP implementations.
 - **Security modes**: Unauthenticated, and for TWAMP Full Authenticated / Encrypted / Mixed
   (RFC 4656 / 5357 / 5618). Keys files are compatible with perfSONAR's pfs format.
 - **Extensions**: Individual Session Control (RFC 5938), Reflect Octets / Symmetrical Size (RFC 6038),
-  DSCP / ECN monitoring (RFC 7750, Light), and a STAMP base-packet compatible mode (RFC 8762, SSID of RFC 8972;
+  DSCP / ECN monitoring (RFC 7750), and a STAMP base-packet compatible mode (RFC 8762, SSID of RFC 8972;
   Light).
 - **Accurate timestamps**: kernel timestamps (SO_TIMESTAMPING, the transmit time T1' included) by default, and
   hardware timestamps on NICs that support them (with the PHC synchronized to CLOCK_REALTIME).
@@ -239,7 +239,7 @@ make docker  # container image (deploy/docker/Dockerfile)
 make release-snapshot  # tar.gz / deb / rpm into dist/ with goreleaser (skipped without goreleaser)
 make interop # interoperability tests with perfSONAR (needs Docker, docs/ops/interop.md)
 make soak    # soak test: sessions, exporters and a loopback reflector, checked for leaks
-make load    # load test of the reflector: 10,000 pps for 60 seconds (docs/ops/performance.md)
+make load    # load test of the reflector: 10,000 pps for 60 seconds; LOAD_RUN=TestLoadFull for TWAMP Full (docs/ops/performance.md)
 make staging-up      # docker compose staging environment (docs/ops/staging.md)
 ```
 

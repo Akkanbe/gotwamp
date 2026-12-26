@@ -20,6 +20,8 @@ import (
 	"github.com/Akkanbe/gotwamp/internal/clock"
 	"github.com/Akkanbe/gotwamp/internal/config"
 	"github.com/Akkanbe/gotwamp/internal/control/keystore"
+	"github.com/Akkanbe/gotwamp/internal/export/jsonl"
+	"github.com/Akkanbe/gotwamp/internal/export/otlp"
 	"github.com/Akkanbe/gotwamp/internal/schedule"
 	"github.com/Akkanbe/gotwamp/internal/testrun"
 	"github.com/Akkanbe/gotwamp/internal/tstamp"
@@ -40,8 +42,8 @@ type liveConfig struct {
 func (c *liveConfig) get() *config.Config { return c.p.Load() }
 
 // reloader re-reads the configuration file and applies what can change
-// without a restart (SPEC §9.3): the monitoring sessions, sender.defaults
-// and the log level.
+// without a restart (SPEC §9.3): the monitoring sessions, sender.defaults,
+// sender.read_buffer and the log level.
 //
 //declscope:shared // Start builds it; SIGHUP and ReloadConfig use it
 type reloader struct {
@@ -91,6 +93,7 @@ func (r *reloader) apply() (*gotwampv1.ReloadConfigResponse, error) {
 	eff := *cur
 	eff.Sender.Defaults = next.Sender.Defaults
 	eff.Sender.Sessions = next.Sender.Sessions
+	eff.Sender.ReadBuffer = next.Sender.ReadBuffer
 	if r.level != nil {
 		eff.Daemon.Log.Level = next.Daemon.Log.Level
 	}
@@ -130,6 +133,11 @@ func (r *reloader) apply() (*gotwampv1.ReloadConfigResponse, error) {
 		resp.Warnings = append(resp.Warnings, "daemon.log.level is not applied: the log level is fixed by gotwampd --log-level")
 	}
 	r.cfg.p.Store(&eff)
+	if r.sched != nil && next.Sender.ReadBuffer != cur.Sender.ReadBuffer {
+		if w := readBufferWarning("sender.read_buffer", next.Sender.ReadBuffer, probeReadBuffer); w != "" {
+			resp.Warnings = append(resp.Warnings, w)
+		}
+	}
 
 	for _, w := range next.Warnings() {
 		resp.Warnings = append(resp.Warnings, w.String())
@@ -159,13 +167,16 @@ type daemonService struct {
 	reloader *reloader
 	results  *resultStore
 	open     *socketOpener
+	jsonl    *jsonl.Writer  // nil when off
+	otlp     *otlp.Exporter // nil when off
 }
 
 // newDaemonService returns the DaemonService of a daemon started at started.
+// jw and ox are the exporters, nil when off.
 //
 //declscope:shared // Start registers it
-func newDaemonService(cfg *liveConfig, opts Options, started time.Time, clk *clock.Monitor, ts tstamp.Mode, sched *schedule.Scheduler, rl *reloader, results *resultStore, open *socketOpener) *daemonService {
-	return &daemonService{cfg: cfg, opts: opts, started: started, clock: clk, tsMode: ts, sched: sched, reloader: rl, results: results, open: open}
+func newDaemonService(cfg *liveConfig, opts Options, started time.Time, clk *clock.Monitor, ts tstamp.Mode, sched *schedule.Scheduler, rl *reloader, results *resultStore, open *socketOpener, jw *jsonl.Writer, ox *otlp.Exporter) *daemonService {
+	return &daemonService{cfg: cfg, opts: opts, started: started, clock: clk, tsMode: ts, sched: sched, reloader: rl, results: results, open: open, jsonl: jw, otlp: ox}
 }
 
 func (s *daemonService) GetStatus(context.Context, *gotwampv1.GetStatusRequest) (*gotwampv1.GetStatusResponse, error) {
@@ -198,6 +209,10 @@ func (s *daemonService) GetStatus(context.Context, *gotwampv1.GetStatusRequest) 
 		Store:        s.results.status(),
 
 		HardwareTimestampsRejected: s.open.rejected.count(),
+
+		// A reload keeps cfg.Export: it is what the exporters run on.
+		Otlp:  otlpStatus(s.otlp, cfg.Export.OTLP),
+		Jsonl: jsonlStatus(s.jsonl, cfg.Export.JSONL.Path),
 	}, nil
 }
 

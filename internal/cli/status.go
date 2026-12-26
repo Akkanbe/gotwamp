@@ -76,8 +76,14 @@ func printStatus(w io.Writer, st *gotwampv1.GetStatusResponse) error {
 		{"clock", fmt.Sprintf("%s, max error %v (%s)", sync, clk.GetMaxError().AsDuration(), source)},
 		{"sessions", fmt.Sprint(st.GetSessionCount())},
 		{"store", storeText(st.GetStore())},
-		{"config", cfg},
 	}
+	if o := st.GetOtlp(); o != nil {
+		rows = append(rows, [2]string{"otlp", otlpText(o)})
+	}
+	if j := st.GetJsonl(); j != nil {
+		rows = append(rows, [2]string{"jsonl", jsonlText(j)})
+	}
+	rows = append(rows, [2]string{"config", cfg})
 	for _, r := range rows {
 		if _, err := fmt.Fprintf(w, "%-13s %s\n", r[0], r[1]); err != nil {
 			return err
@@ -97,6 +103,32 @@ func storeText(s *gotwampv1.StoreStatus) string {
 	}
 	return fmt.Sprintf("%s %s (%d results written, %d dropped, %d failed)",
 		s.GetBackend(), s.GetPath(), s.GetResultsWritten(), s.GetResultsDropped(), s.GetResultsFailed())
+}
+
+// otlpText describes the OTLP exporter: its receiver, its counters and, while
+// sending fails, the error. The error may come from the receiver, so it is
+// quoted.
+func otlpText(o *gotwampv1.OTLPStatus) string {
+	s := fmt.Sprintf("%s %s (%d results sent, %d dropped, %d failed, %d queued", o.GetProtocol(), o.GetEndpoint(),
+		o.GetResultsSent(), o.GetResultsDropped(), o.GetResultsFailed(), o.GetQueueLength())
+	if n := o.GetPointsRejected(); n > 0 {
+		s += fmt.Sprintf(", %d points rejected", n)
+	}
+	s += ")"
+	if e := o.GetLastError(); e != "" {
+		s += fmt.Sprintf(", last error at %s: %q", o.GetLastErrorAt().AsTime().Local().Format(time.DateTime), e)
+	}
+	return s
+}
+
+// jsonlText describes the JSON Lines exporter: its file, its counters and the
+// last error.
+func jsonlText(j *gotwampv1.JSONLStatus) string {
+	s := fmt.Sprintf("%s (%d records written, %d dropped)", j.GetPath(), j.GetRecordsWritten(), j.GetRecordsDropped())
+	if e := j.GetLastError(); e != "" {
+		s += fmt.Sprintf(", last error: %q", e)
+	}
+	return s
 }
 
 func orDash(s string) string {

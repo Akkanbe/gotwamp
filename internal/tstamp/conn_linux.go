@@ -15,8 +15,7 @@ import (
 )
 
 const (
-	defaultTTL        = 255
-	defaultReadBuffer = 1 << 20
+	defaultTTL = 255
 	// rxOOBSize holds the TTL, TOS and SCM_TIMESTAMPING cmsgs.
 	rxOOBSize = 256
 )
@@ -29,6 +28,8 @@ type udpConn struct {
 	local netip.AddrPort
 	mode  Mode
 	hw    HardwareStatus
+	// rbuf is the receive buffer granted, without the kernel's doubling.
+	rbuf int
 	// onRejected is Options.OnHardwareRejected.
 	onRejected func(ifname string)
 
@@ -92,7 +93,7 @@ func resolveOptions(opts Options) (ttl, rbuf int, err error) {
 		ttl = defaultTTL
 	}
 	if rbuf == 0 {
-		rbuf = defaultReadBuffer
+		rbuf = DefaultReadBuffer
 	}
 	switch {
 	case ttl < 1 || ttl > 255:
@@ -154,6 +155,12 @@ func (u *udpConn) setup(ttl, rbuf int, o Options) error {
 				return
 			}
 		}
+		granted, err := unix.GetsockoptInt(int(fd), unix.SOL_SOCKET, unix.SO_RCVBUF)
+		if err != nil {
+			serr = fmt.Errorf("tstamp: SO_RCVBUF: %w", err)
+			return
+		}
+		u.rbuf = granted / 2
 	})
 	if err == nil {
 		err = serr
@@ -217,6 +224,8 @@ func (u *udpConn) setupCard(rc syscall.RawConn, ifname string, tx bool) bool {
 }
 
 func (u *udpConn) Hardware() HardwareStatus { return u.hw }
+
+func (u *udpConn) ReadBuffer() int { return u.rbuf }
 
 func (u *udpConn) WriteTo(b []byte, to netip.AddrPort, tos int) (time.Time, error) {
 	at, _, err := u.write(b, to, netip.Addr{}, tos)

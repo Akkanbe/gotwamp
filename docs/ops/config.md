@@ -7,7 +7,7 @@ Every key and default value of the gotwampd configuration file, derived from the
 - Keys you omit keep their defaults. **Unknown keys are an error** (reported with the line number)
 - Validation errors are reported all at once, each with the key path (example: `sender.sessions[2].interval: 500us is shorter than 1ms`). Problems that do not prevent startup are reported as warnings
 - Checking changes: `gotwamp config validate -f /etc/gotwamp/gotwampd.yaml`
-- Reload: `systemctl reload gotwampd` (SIGHUP). Adding, changing, and removing monitoring sessions, `daemon.log.level`, and `sender.defaults` take effect immediately. Changes to keys that open sockets or files (`daemon.api` / `metrics` / `log.format` / `timestamping` / `clock` / `realtime` / `limits`, `sender.enabled`, `sender.keys_file`, all of `reflector`, `export`) do not take effect until restart. If the new configuration fails validation, the running configuration is kept and the error is logged (a failure through `gotwamp config reload` is logged as well)
+- Reload: `systemctl reload gotwampd` (SIGHUP). Adding, changing, and removing monitoring sessions, `daemon.log.level`, `sender.defaults`, and `sender.read_buffer` (for the sockets opened from then on) take effect immediately. Changes to keys that open sockets or files (`daemon.api` / `metrics` / `log.format` / `timestamping` / `clock` / `realtime` / `limits`, `sender.enabled`, `sender.keys_file`, all of `reflector`, `export`) do not take effect until restart. If the new configuration fails validation, the running configuration is kept and the error is logged (a failure through `gotwamp config reload` is logged as well)
 
 ## Value Formats
 
@@ -87,7 +87,7 @@ At least one of `sender.enabled` and `reflector.enabled` must be `true`.
 | `clock.hardware_error` | `1us` | 0 or greater | Method error of hardware timestamps. Added to the Error Estimate (SPEC §8.4). The reflector takes T3 in userspace, so even with `hardware` it uses the larger of this and `userspace_error` |
 | `realtime.lock_os_thread` | `false` | — | Pin the send/receive goroutines to OS threads (SPEC §8.6) |
 | `limits.max_samples_per_run` | `100000` | 1–10,000,000 | Maximum number of values kept per run / window for percentile calculation |
-| `limits.result_history` | `1440` | 1–1,000,000 | Number of run / window summaries kept per monitoring session |
+| `limits.result_history` | `1440` | 1–1,000,000 | Number of run / window summaries kept in memory per monitoring session. Memory grows with it: allow about 3KiB of RSS per entry, so 100 sessions with the default need up to 500MiB once their histories are full, and 190MiB with `360` (SPEC §12.1, [performance.md](performance.md)). With `store.backend: sqlite` the older results stay readable from the database |
 | `limits.max_concurrent_tests` | `16` | 1–1,024 | Number of ad hoc measurements (`RunTest`) that can run concurrently. Excess requests get `ResourceExhausted` |
 | `limits.max_watchers` | `32` | 1–1,024 | Number of `WatchResults` (`gotwamp watch`) streams that can be open concurrently. Excess requests get `ResourceExhausted` |
 
@@ -150,6 +150,7 @@ Certificate replacement takes effect on restart (changes to `daemon.api` do not 
 |------|------|------|
 | `enabled` | `false` | Enable the sender role (ad hoc measurement with `gotwamp ping` and monitoring sessions) |
 | `keys_file` | (empty) | File holding the shared secret per KeyID for Authenticated / Encrypted / Mixed modes (perfSONAR pfs format: one `identity hex-passphrase` per line, `#` starts a comment). **Permissions 0600 or stricter**; startup fails if it does not exist. Read only once at startup (changes take effect on restart). Startup fails if a `key_id` in a session or in `defaults` is not in this file |
+| `read_buffer` | `0` | Receive buffer (SO_RCVBUF) of the sender's test sockets: a size of 4KiB–512MiB, or `0` for the built-in 1MiB. The kernel grants at most `net.core.rmem_max`; gotwampd logs it when it grants less than requested (a warning when this key is set, information for the default). Applies to every session and ad hoc measurement; there is no per-session value. After a reload it takes effect with the next run (a continuous session keeps its socket until it is stopped and started) |
 | `defaults` | See table below | Test parameters inherited by every session and by ad hoc measurements |
 | `sessions` | `[]` | List of monitoring sessions |
 
@@ -205,7 +206,7 @@ Files written by perfSONAR's `pfstore` use the same format.
 | `tolerate_zero_multiplier` | `true` | — | Accept replies with Error Estimate Multiplier=0 as "error unknown" | CMP-05 |
 | `tx_timestamp_wait` | `1ms` | 0 or greater | Maximum time to wait for a kernel TX timestamp (SPEC §8.2) | |
 | `reflector_sequence` | `stateful` | `stateful` / `copy_sender` | How the peer reflector assigns Sequence Numbers. With `copy_sender` (a stateless reflector that copies the Sender's value), per-direction loss and reverse-path reordering are not computed (SPEC §7.2) | CMP-10 |
-| `dscp_ecn_monitoring` | `false` | `light` only | Read the DSCP / ECN received by the peer reflector from the RFC 7750 reply. The reflector side must also enable it (`reflector.light.dscp_ecn_monitoring` for gotwampd) | |
+| `dscp_ecn_monitoring` | `false` | — | Read the DSCP / ECN received by the peer reflector from the RFC 7750 reply. Full: requested from the server; if the server does not offer it, the measurement runs without it and the results have no DSCP / ECN. Light: the reflector side must also enable it (`reflector.light.dscp_ecn_monitoring` for gotwampd). Unauthenticated replies then have a 44-octet header, so use a `padding` of 30 or more for equal lengths both ways | |
 | `security` | `unauthenticated` | `unauthenticated` / `authenticated` / `encrypted` / `mixed` | TWAMP-Control mode (Full only). Anything other than unauthenticated requires `key_id` and `sender.keys_file`. Fails with `no common mode` if the peer does not offer the mode. TWAMP Light supports unauthenticated only: a value inherited from `defaults` is ignored, and setting it on the session itself is an error | |
 | `key_id` | (empty) | UTF-8, at most 80 octets. Required for anything other than unauthenticated | KeyID in `sender.keys_file`. For anything other than unauthenticated, `sender.keys_file` is also required | |
 | `extensions` | `[]` | `individual_session_control` / `reflect_octets` / `symmetrical_size`, no duplicates. Full only | TWAMP extensions to use if the peer offers them. Individual Session Control (RFC 5938) starts and stops each SID individually. Symmetrical Size (RFC 6038) makes sender packets the same length as replies (27 MBZ octets, plus 64 in authenticated modes) | |
@@ -239,6 +240,7 @@ In addition to the test parameters, each session has the following keys. Test pa
 | `enabled` | `true` | — | Enable the reflector role (TWAMP-Control server, Full / Light reflector) |
 | `ttl` | `255` | 1–255 | TTL / Hop Limit of reflected packets |
 | `max_packet_size` | `9000` | 14–65507 | UDP payloads larger than this are dropped (`malformed`) |
+| `read_buffer` | `0` | `0` or 4KiB–512MiB | Receive buffer (SO_RCVBUF) of each Light listener and each Full test socket. `0` is the built-in 1MiB. The kernel grants at most `net.core.rmem_max`; gotwampd logs it at startup when it grants less than requested (a warning when this key is set, information for the default). See [Drops at high packet rates](troubleshooting.md#drops-at-high-packet-rates) |
 
 ### `reflector.control` (TWAMP Full: Server and Session-Reflector)
 
@@ -258,7 +260,7 @@ In addition to the test parameters, each session has the following keys. Test pa
 | `max_padding` | `9000` | 1–65507 | Maximum accepted Padding Length. Excess gets Accept=3 | |
 | `pbkdf2_count` | `2048` | Power of 2 in 1024–32768 | Count in the Server Greeting (PBKDF2 iteration count for authenticated modes) | |
 | `keys_file` | (empty) | **Permissions 0600 or stricter**, must exist | File holding the Control-Client shared secret per KeyID (compatible with perfSONAR's `twampd.pfs`). Read at startup | |
-| `extensions` | All three | `individual_session_control` / `reflect_octets` / `symmetrical_size`, no duplicates | TWAMP extensions to offer (RFC 5938, RFC 6038). The client chooses whether to use them, so offering all of them does no harm. `[]` offers none | |
+| `extensions` | All four | `individual_session_control` / `reflect_octets` / `symmetrical_size` / `dscp_ecn_monitoring`, no duplicates | TWAMP extensions to offer (RFC 5938, RFC 6038, RFC 7750). The client chooses whether to use them, so offering all of them does no harm. `[]` offers none | |
 | `modes` | (empty) | A list of `unauthenticated` / `authenticated` / `encrypted` / `mixed`, no duplicates. Anything other than unauthenticated requires `keys_file` | Security modes to offer. If empty: unauthenticated only without `keys_file`, all four with it (equivalent to twampd's default AEMO). To require authentication, write e.g. `[authenticated, encrypted]` | |
 | `enforce_start_time` | `false` | — | Drop test packets that arrive before the Start Time of the request, by this host's clock (counted as `not_started`), like SR Linux's `enforce-test-session-start-time`. By default everything after Start-Sessions is reflected, so that a sender whose clock runs ahead does not lose its first packets | CMP-26 |
 
@@ -316,7 +318,7 @@ Sends the results of the monitoring sessions as metrics to an OpenTelemetry Coll
 A receiver that is slow or away never holds up a measurement. gotwampd retries for up to 5 minutes per batch while later
 results queue, and logs `OTLP export failing` once and `OTLP export recovered` once. Size `queue_size` for the outage to
 bridge: with 50 sessions of 10 s windows, 2048 results last almost 7 minutes. The queue is in memory and is lost when
-gotwampd stops.
+gotwampd stops. The `otlp` line of `gotwamp status` shows the counters, the queue and the last error.
 
 A Collector on the same host, and a hosted backend that wants a token:
 

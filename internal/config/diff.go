@@ -10,8 +10,9 @@ import (
 type Changes struct {
 	SessionsAdded, SessionsRemoved, SessionsChanged, SessionsUnchanged []string
 	// Applied lists the settings that changed and take effect at once:
-	// daemon.log.level and sender.defaults (for later ad-hoc tests; the
-	// sessions show their effect as changes).
+	// daemon.log.level, sender.defaults (for later ad-hoc tests; the
+	// sessions show their effect as changes) and sender.read_buffer (for
+	// the sockets opened from then on).
 	Applied []string
 	// Restart lists the settings that changed but take effect only after a
 	// restart, because they bind sockets or open files.
@@ -50,6 +51,7 @@ func Diff(cur, next *Config) Changes {
 	}{
 		{"daemon.log.level", cur.Daemon.Log.Level, next.Daemon.Log.Level},
 		{"sender.defaults", cur.Sender.Defaults, next.Sender.Defaults},
+		{"sender.read_buffer", cur.Sender.ReadBuffer, next.Sender.ReadBuffer},
 	}
 	for _, s := range applied {
 		if !reflect.DeepEqual(s.was, s.now) {

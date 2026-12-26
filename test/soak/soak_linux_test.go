@@ -58,13 +58,19 @@ var (
 	flagRSSSlack        = flag.Int64("soak.rss-slack", 32<<20, "RSS growth always allowed over the second half, in octets")
 	flagMaxLoss         = flag.Float64("soak.max-loss", 0.01, "largest acceptable loss ratio on loopback")
 	flagMaxCPU          = flag.Float64("soak.max-cpu", 50, "largest average CPU, in percent of one core (SPEC §12.1: 100 sessions × 10 pps < 50%)")
-	flagMaxRSS          = flag.Uint64("soak.max-rss", 200<<20, "largest RSS in octets (SPEC §12.1: 100 sessions < 200 MiB)")
+	flagMaxRSS          = flag.Uint64("soak.max-rss", 0, "largest RSS in octets; 0 is the bound of SPEC §12.1: 80 MiB + sessions × history × 3 KiB")
 )
 
-// maxHistory caps the default of -soak.history. A summary takes about 2 KiB
-// of heap, so that a history growing with the length of the run would take
-// 100 sessions above -soak.max-rss in a run of 24 hours.
+// maxHistory caps the default of -soak.history, so that the history is full,
+// and the memory flat, early in a long run.
 const maxHistory = 120
+
+// rssBound is the memory target of SPEC §12.1 for sessions sessions keeping
+// history results each: a history entry takes about 1.5 KiB of heap, and the
+// heap may reach twice its live size before a collection.
+func rssBound(sessions, history int) uint64 {
+	return 80<<20 + uint64(sessions)*uint64(history)*3<<10 //nolint:gosec // G115: both are positive
+}
 
 // minSamples is how many samples the growth of the second half needs, the one
 // at the start included: three of them are in that half.
@@ -258,6 +264,9 @@ func TestSoak(t *testing.T) {
 	history := *flagHistory
 	if history <= 0 {
 		history = min(max(3, int(*flagDuration / *flagWindow / 4)), maxHistory)
+	}
+	if *flagMaxRSS == 0 {
+		*flagMaxRSS = rssBound(*flagSessions, history)
 	}
 	var (
 		st store.Store

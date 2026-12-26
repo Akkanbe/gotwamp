@@ -117,11 +117,14 @@ func FuzzDecodeReflectorPacket(f *testing.F) {
 // successful reply has the documented length and decodes back to the sender
 // fields.
 func FuzzReflect(f *testing.F) {
-	f.Add(make([]byte, 41), 41, 2048, false)
-	f.Add(make([]byte, 14), 14, 41, false)
-	f.Add(make([]byte, 44), 44, 44, true)
-	f.Add(bytes.Repeat([]byte{0xff}, 200), 200, 200, false)
-	f.Fuzz(func(t *testing.T, pkt []byte, n, bufLen int, dscpecn bool) {
+	f.Add(make([]byte, 41), 41, 2048, false, false)
+	f.Add(make([]byte, 14), 14, 41, false, false)
+	f.Add(make([]byte, 44), 44, 44, true, false)
+	f.Add(bytes.Repeat([]byte{0xff}, 200), 200, 200, false, false)
+	f.Add(bytes.Repeat([]byte{0xff}, 200), 200, 200, false, true)
+	f.Add(bytes.Repeat([]byte{0xff}, 200), 200, 200, true, true)
+	f.Add(make([]byte, 41), 41, 44, true, true)
+	f.Fuzz(func(t *testing.T, pkt []byte, n, bufLen int, dscpecn, symmetrical bool) {
 		if bufLen < 0 || bufLen > 1<<16 {
 			return
 		}
@@ -132,7 +135,9 @@ func FuzzReflect(f *testing.F) {
 		var sender wire.SenderPacket
 		senderErr := sender.Decode(bytes.Clone(buf[:max(0, min(n, bufLen))]))
 
-		p := wire.ReflectorPacket{HasDSCPECN: dscpecn, Seq: 77, SenderTTL: 9}
+		orig := bytes.Clone(buf)
+
+		p := wire.ReflectorPacket{HasDSCPECN: dscpecn, SymmetricalSize: symmetrical, Seq: 77, SenderTTL: 9}
 		m, err := p.Reflect(buf, n)
 		if !bytes.Equal(buf[bufLen:bufLen+8], canary) {
 			t.Fatal("Reflect wrote past len(b)")
@@ -157,8 +162,10 @@ func FuzzReflect(f *testing.F) {
 		if got.Seq != 77 || got.SenderTTL != 9 || got.SenderSeq != sender.Seq || got.SenderTimestamp != sender.Timestamp || got.SenderErrorEstimate != sender.ErrorEstimate {
 			t.Fatalf("reply %+v does not match sender %+v", got, sender)
 		}
-		if !bytes.HasPrefix(sender.Padding, got.Padding) {
-			t.Fatalf("reply padding %x is not a prefix of the sender padding %x", got.Padding, sender.Padding)
+		layout := wire.PaddingLayout{SymmetricalSize: symmetrical, DSCPECN: dscpecn}
+		sent := orig[min(n, layout.SenderHeaderSize(wire.SecurityUnauthenticated)):n]
+		if !bytes.HasPrefix(sent, got.Padding) {
+			t.Fatalf("reply padding %x is not a prefix of the sender padding %x", got.Padding, sent)
 		}
 	})
 }

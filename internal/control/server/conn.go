@@ -275,6 +275,7 @@ func (c *conn) accept(r *wire.RequestTWSession) (wire.Accept, uint16, wire.SID, 
 		Security:      c.mode.TestMode(),
 		Layout:        c.layout(r),
 	}
+	spec.DSCPECNMonitoring = spec.Layout.DSCPECN
 	if spec.Security != wire.SecurityUnauthenticated {
 		spec.TestKeys = wire.DeriveTestKeys(c.keys, sid)
 	}

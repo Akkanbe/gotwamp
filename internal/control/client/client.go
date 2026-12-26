@@ -63,8 +63,8 @@ type Config struct {
 
 // FeatureModes are the Modes bits beyond the security modes that the client
 // implements: Individual Session Control (RFC 5938), Reflect Octets and
-// Symmetrical Size (RFC 6038).
-const FeatureModes = wire.ModeIndividualSessionControl | wire.ModeReflectOctets | wire.ModeSymmetricalSize
+// Symmetrical Size (RFC 6038), and DSCP and ECN Monitoring (RFC 7750).
+const FeatureModes = wire.ModeIndividualSessionControl | wire.ModeReflectOctets | wire.ModeSymmetricalSize | wire.ModeDSCPECNMonitoring
 
 // preference is the order in which the client chooses a security mode.
 var preference = []wire.SecurityMode{wire.SecurityEncrypted, wire.SecurityAuthenticated, wire.SecurityMixed, wire.SecurityUnauthenticated}
@@ -87,7 +87,7 @@ func (cfg Config) Validate() error {
 		return fmt.Errorf("modes %v: only the security modes can be chosen", cfg.Modes)
 	}
 	if cfg.Features&^FeatureModes != 0 {
-		return fmt.Errorf("features %v: only individual session control, reflect octets and symmetrical size are implemented", cfg.Features)
+		return fmt.Errorf("features %v: only individual session control, reflect octets, symmetrical size and dscp ecn monitoring are implemented", cfg.Features)
 	}
 	if cfg.Modes&^wire.ModeUnauthenticated == 0 {
 		return nil
@@ -161,7 +161,7 @@ type Session struct {
 	// TestKeys are the keys of the test packets in the authenticated and
 	// encrypted modes (RFC 5357 §4.2.1).
 	TestKeys wire.TestKeys
-	// Layout is the RFC 6038 layout of the test packets.
+	// Layout is the RFC 6038 and RFC 7750 layout of the test packets.
 	Layout wire.PaddingLayout
 	// ServerOctets are the octets the server asked for at the start of the
 	// padding to be reflected (RFC 6038 §4.3); 0 for none.

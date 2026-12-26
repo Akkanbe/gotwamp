@@ -133,6 +133,10 @@ type Sender struct {
 	// and mixed modes by KeyID, in the format of perfSONAR's pfs files.
 	KeysFile string     `yaml:"keys_file"`
 	Defaults TestParams `yaml:"defaults"`
+	// ReadBuffer is the receive buffer (SO_RCVBUF) the test sockets of the
+	// sender ask for; 0 is the built-in 1 MiB. The kernel grants at most
+	// net.core.rmem_max.
+	ReadBuffer Size `yaml:"read_buffer"`
 	// Sessions inherit every key they leave out from Defaults.
 	Sessions []Session `yaml:"sessions"`
 }
@@ -166,7 +170,9 @@ type TestParams struct {
 	// the reverse reordering undefined (SPEC §7.2).
 	ReflectorSequence string `yaml:"reflector_sequence"` // stateful | copy_sender
 	// DSCPECNMonitoring reads the DSCP and ECN the reflector received from
-	// the RFC 7750 field of its replies; the reflector must write it.
+	// the RFC 7750 field of its replies. A Light reflector must be
+	// configured to write it; a Full test uses it where the server offers
+	// it.
 	DSCPECNMonitoring bool `yaml:"dscp_ecn_monitoring"`
 	// Security is the TWAMP-Control mode to ask for; the modes other than
 	// unauthenticated need KeyID and sender.keys_file. TWAMP Light is
@@ -218,6 +224,10 @@ type Reflector struct {
 	Light         LightReflector `yaml:"light"`
 	TTL           int            `yaml:"ttl"`
 	MaxPacketSize int            `yaml:"max_packet_size"`
+	// ReadBuffer is the receive buffer (SO_RCVBUF) the Light listeners and
+	// the test sockets of Full sessions ask for; 0 is the built-in 1 MiB.
+	// The kernel grants at most net.core.rmem_max.
+	ReadBuffer Size `yaml:"read_buffer"`
 }
 
 // ControlServer configures the TWAMP-Control server (Full mode).
@@ -243,8 +253,9 @@ type ControlServer struct {
 	// when KeysFile is set (see OfferedModes).
 	Modes []string `yaml:"modes"`
 	// Extensions are the TWAMP extensions offered: individual_session_control
-	// (RFC 5938), reflect_octets and symmetrical_size (RFC 6038). The client
-	// picks among them, so offering costs nothing; all three by default.
+	// (RFC 5938), reflect_octets and symmetrical_size (RFC 6038), and
+	// dscp_ecn_monitoring (RFC 7750). The client picks among them, so
+	// offering costs nothing; all four by default.
 	Extensions []string `yaml:"extensions"`
 	// EnforceStartTime drops the test packets that arrive before the Start
 	// Time of their Request-TW-Session, by the reflector's clock (CMP-26).
@@ -423,7 +434,7 @@ func Default() *Config {
 				VerifySender:             "address",
 				MaxPadding:               9000,
 				PBKDF2Count:              2048,
-				Extensions:               slices.Clone(extensions),
+				Extensions:               slices.Clone(offeredExtensions),
 			},
 			Light: LightReflector{
 				Listeners:   []LightListener{{Listen: "0.0.0.0:862"}, {Listen: "[::]:862"}},

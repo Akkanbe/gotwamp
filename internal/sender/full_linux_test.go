@@ -519,7 +519,10 @@ func TestRunFullExtensions(t *testing.T) {
 		{"individual session control", wire.ModeIndividualSessionControl, 0, 27, 0, 0, 41, 41},
 		{"symmetrical size", wire.ModeSymmetricalSize, 0, 8, 0, 0, 49, 49},
 		{"reflect octets", wire.ModeReflectOctets, 0, 64, 0xbeef, 8, 78, 78},
-		{"all", client.FeatureModes, 0, 16, 0x1234, 8, 57, 57},
+		{"dscp ecn monitoring", wire.ModeDSCPECNMonitoring, 0, 30, 0, 0, 44, 44},
+		{"dscp ecn monitoring, no padding", wire.ModeDSCPECNMonitoring, 0, 0, 0, 0, 14, 44},
+		{"dscp ecn monitoring, reflect octets", wire.ModeDSCPECNMonitoring | wire.ModeReflectOctets, 0, 38, 0, 8, 52, 52},
+		{"all", client.FeatureModes, 0, 16, 0x1234, 8, 58, 58},
 		{"all, encrypted", client.FeatureModes, wire.ModeEncrypted, 16, 0x1234, 8, 128, 128},
 		{"reflect octets, authenticated", wire.ModeReflectOctets, wire.ModeAuthenticated, 72, 0, 8, 120, 120},
 	} {
@@ -558,6 +561,54 @@ func TestRunFullExtensions(t *testing.T) {
 				s := srv.Sessions()
 				return len(s) == 1 && s[0].State == server.SessionDraining
 			})
+		})
+	}
+}
+
+// TestRunFullDSCPECNMonitoring: a Full session reports the DSCP and ECN its
+// packets reached the reflector with (RFC 7750), in every layout the replies
+// take, and runs without them against a server that does not offer the mode.
+func TestRunFullDSCPECNMonitoring(t *testing.T) {
+	keys := keystore.Map{"alice": []byte("secretpass")}
+	for _, tt := range []struct {
+		name               string
+		offered            wire.Modes
+		security, features wire.Modes
+		want               uint64 // replies with the octet
+	}{
+		{"unauthenticated", server.FeatureModes, 0, 0, 5},
+		{"symmetrical size", server.FeatureModes, 0, wire.ModeSymmetricalSize, 5},
+		{"authenticated", server.FeatureModes, wire.ModeAuthenticated, 0, 5},
+		{"encrypted, symmetrical size", server.FeatureModes, wire.ModeEncrypted, wire.ModeSymmetricalSize, 5},
+		{"mixed", server.FeatureModes, wire.ModeMixed, 0, 5},
+		{"not offered", wire.ModeSymmetricalSize, 0, 0, 0},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			addr, _, _ := fullServerReflector(t, server.Config{Modes: wire.SecurityModes | tt.offered, Keys: keys})
+			cfg := fullConfig(5)
+			cfg.DSCPECNMonitoring, cfg.DSCP = true, 46
+			var packets []sender.PacketResult
+			sum, err := sender.RunFull(t.Context(), cfg, sender.FullConfig{
+				Server: addr, Features: tt.features, Modes: tt.security, KeyID: "alice", Passphrase: []byte("secretpass"),
+			}, sender.WithHooks(sender.Hooks{Packet: func(r sender.PacketResult) { packets = append(packets, r) }}))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if sum.Received != 5 || sum.Malformed != 0 || len(packets) != 5 {
+				t.Errorf("%d packets, summary %+v", len(packets), sum.Summary)
+			}
+			var got uint64
+			for _, p := range packets {
+				if p.Record.HasDSCPECN {
+					got++
+					if p.Record.DSCPECN != 46<<2 {
+						t.Errorf("S-DSCP-ECN %#x, want DSCP 46, Not-ECT", p.Record.DSCPECN)
+					}
+				}
+			}
+			if d := sum.DSCPReflected; got != tt.want || d.Count != tt.want || d.Remarked != 0 || d.CE != 0 || tt.want > 0 && d.Mode != 46 {
+				t.Errorf("%d packets with the octet, summary %+v; want %d", got, d, tt.want)
+			}
 		})
 	}
 }

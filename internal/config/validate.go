@@ -73,6 +73,11 @@ const (
 	maxOTLPQueue        = 1_000_000
 	maxOTLPBatch        = 1000
 	maxOTLPWait         = 5 * time.Minute
+	// A receive buffer of 4 KiB still holds a test packet. The kernel
+	// doubles the size it is asked for in a 32-bit integer, which 1 GiB
+	// overflows.
+	minReadBuffer = 4 << 10
+	maxReadBuffer = 512 << 20
 )
 
 var (
@@ -106,6 +111,13 @@ func (k *checker) oneOf(path, value string, allowed ...string) {
 func (k *checker) between(path string, v, lo, hi int) {
 	if v < lo || v > hi {
 		k.errorf(path, "%d is out of range %d-%d", v, lo, hi)
+	}
+}
+
+// readBuffer checks a socket receive buffer; 0 is the default.
+func (k *checker) readBuffer(path string, v Size) {
+	if v != 0 && (v < minReadBuffer || v > maxReadBuffer) {
+		k.errorf(path, "%d is neither 0 (the default, 1MiB) nor 4KiB-512MiB", v)
 	}
 }
 
@@ -272,6 +284,7 @@ func (k *checker) security(path string, p *TestParams, keysFile string) {
 }
 
 func (k *checker) sender(s *Sender) {
+	k.readBuffer("sender.read_buffer", s.ReadBuffer)
 	k.params("sender.defaults", &s.Defaults, true)
 	k.security("sender.defaults", &s.Defaults, s.KeysFile)
 	if s.Defaults.Mode == "light" && s.Defaults.Security != "unauthenticated" {
@@ -417,10 +430,6 @@ func (k *checker) params(path string, p *TestParams, checkCount bool) {
 	if len(p.KeyID) > maxKeyID || !utf8.ValidString(p.KeyID) {
 		k.errorf(path+".key_id", "is not UTF-8 of at most %d octets", maxKeyID)
 	}
-	if p.DSCPECNMonitoring && p.Mode == "full" {
-		// Full would have to negotiate it in the Modes field (RFC 7750 §3.1).
-		k.errorf(path+".dscp_ecn_monitoring", "is supported in light mode only")
-	}
 	k.list(path+".extensions", p.Extensions, extensions)
 	k.between(path+".octets_to_reflect", p.OctetsToReflect, 0, 65535)
 	k.between(path+".padding_to_reflect", p.PaddingToReflect, 0, 65535)
@@ -562,7 +571,7 @@ func (k *checker) reflector(r *Reflector) {
 		k.errorf("reflector.control.pbkdf2_count", "%d is not a power of 2", n)
 	}
 
-	k.list("reflector.control.extensions", c.Extensions, extensions)
+	k.list("reflector.control.extensions", c.Extensions, offeredExtensions)
 
 	l := r.Light
 	if l.STAMP && l.DSCPECNMonitoring {
@@ -582,6 +591,7 @@ func (k *checker) reflector(r *Reflector) {
 
 	k.between("reflector.ttl", r.TTL, 1, 255)
 	k.between("reflector.max_packet_size", r.MaxPacketSize, 14, maxUDPPayload)
+	k.readBuffer("reflector.read_buffer", r.ReadBuffer)
 	if len(c.Listen) == 0 && len(l.Listeners) == 0 {
 		k.warnf("reflector", "is enabled but lists no address in control.listen or light.listeners: nothing is reflected")
 	}

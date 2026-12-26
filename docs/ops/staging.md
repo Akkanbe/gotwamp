@@ -70,7 +70,7 @@ line of `go.mod` cannot build. Without make, use
 | Service | IPv4 / IPv6 | Configuration | Host port (127.0.0.1) |
 |---------|-------------|---------------|-----------------------|
 | `sender` | 172.31.80.10 / fd00:6a77:7374::10 | `config/sender.yaml`: sender role, the monitoring sessions below, `store.backend: sqlite` (volume `sender-state`) | 19862 (metrics) |
-| `reflector1` | 172.31.80.11 / ::11 | `config/reflector1.yaml`: Full (unauthenticated) and Light, IPv4 and IPv6, with no TWAMP extension offered (`extensions: []`; the default offers all three) | 19871 (metrics) |
+| `reflector1` | 172.31.80.11 / ::11 | `config/reflector1.yaml`: Full (unauthenticated) and Light, IPv4 and IPv6, with no TWAMP extension offered (`extensions: []`; the default offers all of them) | 19871 (metrics) |
 | `reflector2` | 172.31.80.12 / ::12 | `config/reflector2.yaml`: as reflector1, plus authenticated, encrypted and mixed modes with the keys file | 19872 (metrics) |
 | `reflector3` | 172.31.80.13 / ::13 | `config/reflector3.yaml`: as reflector1, plus Individual Session Control (RFC 5938), Reflect Octets and Symmetrical Size (RFC 6038), and STAMP on the Light listener (RFC 8762 / 8972) | 19873 (metrics) |
 | `perfsonar` (profile `perfsonar`) | 172.31.80.20 / ::20 | perfSONAR `twampd`, all modes (`-a AEMO`), the configuration of `make interop` | — |

@@ -137,6 +137,7 @@ func Start(ctx context.Context, cfg *config.Config, opts Options) (_ *Daemon, er
 			return nil, fmt.Errorf("%w: %w", ErrStartup, err)
 		}
 	}
+	warnReadBuffers(cfg, probeReadBuffer, d.log)
 	d.tsMode = timestampingInEffect(d.refl, cfg.Daemon.Timestamping, cfg.Daemon.HardwareInterface)
 
 	// Results flow from the scheduler through the SID filler to the store
@@ -189,7 +190,7 @@ func Start(ctx context.Context, cfg *config.Config, opts Options) (_ *Daemon, er
 	if collector != nil {
 		controlSetup = collector.ObserveControlSetup
 	}
-	run := newRunner(d.clock.Status, open.listenTo, sids, controlSetup)
+	run := newRunner(d.clock.Status, withReadBuffer(live, open.listenTo), sids, controlSetup)
 	if cfg.Sender.Enabled {
 		d.sched = schedule.New(schedule.Config{Runner: run, Sink: sids, Logger: d.log.With("component", "schedule")})
 		specs, err := configSessions(cfg, keys.sender)
@@ -220,7 +221,7 @@ func Start(ctx context.Context, cfg *config.Config, opts Options) (_ *Daemon, er
 		d.log.Info("API listening over TCP with mutual TLS", "address", d.remote.Addr().String(), "allowed_names", t.AllowedNames)
 	}
 	d.grpc = grpc.NewServer()
-	gotwampv1.RegisterDaemonServiceServer(d.grpc, newDaemonService(live, opts, started, d.clock, d.tsMode, d.sched, d.rl, d.results, open))
+	gotwampv1.RegisterDaemonServiceServer(d.grpc, newDaemonService(live, opts, started, d.clock, d.tsMode, d.sched, d.rl, d.results, open, d.jsonl, d.otlp))
 	gotwampv1.RegisterReflectorServiceServer(d.grpc, reflectorService(d.refl))
 	gotwampv1.RegisterSenderServiceServer(d.grpc, newSenderService(d.runCtx, live, run, d.sched, d.results, drop, d.log))
 

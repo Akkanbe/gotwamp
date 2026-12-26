@@ -95,7 +95,9 @@ type FullConfig struct {
 	// Features are the TWAMP extensions to use where the server offers
 	// them, of client.FeatureModes: under Individual Session Control the
 	// session starts and stops by SID (RFC 5938); Symmetrical Size and
-	// Reflect Octets shape the test packets (RFC 6038).
+	// Reflect Octets shape the test packets (RFC 6038). DSCP and ECN
+	// Monitoring (RFC 7750) is asked for with Config.DSCPECNMonitoring; its
+	// bit here does the same.
 	Features wire.Modes
 	// OctetsToReflect and PaddingToReflect are the Reflect Octets fields of
 	// the request (RFC 6038 §4.2); they need that mode. The replies are
@@ -139,7 +141,8 @@ func (fc FullConfig) validate() error {
 // checkReflection rejects Reflect Octets fields that no negotiation can
 // accept (RFC 6038 §4.2): set without asking for Reflect Octets, or with a
 // padding too short in every security mode fc.Modes allows. The mode and
-// features the server negotiates are checked again in the session request.
+// features the server negotiates are checked again in the session request:
+// DSCP and ECN Monitoring, which needs more padding, may not be among them.
 func (fc FullConfig) checkReflection(padding int) error {
 	if fc.OctetsToReflect == 0 && fc.PaddingToReflect == 0 {
 		return nil
@@ -185,6 +188,9 @@ func RunFull(ctx context.Context, cfg Config, fc FullConfig, opts ...Option) (Su
 	if err := fc.validate(); err != nil {
 		return Summary{}, err
 	}
+	if cfg.DSCPECNMonitoring {
+		fc.Features |= wire.ModeDSCPECNMonitoring
+	}
 	// The security settings fail here rather than after connecting, with
 	// the stage Handshake gives them; the reflection settings below keep
 	// the stage of the session request.
@@ -213,6 +219,9 @@ func RunFull(ctx context.Context, cfg Config, fc FullConfig, opts ...Option) (Su
 		return Summary{}, err
 	}
 	defer c.Close()
+	// Without the mode the reflector does not send the S-DSCP-ECN octet: the
+	// run goes on without it, as without the other extensions.
+	cfg.DSCPECNMonitoring = c.Features().Has(wire.ModeDSCPECNMonitoring)
 
 	local := addrOf(tcp.LocalAddr())
 	conn, err := fc.bindSender(local, cfg)

@@ -270,3 +270,77 @@ func TestReflectOctetsAndSymmetricalSize(t *testing.T) {
 		})
 	})
 }
+
+// TestDSCPECNMonitoring negotiates RFC 7750 (Modes bit 8): the session is
+// opened with the mode on both sides, in its layout, where the server offers
+// it and the client asks for it, and only there.
+func TestDSCPECNMonitoring(t *testing.T) {
+	const mode = wire.ModeDSCPECNMonitoring
+	for _, tt := range []struct {
+		name           string
+		offered, asked wire.Modes
+		want           wire.Modes
+	}{
+		{"offered and asked for", mode, mode, mode},
+		{"with symmetrical size", server.FeatureModes, mode | wire.ModeSymmetricalSize, mode | wire.ModeSymmetricalSize},
+		{"asked for, not offered", wire.ModeSymmetricalSize, mode, 0},
+		{"offered, not asked for", mode, 0, 0},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				hs := newHarness(t, server.Config{Modes: wire.ModeUnauthenticated | tt.offered})
+				conn, done := hs.dial(clientAddr)
+				c, err := client.Handshake(t.Context(), conn, client.Config{Features: tt.asked})
+				if err != nil || c.Features() != tt.want {
+					t.Fatalf("features %v, %v; want %v", c.Features(), err, tt.want)
+				}
+				s, err := c.Request(t.Context(), client.Request{SenderPort: 50000, PaddingLength: 64})
+				if err != nil {
+					t.Fatal(err)
+				}
+				want := wire.PaddingLayout{SymmetricalSize: tt.want.Has(wire.ModeSymmetricalSize), DSCPECN: tt.want.Has(mode)}
+				if spec := hs.h.session(0).spec; spec.DSCPECNMonitoring != want.DSCPECN || spec.Layout != want || s.Layout != want {
+					t.Errorf("server %v %+v, client %+v; want %+v", spec.DSCPECNMonitoring, spec.Layout, s.Layout, want)
+				}
+				_ = c.Close()
+				<-done
+			})
+		})
+	}
+	t.Run("chosen without the offer", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			hs := newHarness(t, server.Config{Modes: wire.ModeUnauthenticated | wire.ModeSymmetricalSize})
+			conn, done := hs.dial(clientAddr)
+			r := raw{t, conn}
+			r.recv(wire.ServerGreetingSize)
+			r.send((&wire.SetUpResponse{Mode: wire.ModeUnauthenticated | mode}).Append(nil))
+			var ss wire.ServerStart
+			if err := ss.Decode(r.recv(wire.ServerStartSize)); err != nil || ss.Accept != wire.AcceptFailure {
+				t.Errorf("server-start %+v, %v; want Accept 1", ss, err)
+			}
+			_ = conn.Close()
+			<-done
+		})
+	})
+	t.Run("padding to reflect", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			hs := extHarness(t)
+			conn, done := hs.dial(clientAddr)
+			r := raw{t, conn}
+			r.recv(wire.ServerGreetingSize)
+			r.send((&wire.SetUpResponse{Mode: wire.ModeUnauthenticated | mode | wire.ModeReflectOctets}).Append(nil))
+			r.recv(wire.ServerStartSize)
+			req := validRequest()
+			req.PaddingLength, req.PaddingToReflect = 37, 8 // below 30 + 8
+			if as := r.request(req); as.Accept != wire.AcceptNotSupported {
+				t.Errorf("accept-session %+v, want Accept 3", as)
+			}
+			req.PaddingLength = 38
+			if as := r.request(req); as.Accept != wire.AcceptOK {
+				t.Errorf("accept-session %+v", as)
+			}
+			_ = conn.Close()
+			<-done
+		})
+	})
+}

@@ -899,7 +899,7 @@ func TestReflectedOctetsMismatch(t *testing.T) {
 		t.Errorf("err = %v", err)
 	}
 	wait()
-	if _, err := client.Handshake(t.Context(), cc, client.Config{Features: wire.ModeDSCPECNMonitoring}); err == nil || !strings.Contains(err.Error(), "only individual session control") {
+	if _, err := client.Handshake(t.Context(), cc, client.Config{Features: wire.ModePTPv2Timestamp}); err == nil || !strings.Contains(err.Error(), "only individual session control") {
 		t.Errorf("unsupported feature: %v", err)
 	}
 }

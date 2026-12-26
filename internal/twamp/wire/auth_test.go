@@ -122,6 +122,16 @@ func TestAuthVectorsTestPackets(t *testing.T) {
 			if err := got.Decode(r); err != nil || got.SenderSeq != 7 || got.Timestamp != 0x1112131415161718 || got.SenderTTL != 64 {
 				t.Errorf("decoded %+v, %v", got, err)
 			}
+			// With the S-DSCP-ECN octet (RFC 7750).
+			r = vecReflectorPlain()
+			r[81] = 46<<2 | 1
+			if err := c.SealReflector(r); err != nil || !bytes.Equal(r, v["reflector_dscpecn_"+mode.name]) {
+				t.Fatalf("SealReflector = %x, %v; want %x", r, err, v["reflector_dscpecn_"+mode.name])
+			}
+			got = wire.AuthReflectorPacket{HasDSCPECN: true}
+			if err := c.OpenReflector(r); err != nil || got.Decode(r) != nil || got.DSCPECN != wire.NewDSCPECN(46, 1) || got.SenderTTL != 64 {
+				t.Errorf("decoded %+v, %v", got, err)
+			}
 		})
 	}
 }

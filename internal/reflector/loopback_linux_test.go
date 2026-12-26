@@ -132,3 +132,36 @@ func TestLoopbackWildcardSource(t *testing.T) {
 		t.Errorf("flows = %+v, want one per local address", flows)
 	}
 }
+
+// BenchmarkLightLoopback measures one request and reply through a Light
+// reflector on loopback, client side included: the quick check that the whole
+// path, sockets included, does not allocate. The load tests are in test/load.
+func BenchmarkLightLoopback(b *testing.B) {
+	light, err := reflector.ListenLight(reflector.Config{
+		Listeners: []netip.AddrPort{netip.MustParseAddrPort("127.0.0.1:0")},
+	}, reflector.Deps{})
+	if err != nil {
+		b.Skipf("cannot listen: %v", err)
+	}
+	ctx, cancel := context.WithCancel(b.Context())
+	served := make(chan error)
+	go func() { served <- light.Serve(ctx) }()
+	defer func() { cancel(); <-served }()
+	client, err := net.ListenUDP("udp4", &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1)})
+	if err != nil {
+		b.Fatal(err)
+	}
+	defer client.Close()
+	pkt := (&wire.SenderPacket{Padding: make([]byte, wire.DefaultPaddingLength)}).Append(nil)
+	buf := make([]byte, 2048)
+	target := light.Addrs()[0]
+	b.ReportAllocs()
+	for b.Loop() {
+		if _, err := client.WriteToUDPAddrPort(pkt, target); err != nil {
+			b.Fatal(err)
+		}
+		if _, _, err := client.ReadFromUDPAddrPort(buf); err != nil {
+			b.Fatal(err)
+		}
+	}
+}

@@ -2,9 +2,9 @@
 
 | Item | Value |
 |------|------|
-| Version | 0.6 (draft) |
+| Version | 0.7 (draft) |
 | Created | 2026-10-03 |
-| Updated | 2026-12-26 (0.6) |
+| Updated | 2026-12-26 (0.7) |
 | Subject | gotwamp (a TWAMP Sender / Reflector implementation in Go) |
 | Related documents | [docs/PLAN.md](PLAN.md) implementation plan, [docs/research/](research/) research notes |
 
@@ -28,6 +28,7 @@ Version history:
 | 0.4 | 2026-10-05 | (Same-day correction: aligned the SQLite storage format (version 2 compression) and the read range of `--since` in §9.4 and §13 with the implementation. Codex round 4 N2) Reflects the rest of M7 (RFC 5938 / RFC 6038 / STAMP, the SQLite result store) and the completed wiring into the daemon / CLI (A / E / M, hardware, daily rotation), and removes the "pending wiring" notes of 0.3. The Full reflector does not enforce Start Time by default (`enforce_start_time`, CMP-26). The changes are listed in the "Changes in 0.4" table |
 | 0.5 | 2026-11-15 | §5.6: loss of the control connection ends the `end_delay` wait; the summary of a bounded Full run is reported after Stop-Sessions, and is invalid when the control connection was lost or Stop-Sessions failed (the fixes taken from pull request #1). No other section changes |
 | 0.6 | 2026-12-26 | Reflects the next phase of the plan (N1, N4, N5, N6): `reflector.control.enforce_start_time` is wired, the default padding of the Authenticated / Encrypted modes is 64 (ADR 0015), HMAC mismatches are their own reason `auth` and the sender's discards are counted by reason (ADR 0016), rejected hardware timestamps are exported, OTLP export (ADR 0018), `gotwamp ping --direct` and the `internal/testrun` layer (ADR 0019). The "pending wiring" notes of 0.4 are removed. The changes are listed in the "Changes in 0.6" table |
+| 0.7 | 2026-12-26 | (Second update of the day.) Reflects the follow-ups to the next phase: DSCP and ECN monitoring (RFC 7750) in TWAMP Full with Modes bit 8, the receive buffer settings `reflector.read_buffer` / `sender.read_buffer`, the exporters in `GetStatus` and `gotwamp status`, and the memory target of §12.1 restated as a sizing formula (the default `result_history` stays 1440). The changes are listed in the "Changes in 0.7" table |
 
 Changes in 0.2:
 
@@ -115,6 +116,15 @@ Changes in 0.6 (2026-12-26. Reflects the next phase of the plan, docs/PLAN.md §
 | §1.1 / §4.1–§4.4 / §10.2–§10.4 / new §10.5 / Appendix A | `gotwamp ping --direct` (flags `--direct`, `--keys-file`, `--timestamping`; defaults, limits, exit statuses) and the `internal/testrun` layer shared by gotwampd and the CLI | ADR 0019, PLAN N5 |
 | §12.1 | The measurement methods name the actual harnesses (`make soak`, `make load`); the targets are unchanged | PLAN N7 |
 
+Changes in 0.7 (2026-12-26, the second update of the day. Reflects the follow-ups to the next phase: docs/PLAN.md §6 M7 item 2 and N7, §11 #13 / #14 / #15. What is implemented is taken as authoritative):
+
+| Section | Summary of changes | Source |
+|----|----------|------|
+| §5.3–§5.5 / §5.9 / §6.2–§6.4 / §9.2 / §9.5 / §10.3 / §11.3 / §13 / Appendix A / Appendix B | RFC 7750 DSCP and ECN monitoring in TWAMP Full: Modes bit 8, offered by default (`dscp_ecn_monitoring` in `reflector.control.extensions`); S-DSCP-ECN at offset 41 (Unauthenticated, Mixed) or 81 (Authenticated, Encrypted) of the reply; 28 MBZ octets on the unauthenticated sender with Symmetrical Size, as in the RFC figure; padding lower bounds 30 + L, or 2 + L with Symmetrical Size, with Reflect Octets. A test asks with `dscp_ecn_monitoring` / `--dscp-ecn` and runs without it where the server does not offer it. Untested against other implementations | PLAN M7 item 2, RFC 7750 |
+| §6.1 / §8.6 / §9.2 / §9.3 / §9.9 / Appendix A | `reflector.read_buffer` and `sender.read_buffer` (0 = the built-in 1MiB, otherwise 4KiB–512MiB): SO_RCVBUF of the test sockets, the log line when `net.core.rmem_max` caps it (a warning for a written setting, information for the default), and the reload behaviour (the reflector key takes a restart; the sender key applies to sockets opened afterwards) | PLAN §11 #14 |
+| §9.5 / §9.7 / §9.11 / §10.2 | `GetStatusResponse.otlp` (`OTLPStatus`) and `GetStatusResponse.jsonl` (`JSONLStatus`), the exporter lines of `gotwamp status`, and the cutting of OTLP receiver error texts to 512 octets with the header values they repeat blanked | ADR 0018, PLAN §11 #15 |
+| §12.1 | Memory: the target is RSS < 80MiB + sessions × `result_history` × 3KiB once the histories are full, instead of a fixed 200MiB for 100 sessions (measured with the default 1440 and 100 sessions: live heap 211–216MiB, RSS 437–464MiB, against a bound of 502MiB). Startup time: measured by `TestStartupThousandSessions` on the real binary. Reflector throughput: `make load LOAD_RUN=TestLoadFull` measures TWAMP Full as well. The other targets are unchanged | PLAN N7, §11 #13 |
+
 ---
 
 ## Table of Contents
@@ -167,7 +177,7 @@ The scope of the initial releases (v0.1–v0.3) is defined below. For the planne
 | Timestamping | SO_TIMESTAMPING software, user-space fallback | hardware timestamping |
 | Output | gRPC streaming, Prometheus, JSON Lines, structured logs | OTLP, persistent DB |
 
-In M7 (SPEC 0.3–0.4), the following items from the "Not included" column were implemented: Authenticated / Encrypted / Mixed (RFC 4656 / 5618), RFC 5938, RFC 6038, RFC 7750 (Light), STAMP (the base packet of RFC 8762 / 8972, §6.7), hardware timestamping (§8.1), result persistence with SQLite (§9.4), and gRPC over TCP + mTLS (§9.5). OTLP export followed later (§9.11, ADR 0018). RFC 7717 and RFC 8186 remain out of scope.
+In M7 (SPEC 0.3–0.4), the following items from the "Not included" column were implemented: Authenticated / Encrypted / Mixed (RFC 4656 / 5618), RFC 5938, RFC 6038, RFC 7750 (Light; Full followed later), STAMP (the base packet of RFC 8762 / 8972, §6.7), hardware timestamping (§8.1), result persistence with SQLite (§9.4), and gRPC over TCP + mTLS (§9.5). OTLP export followed later (§9.11, ADR 0018). RFC 7717 and RFC 8186 remain out of scope.
 
 ### 1.3 Design Principles
 
@@ -381,7 +391,7 @@ This chapter is based on RFC 5357 §3 and RFC 4656 §3. For detailed rationale a
 | Offset | Length | Field | gotwampd value |
 |--------|------|-----------|---------------|
 | 0 | 12 | Unused | 0 |
-| 12 | 4 | Modes | OR of the offered security modes (`reflector.control.modes`; by default Unauthenticated only if there is no keys file, all four if there is) and extensions (`reflector.control.extensions`; bits 4–6 by default) (§5.4). `0` means the connection is refused |
+| 12 | 4 | Modes | OR of the offered security modes (`reflector.control.modes`; by default Unauthenticated only if there is no keys file, all four if there is) and extensions (`reflector.control.extensions`; bits 4–6 and 8 by default) (§5.4). `0` means the connection is refused |
 | 16 | 16 | Challenge | `crypto/rand`. Generated even for Unauth |
 | 32 | 16 | Salt | `crypto/rand` |
 | 48 | 4 | Count | Default 2048 (power of 2, ≥1024). Used as the PBKDF2 iteration count for A / E / M |
@@ -483,13 +493,13 @@ Used only on connections that have negotiated Individual Session Control (Modes 
 | 5 | 32 | Reflect Octets (RFC 6038) | **Supported (M7)**. `reflect_octets`. Requested automatically if either `octets_to_reflect` or `padding_to_reflect` is non-zero |
 | 6 | 64 | Symmetrical Size (RFC 6038) | **Supported (M7)**. `symmetrical_size` |
 | 7 | 128 | IKEv2 Derived (RFC 7717) | Not supported |
-| 8 | 256 | DSCP and ECN Monitoring (RFC 7750) | Not supported in Full (supported in Light only; §9.2) |
+| 8 | 256 | DSCP and ECN Monitoring (RFC 7750) | **Supported**. The Server offers it with `dscp_ecn_monitoring` in `reflector.control.extensions`; the sender requests it with the test parameter `dscp_ecn_monitoring`, not with `extensions`. TWAMP Light has no negotiation and takes it from the configuration on each side (§9.2) |
 | 9 | 512 | PTPv2 Timestamp (RFC 8186) | Not supported |
 
-- Server: offers the configured security modes (`reflector.control.modes`; if empty, Unauthenticated only when there is no `reflector.control.keys_file`, all four when there is). Offering A / E / M requires a key store (perfSONAR pfs format, identity → passphrase). A configuration that contains no security mode at all is a configuration error. For feature bits, it offers `reflector.control.extensions` (by default all of bits 4, 5 and 6) (the Client is the one that chooses, so offering them does no harm to Clients that do not support them). The offered modes and extensions are written to the startup log. If the Set-Up-Response hits any of the following, the Server returns Server-Start Accept = 1, closes the connection, and logs the reason: a bit that was not offered, not exactly one security bit, an unknown KeyID, a mismatched Challenge after decrypting the Token (wrong passphrase), or reuse of a Client-IV (the most recent 4096 are remembered). On successful authentication, Info `client authenticated` (mode, key_id)
+- Server: offers the configured security modes (`reflector.control.modes`; if empty, Unauthenticated only when there is no `reflector.control.keys_file`, all four when there is). Offering A / E / M requires a key store (perfSONAR pfs format, identity → passphrase). A configuration that contains no security mode at all is a configuration error. For feature bits, it offers `reflector.control.extensions` (by default all of bits 4, 5, 6 and 8) (the Client is the one that chooses, so offering them does no harm to Clients that do not support them). The offered modes and extensions are written to the startup log. If the Set-Up-Response hits any of the following, the Server returns Server-Start Accept = 1, closes the connection, and logs the reason: a bit that was not offered, not exactly one security bit, an unknown KeyID, a mismatched Challenge after decrypting the Token (wrong passphrase), or reuse of a Client-IV (the most recent 4096 are remembered). On successful authentication, Info `client authenticated` (mode, key_id)
 - Client: among the modes it accepts, selects one offered by the Server in the order **Encrypted > Authenticated > Mixed > Unauthenticated** (same as twping). If there is no common mode, it sends Mode 0, closes the connection, and fails with the error `no common mode`. In an authenticated mode, if Count is less than 1024, it sends Mode 0 and closes the connection (`greeting count too small`). It also closes the connection if Count exceeds 32768 (RFC 5357 §6)
 - In Mixed, the control connection is protected as Encrypted, and test packets are sent in the Unauthenticated format (RFC 5618)
-- Feature bits: of the requested extensions (`extensions`), the Client sets in the Set-Up-Response Mode, and uses, only those the Server offered. Extensions that were not offered are not used, and the measurement continues (it does not fail). However, if `octets_to_reflect` / `padding_to_reflect` is specified and Reflect Octets is not offered, it is an error before the Request
+- Feature bits: of the requested extensions (`extensions`, and `dscp_ecn_monitoring`), the Client sets in the Set-Up-Response Mode, and uses, only those the Server offered. Extensions that were not offered are not used, and the measurement continues (it does not fail); without bit 8 the results have no `dscp_reflected` / `ecn_reflected`. However, if `octets_to_reflect` / `padding_to_reflect` is specified and Reflect Octets is not offered, it is an error before the Request
 - When loading the key store, duplicate identities, non-hexadecimal or empty passphrases, and identities exceeding 80 octets are reported as errors with line numbers. Errors do not include the passphrase
 
 ### 5.5 Accept Values
@@ -499,7 +509,7 @@ Used only on connections that have negotiated Individual Session Control (Modes 
 | 0 | OK | |
 | 1 | Failure, reason unspecified | Invalid Mode (Server-Start), Stop/Start consistency error |
 | 2 | Internal error | Socket creation failure, etc. |
-| 3 | Some aspect of request is not supported | Invalid Command, Conf-* ≠ 0, Slots/Packets ≠ 0, IPVN ∉ {4,6}, IPVN differs from the address family of the control connection, bits other than DSCP in Type-P, Padding Length exceeding the limit (`max_padding`), in Full `header length + Padding Length > max_packet_size` (a length that cannot be reflected; header length is 14 for Unauth and Mixed, 48 for A / E; with Symmetrical Size, 41 / 112 respectively; §6.4), violation of the RFC 6038 padding lower bound (with L as Length of padding to reflect, Padding Length ≤ L; if not Symmetrical Size, additionally Padding Length < 27 + L, or 64 + L for A / E; errata EID 6409) |
+| 3 | Some aspect of request is not supported | Invalid Command, Conf-* ≠ 0, Slots/Packets ≠ 0, IPVN ∉ {4,6}, IPVN differs from the address family of the control connection, bits other than DSCP in Type-P, Padding Length exceeding the limit (`max_padding`), in Full `header length + Padding Length > max_packet_size` (a length that cannot be reflected; header length is 14 for Unauth and Mixed, 48 for A / E; with Symmetrical Size, 41 (42 with DSCP and ECN Monitoring) / 112 respectively; §6.4), violation of the RFC 6038 padding lower bound (with L as Length of padding to reflect, Padding Length ≤ L; if not Symmetrical Size, additionally Padding Length < 27 + L, or 64 + L for A / E; errata EID 6409. With DSCP and ECN Monitoring in Unauth and Mixed, whose reply header is 44 octets: < 30 + L, or < 2 + L with Symmetrical Size, so that all L octets fit in a reply of the same length) |
 | 4 | Permanent resource limitation | Configured limit (max_sessions_per_connection) reached |
 | 5 | Temporary resource limitation | No free port, daemon-wide session limit reached |
 
@@ -603,8 +613,8 @@ The bind address is the same address, in the same address family, as the local a
 | Start Time | 0 | `start_time` (`zero` / `now`) | twping sends the real time (now + delay), but on a Server that enforces Start Time, packets are dropped as arriving before Start Time if the clock lags (SR Linux's `enforce-test-session-start-time` defaults to true). 0 means immediate. The gotwampd reflector does not enforce it by default (§6.4, CMP-26) |
 | Timeout | 2s | `timeout` | Shared with the loss timeout |
 | Type-P | DSCP 0 | `dscp` | 0–63. Names such as `ef`, `af41`, `cs5` are also accepted |
-| Modes feature bits | None | `extensions` (`individual_session_control` / `reflect_octets` / `symmetrical_size`) | Full only. Only those offered by the Server are used (§5.4) |
-| Octets to be reflected / Length of padding to reflect | 0 / 0 | `octets_to_reflect` / `padding_to_reflect` (0–65535) | Full only. If either is non-zero, Reflect Octets is requested. `padding_to_reflect` must be smaller than `padding`, and if not Symmetrical Size, `padding` ≥ 27 + L (64 + L for A / E) |
+| Modes feature bits | None | `extensions` (`individual_session_control` / `reflect_octets` / `symmetrical_size`) | Full only. `dscp_ecn_monitoring` requests bit 8. Only those offered by the Server are used (§5.4) |
+| Octets to be reflected / Length of padding to reflect | 0 / 0 | `octets_to_reflect` / `padding_to_reflect` (0–65535) | Full only. If either is non-zero, Reflect Octets is requested. `padding_to_reflect` must be smaller than `padding`, and if not Symmetrical Size, `padding` ≥ 27 + L (64 + L for A / E). For DSCP and ECN Monitoring, see §5.5 Accept 3 |
 
 ### 5.10 Error Handling and Robustness
 
@@ -628,6 +638,7 @@ This chapter is based on RFC 5357 §4 and RFC 4656 §4. Rationale: research/rfc-
 | DSCP | The Sender sets Type-P (the configured `dscp`) via IP_TOS / IPV6_TCLASS. The Reflector follows the policy in §6.4. ECN is always Not-ECT (00) |
 | Source verification | The Sender accepts reflected packets only from (reflector address, Receiver Port). For the Reflector, see §6.4 / §6.6 |
 | Socket | One socket per session. No `connect()`; `sendmsg`/`recvmsg` are used so that ICMP errors do not make reads fail (the same decision as perfSONAR) |
+| Receive buffer | SO_RCVBUF is set to `reflector.read_buffer` (Light listeners and Full session sockets) or `sender.read_buffer` (default 1MiB each). The kernel silently caps it at `net.core.rmem_max`; SO_RCVBUFFORCE is not used. gotwampd compares the size granted with the size requested on a probe socket and logs once per setting (a Warn when the setting was written, Info when it is the default 1MiB), naming `net.core.rmem_max` and the value needed, at startup and when a reload changes `sender.read_buffer` (which also returns it as a warning). Roles that are off are not checked |
 | DF bit | Not set (some devices do not reflect fragmented packets, so keeping padding within the MTU is the user's responsibility. The CLI warns above 1472) |
 
 ### 6.2 Session-Sender Packet (Unauthenticated, minimum 14 octets)
@@ -650,6 +661,7 @@ The Authenticated / Encrypted format (minimum 48 octets: Seq(4) MBZ(12) Timestam
 When RFC 6038 extensions are negotiated (§5.4):
 
 - **Symmetrical Size**: 27 octets of MBZ (64 for A / E) are inserted right after the header, followed by Padding Length octets of padding. The sender's packet is 41 + padding (112 + padding for A / E), the same length as the reflector's reply. **Padding Length does not include this MBZ** (RFC 6038 §4.2, errata EID 5549 / 6408 / 6409 / 6410)
+- **Symmetrical Size with DSCP and ECN Monitoring** (RFC 7750 §2.2.2, Figure 4): the Unauthenticated packet has **28** octets of MBZ, and the padding starts at offset 42. The reply header is 44 octets, so the lengths are equal for a Padding Length of 2 or more; with 0 or 1 the reply is 44 octets. The A / E packet does not change. Apart from this, DSCP and ECN Monitoring does not change the sender's packet
 - **Reflect Octets**: the first `padding_to_reflect` octets of the padding are to be reflected. If the Server octets (Accept-Session) are non-zero, those 2 octets are placed at the start of the octets to be reflected. A reply whose padding does not start with the octets to be reflected is counted in `reflected_mismatch` (it is still used for measurement; §7.2)
 
 ### 6.3 Session-Reflector Packet (Unauthenticated, minimum 41 octets)
@@ -668,9 +680,17 @@ When RFC 6038 extensions are negotiated (§5.4):
 | 40 | 1 | Sender TTL | TTL / Hop Limit of the received IP header (IP_RECVTTL / IPV6_RECVHOPLIMIT). 255 if unavailable (MUST) |
 | 41 | variable | Packet Padding | Truncation rule in §6.4 |
 
-With Symmetrical Size the reply format is the same, and the padding is not moved (§6.4 step 5).
+With DSCP and ECN Monitoring (RFC 7750 §2.2.1; negotiated in Full (§5.4), configured in Light), the header is 44 octets:
 
-The Authenticated / Encrypted format is minimum **112** octets (the 104 in RFC 5357 is corrected by Errata 5045; perfSONAR also uses 112). Implemented in M7 (`wire.AuthReflectorPacket`). Encrypted encrypts octets 0–95 with AES-CBC and appends the HMAC. T3 is within the protected range, so the packet is sealed after T3 is written (when resending after ENOBUFS, T3 is retaken and the packet is sealed again). The RFC 7750 S-DSCP-ECN is at offset 81.
+| Offset | Length | Field | Content |
+|--------|------|-----------|------|
+| 41 | 1 | S-DSCP-ECN | The TOS / Traffic Class octet of the received packet (IP_RECVTOS / IPV6_RECVTCLASS): DSCP in the upper 6 bits, ECN in the lower 2. 0 if unavailable |
+| 42 | 2 | MBZ | |
+| 44 | variable | Packet Padding | |
+
+With Symmetrical Size the reply format is the same, and the padding is not moved, except by 2 octets with DSCP and ECN Monitoring (§6.4 step 5).
+
+The Authenticated / Encrypted format is minimum **112** octets (the 104 in RFC 5357 is corrected by Errata 5045; perfSONAR also uses 112). Implemented in M7 (`wire.AuthReflectorPacket`). Encrypted encrypts octets 0–95 with AES-CBC and appends the HMAC. T3 is within the protected range, so the packet is sealed after T3 is written (when resending after ENOBUFS, T3 is retaken and the packet is sealed again). The RFC 7750 S-DSCP-ECN is at offset 81, in what is otherwise MBZ, so the length does not change. The HMAC covers it in Encrypted only: in Authenticated it can be altered on the path unnoticed, like the timestamps.
 
 ### 6.4 Session-Reflector Behavior Rules
 
@@ -678,9 +698,9 @@ The following is done for each received packet. The order is fixed for accuracy.
 
 1. Take T2 at the moment of reception (kernel RX timestamp, or `time.Now()` right after `recvmsg` if unavailable)
 2. Verify the source (Full: §6.4.1, Light: §6.6). On mismatch, drop and increment `dropped_total{reason}`
-3. Verify the length. Unauth drops anything shorter than 14 octets. Authenticated / Encrypted test packets shorter than 48 octets are dropped as `malformed`, and those of a valid length with an HMAC mismatch as `auth` (ADR 0016). Such packets do not count as session reception (they do not extend REFWAIT) and are not used to pin the source under `verify_sender: none` (so forged packets cannot hijack a session). The upper bound is `max_packet_size` (default 9000). Full sessions are refused with Accept=3 at Request-TW-Session time when `header length + Padding Length > max_packet_size` (header length is 14 for Unauth and Mixed, 48 for A / E; with Symmetrical Size, 41 / 112 including the MBZ) (§5.5), so valid packets of an accepted session fit within this bound. All other lengths are accepted, and everything after the first 14 octets is treated as padding (this also lets the 44-octet packets of a STAMP sender be reflected)
+3. Verify the length. Unauth drops anything shorter than 14 octets. Authenticated / Encrypted test packets shorter than 48 octets are dropped as `malformed`, and those of a valid length with an HMAC mismatch as `auth` (ADR 0016). Such packets do not count as session reception (they do not extend REFWAIT) and are not used to pin the source under `verify_sender: none` (so forged packets cannot hijack a session). The upper bound is `max_packet_size` (default 9000). Full sessions are refused with Accept=3 at Request-TW-Session time when `header length + Padding Length > max_packet_size` (header length is 14 for Unauth and Mixed, 48 for A / E; with Symmetrical Size, 41 / 112 including the MBZ, 42 instead of 41 with DSCP and ECN Monitoring) (§5.5), so valid packets of an accepted session fit within this bound. All other lengths are accepted, and everything after the first 14 octets is treated as padding (this also lets the 44-octet packets of a STAMP sender be reflected)
 4. Build the reply in the receive buffer: copy the Sender Sequence Number / Timestamp / Error Estimate, set Sender TTL from the cmsg, and zero the MBZ fields
-5. Padding: copy the sent packet's padding to offset 41 onward and **truncate from the end (the higher-numbered side)** so that the reply length equals the received length (RFC 5357 §4.2.1 SHOULD). If the received length is less than 41, the reply is 41 octets (no padding); i.e. `reply_len = max(recv_len, 41)`. For Authenticated / Encrypted, the padding is moved to offset 112 onward and the last 64 octets are truncated, so `reply_len = max(recv_len, 112)`. Since the received length is at least 48, the amplification factor is at most 112/48 ≈ 2.3×, but only a Sender holding the key can pass the HMAC, so this cannot be used for reflection attacks. In Symmetrical Size (RFC 6038) sessions, the padding after the sender's MBZ (27 / 64) is placed as is at offset 41 (112 for A / E) onward, with no moving or truncation (reply length = received length). Reflect Octets is satisfied by this rule of keeping the start and truncating the end, together with the lower-bound length check at Request time (§5.5)
+5. Padding: copy the sent packet's padding to offset 41 onward and **truncate from the end (the higher-numbered side)** so that the reply length equals the received length (RFC 5357 §4.2.1 SHOULD). If the received length is less than 41, the reply is 41 octets (no padding); i.e. `reply_len = max(recv_len, 41)`. For Authenticated / Encrypted, the padding is moved to offset 112 onward and the last 64 octets are truncated, so `reply_len = max(recv_len, 112)`. Since the received length is at least 48, the amplification factor is at most 112/48 ≈ 2.3×, but only a Sender holding the key can pass the HMAC, so this cannot be used for reflection attacks. In Symmetrical Size (RFC 6038) sessions, the padding after the sender's MBZ (27 / 64) is placed as is at offset 41 (112 for A / E) onward, with no moving or truncation (reply length = received length). With DSCP and ECN Monitoring the Unauthenticated reply header is 44 octets: `reply_len = max(recv_len, 44)`, the padding moves to offset 44, the last 30 octets are truncated, and with Symmetrical Size (28 MBZ octets) the last 2. Reflect Octets is satisfied by this rule of keeping the start and truncating the end, together with the lower-bound length check at Request time (§5.5)
 6. Set the Sequence Number (per-session counter)
 7. Determine the DSCP: in Full, the Type-P from Request-TW-Session (MUST). In Light, `dscp_policy` (default `copy`: read the received packet's DSCP from IP_RECVTOS / IPV6_RECVTCLASS and set it with a per-packet cmsg; `fixed: N` is also possible)
 8. Take T3, write it into Timestamp, and `sendmsg` immediately. No other processing is done between taking T3 and sending
@@ -917,7 +937,7 @@ Values are output even when `valid=false`, but the CLI displays them with `(unsy
 
 - Absolute schedule + `time.Sleep` + a short spin (§6.5). `time.Ticker` is not used because it drops ticks under load and drifts
 - `realtime.lock_os_thread: true` (default false) pins the send and receive goroutines to OS threads
-- Operational recommendations (documented): `GOMAXPROCS ≥ 2`, a higher `GOGC` (e.g. 400) or setting `GOMEMLIMIT`, optionally systemd `CPUSchedulingPolicy=fifo` / `CPUSchedulingPriority`, raising `net.core.rmem_max`, and the Sender's receive socket buffer (`SetReadBuffer`, default 1MiB)
+- Operational recommendations (documented): `GOMAXPROCS ≥ 2`, a higher `GOGC` (e.g. 400) or setting `GOMEMLIMIT`, optionally systemd `CPUSchedulingPolicy=fifo` / `CPUSchedulingPriority`, raising `net.core.rmem_max`, and the receive socket buffers (`reflector.read_buffer`, `sender.read_buffer`, default 1MiB. §6.1)
 
 ---
 
@@ -978,6 +998,7 @@ daemon:
 sender:
   enabled: true
   keys_file: ""                          # Keys for A / E / M (pfs format, 0600 or stricter). Read at startup (changes require a restart)
+  read_buffer: 0                         # SO_RCVBUF of the sender's test sockets, e.g. 4MiB. 0 = 1MiB. Capped by net.core.rmem_max (§6.1)
   defaults:                              # Inherited by every session
     mode: full                           # full | light
     control_port: 862
@@ -1000,7 +1021,7 @@ sender:
     tolerate_zero_multiplier: true
     tx_timestamp_wait: 1ms
     reflector_sequence: stateful         # stateful | copy_sender (how the peer reflector assigns Sequence Numbers. §7.2)
-    dscp_ecn_monitoring: false           # Read RFC 7750 S-DSCP-ECN. light only
+    dscp_ecn_monitoring: false           # Read RFC 7750 S-DSCP-ECN. Full: requested from the server (§5.4)
     security: unauthenticated            # unauthenticated | authenticated | encrypted | mixed (Full only)
     key_id: ""                           # KeyID for A / E / M (an identity in sender.keys_file)
     extensions: []                       # Full only. individual_session_control | reflect_octets | symmetrical_size (§5.4)
@@ -1051,7 +1072,7 @@ reflector:
     pbkdf2_count: 2048                   # Count in the Server Greeting. A power of 2 in 1024-32768
     keys_file: ""                        # Keys for A / E / M (pfs format, 0600 or stricter). Read at startup (changes require a restart)
     modes: []                            # Security modes to offer. Empty = [unauthenticated] without keys_file, all 4 with it
-    extensions: [individual_session_control, reflect_octets, symmetrical_size]   # Extensions to offer (all by default)
+    extensions: [individual_session_control, reflect_octets, symmetrical_size, dscp_ecn_monitoring]   # Extensions to offer (all by default)
     enforce_start_time: false            # Drop arrivals before the Start Time of the request as not_started (CMP-26, §6.4)
   light:
     listeners:
@@ -1068,6 +1089,7 @@ reflector:
     stamp: false                         # Reply in STAMP format (§6.7). Cannot be combined with dscp_ecn_monitoring
   ttl: 255
   max_packet_size: 9000
+  read_buffer: 0                         # SO_RCVBUF of the Light listeners and the Full test sockets, e.g. 8MiB. 0 = 1MiB. Changes require a restart
 
 export:
   jsonl:
@@ -1116,9 +1138,9 @@ Validation rules (excerpt):
 - `padding ≤ max_padding on the reflector side` cannot be verified, so values above 1472 (the non-fragmenting limit for IPv4 with MTU 1500) produce a warning
 - `dscp` is 0–63 or a name. `ttl` 1–255. `interval ≥ 1ms`. `count` 1–1,000,000 (periodic)
 - `labels` keys match `[a-zA-Z_][a-zA-Z0-9_]*`. The metric label names `session` / `target` / `mode` / `direction` / `stat` / `kind` / `result` / `stage` / `reason` / `le` are reserved
-- `dscp_ecn_monitoring` can be specified only with `mode: light` (negotiating Modes bit 8 in Full is not implemented)
-- Items that apply to only one mode (Full only: `security`, `extensions`, `octets_to_reflect`, `padding_to_reflect`. Light only: `stamp`, `ssid`, `dscp_ecn_monitoring`) produce a `does not apply to … mode` error when written on the session itself, and are ignored when inherited from `sender.defaults` (TWAMP Light is unauthenticated only)
-- `extensions` and `reflector.control.extensions` accept only `individual_session_control` / `reflect_octets` / `symmetrical_size`. `octets_to_reflect` / `padding_to_reflect` / `ssid` are 0–65535
+- `dscp_ecn_monitoring` applies to both modes: in Full it is requested from the server and used if offered (§5.4), in Light the reflector must be configured for it
+- Items that apply to only one mode (Full only: `security`, `extensions`, `octets_to_reflect`, `padding_to_reflect`. Light only: `stamp`, `ssid`) produce a `does not apply to … mode` error when written on the session itself, and are ignored when inherited from `sender.defaults` (TWAMP Light is unauthenticated only)
+- `extensions` accepts only `individual_session_control` / `reflect_octets` / `symmetrical_size`, and `reflector.control.extensions` also `dscp_ecn_monitoring`. `octets_to_reflect` / `padding_to_reflect` / `ssid` are 0–65535
 - `stamp` cannot be combined with `dscp_ecn_monitoring` (for both the sender and `reflector.light`). With `stamp`, `padding` is 0 or at least 4. `ssid` requires `stamp`
 - `reflector.control.max_padding` is at least 1, and `pbkdf2_count` is a power of 2 in 1024–32768
 - `reflector.control.dscp` (the DSCP of control connections) is a reserved key and is not accepted in v0.x (§5.1)
@@ -1129,6 +1151,7 @@ Validation rules (excerpt):
 - If `security` is anything other than unauthenticated, `key_id` and `sender.keys_file` are required. If the keys file cannot be read, or the `key_id` in defaults is not in the file, it is a configuration error (exit code 1). If a session in the configuration file has an unknown `key_id`, startup fails, and a reload fails as a whole (InvalidArgument for RunTest / the session API). The keys file read at startup is retained and is not re-read on reload
 - `reflector.control.modes` takes the same 4 values as `security`. If it includes anything other than unauthenticated, `reflector.control.keys_file` is required
 - `daemon.hardware_interface` is an interface name (15 octets or fewer, without `/` or whitespace)
+- `sender.read_buffer` and `reflector.read_buffer` are sizes: 0 (the default, 1MiB) or 4KiB–512MiB
 - `store.backend` is memory or sqlite. With sqlite, `store.sqlite.path` is an absolute path, `retention` and `max_size` are 0 or greater, and `on_corrupt` is reset or fail
 - A warning if the reflector is enabled but both `control.listen` and `light.listeners` are empty (nothing is reflected)
 
@@ -1142,6 +1165,7 @@ Validation rules (excerpt):
 - Session lifecycle: on creation it is immediately `running` → `stopped` (`gotwamp session stop`) → `running` (start) → `deleted`. There is no `created` (created but not started) state. A session whose spec changes on reload is re-created, carrying over its previous state (`running` / `stopped`)
 - Sessions from the configuration (`source: config`) are distinguished from sessions from the API (`source: api`). Reload targets only config sessions; API sessions are kept until the daemon restarts (session definitions are not persisted. Even with `store.backend: sqlite`, only results survive. §9.4)
 - Applying reload differences: sessions are matched by name, and only those whose spec changed are stopped and re-created. Sessions being stopped are aborted together before waiting for them to finish (Full Stop-Sessions are not waited for serially). Reflector listener changes involve re-binding, so a warning is logged
+- A changed `sender.read_buffer` applies to the sockets opened from then on (ad hoc measurements and the next run of every session, API sessions included) and re-creates no session. A continuous session keeps its socket until its run ends (e.g. `gotwamp session stop` and `start`)
 - Reload failures are logged by the daemon whether triggered by SIGHUP or `ReloadConfig` (`gotwamp config reload`). If the level is fixed with `gotwampd --log-level`, a reload does not apply `daemon.log.level` and returns a warning
 - If the daemon starts without a configuration file (whether at the default location or at the location given with `--config`), it keeps that path and loads a file placed there later on reload
 
@@ -1181,7 +1205,7 @@ syntax = "proto3";
 package gotwamp.v1;
 
 service DaemonService {
-  rpc GetStatus(GetStatusRequest) returns (GetStatusResponse);          // version, uptime, roles, clock, timestamping
+  rpc GetStatus(GetStatusRequest) returns (GetStatusResponse);          // version, uptime, roles, clock, timestamping, store, exporters
   rpc ReloadConfig(ReloadConfigRequest) returns (ReloadConfigResponse); // Returns a summary of the differences
 }
 
@@ -1222,7 +1246,7 @@ message TestSpec {
   SecurityMode security = 15;        // Full only. A / E / M require key_id to be in sender.keys_file (InvalidArgument otherwise)
   google.protobuf.Duration control_timeout = 16;
   CompatOptions compat = 17;         // zero_addresses, start_time, accept_alternate_port, tolerate_zero_multiplier, control_dscp, end_delay, sender_port_range, reflector_sequence (ReflectorSequence: UNSPECIFIED | STATEFUL | COPY_SENDER)
-  optional bool dscp_ecn_monitoring = 18;  // RFC 7750 (Light only)
+  optional bool dscp_ecn_monitoring = 18;  // RFC 7750 (Full: where the server offers it)
   string key_id = 19;                // KeyID for A / E / M
   repeated Extension extensions = 20;      // Full only. RFC 5938 / RFC 6038 (§5.4)
   optional uint32 octets_to_reflect = 21;  // Full only. RFC 6038 Octets to be reflected
@@ -1314,6 +1338,7 @@ message TestEvent {
 - Specifying an item that applies to only one mode (§9.2) in a request for the other mode is InvalidArgument (Light `security` and extensions, Full `stamp` and `ssid`, etc.)
 - Other additions (0.4): `TIMESTAMPING_MODE_HARDWARE = 3` in `TimestampingMode`. `GetStatusResponse.store = 12` (`StoreStatus{backend, path, results_written, results_dropped, results_failed}`, §9.4). `FullReflectorSession.security = 13` (the SECURITY column of `gotwamp reflector sessions`)
 - Other additions (0.6): `DROP_REASON_AUTH = 7` in `DropReason` (§9.6, ADR 0016). `GetStatusResponse.hardware_timestamps_rejected = 13` (§8.1)
+- Other additions (0.7), the exporters in the status: `GetStatusResponse.otlp = 14` (`OTLPStatus{endpoint, protocol, results_sent, results_dropped, results_failed, points_rejected, queue_length, last_error, last_error_at}`, §9.11) and `GetStatusResponse.jsonl = 15` (`JSONLStatus{path, records_written, records_dropped, last_error}`, §9.7). An exporter that is off leaves its message unset. Header values are not part of either
 - The same RPCs are available over the TCP + mTLS API. Keys for authenticated modes exist only in gotwampd's keys files; requests carry only `key_id` (keys never travel over the API)
 - Session CRUD takes the same schema as an element of `sessions[]` in the configuration (`SessionSpec = TestSpec + schedule + labels + name`)
 - API backward compatibility: fields in `gotwamp.v1` are reserved rather than deleted. `buf breaking` runs in CI
@@ -1386,6 +1411,7 @@ One record per line. Common fields: `type`, `time` (RFC 3339 with nanoseconds), 
 - On shutdown, remaining records are written out. Once the deadline passes, the rest are dropped and counted in `jsonl_dropped_total`, the file is closed, and the call returns (a blocking destination does not prevent shutdown)
 - Rotation is by size (`max_size`) and number of generations (`max_files`). With `export.jsonl.rotate.daily: true` (default false), it additionally switches to a new file on the first record of each day (daily rotation)
 - Writing is asynchronous; on buffer overflow, records are dropped and `jsonl_dropped_total` is incremented
+- **Status**: `jsonl` in `GetStatus` and the `jsonl` line of `gotwamp status` show the path, the records written and dropped, and the latest error, which goes away when the file is opened again or rotated
 - If a write or flush fails, the file is released and reopened on the next record after 1 second (recovering from transient ENOSPC or NFS disconnects). Records in the meantime are dropped and counted. The start of the failure is logged once at Warn, and the recovery once at Info
 - `clock.tx_timestamps` is under `clock` in the summary (not at the top level)
 
@@ -1413,6 +1439,7 @@ One record per line. Common fields: `type`, `time` (RFC 3339 with nanoseconds), 
 | `light.max_flows` | 65536 | |
 | `light.rate_limit_pps` | 0 | Per-source token bucket |
 | `max_packet_size` | 9000 | UDP payloads larger than this are dropped |
+| `read_buffer` | 0 (= 1MiB) | SO_RCVBUF of the Light listeners and the Full test sockets, up to `net.core.rmem_max` (§6.1) |
 
 ### 9.10 Privileges and Hardening
 
@@ -1438,6 +1465,7 @@ With `export.otlp.enabled`, the results of the monitoring sessions are sent as O
 - Resource attributes: `service.name` (`gotwampd`), `service.version`, `host.name`, `service.instance.id` (the host name). `resource_attributes` adds to or overrides them
 - Sending never holds up a measurement: a result goes into a queue of `queue_size`, and when it is full, the new result is dropped and counted (§9.6)
 - One goroutine sends batches of up to `batch_size` results, `flush_interval` after the first at the latest, one request at a time. A request above 3 MiB is split. Errors that OTLP defines as retryable (gRPC `UNAVAILABLE`, `DEADLINE_EXCEEDED` and the like; HTTP 429, 502, 503, 504; failed connections) are retried after 1 s, doubling up to 30 s, with jitter, and no sooner than the receiver asks for; after 5 minutes the batch counts as failed. Other errors fail the batch at once
+- **Status**: `otlp` in `GetStatus` and the `otlp` line of `gotwamp status` show the counters of §9.6, the queue length, and the error and time of the latest attempt while it is a failure. A receiver's error text is cut to 512 octets, and header values it repeats (words of 4 octets or more) become `***`, there and in the log
 - The start of a failure is logged once at Warn, and the recovery once at Info. An unreachable receiver does not prevent startup; an unreadable certificate or header file does
 - On shutdown the queue is flushed for up to 2 seconds, beside the other steps of §9.1; the rest is dropped and counted
 - TLS 1.2 or later. HTTP redirects are not followed, so that the headers go to the configured host only
@@ -1467,7 +1495,7 @@ With `export.otlp.enabled`, the results of the monitoring sessions are sent as O
 | `gotwamp session start NAME` / `stop NAME` | Pause / resume |
 | `gotwamp stats NAME [--last N] [--since DURATION]` | Recent run/window summaries |
 | `gotwamp watch [NAME ...] [--packets]` | Stream results |
-| `gotwamp status` | Daemon status (version, uptime, roles, timestamping, clock sync, max error, number of sessions, store). The store line is `memory` or `sqlite <path> (N results written, N dropped, N failed)` |
+| `gotwamp status` | Daemon status (version, uptime, roles, timestamping, clock sync, max error, number of sessions, store, exporters). The store line is `memory` or `sqlite <path> (N results written, N dropped, N failed)`. Each exporter that is on has a line: `otlp` is `<protocol> <endpoint> (N results sent, N dropped, N failed, N queued[, N points rejected])[, last error at <time>: "..."]`, and `jsonl` is `<path> (N records written, N dropped)[, last error: "..."]` |
 | `gotwamp reflector status` | Listeners, number of connections, number of flows, counters |
 | `gotwamp reflector sessions` | List of Full sessions (the SECURITY column shows the mode) and Light flows |
 | `gotwamp config validate -f FILE` | Validate a configuration file (no daemon required) |
@@ -1497,7 +1525,7 @@ Follows twping's short options and adds long names alongside them.
 | `--start-time zero\|now` | zero | Value of the Start Time field |
 | `--control-timeout D` | 15s | |
 | `--reflector-sequence stateful\|copy_sender` | stateful | How the peer reflector assigns Sequence Numbers (§7.2) |
-| `--dscp-ecn` | off | Read the RFC 7750 S-DSCP-ECN (Light only) |
+| `--dscp-ecn` | off | Read the RFC 7750 S-DSCP-ECN (Full: not used if the Server does not offer it. Light: the reflector must be configured for it) |
 | `--rpc-timeout D` (common to all commands) | 30s | Timeout for RPCs to the daemon |
 | `--security unauthenticated\|auth\|encrypted\|mixed` | unauthenticated | TWAMP-Control mode (`auth` is short for `authenticated`). Full only (combining it with `--light` is an error) |
 | `--key-id ID` | (empty) | KeyID for A / E / M. The key is looked up in gotwampd's `sender.keys_file` (the CLI does not handle keys, except with `--direct`: `--keys-file`). Cannot be combined with `--light` |
@@ -1535,7 +1563,7 @@ timestamps: kernel (sender), reflector synced: yes
 When one-way delay is invalid, both the forward and reverse lines get `(unsync: clocks not synchronized)`. When the clocks are synchronized but the error is unknown (`max_clock_error_unknown`), the forward line reads `(clocks synchronized, max error unknown)`.
 
 - `--ttl` is 1–255 and `-p` is 1–65535 (0 is not allowed)
-- If a Full-only flag (`--security` other than unauthenticated, `--key-id`, `--isc`, `--symmetrical`, `--reflect-octets`, `--padding-to-reflect`) is used with `--light`, or a Light-only flag (`--stamp`, `--ssid`) is used with Full, the CLI rejects it with exit code 2. `--dscp-ecn` specified with Full is rejected by the daemon with InvalidArgument
+- If a Full-only flag (`--security` other than unauthenticated, `--key-id`, `--isc`, `--symmetrical`, `--reflect-octets`, `--padding-to-reflect`) is used with `--light`, or a Light-only flag (`--stamp`, `--ssid`) is used with Full, the CLI rejects it with exit code 2. `--dscp-ecn` applies to both
 - If `reflected_mismatch` is non-zero, the summary includes a `reflect octets: N replies did not return …` line
 - The CLI warns on stderr for test packets exceeding 1472 (IPv4) / 1452 (IPv6) octets. For ping, it decides based on the resolved padding received in RunStarted and the peer's address family
 
@@ -1620,7 +1648,7 @@ Requirements derived from the research notes (research/oss-implementations.md, r
 - Each Cisco OS: Start Time=0 vs. real time, response to Modes=2/4, multiple sessions on the same connection, acceptance of Sender Address=0
 - Junos: how connections from outside client-list are refused, DSCP/TTL of reflected packets, Modes value in the Server Greeting
 - perfSONAR: handling of requested ports outside `testports` (authentication modes A / E / M have been confirmed in both directions: twping → gotwampd and gotwamp → twampd)
-- RFC 5938 / RFC 6038 / STAMP: no interoperable implementation is at hand (perfSONAR does not support them). Confirm with SR Linux (mode bits 16/32/64 and STAMP reflector)
+- RFC 5938 / RFC 6038 / RFC 7750 / STAMP: no interoperable implementation is at hand (perfSONAR does not support them). Confirm with SR Linux (mode bits 16/32/64 and STAMP reflector)
 - Hardware timestamping: confirmation on a physical NIC (the development environment is virtio)
 - General: consistency of IPVN and Receiver Address when listening on IPv4-mapped IPv6
 - SR Linux: whether the `twamp` / `stamp` / `oam-pm-ip` feature flags are enabled in the container version (`info from state system features`), the threshold for the Full server's `timeout-too-large`, DSCP/TTL reflection by the STAMP reflector
@@ -1636,11 +1664,11 @@ Requirements derived from the research notes (research/oss-implementations.md, r
 | Item | Target | Measurement method |
 |------|------|----------|
 | Sender scale | 100 sessions × 10pps (1,000pps total) at less than 50% of one CPU core | `make soak SOAK_SESSIONS=100` |
-| Reflector throughput | Light 10,000pps (padding 27) with zero misses on one core | `make load`: a paced generator in its own process over loopback (docs/ops/performance.md) |
+| Reflector throughput | Light 10,000pps (padding 27) with zero misses on one core | `make load`: a paced generator in its own process over loopback (docs/ops/performance.md). `make load LOAD_RUN=TestLoadFull` measures TWAMP Full the same way, in each security mode (no separate target) |
 | Send interval accuracy | Deviation p99 < 1ms (interval ≥ 10ms, no load) | `make soak` with `-soak.interval-stats`: differences of consecutive T1 (docs/ops/performance.md) |
 | Added error | Median RTT error < 50µs with kernel timestamps | Comparison against a known delay with veth + netem |
-| Memory | RSS < 200MiB with 100 resident sessions | soak test |
-| Startup time | Within 5 seconds with 1,000 configured sessions | — |
+| Memory | RSS < 80MiB + sessions × `result_history` × 3KiB once the result histories are full: a history entry takes about 1.5KiB of heap, and the heap may reach twice its live size before a collection. With the defaults (`result_history` 1440), 100 resident sessions stay below 500MiB; with `result_history: 360`, below 190MiB | `make soak` with `-soak.history` (the bound is its default `-soak.max-rss`; docs/ops/performance.md) |
+| Startup time | Within 5 seconds with 1,000 configured sessions | `TestStartupThousandSessions` (`cmd/gotwampd`, part of `make test`): the real binary, from process start to `GetStatus` and a `ListSessions` of 1,000 (docs/ops/performance.md) |
 
 ### 12.2 Reliability
 
@@ -1669,7 +1697,7 @@ Requirements derived from the research notes (research/oss-implementations.md, r
 |------|----------|
 | Authenticated / Encrypted / Mixed (M7) | **Implemented (M7-1, §5.2–§5.4, §6.2–§6.4)**. wire / control / reflector / sender, key store (`internal/control/keystore`, perfSONAR pfs format), gotwampd's `security` / `key_id` / `keys_file` / `reflector.control.modes`, the CLI's `--security` / `--key-id` (ADR 0011). The cryptographic layer is separated from the "plaintext bytes ⇄ message" layer, and is an identity transform for Unauth |
 | RFC 6038 Reflect Octets / Symmetrical Size | **Implemented (M7-2, §5.3–§5.5, §6.2, §6.4)**. `wire.PaddingLayout` (`SenderHeaderSize`, `Validate`). The Symmetrical Size MBZ (27, 64 for A / E) is not included in Padding Length; the sender's header is longer by that amount. The reflector does not move padding (the original reservation "include the MBZ in the padding" was wrong and was corrected in M7-2) |
-| RFC 7750 DSCP/ECN monitoring | **Implemented for Light** (`dscp_ecn_monitoring`, S-DSCP-ECN at offset 41). Negotiation of Modes bit 8 in Full is not implemented |
+| RFC 7750 DSCP/ECN monitoring | **Implemented** (`dscp_ecn_monitoring`, §5.4, §6.2–§6.4). S-DSCP-ECN at offset 41, or 81 for A / E. Light takes it from the configuration, Full negotiates Modes bit 8 (`wire.PaddingLayout.DSCPECN`, `server.SessionSpec.DSCPECNMonitoring`) |
 | RFC 8186 PTPv2 timestamps | A `ptptime` conversion alongside `ntptime` and interpretation of the Z bit. Modes bit 9 |
 | RFC 5938 Individual Session Control | **Implemented (M7-2, §5.3, §5.6, §5.7)**. Start-N / Stop-N (`wire.SessionControl`), per-SID start/stop on the server, `StartN` / `StopN` on the client. gotwampd's sender remains one session per run |
 | STAMP (RFC 8762/8972) | **Base packet compatibility implemented (M7-3, §6.7, ADR 0012)**. STAMP mode of the Light reflector and STAMP sending by the Light sender (`internal/twamp/wire/stamp.go`). Authenticated mode, actual TLV processing and session identification by SSID are out of scope. The hook on the Light reply path (`reflector.Deps.Hook`) is kept |
@@ -1698,6 +1726,7 @@ Requirements derived from the research notes (research/oss-implementations.md, r
 | Sender | tx_timestamp_wait | 1ms |
 | Sender | reflector_sequence / dscp_ecn_monitoring | stateful / false |
 | Sender | security / key_id / keys_file | unauthenticated / (empty) / (empty) |
+| Sender | read_buffer | 0 (= 1MiB) |
 | Sender | extensions / octets_to_reflect / padding_to_reflect | (none) / 0 / 0 |
 | Sender | stamp / ssid | false / 0 |
 | Sender | padding (A / E) | 64 when not specified (symmetric at 112 octets, §5.9, ADR 0015). Mixed: 27 |
@@ -1708,10 +1737,11 @@ Requirements derived from the research notes (research/oss-implementations.md, r
 | Reflector | light.sequence / flow_timeout / max_flows | per_flow / 900s / 65536 |
 | Reflector | light.dscp_policy / light.dscp_ecn_monitoring | copy / false |
 | Reflector | max_packet_size / max_padding | 9000 / 9000 (Full returns Accept 3 when header length (14 / 48 for A and E) + padding > max_packet_size) |
+| Reflector | read_buffer | 0 (= 1MiB) |
 | Reflector | DSCP of the control connection | 0 (fixed. `control.dscp` is reserved) |
 | Reflector | Greeting Count (pbkdf2_count) | 2048 |
 | Reflector | Offered security modes (control.modes) / control.keys_file | empty = unauthenticated only if there is no keys_file, all four if there is one / (empty) |
-| Reflector | Offered extensions (control.extensions) | individual_session_control, reflect_octets, symmetrical_size |
+| Reflector | Offered extensions (control.extensions) | individual_session_control, reflect_octets, symmetrical_size, dscp_ecn_monitoring |
 | Reflector | control.enforce_start_time | false (everything after Start-Sessions is reflected) |
 | Reflector | light.stamp | false |
 | Reflector | Client-IV reuse detection | Most recent 4096 |
@@ -1759,6 +1789,8 @@ RFC 6038 Symmetrical Size and STAMP (padding denoted P):
 |------|----------------------|--------------------------|------|
 | Symmetrical Size (Unauth / Mixed) | 41 + P | 41 + P | The 27-octet MBZ is not included in Padding Length. Padding is not moved |
 | Symmetrical Size (A / E) | 112 + P | 112 + P | MBZ 64 |
+| DSCP and ECN Monitoring (Unauth / Mixed / Light) | 14 + P | max(14 + P, 44) | Symmetric from P = 30; the default 27 gives 41 / 44. A / E: as without it |
+| DSCP and ECN Monitoring with Symmetrical Size (Unauth / Mixed) | 42 + P | max(42 + P, 44) | MBZ 28 (RFC 7750 Figure 4) |
 | STAMP (Light, `stamp`) | 44 + P (P is 0 or at least 4, Extra Padding TLV) | 44 + P | A reflector in STAMP mode uses max(received length, 44) |
 
 ### Appendix C. References

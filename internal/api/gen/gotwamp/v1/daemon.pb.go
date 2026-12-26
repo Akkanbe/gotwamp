@@ -208,8 +208,12 @@ type GetStatusResponse struct {
 	// with the kernel's software timestamp by more than a millisecond: a sign
 	// that the card's clock is not synchronized to CLOCK_REALTIME.
 	HardwareTimestampsRejected uint64 `protobuf:"varint,13,opt,name=hardware_timestamps_rejected,json=hardwareTimestampsRejected,proto3" json:"hardware_timestamps_rejected,omitempty"`
-	unknownFields              protoimpl.UnknownFields
-	sizeCache                  protoimpl.SizeCache
+	// The OTLP exporter. Unset when export.otlp is off.
+	Otlp *OTLPStatus `protobuf:"bytes,14,opt,name=otlp,proto3" json:"otlp,omitempty"`
+	// The JSON Lines exporter. Unset when export.jsonl is off.
+	Jsonl         *JSONLStatus `protobuf:"bytes,15,opt,name=jsonl,proto3" json:"jsonl,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *GetStatusResponse) Reset() {
@@ -333,6 +337,20 @@ func (x *GetStatusResponse) GetHardwareTimestampsRejected() uint64 {
 	return 0
 }
 
+func (x *GetStatusResponse) GetOtlp() *OTLPStatus {
+	if x != nil {
+		return x.Otlp
+	}
+	return nil
+}
+
+func (x *GetStatusResponse) GetJsonl() *JSONLStatus {
+	if x != nil {
+		return x.Jsonl
+	}
+	return nil
+}
+
 // StoreStatus describes the result store (store.backend).
 type StoreStatus struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -414,6 +432,198 @@ func (x *StoreStatus) GetResultsFailed() uint64 {
 	return 0
 }
 
+// OTLPStatus describes the OTLP exporter (export.otlp).
+type OTLPStatus struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// host:port of the receiver.
+	Endpoint string `protobuf:"bytes,1,opt,name=endpoint,proto3" json:"endpoint,omitempty"`
+	// "grpc" or "http".
+	Protocol string `protobuf:"bytes,2,opt,name=protocol,proto3" json:"protocol,omitempty"`
+	// Results the receiver took, dropped because the queue was full, and
+	// refused by the receiver or retried in vain.
+	ResultsSent    uint64 `protobuf:"varint,3,opt,name=results_sent,json=resultsSent,proto3" json:"results_sent,omitempty"`
+	ResultsDropped uint64 `protobuf:"varint,4,opt,name=results_dropped,json=resultsDropped,proto3" json:"results_dropped,omitempty"`
+	ResultsFailed  uint64 `protobuf:"varint,5,opt,name=results_failed,json=resultsFailed,proto3" json:"results_failed,omitempty"`
+	// Data points the receiver refused out of requests it otherwise took.
+	PointsRejected uint64 `protobuf:"varint,6,opt,name=points_rejected,json=pointsRejected,proto3" json:"points_rejected,omitempty"`
+	// Results waiting in the queue, without the batch being sent.
+	QueueLength uint32 `protobuf:"varint,7,opt,name=queue_length,json=queueLength,proto3" json:"queue_length,omitempty"`
+	// Why the latest attempt to send failed, without the values of the
+	// configured headers. Empty when it succeeded.
+	LastError string `protobuf:"bytes,8,opt,name=last_error,json=lastError,proto3" json:"last_error,omitempty"`
+	// Time of last_error. Unset without one.
+	LastErrorAt   *timestamppb.Timestamp `protobuf:"bytes,9,opt,name=last_error_at,json=lastErrorAt,proto3" json:"last_error_at,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *OTLPStatus) Reset() {
+	*x = OTLPStatus{}
+	mi := &file_gotwamp_v1_daemon_proto_msgTypes[4]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *OTLPStatus) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*OTLPStatus) ProtoMessage() {}
+
+func (x *OTLPStatus) ProtoReflect() protoreflect.Message {
+	mi := &file_gotwamp_v1_daemon_proto_msgTypes[4]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use OTLPStatus.ProtoReflect.Descriptor instead.
+func (*OTLPStatus) Descriptor() ([]byte, []int) {
+	return file_gotwamp_v1_daemon_proto_rawDescGZIP(), []int{4}
+}
+
+func (x *OTLPStatus) GetEndpoint() string {
+	if x != nil {
+		return x.Endpoint
+	}
+	return ""
+}
+
+func (x *OTLPStatus) GetProtocol() string {
+	if x != nil {
+		return x.Protocol
+	}
+	return ""
+}
+
+func (x *OTLPStatus) GetResultsSent() uint64 {
+	if x != nil {
+		return x.ResultsSent
+	}
+	return 0
+}
+
+func (x *OTLPStatus) GetResultsDropped() uint64 {
+	if x != nil {
+		return x.ResultsDropped
+	}
+	return 0
+}
+
+func (x *OTLPStatus) GetResultsFailed() uint64 {
+	if x != nil {
+		return x.ResultsFailed
+	}
+	return 0
+}
+
+func (x *OTLPStatus) GetPointsRejected() uint64 {
+	if x != nil {
+		return x.PointsRejected
+	}
+	return 0
+}
+
+func (x *OTLPStatus) GetQueueLength() uint32 {
+	if x != nil {
+		return x.QueueLength
+	}
+	return 0
+}
+
+func (x *OTLPStatus) GetLastError() string {
+	if x != nil {
+		return x.LastError
+	}
+	return ""
+}
+
+func (x *OTLPStatus) GetLastErrorAt() *timestamppb.Timestamp {
+	if x != nil {
+		return x.LastErrorAt
+	}
+	return nil
+}
+
+// JSONLStatus describes the JSON Lines exporter (export.jsonl).
+type JSONLStatus struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The file written to.
+	Path string `protobuf:"bytes,1,opt,name=path,proto3" json:"path,omitempty"`
+	// Records written to the file, and dropped because the writer was behind
+	// or could not write.
+	RecordsWritten uint64 `protobuf:"varint,2,opt,name=records_written,json=recordsWritten,proto3" json:"records_written,omitempty"`
+	RecordsDropped uint64 `protobuf:"varint,3,opt,name=records_dropped,json=recordsDropped,proto3" json:"records_dropped,omitempty"`
+	// The latest failure to write. Empty when there was none since the file was
+	// last opened or rotated.
+	LastError     string `protobuf:"bytes,4,opt,name=last_error,json=lastError,proto3" json:"last_error,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *JSONLStatus) Reset() {
+	*x = JSONLStatus{}
+	mi := &file_gotwamp_v1_daemon_proto_msgTypes[5]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *JSONLStatus) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*JSONLStatus) ProtoMessage() {}
+
+func (x *JSONLStatus) ProtoReflect() protoreflect.Message {
+	mi := &file_gotwamp_v1_daemon_proto_msgTypes[5]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use JSONLStatus.ProtoReflect.Descriptor instead.
+func (*JSONLStatus) Descriptor() ([]byte, []int) {
+	return file_gotwamp_v1_daemon_proto_rawDescGZIP(), []int{5}
+}
+
+func (x *JSONLStatus) GetPath() string {
+	if x != nil {
+		return x.Path
+	}
+	return ""
+}
+
+func (x *JSONLStatus) GetRecordsWritten() uint64 {
+	if x != nil {
+		return x.RecordsWritten
+	}
+	return 0
+}
+
+func (x *JSONLStatus) GetRecordsDropped() uint64 {
+	if x != nil {
+		return x.RecordsDropped
+	}
+	return 0
+}
+
+func (x *JSONLStatus) GetLastError() string {
+	if x != nil {
+		return x.LastError
+	}
+	return ""
+}
+
 // ReloadConfigRequest is the request of ReloadConfig.
 type ReloadConfigRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
@@ -423,7 +633,7 @@ type ReloadConfigRequest struct {
 
 func (x *ReloadConfigRequest) Reset() {
 	*x = ReloadConfigRequest{}
-	mi := &file_gotwamp_v1_daemon_proto_msgTypes[4]
+	mi := &file_gotwamp_v1_daemon_proto_msgTypes[6]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -435,7 +645,7 @@ func (x *ReloadConfigRequest) String() string {
 func (*ReloadConfigRequest) ProtoMessage() {}
 
 func (x *ReloadConfigRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_gotwamp_v1_daemon_proto_msgTypes[4]
+	mi := &file_gotwamp_v1_daemon_proto_msgTypes[6]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -448,7 +658,7 @@ func (x *ReloadConfigRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ReloadConfigRequest.ProtoReflect.Descriptor instead.
 func (*ReloadConfigRequest) Descriptor() ([]byte, []int) {
-	return file_gotwamp_v1_daemon_proto_rawDescGZIP(), []int{4}
+	return file_gotwamp_v1_daemon_proto_rawDescGZIP(), []int{6}
 }
 
 // ReloadConfigResponse summarizes what a reload changed.
@@ -470,7 +680,7 @@ type ReloadConfigResponse struct {
 
 func (x *ReloadConfigResponse) Reset() {
 	*x = ReloadConfigResponse{}
-	mi := &file_gotwamp_v1_daemon_proto_msgTypes[5]
+	mi := &file_gotwamp_v1_daemon_proto_msgTypes[7]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -482,7 +692,7 @@ func (x *ReloadConfigResponse) String() string {
 func (*ReloadConfigResponse) ProtoMessage() {}
 
 func (x *ReloadConfigResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_gotwamp_v1_daemon_proto_msgTypes[5]
+	mi := &file_gotwamp_v1_daemon_proto_msgTypes[7]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -495,7 +705,7 @@ func (x *ReloadConfigResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ReloadConfigResponse.ProtoReflect.Descriptor instead.
 func (*ReloadConfigResponse) Descriptor() ([]byte, []int) {
-	return file_gotwamp_v1_daemon_proto_rawDescGZIP(), []int{5}
+	return file_gotwamp_v1_daemon_proto_rawDescGZIP(), []int{7}
 }
 
 func (x *ReloadConfigResponse) GetSessionsAdded() []string {
@@ -543,7 +753,7 @@ const file_gotwamp_v1_daemon_proto_rawDesc = "" +
 	"\fsynchronized\x18\x01 \x01(\bR\fsynchronized\x126\n" +
 	"\tmax_error\x18\x02 \x01(\v2\x19.google.protobuf.DurationR\bmaxError\x123\n" +
 	"\x06source\x18\x03 \x01(\x0e2\x1b.gotwamp.v1.ClockSyncSourceR\x06source\"\x12\n" +
-	"\x10GetStatusRequest\"\xd7\x04\n" +
+	"\x10GetStatusRequest\"\xb2\x05\n" +
 	"\x11GetStatusResponse\x12\x18\n" +
 	"\aversion\x18\x01 \x01(\tR\aversion\x12\x16\n" +
 	"\x06commit\x18\x02 \x01(\tR\x06commit\x12\x1d\n" +
@@ -561,13 +771,33 @@ const file_gotwamp_v1_daemon_proto_rawDesc = "" +
 	"\vconfig_path\x18\v \x01(\tR\n" +
 	"configPath\x12-\n" +
 	"\x05store\x18\f \x01(\v2\x17.gotwamp.v1.StoreStatusR\x05store\x12@\n" +
-	"\x1chardware_timestamps_rejected\x18\r \x01(\x04R\x1ahardwareTimestampsRejected\"\xb4\x01\n" +
+	"\x1chardware_timestamps_rejected\x18\r \x01(\x04R\x1ahardwareTimestampsRejected\x12*\n" +
+	"\x04otlp\x18\x0e \x01(\v2\x16.gotwamp.v1.OTLPStatusR\x04otlp\x12-\n" +
+	"\x05jsonl\x18\x0f \x01(\v2\x17.gotwamp.v1.JSONLStatusR\x05jsonl\"\xb4\x01\n" +
 	"\vStoreStatus\x12\x18\n" +
 	"\abackend\x18\x01 \x01(\tR\abackend\x12\x12\n" +
 	"\x04path\x18\x02 \x01(\tR\x04path\x12'\n" +
 	"\x0fresults_written\x18\x03 \x01(\x04R\x0eresultsWritten\x12'\n" +
 	"\x0fresults_dropped\x18\x04 \x01(\x04R\x0eresultsDropped\x12%\n" +
-	"\x0eresults_failed\x18\x05 \x01(\x04R\rresultsFailed\"\x15\n" +
+	"\x0eresults_failed\x18\x05 \x01(\x04R\rresultsFailed\"\xe2\x02\n" +
+	"\n" +
+	"OTLPStatus\x12\x1a\n" +
+	"\bendpoint\x18\x01 \x01(\tR\bendpoint\x12\x1a\n" +
+	"\bprotocol\x18\x02 \x01(\tR\bprotocol\x12!\n" +
+	"\fresults_sent\x18\x03 \x01(\x04R\vresultsSent\x12'\n" +
+	"\x0fresults_dropped\x18\x04 \x01(\x04R\x0eresultsDropped\x12%\n" +
+	"\x0eresults_failed\x18\x05 \x01(\x04R\rresultsFailed\x12'\n" +
+	"\x0fpoints_rejected\x18\x06 \x01(\x04R\x0epointsRejected\x12!\n" +
+	"\fqueue_length\x18\a \x01(\rR\vqueueLength\x12\x1d\n" +
+	"\n" +
+	"last_error\x18\b \x01(\tR\tlastError\x12>\n" +
+	"\rlast_error_at\x18\t \x01(\v2\x1a.google.protobuf.TimestampR\vlastErrorAt\"\x92\x01\n" +
+	"\vJSONLStatus\x12\x12\n" +
+	"\x04path\x18\x01 \x01(\tR\x04path\x12'\n" +
+	"\x0frecords_written\x18\x02 \x01(\x04R\x0erecordsWritten\x12'\n" +
+	"\x0frecords_dropped\x18\x03 \x01(\x04R\x0erecordsDropped\x12\x1d\n" +
+	"\n" +
+	"last_error\x18\x04 \x01(\tR\tlastError\"\x15\n" +
 	"\x13ReloadConfigRequest\"\xde\x01\n" +
 	"\x14ReloadConfigResponse\x12%\n" +
 	"\x0esessions_added\x18\x01 \x03(\tR\rsessionsAdded\x12)\n" +
@@ -599,36 +829,41 @@ func file_gotwamp_v1_daemon_proto_rawDescGZIP() []byte {
 }
 
 var file_gotwamp_v1_daemon_proto_enumTypes = make([]protoimpl.EnumInfo, 1)
-var file_gotwamp_v1_daemon_proto_msgTypes = make([]protoimpl.MessageInfo, 6)
+var file_gotwamp_v1_daemon_proto_msgTypes = make([]protoimpl.MessageInfo, 8)
 var file_gotwamp_v1_daemon_proto_goTypes = []any{
 	(ClockSyncSource)(0),          // 0: gotwamp.v1.ClockSyncSource
 	(*ClockStatus)(nil),           // 1: gotwamp.v1.ClockStatus
 	(*GetStatusRequest)(nil),      // 2: gotwamp.v1.GetStatusRequest
 	(*GetStatusResponse)(nil),     // 3: gotwamp.v1.GetStatusResponse
 	(*StoreStatus)(nil),           // 4: gotwamp.v1.StoreStatus
-	(*ReloadConfigRequest)(nil),   // 5: gotwamp.v1.ReloadConfigRequest
-	(*ReloadConfigResponse)(nil),  // 6: gotwamp.v1.ReloadConfigResponse
-	(*durationpb.Duration)(nil),   // 7: google.protobuf.Duration
-	(*timestamppb.Timestamp)(nil), // 8: google.protobuf.Timestamp
-	(TimestampingMode)(0),         // 9: gotwamp.v1.TimestampingMode
+	(*OTLPStatus)(nil),            // 5: gotwamp.v1.OTLPStatus
+	(*JSONLStatus)(nil),           // 6: gotwamp.v1.JSONLStatus
+	(*ReloadConfigRequest)(nil),   // 7: gotwamp.v1.ReloadConfigRequest
+	(*ReloadConfigResponse)(nil),  // 8: gotwamp.v1.ReloadConfigResponse
+	(*durationpb.Duration)(nil),   // 9: google.protobuf.Duration
+	(*timestamppb.Timestamp)(nil), // 10: google.protobuf.Timestamp
+	(TimestampingMode)(0),         // 11: gotwamp.v1.TimestampingMode
 }
 var file_gotwamp_v1_daemon_proto_depIdxs = []int32{
-	7, // 0: gotwamp.v1.ClockStatus.max_error:type_name -> google.protobuf.Duration
-	0, // 1: gotwamp.v1.ClockStatus.source:type_name -> gotwamp.v1.ClockSyncSource
-	8, // 2: gotwamp.v1.GetStatusResponse.started_at:type_name -> google.protobuf.Timestamp
-	7, // 3: gotwamp.v1.GetStatusResponse.uptime:type_name -> google.protobuf.Duration
-	9, // 4: gotwamp.v1.GetStatusResponse.timestamping_mode:type_name -> gotwamp.v1.TimestampingMode
-	1, // 5: gotwamp.v1.GetStatusResponse.clock:type_name -> gotwamp.v1.ClockStatus
-	4, // 6: gotwamp.v1.GetStatusResponse.store:type_name -> gotwamp.v1.StoreStatus
-	2, // 7: gotwamp.v1.DaemonService.GetStatus:input_type -> gotwamp.v1.GetStatusRequest
-	5, // 8: gotwamp.v1.DaemonService.ReloadConfig:input_type -> gotwamp.v1.ReloadConfigRequest
-	3, // 9: gotwamp.v1.DaemonService.GetStatus:output_type -> gotwamp.v1.GetStatusResponse
-	6, // 10: gotwamp.v1.DaemonService.ReloadConfig:output_type -> gotwamp.v1.ReloadConfigResponse
-	9, // [9:11] is the sub-list for method output_type
-	7, // [7:9] is the sub-list for method input_type
-	7, // [7:7] is the sub-list for extension type_name
-	7, // [7:7] is the sub-list for extension extendee
-	0, // [0:7] is the sub-list for field type_name
+	9,  // 0: gotwamp.v1.ClockStatus.max_error:type_name -> google.protobuf.Duration
+	0,  // 1: gotwamp.v1.ClockStatus.source:type_name -> gotwamp.v1.ClockSyncSource
+	10, // 2: gotwamp.v1.GetStatusResponse.started_at:type_name -> google.protobuf.Timestamp
+	9,  // 3: gotwamp.v1.GetStatusResponse.uptime:type_name -> google.protobuf.Duration
+	11, // 4: gotwamp.v1.GetStatusResponse.timestamping_mode:type_name -> gotwamp.v1.TimestampingMode
+	1,  // 5: gotwamp.v1.GetStatusResponse.clock:type_name -> gotwamp.v1.ClockStatus
+	4,  // 6: gotwamp.v1.GetStatusResponse.store:type_name -> gotwamp.v1.StoreStatus
+	5,  // 7: gotwamp.v1.GetStatusResponse.otlp:type_name -> gotwamp.v1.OTLPStatus
+	6,  // 8: gotwamp.v1.GetStatusResponse.jsonl:type_name -> gotwamp.v1.JSONLStatus
+	10, // 9: gotwamp.v1.OTLPStatus.last_error_at:type_name -> google.protobuf.Timestamp
+	2,  // 10: gotwamp.v1.DaemonService.GetStatus:input_type -> gotwamp.v1.GetStatusRequest
+	7,  // 11: gotwamp.v1.DaemonService.ReloadConfig:input_type -> gotwamp.v1.ReloadConfigRequest
+	3,  // 12: gotwamp.v1.DaemonService.GetStatus:output_type -> gotwamp.v1.GetStatusResponse
+	8,  // 13: gotwamp.v1.DaemonService.ReloadConfig:output_type -> gotwamp.v1.ReloadConfigResponse
+	12, // [12:14] is the sub-list for method output_type
+	10, // [10:12] is the sub-list for method input_type
+	10, // [10:10] is the sub-list for extension type_name
+	10, // [10:10] is the sub-list for extension extendee
+	0,  // [0:10] is the sub-list for field type_name
 }
 
 func init() { file_gotwamp_v1_daemon_proto_init() }
@@ -643,7 +878,7 @@ func file_gotwamp_v1_daemon_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_gotwamp_v1_daemon_proto_rawDesc), len(file_gotwamp_v1_daemon_proto_rawDesc)),
 			NumEnums:      1,
-			NumMessages:   6,
+			NumMessages:   8,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

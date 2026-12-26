@@ -140,7 +140,7 @@ func (pf *pingFlags) register(f *pflag.FlagSet) {
 	f.Var(&pf.controlTimeout, "control-timeout", "TWAMP-Control timeout")
 	f.StringVar(&pf.reflectorSeq, "reflector-sequence", "stateful",
 		"how the reflector numbers replies: stateful or copy_sender (no loss split)")
-	f.BoolVar(&pf.dscpECN, "dscp-ecn", false, "read the DSCP and ECN the reflector received (RFC 7750, Light only)")
+	f.BoolVar(&pf.dscpECN, "dscp-ecn", false, "read the DSCP and ECN the reflector received (RFC 7750; Full: where the server offers it)")
 	f.StringVar(&pf.security, "security", "unauthenticated",
 		"TWAMP-Control mode: unauthenticated, auth, encrypted or mixed (Full only; the key comes from gotwampd's sender.keys_file, or --keys-file with --direct)")
 	f.StringVar(&pf.keyID, "key-id", "", "KeyID of the shared secret in gotwampd's sender.keys_file, or in --keys-file with --direct")

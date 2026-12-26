@@ -68,4 +68,5 @@ The two further modules of the chosen option, grpc-gateway and `genproto/googlea
 - Series are not marked stale when a session is deleted; the receiver expires them. OTLP has a "no recorded value" flag for this; add it if it proves necessary.
 - gotwampd now contains an HTTP client, so vulnerabilities of `net/http` clients and `golang.org/x/net` can concern it. GO-2026-7051 did at once, and `x/net` was raised to v0.64.0 with this change.
 - The results in the queue are lost when gotwampd stops while the receiver is away. SQLite and JSON Lines are the durable outputs.
+- `gotwamp status` and `GetStatus` show the exporter: its counters, the queue length and the last error. Header values that a receiver repeats in an error are blanked there and in the log, because the readers of the status need not be those who may read `headers_file`.
 - Revisit the signal if someone needs the summaries as records in a log backend, and the dependency if we need more of the SDK (traces, metrics of gotwampd itself).

@@ -55,6 +55,36 @@ sender:
 	}
 }
 
+// TestReadBuffer: the receive buffers are sizes, 0 (the default) or from 4 KiB
+// to 512 MiB.
+func TestReadBuffer(t *testing.T) {
+	if c := Default(); c.Sender.ReadBuffer != 0 || c.Reflector.ReadBuffer != 0 {
+		t.Errorf("defaults = %d, %d; want 0", c.Sender.ReadBuffer, c.Reflector.ReadBuffer)
+	}
+	for _, tc := range []struct {
+		value string
+		want  Size // -1: refused
+	}{
+		{"0", 0},
+		{"4095", -1},
+		{"4KiB", 4096},
+		{"8MiB", 8 << 20},
+		{"512MiB", 512 << 20},
+		{"536870913", -1},
+	} {
+		c, err := Parse([]byte("sender: {read_buffer: " + tc.value + "}\nreflector: {read_buffer: " + tc.value + "}\n"))
+		if tc.want >= 0 {
+			if err != nil || c.Sender.ReadBuffer != tc.want || c.Reflector.ReadBuffer != tc.want {
+				t.Errorf("%s: %v, want %d for both", tc.value, err, tc.want)
+			}
+			continue
+		}
+		if err == nil || !strings.Contains(err.Error(), "sender.read_buffer: ") || !strings.Contains(err.Error(), "reflector.read_buffer: ") {
+			t.Errorf("%s: error %v, want one for each key", tc.value, err)
+		}
+	}
+}
+
 func TestRunLengthSaturates(t *testing.T) {
 	if got := runLength(3, time.Second, time.Second); got != 5*time.Second {
 		t.Errorf("runLength = %v", got)
@@ -137,7 +167,7 @@ sender:
 }
 
 // TestNewTestKeys: reflector_sequence takes stateful or copy_sender, and
-// RFC 7750 monitoring needs Light (B32).
+// RFC 7750 monitoring in both modes.
 func TestNewTestKeys(t *testing.T) {
 	c, err := Parse([]byte(`
 daemon: {clock: {kernel_error: 3us}}
@@ -146,9 +176,13 @@ sender:
   defaults: {reflector_sequence: copy_sender}
   sessions:
     - {name: a, target: x, mode: light, dscp_ecn_monitoring: true, schedule: {frequency: 1m}}
+    - {name: b, target: x, mode: full, dscp_ecn_monitoring: true, schedule: {frequency: 1m}}
 `))
 	if err != nil {
 		t.Fatal(err)
+	}
+	if s := c.Sender.Sessions[1]; s.Mode != "full" || !s.DSCPECNMonitoring {
+		t.Errorf("parsed %+v", s.TestParams)
 	}
 	if s := c.Sender.Sessions[0]; s.ReflectorSequence != "copy_sender" || !s.DSCPECNMonitoring || c.Daemon.Clock.KernelError != 3*time.Microsecond {
 		t.Errorf("parsed %+v, kernel_error %v", s.TestParams, c.Daemon.Clock.KernelError)
@@ -157,9 +191,9 @@ sender:
 sender:
   defaults: {reflector_sequence: counter}
   sessions:
-    - {name: a, target: x, mode: full, dscp_ecn_monitoring: true}
+    - {name: a, target: x, mode: full, extensions: [dscp_ecn_monitoring]}
 `))
-	for _, w := range []string{"sender.defaults.reflector_sequence:", "sender.sessions[0].dscp_ecn_monitoring: is supported in light mode only"} {
+	for _, w := range []string{"sender.defaults.reflector_sequence:", `sender.sessions[0].extensions[0]: "dscp_ecn_monitoring" is not one of`} {
 		if err == nil || !strings.Contains(err.Error(), w) {
 			t.Errorf("missing %q in: %v", w, err)
 		}
@@ -385,7 +419,7 @@ reflector: {light: {stamp: true}}
 		!light.STAMP || light.SSID != 7 || !c.Reflector.Light.STAMP {
 		t.Errorf("parsed: full %+v, light %+v", full.TestParams, light.TestParams)
 	}
-	if got := Default().Reflector.Control.Extensions; !slices.Equal(got, []string{"individual_session_control", "reflect_octets", "symmetrical_size"}) {
+	if got := Default().Reflector.Control.Extensions; !slices.Equal(got, []string{"individual_session_control", "reflect_octets", "symmetrical_size", "dscp_ecn_monitoring"}) {
 		t.Errorf("offered by default: %v", got)
 	}
 	_, err = Parse([]byte(`

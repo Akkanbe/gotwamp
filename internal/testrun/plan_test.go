@@ -1,6 +1,7 @@
 package testrun
 
 import (
+	"strings"
 	"testing"
 	"time"
 
@@ -8,7 +9,10 @@ import (
 
 	gotwampv1 "github.com/Akkanbe/gotwamp/internal/api/gen/gotwamp/v1"
 	"github.com/Akkanbe/gotwamp/internal/config"
+	"github.com/Akkanbe/gotwamp/internal/control/keystore"
 	"github.com/Akkanbe/gotwamp/internal/sender"
+	"github.com/Akkanbe/gotwamp/internal/tstamp"
+	"github.com/Akkanbe/gotwamp/internal/twamp/wire"
 )
 
 func TestPlanDefaults(t *testing.T) {
@@ -62,5 +66,74 @@ func TestPlanDefaults(t *testing.T) {
 	}
 	if params.Padding != 0 || params.DSCP != 0 || params.SenderPort != 0 || params.Mode != "full" {
 		t.Errorf("overlay = %+v", params)
+	}
+}
+
+// TestPlanErrors: NewPlan refuses what it cannot convert, also from callers
+// that did not validate the parameters.
+func TestPlanErrors(t *testing.T) {
+	for _, tc := range []struct {
+		name, source string
+		change       func(*config.TestParams)
+		want         string
+	}{
+		{"source", "192.0.2.300", func(*config.TestParams) {}, `source "192.0.2.300" is not an IP address`},
+		{"sender port range", "", func(p *config.TestParams) { p.SenderPortRange = "9-1" }, "9-1"},
+		{"count", "", func(p *config.TestParams) { p.Count = -1 }, "out of range"},
+		{"sender port", "", func(p *config.TestParams) { p.SenderPort = 65536 }, "out of range"},
+		{"receiver port", "", func(p *config.TestParams) { p.ReceiverPort = 65536 }, "out of range"},
+		{"control port", "", func(p *config.TestParams) { p.ControlPort = -1 }, "out of range"},
+		{"no keys", "", func(p *config.TestParams) { p.Mode, p.Security = "full", "encrypted" }, "sender.keys_file"},
+	} {
+		c := config.Default()
+		tc.change(&c.Sender.Defaults)
+		if _, err := NewPlan("x", "", tc.source, c.Sender.Defaults, c.Daemon, nil); err == nil || !strings.Contains(err.Error(), tc.want) {
+			t.Errorf("%s: %v, want an error with %q", tc.name, err, tc.want)
+		}
+	}
+}
+
+// TestPlanFull: the control side of a Full test takes its settings and its
+// secret, and Light ignores a security mode it inherits.
+func TestPlanFull(t *testing.T) {
+	c := config.Default()
+	p := &c.Sender.Defaults
+	p.Mode, p.Security, p.KeyID, p.PaddingFill, p.StartTime = "full", "encrypted", "alice", "zero", "now"
+	p.AcceptAlternatePort, p.SenderPort, p.ReceiverPort, p.ControlPort = false, 50001, 20001, 8620
+	c.Daemon.Timestamping = "kernel"
+	keys := keystore.Map{"alice": []byte("secret")}
+	plan, err := NewPlan("x", "", "::ffff:192.0.2.1", *p, c.Daemon, keys)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fc := plan.fc
+	if !plan.Full || plan.ControlPort != 8620 || fc.Modes != wire.ModeEncrypted || fc.KeyID != "alice" || string(fc.Passphrase) != "secret" ||
+		!fc.StartTimeNow || !fc.RejectAlternatePort || fc.SenderPort != 50001 || fc.ReceiverPort != 20001 {
+		t.Errorf("plan = %+v", plan)
+	}
+	if plan.Test.PaddingFill != sender.PaddingZero || plan.Test.Timestamping != tstamp.ModeKernel || plan.source.String() != "192.0.2.1" {
+		t.Errorf("padding fill %v, timestamping %v, source %v", plan.Test.PaddingFill, plan.Test.Timestamping, plan.source)
+	}
+	p.Mode = "light"
+	if plan, err = NewPlan("x", "", "", *p, c.Daemon, nil); err != nil || plan.fc.Modes != 0 || plan.fc.KeyID != "" {
+		t.Errorf("Light with an inherited security mode: %v, modes %v", err, plan.fc.Modes)
+	}
+}
+
+// TestTimestampingMode: every value of daemon.timestamping, and the way back
+// into the API of the modes a socket can be in.
+func TestTimestampingMode(t *testing.T) {
+	for s, want := range map[string]struct {
+		mode  tstamp.Mode
+		proto gotwampv1.TimestampingMode
+	}{
+		"auto":      {tstamp.ModeAuto, gotwampv1.TimestampingMode_TIMESTAMPING_MODE_UNSPECIFIED},
+		"hardware":  {tstamp.ModeHardware, gotwampv1.TimestampingMode_TIMESTAMPING_MODE_HARDWARE},
+		"kernel":    {tstamp.ModeKernel, gotwampv1.TimestampingMode_TIMESTAMPING_MODE_KERNEL},
+		"userspace": {tstamp.ModeUserspace, gotwampv1.TimestampingMode_TIMESTAMPING_MODE_USERSPACE},
+	} {
+		if m := TimestampingMode(s); m != want.mode || TimestampingProto(m) != want.proto {
+			t.Errorf("%s: mode %v and %v, want %v and %v", s, m, TimestampingProto(m), want.mode, want.proto)
+		}
 	}
 }

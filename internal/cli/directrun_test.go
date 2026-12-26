@@ -257,7 +257,8 @@ func TestDirectMatchesDaemon(t *testing.T) {
 		{"count too large", []string{"-c", "200000", "127.0.0.1"}, ExitUsage, "limit of an ad hoc test"},
 		{"padding", with(light, "-s", "9001"), ExitUsage, "padding"},
 		{"interval", []string{"-i", "1us", "127.0.0.1"}, ExitUsage, "interval"},
-		{"dscp-ecn with full", with(full, "--dscp-ecn"), ExitUsage, "dscp_ecn"},
+		{"dscp-ecn with full", with(full, "--dscp-ecn", "-D", "ef", "--output", "jsonl"), ExitOK, `"dscp_reflected"`},
+		{"dscp-ecn with full encrypted", with(full, "--dscp-ecn", "--symmetrical", "--security", "encrypted", "--key-id", "alice"), ExitOK, "4 sent, 0 lost"},
 		{"families", with(full, "-4", "-6"), ExitUsage, "exclude each other"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

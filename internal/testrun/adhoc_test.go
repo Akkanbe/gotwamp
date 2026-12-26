@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net"
+	"net/netip"
 	"testing"
 	"time"
 
@@ -96,5 +97,55 @@ func TestAdHocEnd(t *testing.T) {
 		if err := a.Deliver(func(ev *gotwampv1.TestEvent) error { stage = ev.GetError().GetStage(); return nil }, nil); err != nil || stage != tc.stage {
 			t.Errorf("End(%v): stage %v, want %v (%v)", tc.err, stage, tc.stage, err)
 		}
+	}
+}
+
+// TestAdHocSlowReceiver: a receiver that takes nothing while the run goes on
+// gets the start, the count of the packet events it missed and the summary,
+// and does not hold up the run.
+func TestAdHocSlowReceiver(t *testing.T) {
+	const count = eventQueueSize + 76
+	a := deadEnd(t, count)
+	sum, err := a.Run(t.Context(), &Runner{}) // nobody delivers yet
+	a.End(err)
+	if err != nil || sum.Lost != count {
+		t.Fatalf("run = %+v, %v", sum, err)
+	}
+	var started, summaries int
+	var lost, dropped uint64
+	if err := a.Deliver(func(ev *gotwampv1.TestEvent) error {
+		switch {
+		case ev.GetStarted() != nil:
+			started++
+		case ev.GetLost() != nil:
+			lost++
+		case ev.GetDropped() != nil:
+			dropped += ev.GetDropped().GetCount()
+		case ev.GetSummary() != nil:
+			summaries++
+		}
+		return nil
+	}, nil); err != nil {
+		t.Fatal(err)
+	}
+	if started != 1 || summaries != 1 || dropped == 0 || lost+dropped != count {
+		t.Errorf("%d starts, %d losses, %d dropped, %d summaries; want 1, %d in all and 1", started, lost, dropped, summaries, count)
+	}
+}
+
+// TestAdHocTargetWithoutAddress: a target that does not resolve is reported
+// before the run.
+func TestAdHocTargetWithoutAddress(t *testing.T) {
+	a, err := NewAdHoc(config.Default(), nil, &gotwampv1.TestSpec{Target: "reflector.example"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	noHost := errors.New("no such host")
+	r := &Runner{Resolve: func(context.Context, string, string) ([]netip.Addr, error) { return nil, noHost }}
+	if err := a.ResolveTarget(t.Context(), r); !errors.Is(err, noHost) {
+		t.Errorf("ResolveTarget = %v, want %v", err, noHost)
+	}
+	if _, err := NewAdHoc(config.Default(), nil, &gotwampv1.TestSpec{}); err == nil {
+		t.Error("a request without a target was accepted")
 	}
 }
