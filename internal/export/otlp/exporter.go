@@ -388,6 +388,10 @@ func (x *Exporter) stopping() bool {
 // maxErrorText bounds the error texts, which may come from the receiver.
 const maxErrorText = 512
 
+// maxCleanInput bounds how much of such a text clean searches for header
+// values.
+const maxCleanInput = 8 << 10
+
 // secretPatterns returns patterns that match the words of the header values,
 // as they are or escaped: a receiver may repeat a value in quotes (Go's %q) or
 // in JSON, where some characters follow a backslash or become \u00XX, or both
@@ -418,11 +422,27 @@ func secretPatterns(headers map[string]string) []*regexp.Regexp {
 // UTF-8 of bounded length, without the header values, which a receiver may
 // repeat when it refuses them.
 func (x *Exporter) clean(text string) string {
+	// Matching costs the length of the text times that of the header values,
+	// so only the start of a long text is searched. It is cut at a space,
+	// which no word of a header value holds, escaped or not: a cut inside a
+	// value would leave its first octets unmatched, and blanking what comes
+	// before could move them into the part that is shown.
+	long := false
+	if len(text) > maxCleanInput {
+		cut := strings.LastIndexAny(text[:maxCleanInput], " \t\r\n")
+		if cut < 0 {
+			return fmt.Sprintf("(%d octets without a space, not shown)", len(text))
+		}
+		text, long = text[:cut], true
+	}
 	for _, p := range x.secrets {
 		text = p.ReplaceAllLiteralString(text, "***")
 	}
-	if len(text) > maxErrorText {
+	switch {
+	case len(text) > maxErrorText:
 		text = text[:maxErrorText] + "..."
+	case long:
+		text += "..."
 	}
 	return strings.ToValidUTF8(text, "?")
 }

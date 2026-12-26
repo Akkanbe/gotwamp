@@ -389,3 +389,27 @@ func TestCleanEscapedSecrets(t *testing.T) {
 		t.Errorf("another text became %s", got)
 	}
 }
+
+// TestCleanLongText: only the start of a long text is searched for header
+// values, and what is shown never holds a part of one.
+func TestCleanLongText(t *testing.T) {
+	token := strings.Repeat("a", 200) // the costly case: every octet starts a match
+	x := &Exporter{secrets: secretPatterns(map[string]string{"authorization": "Bearer " + token})}
+
+	if got := x.clean(strings.Repeat("a", 4<<20)); got != "(4194304 octets without a space, not shown)" {
+		t.Errorf("text without a space: %.80s", got)
+	}
+	// The values blanked before the cut shorten the text, which would bring
+	// a value cut in two into view.
+	whole := maxCleanInput / (len(token) + 1)
+	text := strings.Repeat(token+" ", whole) + token + " and more"
+	if got := x.clean(text); got != strings.Repeat("*** ", whole-1)+"***..." {
+		t.Errorf("value across the cut: %.80s (%d octets)", got, len(got))
+	}
+	if got := x.clean("refused " + token + strings.Repeat(" x", 1<<20)); !strings.HasPrefix(got, "refused *** x x") || len(got) != maxErrorText+3 {
+		t.Errorf("long text: %.40s (%d octets)", got, len(got))
+	}
+	if got := x.clean("short " + token); got != "short ***" {
+		t.Errorf("short text: %s", got)
+	}
+}
