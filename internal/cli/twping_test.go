@@ -235,3 +235,18 @@ func TestTwpingFlagConflicts(t *testing.T) {
 		t.Errorf("-M -q: exit %d\n%s", code, out)
 	}
 }
+
+// BenchmarkTwpingMachine measures rendering a summary with many distinct
+// delay buckets, including the percentile and PDV calculations.
+func BenchmarkTwpingMachine(b *testing.B) {
+	const count = 4096
+	s := newTwpingSummary(nil, nil)
+	for i := range int64(count) {
+		s.buckets[i] = &[twpingHistograms]uint32{1, 1, 1}
+	}
+	sum := &gotwampv1.RunSummary{Sent: count, Received: count}
+	b.ReportAllocs()
+	for b.Loop() {
+		_ = s.text(sum)
+	}
+}

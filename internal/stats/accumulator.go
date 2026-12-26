@@ -97,10 +97,11 @@ type Result struct {
 type Accumulator struct {
 	cfg Config
 
-	// queue holds every packet sent within the timeout, in send order.
+	// queue[head:] holds every packet sent within the timeout, in send order.
 	// index maps a Sender Sequence Number to its position, counted from the
 	// first packet ever sent; queue[0] is position base.
 	queue []outstanding
+	head  int
 	base  int
 	index map[uint32]int
 
@@ -147,7 +148,6 @@ type Accumulator struct {
 	prevRTTSet               bool
 	forwardHops, reverseHops hopCounter
 	retiredLast              outstanding
-	retiredLastSet           bool
 }
 
 // outstanding is the state of one sent packet until T1 + timeout.
@@ -283,6 +283,7 @@ func (a *Accumulator) Add(r PacketRecord) Result {
 			res.Kind = KindDupReverse
 		} else {
 			a.dupForward++
+			a.trackReflection(&r)
 			res.Kind = KindDupForward
 			o.copies = append(o.copies, r.ReflectorSeq)
 		}
@@ -323,9 +324,7 @@ func (a *Accumulator) order(r PacketRecord) bool {
 	} else {
 		a.nextExp = r.SenderSeq + 1
 	}
-	if r.ReflectorSeq != r.SenderSeq {
-		a.seqDiffer = true
-	}
+	a.trackReflection(&r)
 	if a.cfg.StatelessReflector {
 		return reordered
 	}
@@ -333,6 +332,18 @@ func (a *Accumulator) order(r PacketRecord) bool {
 		a.reorderedReverse++
 	} else {
 		a.nextExpReverse, a.nextExpReverseSet = r.ReflectorSeq+1, true
+	}
+	return reordered
+}
+
+// trackReflection includes every distinct reflection in the loss split,
+// even when a forward duplicate supplied the first or last number (§7.2).
+func (a *Accumulator) trackReflection(r *PacketRecord) {
+	if a.cfg.StatelessReflector {
+		return
+	}
+	if r.ReflectorSeq != r.SenderSeq {
+		a.seqDiffer = true
 	}
 	if !a.rMinSet || r.ReflectorSeq < a.rMin {
 		a.rMin, a.rMinSet = r.ReflectorSeq, true
@@ -354,7 +365,6 @@ func (a *Accumulator) order(r PacketRecord) bool {
 	case usable && !a.rMaxT3.IsZero() && r.T3.After(a.rMaxT3):
 		a.rewound = true
 	}
-	return reordered
 }
 
 // before reports whether sequence number a comes before b in serial
@@ -427,9 +437,10 @@ type Lost struct {
 // returned, including those already counted lost when a late reply came:
 // every lost packet is reported once, in send order.
 func (a *Accumulator) Expire(now time.Time, lost []Lost) []Lost {
-	i := 0
+	prev := &a.retiredLast
+	i := a.head
 	for ; i < len(a.queue) && !a.queue[i].deadline.After(now); i++ {
-		o := a.queue[i]
+		o := &a.queue[i]
 		if !o.received && !o.unsent {
 			if !o.late {
 				a.lost++
@@ -437,28 +448,41 @@ func (a *Accumulator) Expire(now time.Time, lost []Lost) []Lost {
 			}
 			lost = append(lost, Lost{Seq: o.seq, T1: o.t1})
 		}
-		a.retiredLast, a.retiredLastSet = ipdv(a.retiredLast, a.retiredLastSet, o,
-			a.ipdvRTT, a.ipdvForward, a.ipdvReverse)
-		delete(a.index, o.seq)
+		ipdv(prev, o, a.ipdvRTT, a.ipdvForward, a.ipdvReverse)
+		o.copies = nil
+		prev = o
+		if !o.unsent { // Unsent already removed it and seq may have been reused.
+			delete(a.index, o.seq)
+		}
 	}
-	if i == 0 {
+	if i == a.head {
 		return lost
 	}
-	a.base += i
-	a.queue = append(a.queue[:0], a.queue[i:]...)
+	// Keep the last packet for IPDV across batches before reusing its slot.
+	a.retiredLast = *prev
+	// Compact in batches. At most a quarter of the queue is retired
+	// between compactions, and we move at most three entries per expiry
+	// on average.
+	a.head = i
+	if i > len(a.queue)/4 {
+		n := copy(a.queue, a.queue[i:])
+		clear(a.queue[n:])
+		a.queue = a.queue[:n]
+		a.base += i
+		a.head = 0
+	}
 	return lost
 }
 
 // ipdv adds the variation between prev and cur to the three series when
-// they are consecutive in sequence and both have delays, and returns cur as
-// the next prev.
-func ipdv(prev outstanding, prevSet bool, cur outstanding, rtt, forward, reverse *series) (outstanding, bool) {
-	if prevSet && prev.hasDelay && cur.hasDelay && cur.seq == prev.seq+1 {
+// they are consecutive in sequence and both have delays. Before the
+// first packet prev is zero, so hasDelay is false.
+func ipdv(prev, cur *outstanding, rtt, forward, reverse *series) {
+	if prev.hasDelay && cur.hasDelay && cur.seq == prev.seq+1 {
 		rtt.add(abs(cur.rtt - prev.rtt))
 		forward.add(abs(cur.forward - prev.forward))
 		reverse.add(abs(cur.reverse - prev.reverse))
 	}
-	return cur, true
 }
 
 func abs(d time.Duration) time.Duration {
@@ -507,15 +531,20 @@ func (a *Accumulator) Summary() Summary {
 		a.splitLoss(&s)
 	}
 
-	rtt, forward, reverse := a.ipdvRTT.clone(), a.ipdvForward.clone(), a.ipdvReverse.clone()
-	prev, prevSet := a.retiredLast, a.retiredLastSet
-	for _, o := range a.queue {
-		prev, prevSet = ipdv(prev, prevSet, o, rtt, forward, reverse)
+	// Each outstanding packet with a usable RTT can add at most one
+	// IPDV sample. Reuse these snapshots for percentile sorting.
+	live := a.queue[a.head:]
+	extra := int(min(uint64(len(live)), a.rtt.n)) //nolint:gosec // G115: bounded by len(live)
+	rtt, forward, reverse := a.ipdvRTT.clone(extra), a.ipdvForward.clone(extra), a.ipdvReverse.clone(extra)
+	prev := &a.retiredLast
+	for i := range live {
+		ipdv(prev, &live[i], rtt, forward, reverse)
+		prev = &live[i]
 	}
 	s.Jitter = Jitter{
-		IPDVRTT:     rtt.distribution(),
-		IPDVForward: forward.distribution(),
-		IPDVReverse: reverse.distribution(),
+		IPDVRTT:     rtt.finish(),
+		IPDVForward: forward.finish(),
+		IPDVReverse: reverse.finish(),
 		PDV:         s.RTT.shift(s.RTT.Min),
 		RFC3550:     time.Duration(math.Round(a.jitter)),
 	}

@@ -974,3 +974,84 @@ func TestReorderAcrossWrap(t *testing.T) {
 		t.Errorf("flagged %v, want [%d]", flagged, uint32(math.MaxUint32))
 	}
 }
+
+// BenchmarkPacketInFlight models a 1 kpps sender with two seconds of
+// packets still tracked for duplicate detection.
+func BenchmarkPacketInFlight(b *testing.B) {
+	a := NewAccumulator(Config{MaxSamples: 1024})
+	var seq uint32
+	step := func() {
+		at := t0.Add(time.Duration(seq) * time.Millisecond)
+		a.Sent(seq, at)
+		a.Add(reply(seq, seq, float64(seq), 0.2, 0.1, 0.2))
+		a.Expire(at.Add(time.Millisecond), nil)
+		seq++
+	}
+	for range 2000 {
+		step()
+	}
+	b.ReportAllocs()
+	for b.Loop() {
+		step()
+	}
+}
+
+func TestForwardDuplicateExtendsWindow(t *testing.T) {
+	for _, first := range []uint32{0, 1} {
+		a := NewAccumulator(Config{})
+		a.SetReflectorBase(0)
+		sendAll(t, a, 1)
+		// R0 and R1 reflect the same send. Either can arrive first.
+		a.Add(reply(0, first, 0, float64(first)+1, 1, 2))
+		a.Add(reply(0, 1-first, 0, float64(1-first)+1, 1, 5))
+		if s := a.Summary(); !s.LossSplitValid || s.DupForward != 1 || s.Received != 1 || s.RTT.Count != 1 {
+			t.Errorf("R%d first: split %v, duplicates %d, received %d, samples %d", first, s.LossSplitValid, s.DupForward, s.Received, s.RTT.Count)
+		}
+		if base, ok := a.NextReflectorBase(); !ok || base != 2 {
+			t.Errorf("R%d first: next base = %d, %v", first, base, ok)
+		}
+	}
+}
+
+func TestUnsentSequenceReused(t *testing.T) {
+	a := NewAccumulator(Config{})
+	if !a.Sent(7, t0) || !a.Unsent(7) || !a.Sent(7, t0.Add(ms(100))) {
+		t.Fatal("could not reuse an unsent sequence number")
+	}
+	a.Expire(t0.Add(DefaultTimeout), nil)
+	if got := a.Add(reply(7, 7, 100, 1000, 1, 950)); got.Kind != KindAccepted {
+		t.Errorf("reply to replacement send = %v", got.Kind)
+	}
+}
+
+// A rolling timeout and one final expiry must produce the same samples,
+// including IPDV pairs spanning the retired and live parts of the queue.
+func TestRollingExpiry(t *testing.T) {
+	cfg := Config{Timeout: ms(20), MaxSamples: 13}
+	rolling, batch := NewAccumulator(cfg), NewAccumulator(cfg)
+	var lost []Lost
+	for i := range uint32(300) {
+		now := t0.Add(time.Duration(i) * time.Millisecond)
+		for _, a := range []*Accumulator{rolling, batch} {
+			a.Sent(i, now)
+			switch {
+			case i%17 == 0:
+				a.Unsent(i)
+			case i%11 != 0:
+				r := reply(i, i, float64(i), float64(i%7)/10, 0, 0.1)
+				if got := a.Add(r); got.Kind != KindAccepted {
+					t.Fatalf("packet %d: %v", i, got.Kind)
+				}
+			}
+		}
+		lost = rolling.Expire(now.Add(time.Millisecond), lost)
+		if rolling.Summary().Jitter != batch.Summary().Jitter {
+			t.Fatalf("jitter changed at packet %d", i)
+		}
+	}
+	end := t0.Add(time.Second)
+	lost = rolling.Expire(end, lost)
+	if !slices.Equal(lost, batch.Expire(end, nil)) || rolling.Summary() != batch.Summary() {
+		t.Error("rolling expiry changed the lost packets or final summary")
+	}
+}

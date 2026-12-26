@@ -468,13 +468,13 @@ func (r *run) handle(n int, from netip.AddrPort, meta tstamp.RxMeta) {
 		newest.malformed++
 		return
 	}
-	if r.reflected != nil && !bytes.HasPrefix(p.Padding, r.reflected) {
-		newest.reflectedMismatch++
-	}
 	// Only this goroutine closes windows: w stays open meanwhile.
 	r.mu.Lock()
 	w := r.windowOf(p.SenderSeq)
 	r.mu.Unlock()
+	if r.reflected != nil && !bytes.HasPrefix(p.Padding, r.reflected) {
+		w.reflectedMismatch++
+	}
 	rec := stats.PacketRecord{
 		SenderSeq:    p.SenderSeq,
 		ReflectorSeq: p.Seq,
@@ -588,34 +588,30 @@ func (r *run) closeDecided(now time.Time) {
 	r.done = r.done[:0]
 	r.mu.Lock()
 	open := r.windows[:0]
-	for _, w := range r.windows {
-		if w.sendDone && w.acc.Pending() == 0 {
-			r.done = append(r.done, w)
-		} else {
+	for i, w := range r.windows {
+		if !w.sendDone || w.acc.Pending() != 0 {
 			open = append(open, w)
+			continue
 		}
+		// Pass the base before removing windows: the successor may be
+		// decided in this same pass, or it may already be gone (§7.2).
+		if i+1 < len(r.windows) && r.windows[i+1].index == w.index+1 {
+			if base, ok := w.acc.NextReflectorBase(); ok {
+				r.windows[i+1].acc.SetReflectorBase(base)
+			}
+		}
+		r.done = append(r.done, w)
 	}
 	clear(r.windows[len(open):])
 	r.windows = open
-	// The windows are parts of one reflected session: a window that saw
-	// every one of its reflections tells the next one where the
-	// reflector's numbers resume (SPEC §7.2, §7.5). After a window with a
-	// loss that is unsure, and the next one is left without a base.
-	for _, w := range r.done {
-		if base, ok := w.acc.NextReflectorBase(); ok {
-			for _, n := range r.windows {
-				if n.index == w.index+1 {
-					n.acc.SetReflectorBase(base)
-				}
-			}
-		}
-	}
 	r.mu.Unlock()
 	// The transmitter no longer touches a window once sendDone is set, so
 	// the summaries can be built without holding the lock.
 	for _, w := range r.done {
 		r.emit(w, now, false)
 	}
+	// A later batch may be smaller. Release all completed windows now.
+	clear(r.done)
 }
 
 func (r *run) emit(w *window, now time.Time, aborted bool) {

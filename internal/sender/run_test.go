@@ -1318,3 +1318,53 @@ func TestReflectedMismatch(t *testing.T) {
 		}
 	})
 }
+
+// Even when two windows finish in the same pass, the second needs the
+// first one's reflector base to classify loss.
+func TestWindowsDecidedTogether(t *testing.T) {
+	r := newRun(testConfig(0), newLink(), nil, nil, Hooks{})
+	now := time.Now()
+	first := r.newWindow(0, 0, now)
+	second := r.newWindow(1, 1, now)
+	r.windows = []*window{first, second}
+	first.acc.Sent(0, now)
+	first.acc.Add(stats.PacketRecord{SenderSeq: 0, ReflectorSeq: 10, T4: now})
+	second.acc.Sent(1, now)
+	second.acc.Sent(2, now)
+	second.acc.Add(stats.PacketRecord{SenderSeq: 2, ReflectorSeq: 11, T4: now})
+	first.sendDone, second.sendDone = true, true
+	r.expire(now.Add(r.cfg.Timeout))
+	if s := r.last; s.Window != 1 || !s.LossSplitValid || s.LostForward != 1 || s.LostReverse != 0 {
+		t.Errorf("window %d: split %v, forward %d, reverse %d", s.Window, s.LossSplitValid, s.LostForward, s.LostReverse)
+	}
+}
+
+func TestReflectedMismatchAcrossWindows(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		l := newLink()
+		l.behave = func(seq uint32) behavior {
+			if seq == 0 {
+				return behavior{fwd: 5 * time.Millisecond, rev: 150 * time.Millisecond}
+			}
+			return normal
+		}
+		cfg := testConfig(0)
+		cfg.Window = cfg.Interval
+		cfg.Padding = 40
+		rec := &recorder{}
+		ctx, cancel := context.WithTimeout(t.Context(), 190*time.Millisecond)
+		defer cancel()
+		_, err := runSession(ctx, runParams{
+			cfg: cfg, conn: l, hooks: rec.hooks(),
+			packet: make([]byte, wire.SenderHeaderSize+40), reflected: []byte{0xbe, 0xef},
+		})
+		if !errors.Is(err, context.DeadlineExceeded) || len(rec.summaries) != 2 {
+			t.Fatalf("got %d summaries, %v", len(rec.summaries), err)
+		}
+		for _, s := range rec.summaries {
+			if s.Received != 1 || s.ReflectedMismatch != 1 {
+				t.Errorf("window %d: %d received, %d mismatches", s.Window, s.Received, s.ReflectedMismatch)
+			}
+		}
+	})
+}

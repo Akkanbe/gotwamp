@@ -89,15 +89,23 @@ func (s *series) add(d time.Duration) {
 	s.samples = append(s.samples, d)
 }
 
-// clone returns an independent copy of s.
-func (s *series) clone() *series {
+// clone returns a snapshot with room for up to extra new samples.
+func (s *series) clone(extra int) *series {
 	c := *s
-	c.samples = slices.Clone(s.samples)
+	n := len(s.samples)
+	c.samples = make([]time.Duration, n, n+min(extra, s.limit-n))
+	copy(c.samples, s.samples)
 	return &c
 }
 
 // distribution summarizes the values observed so far.
 func (s *series) distribution() Distribution {
+	return s.clone(0).finish()
+}
+
+// finish sorts the snapshot in place. Only snapshots may be consumed this
+// way because decimation depends on the original observation order.
+func (s *series) finish() Distribution {
 	if s.n == 0 {
 		return Distribution{}
 	}
@@ -111,7 +119,7 @@ func (s *series) distribution() Distribution {
 	if s.n > 1 {
 		d.StdDev = time.Duration(math.Round(math.Sqrt(s.m2 / float64(s.n-1))))
 	}
-	sorted := slices.Clone(s.samples)
+	sorted := s.samples
 	slices.Sort(sorted)
 	d.Median = percentile(sorted, 0.50)
 	d.P90 = percentile(sorted, 0.90)

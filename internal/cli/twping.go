@@ -251,9 +251,9 @@ func twpingBucketOf(d time.Duration) int64 {
 // percentile returns the lowest bucket that at least the share alpha of the
 // sent packets does not exceed, in seconds. Lost packets count as slower
 // than any other: with too many of them there is no result.
-func (s *twpingSummary) percentile(delay int, alpha float64, sent uint32) (float64, bool) {
+func (s *twpingSummary) percentile(keys []int64, delay int, alpha float64, sent uint32) (float64, bool) {
 	var sum uint32
-	for _, b := range slices.Sorted(maps.Keys(s.buckets)) {
+	for _, b := range keys {
 		if sum += s.buckets[b][delay]; float64(sum) >= alpha*float64(sent) {
 			return float64(b) * twpingBucket.Seconds(), true
 		}
@@ -314,21 +314,25 @@ func (s *twpingSummary) text(sum *gotwampv1.RunSummary) string {
 		}
 	}
 	extreme("MIN", s.min)
+	// All three histograms and the bucket table share the same order.
+	keys := slices.Sorted(maps.Keys(s.buckets))
+	var medians [twpingHistograms]float64
 	for i := range twpingHistograms {
-		if v, ok := s.percentile(i, 0.5, sum.GetSent()); ok {
+		if v, ok := s.percentile(keys, i, 0.5, sum.GetSent()); ok {
+			medians[i] = v
 			row("MEDIAN"+twpingSuffix[i], "%.6g", v)
 		}
 	}
 	extreme("MAX", s.max)
-	for i := range twpingHistograms {
-		p95, ok := s.percentile(i, 0.95, sum.GetSent())
-		if p50, ok50 := s.percentile(i, 0.5, sum.GetSent()); ok && ok50 {
-			row("PDV"+twpingSuffix[i], "%.6g", p95-p50)
+	for i, median := range medians {
+		// A defined p95 implies a defined median, even with packet loss.
+		if p95, ok := s.percentile(keys, i, 0.95, sum.GetSent()); ok {
+			row("PDV"+twpingSuffix[i], "%.6g", p95-median)
 		}
 	}
 	if sum.GetSent() > sum.GetLost() {
 		b.WriteString("<BUCKETS>\n")
-		for _, k := range slices.Sorted(maps.Keys(s.buckets)) {
+		for _, k := range keys {
 			n := s.buckets[k]
 			fmt.Fprintf(&b, "\t%d\t%d\t%d\t%d\n", k, n[twpingRTT], n[twpingFwd], n[twpingBck])
 		}
