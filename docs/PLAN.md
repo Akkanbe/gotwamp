@@ -2,10 +2,10 @@
 
 | Item | Value |
 |------|------|
-| Version | 0.4 |
+| Version | 0.5 |
 | Created | 2026-10-03 |
 | Updated | 2026-12-26 |
-| Target specification | [docs/SPEC.md](SPEC.md) v0.7 |
+| Target specification | [docs/SPEC.md](SPEC.md) v0.8 |
 | Research notes | [docs/research/](research/) (RFC review / OSS implementation survey / vendor implementation survey) |
 
 Version history:
@@ -16,13 +16,17 @@ Version history:
 | 0.2 | 2026-10-14 | Records where the project stands after M0–M7 and the publication on GitHub. §6: the status of each milestone (dates, each DoD clause met or not, and why), the status of each M7 item, and a new plan for the next phase (N1–N7, each with a DoD). §11: the open questions updated (publication, persistence, remote management and others). §3 and §5: the deliverables and the repository layout match the actual tree (`deploy/staging`, `internal/store/sqlite`, `docs/README.md`, …). §1.3 and §2 #10: notes on what has changed since the interview (M7 scope, documentation now in English) |
 | 0.3 | 2026-12-26 | Records where the project stands after the first pass over the next phase (N1–N7). §6: dated notes (2026-12-26) on the milestone table and on the Result clauses that changed, M7 items 5 and 6 done, and a Status block for each of N1–N7 that takes its tasks and DoD clause by clause. §11: rows 2, 5, 9, 10, 11 and 12 closed (ADRs 0015–0019), rows 13–17 new. §3 and §5: the deliverables and the layout match the tree (`internal/testrun`, `internal/export/otlp`, `test/load`, `release.yml`, `fuzz.yml`, docs/ops accuracy / performance / release) |
 | 0.4 | 2026-12-26 | Second pass of the day, after the first one was merged. §6: M7 item 2 (RFC 7750 in TWAMP Full) done; N7 status with the TWAMP Full load figures, the memory measurement with full histories, and the startup and SIGTERM measurements on the real binary. §11: rows 13, 14 and 15 closed, rows 18 and 19 new. §3 and §5: the real-binary tests of `cmd/gotwampd`, `make load LOAD_RUN=TestLoadFull`; the older load harness in `internal/reflector` is removed |
+| 0.5 | 2026-12-26 | Third pass of the day: an independent review and a security review of the code merged on 2026-12-26, a release dry run and the staging OTLP run. The status paragraph and the N1 status record them. §11: row 19 decided, rows 20–23 new. Target specification v0.8 |
 
 Status as of 2026-12-26 in one paragraph: M0–M7 are implemented, OTLP export and `gotwamp ping --direct` included (they were the two
 open M7 items). On `main`, the scheduled `ci.yml` has passed 14 times in a row since 2026-12-12 and `interop.yml` every night since
 2026-12-10. The first pass over the next phase (N1–N7) was made on 2026-12-26 in a development container (4 vCPUs, root, netns and veth,
 but no IPv6, no netem and no systemd): the code and the workflows of N1, N2, N4, N5 and N7 are written, and so is the code part of N6.
 A second pass on the same day added RFC 7750 in TWAMP Full, the read-buffer settings, the exporters in the status, the TWAMP Full
-load test and tests of the real binary (1,000 sessions, SIGTERM), and settled the memory target (§11 #13–#15). v0.1.0 has not been
+load test and tests of the real binary (1,000 sessions, SIGTERM), and settled the memory target (§11 #13–#15). A third pass reviewed
+that code: an independent review and a security review found no high-severity defect, and the findings that were fixed are listed in
+the CHANGELOG (§11 #19–#23 hold the decisions and what stays open). A release dry run with the tag name `v0.1.0-rc.1` built every
+artifact locally, with binaries that report the tag and the commit, and the staging OTLP scenario passed. v0.1.0 has not been
 released: the release workflow has not run on a tag. N3 (real devices), the real-NIC part of N6 and the 24-hour soak of N7 are not
 done. The Status block of each item in §6 "Next phase" says what is done, what is unverified and what remains.
 
@@ -415,7 +419,7 @@ half done (mTLS yes, OTLP no), and item 6 is not done. Update (2026-12-26): OTLP
 | # | Item | Status | How it was verified | What remains |
 |---|------|--------|---------------------|--------------|
 | 1 | Authenticated / Encrypted / Mixed, keys file, authenticated interop with perfSONAR | Done (ADR 0011) | Key derivation, AES-CBC and HMAC match vectors made independently with Python / openssl. Loopback tests. perfSONAR in both directions: A / E / M × IPv4 / IPv6 × padding 27 and 1000, and a wrong key refused | TWAMP Light authentication and RFC 7717 are not supported. A / E default to padding 64 since 2026-12-26 (ADR 0015) |
-| 2 | RFC 6038, RFC 7750, RFC 5938 | RFC 6038, RFC 7750 (Light and Full) and RFC 5938: done (RFC 7750 in Full on 2026-12-26) | Golden files from the RFC figures and independent A / E vectors, negotiation tests, loopback tests (measured lengths), daemon and CLI tests, `FuzzServerConn` | perfSONAR does not support these extensions, so they are untested against other implementations (N3). The RFC 7750 layouts agree with the RFC Editor's text (§11 #18); #19 is open. An ISC Stop-N cannot ask to discard results |
+| 2 | RFC 6038, RFC 7750, RFC 5938 | RFC 6038, RFC 7750 (Light and Full) and RFC 5938: done (RFC 7750 in Full on 2026-12-26) | Golden files from the RFC figures and independent A / E vectors, negotiation tests, loopback tests (measured lengths), daemon and CLI tests, `FuzzServerConn` | perfSONAR does not support these extensions, so they are untested against other implementations (N3). The RFC 7750 layouts agree with the RFC Editor's text (§11 #18); the padding bound with Reflect Octets is the 27 + L of RFC 6038 (§11 #19). An ISC Stop-N cannot ask to discard results |
 | 3 | STAMP base-packet reflector / sender | Done: base packet and the RFC 8972 SSID (ADR 0012) | Golden files, loopback and daemon tests | TLV processing and STAMP authentication are out of scope. Untested against other implementations, SR Linux included (N3) |
 | 4 | Hardware timestamping | Implemented and wired; not verified on hardware (ADR 0014) | A fake ioctl for the code paths. The real ioctl on loopback falls back to kernel timestamps. The development host's virtio NIC has no PHC | Verification on a NIC with a PHC. Timestamps rejected by the PHC guard are exported since 2026-12-26 (`gotwamp_timestamping_hardware_rejected_total`, N6) |
 | 5 | gRPC over TCP + mTLS; OTLP export | mTLS: done (ADR 0010). OTLP: done on 2026-12-26 (ADR 0018, N4) | `TestRemoteAPI` and the CLI tests on loopback. The CLI with `--server` and certificates made with openssl. A test between two hosts was not run. OTLP: an in-process receiver in the tests, and a real OpenTelemetry Collector v0.167.0 run locally | The Docker staging scenario `otlp.sh` passed against real containers on 2026-12-26 (IPv4 only, N4). A test between two hosts was not run |
@@ -463,6 +467,10 @@ netns and veth, Docker; no IPv6, no netem qdisc, no systemd.
   - CHANGELOG: not done on purpose. "Unreleased" moves to `[0.1.0]` when v0.1.0 is tagged, not for the release candidate
   - Decisions due before v0.1.0 (§11): #2 A / E default padding 64 (ADR 0015), #11 drop and discard reasons (ADR 0016), #12 the registry
     (ADR 0017). All done
+  - Release dry run (2026-12-26, development container): `goreleaser check` and `actionlint` are clean. With a local tag `v0.1.0-rc.1`
+    (deleted afterwards, never pushed) `goreleaser release --skip=publish` built the tar.gz, deb and rpm for amd64 and arm64 and the
+    checksums. The deb's version is `0.1.0~rc.1`, which sorts below `0.1.0`. The version check of `release.yml` passes on the amd64
+    binaries (`v0.1.0-rc.1 (commit …)`). The image push, the draft release and the rpm metadata remain for the first real run
   - DoD: not met yet. Remaining: push `v0.1.0-rc.1` (the maintainer's action), the first run of `release.yml` (the `package` job passed on 2026-12-26, run 51905574610),
     and making the ghcr.io package public
 #### N2: Stabilizing CI
@@ -547,7 +555,7 @@ netns and veth, Docker; no IPv6, no netem qdisc, no systemd.
     `/metrics`; a test checks the parity. Any change to `export.otlp` takes a restart
   - DoD, collector in an automated test: met with an in-process OTLP receiver. In addition gotwampd ran against a real OpenTelemetry
     Collector v0.167.0 locally, over gRPC and HTTP. The Docker staging (`observability` profile, `scenarios/otlp.sh`) passed
-    against real containers on 2026-12-26, all 21 checks, delivery and a collector stopped for 40 s included. That run was IPv4 only (the
+    against real containers on 2026-12-26, all 19 checks, delivery and a collector stopped for 40 s included. That run was IPv4 only (the
     development container has no IPv6; `r1-light-v6` ran over IPv4) and used the binaries of `main` on an Ubuntu base image, because
     `deb.debian.org` is not reachable there
   - DoD, never holds up a measurement: met. `Publish` only counts and queues; a full queue drops the newest result and counts it;
@@ -757,7 +765,7 @@ Key points:
 
 ## 11. Open Questions / To Be Confirmed
 
-Updated on 2026-12-26 (v0.4 of this plan). Rows 1–8 come from v0.1, rows 9–12 from v0.2, rows 13–17 from v0.3; rows 18 and 19 are new.
+Updated on 2026-12-26 (v0.5 of this plan). Rows 1–8 come from v0.1, rows 9–12 from v0.2, rows 13–17 from v0.3, rows 18 and 19 from v0.4; row 19 was decided and rows 20–23 are new in v0.5.
 
 | # | Item | Current choice / status | Decision timing |
 |---|------|--------------|----------|
@@ -779,7 +787,11 @@ Updated on 2026-12-26 (v0.4 of this plan). Rows 1–8 come from v0.1, rows 9–1
 | 16 | `CLAUDE.md` dependency diagram | `internal/testrun` added between `internal/{daemon,cli}` and `internal/{schedule,store,export,config}`, as in SPEC §4.3 and §5 of this plan (2026-12-26) | Decided |
 | 17 | Signing of the release artifacts | Not signed (ADR 0017) | Before v1.0 |
 | 18 | RFC 7750: the unauthenticated sender packet with Symmetrical Size | 28 MBZ octets, as in the figure of the published RFC; the research notes had recommended 30. Checked on 2026-12-26 against rfc7750.txt from www.rfc-editor.org: bit 8, S-DSCP-ECN at 41 / 81 with 2 / 14 MBZ octets after it, and the 28 MBZ octets of Figure 4 are as implemented. The RFC has no errata, so its inconsistency (a sender packet of 42 octets against a reflector header of 44; "by 4 octets" in the text, 3 in Figure 2) is uncorrected | Check against another implementation (N3) |
-| 19 | RFC 7750 with Reflect Octets: padding of 28 + L or 29 + L octets | Refused with Accept 3: gotwamp asks for 30 + L (2 + L with Symmetrical Size). The RFC says the padding SHOULD be at least 28 octets | Revisit if a peer sends it |
+| 19 | RFC 7750 with Reflect Octets (Unauthenticated / Mixed, no Symmetrical Size): the padding lower bound | 27 + L is accepted, as in RFC 6038 (30 + L until 2026-12-26, which refused peers sending 27 + L to 29 + L). The reply is max(received, 44 + L) octets, so that the L octets are never cut: up to 3 octets longer than the request below 30 + L. This is our interpretation, since neither RFC defines the combination; with Symmetrical Size the bound stays 2 + L | Decided (2026-12-26). Check against another implementation (N3) |
+| 20 | Sender Address of TWAMP Full sessions | `reflector.control.sender_address`: `any` (default) or `peer`. With `any`, a client that the ACL allows can name another host as the sender, and can make two unauthenticated Full reflectors reflect to each other without end (SPEC §6.6, §12.3). `peer` refuses such requests but breaks clients behind NAT and clients whose test packets come from another host than the control connection. Whether `peer` becomes the default is open | Before v1.0 |
+| 21 | Limits on control connections before the set-up | `setup_timeout` 30s (a silent client held a slot for SERVWAIT, 900s, before). `max_connections_per_source` 0, no limit, so that existing deployments behave as before | Decided (2026-12-26). Revisit the per-source default before v1.0 |
+| 22 | Size of the `ListReflectorSessions` response | Not paginated. With a full Light flow table (65,536 flows) it is about 4.7MB, above gRPC's default limit of 4MiB, so `gotwamp reflector sessions` can fail while spoofed sources fill the table | Open |
+| 23 | Number of sessions created through the API | No cap: `max_concurrent_tests` covers ad hoc tests only. A member of the socket group or an accepted mTLS client can create any number of sessions (SPEC §9.5: no per-RPC permissions) | Open |
 
 ---
 

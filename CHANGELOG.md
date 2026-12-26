@@ -83,6 +83,9 @@ Work in progress toward the first release (v0.1.0).
 - **`reflector.read_buffer` and `sender.read_buffer`**: the receive buffer (SO_RCVBUF) of the test sockets, 4KiB–512MiB; unset is the built-in 1MiB. At startup gotwampd logs when `net.core.rmem_max` caps the buffer: a warning for a written setting, information for the default.
 - **Exporters in the status**: `gotwamp status` and `GetStatus` (`GetStatusResponse.otlp`, `GetStatusResponse.jsonl`) show the OTLP exporter (endpoint, protocol, results sent / dropped / failed, rejected points, queue length, latest error and its time) and the JSON Lines exporter (path, records written / dropped, latest error).
 - **ADRs**: 0015 (default padding of the authenticated modes), 0016 (drop and discard reasons), 0017 (release and image publication), 0018 (OTLP export), 0019 (direct mode)
+- `reflector.control.setup_timeout` (default 30s): closes a control connection whose Set-Up-Response is not complete in time.
+- `reflector.control.max_connections_per_source` (default 0, no limit): caps the concurrent control connections of one client address.
+- `reflector.control.sender_address` (`any` by default, or `peer`): `peer` refuses, with Accept 3, requests that name a sender other than the peer of the control connection.
 
 ### Changed
 
@@ -109,6 +112,8 @@ Work in progress toward the first release (v0.1.0).
 - The in-memory result history keeps compact entries: about 1.44KiB per result instead of 1.86KiB (100 sessions × 1,440 results: 197MiB of heap instead of 256MiB).
 - The memory target of SPEC §12.1 is now RSS < 80MiB + sessions × `result_history` × 3KiB once the histories are full, instead of 200MiB for 100 sessions. The default `daemon.limits.result_history` stays 1440: 100 sessions stay below 500MiB (measured 437–464MiB), and below 190MiB with 360. The soak test's default RSS limit follows the formula.
 - The load test names the reason of every drop that is not a receive-buffer overflow.
+- TWAMP Full with DSCP and ECN Monitoring and Reflect Octets, unauthenticated and mixed mode without Symmetrical Size: the reply is `max(request, 44 + L)` octets, up to 3 longer than the request below a padding of 30 + L. Use 30 + L or more for equal lengths. A session whose replies would exceed `max_packet_size` is refused with Accept 3.
+- A client that sends nothing after the Server Greeting is disconnected after `setup_timeout` (30s) instead of SERVWAIT (900s).
 
 ### Removed
 
@@ -147,6 +152,18 @@ Found by the reviews from the maintenance and operations point of view (A: stati
 - A monitoring run whose target cannot be resolved no longer reports the SID of the previous run.
 - Tests: `TestSTAMPLoopback`, `TestShutdownStopsFullSessions` and `TestReflectorService` checked the far end before it had finished (the reflector counts a reply after sending it; the far end reads Stop-Sessions on its own goroutine), and failed now and then. They now wait for it.
 
+Found by an independent review of the code merged on 2026-12-26:
+
+- TWAMP Full with DSCP and ECN Monitoring (RFC 7750) and Reflect Octets (RFC 6038), unauthenticated and mixed mode without Symmetrical Size: a Padding Length of 27 to 29 octets more than the length to reflect was refused with Accept 3 by the server, and failed the run in the sender once a server offered Modes bit 8. The RFC 6038 minimum of 27 + L is now accepted, and all L octets are returned.
+- OTLP export: with cumulative temporality, every result now carries the failure counts of all stages, and failures carry the packet counters too, so results that were dropped are made up for by the next one delivered.
+- OTLP export: with `temporality: delta`, failed and skipped runs no longer produce data points whose time ranges overlap those of other runs.
+- OTLP export: header values that a receiver repeats in quoted or JSON-escaped form are now blanked in the log and in `GetStatus`.
+- OTLP export: `Retry-After` is also understood as an HTTP date.
+- A reload that changes `sender.read_buffer` and starts sessions no longer lets a new session open its first socket with the old size.
+- `gotwamp ping` warns of fragmentation based on the real header size in authenticated and encrypted mode, with `--stamp` and with `--symmetrical`.
+- The configuration check warns of fragmentation based on the real header size in authenticated and encrypted mode.
+- Errors in a keys file no longer quote the identity or passphrase column, which showed the passphrase when the columns were swapped.
+
 ### Security
 
 - Go 1.26.9 (`go` directive) and golang.org/x/net v0.61.0: fixes GO-2026-6607 (crypto/tls), GO-2026-6608 (net/textproto), GO-2026-6611 / 6612 / 6613 / 6617 (net/http and the HTTP/2 framer that gRPC uses).
@@ -154,10 +171,15 @@ Found by the reviews from the maintenance and operations point of view (A: stati
 - Go 1.27.5 (`go` directive): fixes GO-2026-7037 (net/http, mime/multipart), GO-2026-7038 (encoding/json), GO-2026-7039 (mime/multipart), GO-2026-7051 (net/http) and GO-2026-7052 (net/http/internal/http2), which govulncheck reported as called.
 - `google.golang.org/grpc` v1.85.0: carries the fix for GO-2026-6443 (the affected path was not called). govulncheck reports nothing.
 - `golang.org/x/net` v0.64.0 (with `golang.org/x/sys` v0.50.0 and `golang.org/x/text` v0.44.0): fixes GO-2026-7051, which the HTTP client of the OTLP exporter made reachable.
+- An unknown KeyID now takes the same key derivation as a wrong passphrase, so the response time no longer reveals which identities exist.
+- A client that sends nothing after the Server Greeting now holds a connection slot for 30s (`setup_timeout`) instead of SERVWAIT (900s); `max_connections_per_source` can limit one address further.
+- Documented how two TWAMP Full reflectors can be made to loop, and how `sender_address: peer` or the authenticated and encrypted modes prevent it (SPEC §6.6, §12.3).
 
 ### TODO
 
 - Check interoperability of STAMP / RFC 6038 / RFC 5938 with real devices (SR Linux and others); perfSONAR does not support them
 - Verify hardware timestamping on a NIC with a PHC (ADR 0014); it has run only against a fake ioctl and on loopback
 - Run the 24-hour soak (`make soak SOAK_SESSIONS=100 SOAK_DURATION=24h`, docs/ops/performance.md)
-- Check the RFC 7750 packet layouts against another implementation (docs/PLAN.md §11 #18, #19); they agree with the RFC Editor's text, which has no errata
+- Check the RFC 7750 packet layouts against another implementation (docs/PLAN.md §11 #18, #19). They agree with the RFC Editor's text, which has no errata; accepting a padding of 27 + L with Reflect Octets and answering with a longer reply is our interpretation, since neither RFC defines the combination
+- `gotwamp reflector sessions` can exceed the gRPC message limit when the Light flow table is full: paginate or cap the list (docs/PLAN.md §11 #22)
+- Cap the number of sessions created through the API (docs/PLAN.md §11 #23)
