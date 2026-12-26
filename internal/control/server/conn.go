@@ -103,7 +103,7 @@ func (c *conn) run() error {
 	}
 	b, err := c.readMessage(func([]byte) int { return wire.SetUpResponseSize }, false)
 	if errors.Is(err, os.ErrDeadlineExceeded) && !c.s.cfg.Now().Before(c.setupDeadline()) {
-		return errSetupTimeout
+		return c.errSetupDeadline()
 	}
 	if err != nil {
 		return err
@@ -264,8 +264,11 @@ func (c *conn) accept(r *wire.RequestTWSession) (wire.Accept, uint16, wire.SID, 
 	switch {
 	case !sender.IsValid():
 		sender = c.peer.Addr()
-	case c.s.cfg.RequirePeerSender && sender != c.peer.Addr().WithZone(""):
-		// The field cannot carry the zone of a link-local peer.
+	case sender == c.peer.Addr().WithZone(""):
+		// The field cannot carry the zone of a link-local peer, which the
+		// source of its test packets has.
+		sender = c.peer.Addr()
+	case c.s.cfg.RequirePeerSender:
 		return wire.AcceptNotSupported, 0, wire.SID{}, fmt.Errorf("sender address %v is not that of the control connection (sender_address: peer)", sender)
 	}
 	sid, err := c.s.newSID(sidAddr(local), now)
@@ -412,10 +415,19 @@ func (ss *session) lastActive() time.Time {
 	return ss.startedAt
 }
 
-// setupDeadline returns when the complete Set-Up-Response must have arrived.
-// Before it, lastActivity is the time the connection was accepted.
+// setupDeadline returns when the complete Set-Up-Response must have arrived:
+// after setup_timeout, or SERVWAIT if that is shorter (SPEC §5.7). Before it,
+// lastActivity is the time the connection was accepted.
 func (c *conn) setupDeadline() time.Time {
-	return c.lastActivity.Add(c.s.cfg.SetupTimeout)
+	return c.lastActivity.Add(min(c.s.cfg.SetupTimeout, c.s.cfg.ServWait))
+}
+
+// errSetupDeadline names the limit that setupDeadline applied.
+func (c *conn) errSetupDeadline() error {
+	if c.s.cfg.ServWait < c.s.cfg.SetupTimeout {
+		return errServWait
+	}
+	return errSetupTimeout
 }
 
 // nextTimer returns when the connection next has something to do while idle:
@@ -470,7 +482,7 @@ func (c *conn) onTimer(now time.Time) error {
 		c.lastActivity = now
 	}
 	if c.state == stateSetup && !now.Before(c.setupDeadline()) {
-		return errSetupTimeout
+		return c.errSetupDeadline()
 	}
 	if c.state != stateActive && now.Sub(c.lastActivity) >= c.s.cfg.ServWait {
 		return errServWait

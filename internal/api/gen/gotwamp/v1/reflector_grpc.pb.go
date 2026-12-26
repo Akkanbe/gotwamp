@@ -32,7 +32,8 @@ type ReflectorServiceClient interface {
 	// GetReflectorStatus returns the listeners, connection and flow counts and
 	// the packet counters.
 	GetReflectorStatus(ctx context.Context, in *GetReflectorStatusRequest, opts ...grpc.CallOption) (*GetReflectorStatusResponse, error)
-	// ListReflectorSessions lists the Full test sessions and the Light flows.
+	// ListReflectorSessions lists the Full test sessions and the Light flows, in
+	// pages of at most 10,000 entries.
 	ListReflectorSessions(ctx context.Context, in *ListReflectorSessionsRequest, opts ...grpc.CallOption) (*ListReflectorSessionsResponse, error)
 }
 
@@ -73,7 +74,8 @@ type ReflectorServiceServer interface {
 	// GetReflectorStatus returns the listeners, connection and flow counts and
 	// the packet counters.
 	GetReflectorStatus(context.Context, *GetReflectorStatusRequest) (*GetReflectorStatusResponse, error)
-	// ListReflectorSessions lists the Full test sessions and the Light flows.
+	// ListReflectorSessions lists the Full test sessions and the Light flows, in
+	// pages of at most 10,000 entries.
 	ListReflectorSessions(context.Context, *ListReflectorSessionsRequest) (*ListReflectorSessionsResponse, error)
 	mustEmbedUnimplementedReflectorServiceServer()
 }

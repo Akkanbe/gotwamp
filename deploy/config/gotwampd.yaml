@@ -13,6 +13,10 @@ daemon:
   log:
     level: info
     format: json
+  # Monitoring sessions, from this file and from the API together (default
+  # 10000). Changes take a restart:
+  #limits:
+  #  max_sessions: 5000
 
 sender:
   enabled: true

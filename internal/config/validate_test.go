@@ -2,6 +2,7 @@ package config
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -29,7 +30,7 @@ func TestValidTarget(t *testing.T) {
 func TestUpperBounds(t *testing.T) {
 	_, err := Parse([]byte(`
 daemon:
-  limits: {max_concurrent_tests: 0, max_watchers: 5000}
+  limits: {max_concurrent_tests: 0, max_watchers: 5000, max_sessions: 100001}
 sender:
   enabled: true
   defaults: {interval: 2h, timeout: 90m, control_timeout: 2h, end_delay: 2h, tx_timestamp_wait: 2s}
@@ -39,6 +40,7 @@ sender:
 `))
 	want := []string{
 		"daemon.limits.max_concurrent_tests:", "daemon.limits.max_watchers:",
+		"daemon.limits.max_sessions: 100001 is out of range 1-100000",
 		"sender.defaults.interval: 2h0m0s exceeds 1h0m0s", "sender.defaults.timeout:", "sender.defaults.control_timeout:",
 		"sender.defaults.end_delay:", "sender.defaults.tx_timestamp_wait:",
 		`sender.sessions[0].target: "bad target" is neither`, "sender.sessions[0].schedule.frequency: 48h0m0s exceeds",
@@ -537,6 +539,60 @@ func TestFragmentationWarning(t *testing.T) {
 		{"padding: 1429, mode: light, stamp: true", true},
 	} {
 		c, err := Parse([]byte("version: 1\nsender:\n  enabled: true\n  keys_file: /etc/gotwamp/keys.pfs\n  sessions:\n    - {name: s, target: 192.0.2.1, schedule: {type: continuous, window: 10s}, " + tc.params + "}\n"))
+		if err != nil {
+			t.Errorf("%s: %v", tc.params, err)
+			continue
+		}
+		warned := false
+		for _, w := range c.Warnings() {
+			warned = warned || strings.Contains(w.String(), "fragments on a 1500-octet")
+		}
+		if warned != tc.warns {
+			t.Errorf("%s: warned = %v, want %v (%v)", tc.params, warned, tc.warns, c.Warnings())
+		}
+	}
+}
+
+// TestMaxSessions: a file with more sessions than daemon.limits.max_sessions
+// is refused; the default is 10,000.
+func TestMaxSessions(t *testing.T) {
+	if n := Default().Daemon.Limits.MaxSessions; n != 5000 {
+		t.Errorf("default = %d, want 5000", n)
+	}
+	const doc = `
+daemon: {limits: {max_sessions: %d}}
+sender:
+  enabled: true
+  sessions:
+    - {name: a, target: 192.0.2.1, schedule: {frequency: 60s}}
+    - {name: b, target: 192.0.2.2, schedule: {frequency: 60s}}
+`
+	if _, err := Parse(fmt.Appendf(nil, doc, 2)); err != nil {
+		t.Errorf("2 sessions with a limit of 2: %v", err)
+	}
+	const want = "sender.sessions: 2 sessions exceed daemon.limits.max_sessions (1)"
+	if _, err := Parse(fmt.Appendf(nil, doc, 1)); err == nil || !strings.Contains(err.Error(), want) {
+		t.Errorf("2 sessions with a limit of 1: %v, want %q", err, want)
+	}
+	// An invalid limit is one problem, not two.
+	if _, err := Parse(fmt.Appendf(nil, doc, 0)); err == nil || strings.Contains(err.Error(), "exceed") {
+		t.Errorf("a limit of 0: %v", err)
+	}
+}
+
+// TestFragmentationWarningReply checks that the warning counts a reply that
+// DSCP and ECN Monitoring makes longer than the test packet.
+func TestFragmentationWarningReply(t *testing.T) {
+	for _, tc := range []struct {
+		params string
+		warns  bool
+	}{
+		{"padding: 1458, padding_to_reflect: 1428, dscp_ecn_monitoring: true, extensions: [reflect_octets]", false},
+		{"padding: 1458, padding_to_reflect: 1431, dscp_ecn_monitoring: true, extensions: [reflect_octets]", true},
+		{"padding: 1458, padding_to_reflect: 1431, extensions: [reflect_octets]", false},
+		{"padding: 1458, padding_to_reflect: 1431, dscp_ecn_monitoring: true, extensions: [reflect_octets, symmetrical_size]", false},
+	} {
+		c, err := Parse([]byte("version: 1\nsender:\n  enabled: true\n  sessions:\n    - {name: s, target: 192.0.2.1, schedule: {type: continuous, window: 10s}, " + tc.params + "}\n"))
 		if err != nil {
 			t.Errorf("%s: %v", tc.params, err)
 			continue

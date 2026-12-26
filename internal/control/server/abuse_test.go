@@ -350,6 +350,21 @@ func TestSetupTimeout(t *testing.T) {
 			time.Sleep(time.Second) // the writer notices
 		})
 	})
+	t.Run("servwait is shorter", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			hs := newHarness(t, server.Config{ServWait: 5 * time.Second}) // setup timeout 30 s
+			conn, done := hs.dial(clientAddr)
+			raw{t, conn}.recv(wire.ServerGreetingSize)
+			start := time.Now()
+			if _, err := conn.Write([]byte{0}); err != nil { // one octet does not buy the longer limit
+				t.Fatal(err)
+			}
+			<-done
+			if d := time.Since(start); d != 5*time.Second {
+				t.Errorf("closed after %v, want 5s", d)
+			}
+		})
+	})
 	t.Run("not after set-up", func(t *testing.T) {
 		synctest.Test(t, func(t *testing.T) {
 			hs := newHarness(t, server.Config{SetupTimeout: 10 * time.Second})
@@ -437,7 +452,10 @@ func TestRequirePeerSender(t *testing.T) {
 		{"zero", "192.0.2.1:1", "198.51.100.2:862", 4, [16]byte{}, true, wire.AcceptOK, "192.0.2.1:50000"},
 		{"another IPv6 address", "[2001:db8::1]:1", "[2001:db8::2]:862", 6, v6("2001:db8::3"), true, wire.AcceptNotSupported, ""},
 		{"own IPv6 address", "[2001:db8::1]:1", "[2001:db8::2]:862", 6, v6("2001:db8::1"), true, wire.AcceptOK, "[2001:db8::1]:50000"},
-		{"own link-local address", "[fe80::1%eth0]:1", "[fe80::2%eth0]:862", 6, v6("fe80::1"), true, wire.AcceptOK, "[fe80::1]:50000"},
+		// The session takes the zone of the peer, which the source of its
+		// test packets has and the field cannot carry.
+		{"own link-local address", "[fe80::1%eth0]:1", "[fe80::2%eth0]:862", 6, v6("fe80::1"), true, wire.AcceptOK, "[fe80::1%eth0]:50000"},
+		{"default, own link-local address", "[fe80::1%eth0]:1", "[fe80::2%eth0]:862", 6, v6("fe80::1"), false, wire.AcceptOK, "[fe80::1%eth0]:50000"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {

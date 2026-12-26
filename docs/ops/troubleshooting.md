@@ -66,6 +66,7 @@ TWAMP Full can loop in the same way. A Request-TW-Session names the Sender Addre
 | `reflector.control.max_padding` | 9000 | Accept=3 (not supported) |
 | `reflector.light.max_flows` | 65536 | New flows are reflected statelessly (the Sender Sequence Number is copied). `gotwamp_reflector_light_flows_overflow_total` increases |
 | `reflector.max_packet_size` | 9000 | Dropped (`malformed`) |
+| `daemon.limits.max_sessions` | 5000 | Monitoring sessions of the sender, configured and API-created together. `gotwamp session add` fails with `too many sessions`, and so does a reload that would exceed it ([config.md](config.md)) |
 
 ### REFWAIT / SERVWAIT and timeouts
 
@@ -282,6 +283,8 @@ If the Light Sequence Number resets to 0 mid-run, the sender is sending at inter
   - `jsonl` line: `dropped` growing means that the disk is slow, full or not writable; `last error` says which.
   - No line means that the exporter is off (`export.otlp.enabled`, `export.jsonl.enabled`).
 - `gotwamp reflector`: reflector listeners, counters, and the list of Full sessions and Light flows (`ListReflectorSessions`).
+  - `gotwamp reflector sessions` lists the oldest entries first and stops at 1,000; a last line such as `2 of 2 Full sessions and 998 of 65536 Light flows shown` says that there are more. `--limit N` shows more, `--limit 0` all of them.
+  - Far more Light flows than measuring hosts means that spoofed or unwanted sources fill the flow table (`reflector.light.max_flows`). The flows of measurements that ran before the flood are at the top of the list. Set `reflector.light.acl` (§1).
 - `journalctl -u gotwampd`: bind errors at startup, configuration warnings, reasons for run failures. `daemon.log.level: debug` logs details such as send failures (applied on reload).
 - `/healthz`: 200 while the daemon is running.
 - If you cannot connect over remote management (`daemon.api.tcp`), check the reason in gotwampd's Warn `API client refused`. The common reasons are: no client certificate, a different CA, not in `allowed_names`, or the handshake deadline (10 seconds) expired. The CLI exits with code 3 (connection or authentication failure), or 2 for a malformed `--server` or missing TLS file options.

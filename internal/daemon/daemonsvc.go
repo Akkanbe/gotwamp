@@ -112,6 +112,11 @@ func (r *reloader) apply() (*gotwampv1.ReloadConfigResponse, error) {
 		// The sessions it starts open their sockets at once, with the
 		// sender.read_buffer in effect.
 		ch, err := r.sched.UpdateWith(specs, func() { r.cfg.p.Store(&eff) })
+		if errors.Is(err, schedule.ErrTooMany) {
+			// The file passed validation: the sessions of the API count too,
+			// and the limit in effect may be another than the file's.
+			return nil, fmt.Errorf("%w (daemon.limits.max_sessions as of the start of gotwampd; a new value takes a restart)", err)
+		}
 		if err != nil {
 			return nil, err
 		}

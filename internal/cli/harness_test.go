@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"net"
+	"strconv"
 	"sync"
 	"testing"
 	"time"
@@ -44,6 +45,9 @@ type fakeDaemon struct {
 	//
 	//declscope:private
 	stop chan struct{}
+	// lightFlows, when set, is the size of the Light flow table that
+	// ListReflectorSessions pages through, at most 10,000 at a time.
+	lightFlows int
 	// requests are the last request of each RPC, by method name.
 	//
 	//declscope:private
@@ -235,8 +239,24 @@ func (f *fakeDaemon) GetReflectorStatus(context.Context, *gotwampv1.GetReflector
 	}, nil
 }
 
-func (f *fakeDaemon) ListReflectorSessions(context.Context, *gotwampv1.ListReflectorSessionsRequest) (*gotwampv1.ListReflectorSessionsResponse, error) {
+func (f *fakeDaemon) ListReflectorSessions(_ context.Context, req *gotwampv1.ListReflectorSessionsRequest) (*gotwampv1.ListReflectorSessionsResponse, error) {
+	f.record("ListReflectorSessions", req)
 	ep := func(a string, p uint32) *gotwampv1.Endpoint { return &gotwampv1.Endpoint{Address: a, Port: p} }
+	if f.lightFlows > 0 {
+		resp := &gotwampv1.ListReflectorSessionsResponse{LightFlowsTotal: uint32(f.lightFlows)}
+		n := 10_000
+		if l := int(req.GetLimit()); l > 0 {
+			n = min(n, l)
+		}
+		i, _ := strconv.Atoi(req.GetPageToken())
+		for ; i < f.lightFlows && len(resp.GetLightFlows()) < n; i++ {
+			resp.LightFlows = append(resp.LightFlows, &gotwampv1.LightFlow{Source: ep("192.0.2.1", uint32(i)), Destination: ep("192.0.2.5", 862)})
+		}
+		if i < f.lightFlows {
+			resp.NextPageToken = strconv.Itoa(i)
+		}
+		return resp, nil
+	}
 	return &gotwampv1.ListReflectorSessionsResponse{
 		FullSessions: []*gotwampv1.FullReflectorSession{{
 			Sid: []byte{0xc0, 0, 2, 5, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12}, ControlPeer: ep("192.0.2.1", 40000), Sender: ep("192.0.2.1", 50000),

@@ -90,6 +90,7 @@ At least one of `sender.enabled` and `reflector.enabled` must be `true`.
 | `limits.result_history` | `1440` | 1–1,000,000 | Number of run / window summaries kept in memory per monitoring session. Memory grows with it: allow about 3KiB of RSS per entry, so 100 sessions with the default need up to 500MiB once their histories are full, and 190MiB with `360` (SPEC §12.1, [performance.md](performance.md)). With `store.backend: sqlite` the older results stay readable from the database |
 | `limits.max_concurrent_tests` | `16` | 1–1,024 | Number of ad hoc measurements (`RunTest`) that can run concurrently. Excess requests get `ResourceExhausted` |
 | `limits.max_watchers` | `32` | 1–1,024 | Number of `WatchResults` (`gotwamp watch`) streams that can be open concurrently. Excess requests get `ResourceExhausted` |
+| `limits.max_sessions` | `5000` | 1–100,000 | Number of monitoring sessions, those of `sender.sessions` and those created through the API (`gotwamp session add`) together. `CreateSession` beyond it gets `ResourceExhausted`. A configuration file with more sessions is an error. A reload is refused, and changes nothing, if its sessions and those of the API together exceed the value gotwampd started with: remove API sessions (`gotwamp session remove`), or raise the value and restart |
 
 ### Remote Management (`daemon.api.tcp`)
 

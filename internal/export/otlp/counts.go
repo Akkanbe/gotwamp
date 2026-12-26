@@ -52,6 +52,9 @@ var counters = [...]counter{
 const (
 	runOK = iota
 	runFailed
+	// runSkipped is the result of a run skipped while another is in progress.
+	//
+	//declscope:shared // metrics.go sends no other result with a skipped run
 	runSkipped
 )
 

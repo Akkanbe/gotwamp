@@ -150,3 +150,15 @@ func TestDiffControlProtection(t *testing.T) {
 		}
 	}
 }
+
+// TestDiffMaxSessions: the scheduler takes its limit at startup, so changing
+// it takes a restart like the other daemon.limits.
+func TestDiffMaxSessions(t *testing.T) {
+	next, err := Parse([]byte("daemon: {limits: {max_sessions: 5}}"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, want := Diff(Default(), next), (Changes{Restart: []string{"daemon.limits"}}); !reflect.DeepEqual(got, want) {
+		t.Errorf("Diff = %+v, want %+v", got, want)
+	}
+}

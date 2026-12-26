@@ -1,14 +1,22 @@
 package daemon
 
 import (
+	"context"
 	"net"
 	"net/netip"
+	"path/filepath"
+	"sync"
 	"testing"
 	"time"
+
+	"google.golang.org/grpc"
+	"google.golang.org/grpc/credentials/insecure"
 
 	gotwampv1 "github.com/Akkanbe/gotwamp/internal/api/gen/gotwamp/v1"
 	"github.com/Akkanbe/gotwamp/internal/config"
 	"github.com/Akkanbe/gotwamp/internal/control/client"
+	"github.com/Akkanbe/gotwamp/internal/reflector"
+	"github.com/Akkanbe/gotwamp/internal/tstamp"
 	"github.com/Akkanbe/gotwamp/internal/twamp/errest"
 	"github.com/Akkanbe/gotwamp/internal/twamp/ntptime"
 	"github.com/Akkanbe/gotwamp/internal/twamp/wire"
@@ -104,5 +112,87 @@ func TestControlConfigProtection(t *testing.T) {
 	}
 	if got.SetupTimeout != 5*time.Second || got.MaxConnectionsPerSource != 8 || !got.RequirePeerSender {
 		t.Errorf("set: %+v", got)
+	}
+}
+
+// floodConn is a socket that receives one packet from each of the sources and
+// then nothing.
+type floodConn struct {
+	sources int
+	next    int
+	closed  chan struct{}
+	once    sync.Once
+}
+
+func (c *floodConn) ReadFrom(b []byte) (int, netip.AddrPort, tstamp.RxMeta, error) {
+	if c.next == c.sources {
+		<-c.closed
+		return 0, netip.AddrPort{}, tstamp.RxMeta{}, net.ErrClosed
+	}
+	from := netip.AddrPortFrom(netip.AddrFrom16([16]byte{0x20, 0x01, 0x0d, 0xb8, 13: byte(c.next >> 16), 14: byte(c.next >> 8), 15: byte(c.next)}), 50000)
+	c.next++
+	p := wire.SenderPacket{Timestamp: ntptime.FromTime(time.Now()), ErrorEstimate: errest.Compute(time.Millisecond, true), Padding: make([]byte, 27)}
+	return copy(b, p.Append(nil)), from, tstamp.RxMeta{At: time.Now(), TTL: 255, TOS: -1}, nil
+}
+
+func (c *floodConn) WriteTo([]byte, netip.AddrPort, int) (time.Time, error) { return time.Now(), nil }
+
+func (c *floodConn) LocalAddr() netip.AddrPort       { return netip.MustParseAddrPort("[2001:db8:1::5]:862") }
+func (c *floodConn) SetReadDeadline(time.Time) error { return nil }
+func (c *floodConn) Mode() tstamp.Mode               { return tstamp.ModeUserspace }
+
+func (c *floodConn) Close() error { c.once.Do(func() { close(c.closed) }); return nil }
+
+// TestListReflectorSessionsFullTable: a client with gRPC's default limits lists
+// the default flow table after spoofed sources have filled it.
+func TestListReflectorSessionsFullTable(t *testing.T) {
+	flows := config.Default().Reflector.Light.MaxFlows
+	conn := &floodConn{sources: flows + 100, closed: make(chan struct{})}
+	light, err := reflector.ListenLight(reflector.Config{Listeners: []netip.AddrPort{conn.LocalAddr()}, MaxFlows: flows}, reflector.Deps{
+		Listen: func(string, netip.AddrPort, tstamp.Options) (tstamp.Conn, error) { return conn, nil },
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	var wg sync.WaitGroup
+	wg.Go(func() { _ = light.Serve(ctx) })
+	defer wg.Wait()
+	defer cancel()
+
+	ln, err := net.Listen("unix", filepath.Join(t.TempDir(), "api.sock"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv := grpc.NewServer()
+	gotwampv1.RegisterReflectorServiceServer(srv, &reflectors{light: light})
+	wg.Go(func() { _ = srv.Serve(ln) })
+	defer srv.Stop()
+	cc, err := grpc.NewClient("unix://"+ln.Addr().String(), grpc.WithTransportCredentials(insecure.NewCredentials()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer cc.Close()
+	waitFor(t, "the flow table to overflow", func() bool { return light.Status().FlowsOverflow == 100 })
+
+	req := &gotwampv1.ListReflectorSessionsRequest{}
+	seen := map[string]bool{}
+	for {
+		resp, err := gotwampv1.NewReflectorServiceClient(cc).ListReflectorSessions(t.Context(), req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if resp.GetLightFlowsTotal() != uint32(flows) {
+			t.Errorf("total = %d, want %d", resp.GetLightFlowsTotal(), flows)
+		}
+		for _, f := range resp.GetLightFlows() {
+			seen[f.GetSource().GetAddress()] = true
+		}
+		if req.PageToken = resp.GetNextPageToken(); req.PageToken == "" {
+			break
+		}
+	}
+	if len(seen) != flows {
+		t.Errorf("%d flows listed, want %d", len(seen), flows)
 	}
 }

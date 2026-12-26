@@ -2,9 +2,9 @@
 
 | Item | Value |
 |------|------|
-| Version | 0.8 (draft) |
+| Version | 0.9 (draft) |
 | Created | 2026-10-03 |
-| Updated | 2026-12-26 (0.8) |
+| Updated | 2026-12-26 (0.9) |
 | Subject | gotwamp (a TWAMP Sender / Reflector implementation in Go) |
 | Related documents | [docs/PLAN.md](PLAN.md) implementation plan, [docs/research/](research/) research notes |
 
@@ -30,6 +30,7 @@ Version history:
 | 0.6 | 2026-12-26 | Reflects the next phase of the plan (N1, N4, N5, N6): `reflector.control.enforce_start_time` is wired, the default padding of the Authenticated / Encrypted modes is 64 (ADR 0015), HMAC mismatches are their own reason `auth` and the sender's discards are counted by reason (ADR 0016), rejected hardware timestamps are exported, OTLP export (ADR 0018), `gotwamp ping --direct` and the `internal/testrun` layer (ADR 0019). The "pending wiring" notes of 0.4 are removed. The changes are listed in the "Changes in 0.6" table |
 | 0.7 | 2026-12-26 | (Second update of the day.) Reflects the follow-ups to the next phase: DSCP and ECN monitoring (RFC 7750) in TWAMP Full with Modes bit 8, the receive buffer settings `reflector.read_buffer` / `sender.read_buffer`, the exporters in `GetStatus` and `gotwamp status`, and the memory target of §12.1 restated as a sizing formula (the default `result_history` stays 1440). The changes are listed in the "Changes in 0.7" table |
 | 0.8 | 2026-12-26 | (Third update of the day.) Reflects the fixes that followed an independent review and a security review of the code merged on 2026-12-26: the padding lower bound of DSCP and ECN Monitoring with Reflect Octets is the 27 + L of RFC 6038 and the reply is never cut into the octets to reflect; `reflector.control.setup_timeout`, `max_connections_per_source` and `sender_address`, with the reflection loop between TWAMP Full reflectors described; an unknown KeyID costs the same as a wrong passphrase; key store errors quote neither column; every OTLP result carries the failure and packet counters; the fragmentation warnings use the header size of the mode. The changes are listed in the "Changes in 0.8" table |
+| 0.9 | 2026-12-26 | (Fourth update of the day.) `ListReflectorSessions` answers in pages and `gotwamp reflector sessions` has `--limit`; `daemon.limits.max_sessions` (5,000) caps the monitoring sessions, configured and API-created together; four corrections to the fixes of 0.8 (set-up deadline, link-local Sender Address, fragmentation warnings, what a skipped run carries over OTLP). The changes are listed under "Changes in 0.9" |
 
 Changes in 0.2:
 
@@ -134,6 +135,18 @@ Changes in 0.8 (2026-12-26, the third update of the day. Reflects the fixes that
 | §5.4 / §5.5 / §5.7 / §5.10 / §6.4.1 / §6.6 / §9.2 / §9.9 / §12.3 / Appendix A | `reflector.control.setup_timeout` (30s: the Set-Up-Response has to be complete in that time), `max_connections_per_source` (0, no limit) and `sender_address` (`any`, or `peer`: a Sender Address other than the control peer's is refused with Accept 3). The reflection loop between two TWAMP Full reflectors is described, with what prevents it. An unknown KeyID costs the same key derivation as a wrong passphrase. Key store errors quote neither column | Security review, PLAN §11 #20, #21 |
 | §9.11 | OTLP: with cumulative temporality every result carries the failure counts of all stages, and failures carry the packet counters; with delta temporality a result sends only the series it advanced; header values are blanked in escaped form too; `Retry-After` is also read as an HTTP date, and the wait is capped at 5 minutes | Review, ADR 0018 |
 | §9.9 / §10 | The fragmentation warnings of `gotwamp ping` and of the configuration check use the header size of the mode (48 octets for Authenticated / Encrypted, 44 for STAMP, the larger headers with Symmetrical Size) instead of 14 | Review |
+
+Changes in 0.9 (2026-12-26, the fourth update of the day. Reflects the two review findings that 0.8 left open and a review of the fixes of 0.8; docs/PLAN.md §11 #20, #22–#24. What is implemented is taken as authoritative):
+
+| Section | Summary of changes | Source |
+|----|----------|------|
+| §9.5 / §10.2 | `ListReflectorSessions` is paged: `limit` (at most 10,000 entries a page, Full sessions and Light flows together), `page_token` / `next_page_token`, and the totals `full_sessions_total` and `light_flows_total`; oldest first. `gotwamp reflector sessions --limit N` (default 1000, 0: all) follows the pages and says when entries are left out, in the JSON output too | Security review, PLAN §11 #22 |
+| §9.2 / §9.3 / §9.5 / §12.3 / Appendix A | `daemon.limits.max_sessions` (default 5,000, 1–100,000) caps the monitoring sessions, configured and API-created together: `CreateSession` beyond it fails with ResourceExhausted, and a configuration or reload beyond it is refused. The default is below the about 6,500 sessions at which the unpaged `ListSessions` response passes gRPC's 4MiB | Security review, PLAN §11 #23, #24 |
+| §5.7 | The Set-Up-Response has to be complete within `setup_timeout` or SERVWAIT, whichever is shorter, also for a client that sends single octets (0.8 applied the shorter SERVWAIT to a silent client only) | Review of the fixes |
+| §5.5 / §6.4.1 | A Sender Address that is the control peer's link-local address takes the peer's zone, with `sender_address: any` and `peer`; such a session's test packets were dropped as `unknown_session` | Review of the fixes |
+| §9.9 / §10 | The fragmentation warnings also count a reply that DSCP and ECN Monitoring makes longer than the test packet (44 + `padding_to_reflect`) | Review of the fixes |
+| §9.11 | OTLP, cumulative temporality: a skipped run sends only `gotwamp.sender.runs{result="skipped"}` (0.8: all sums but the packet counters), so that no series goes back in time when the summary of the run in progress follows with an earlier time | Review of the fixes |
+| §6.4 / Appendix B | Wording: with DSCP and ECN Monitoring and Reflect Octets the reply is up to 3 octets longer than the request for a valid Padding Length; a test packet shorter than the negotiated length can be answered with up to 30 octets more (the 44-octet header against the 14 of the request), as without Reflect Octets | Review of the fixes |
 
 ---
 
@@ -1018,6 +1031,7 @@ daemon:
     result_history: 1440                 # Number of run/window summaries and run_errors kept per session
     max_concurrent_tests: 16             # Ad hoc measurements (RunTest) that can run concurrently
     max_watchers: 32                     # WatchResults streams that can be open concurrently
+    max_sessions: 5000                   # Monitoring sessions, from this file and from the API together
 
 sender:
   enabled: true
@@ -1179,6 +1193,7 @@ Validation rules (excerpt):
 - `reflector.control.modes` takes the same 4 values as `security`. If it includes anything other than unauthenticated, `reflector.control.keys_file` is required
 - `daemon.hardware_interface` is an interface name (15 octets or fewer, without `/` or whitespace)
 - `sender.read_buffer` and `reflector.read_buffer` are sizes: 0 (the default, 1MiB) or 4KiB–512MiB
+- `daemon.limits.max_sessions` is 1–100,000, and `sender.sessions` has at most that many elements
 - `store.backend` is memory or sqlite. With sqlite, `store.sqlite.path` is an absolute path, `retention` and `max_size` are 0 or greater, and `on_corrupt` is reset or fail
 - A warning if the reflector is enabled but both `control.listen` and `light.listeners` are empty (nothing is reflected)
 
@@ -1193,6 +1208,7 @@ Validation rules (excerpt):
 - Sessions from the configuration (`source: config`) are distinguished from sessions from the API (`source: api`). Reload targets only config sessions; API sessions are kept until the daemon restarts (session definitions are not persisted. Even with `store.backend: sqlite`, only results survive. §9.4)
 - Applying reload differences: sessions are matched by name, and only those whose spec changed are stopped and re-created. Sessions being stopped are aborted together before waiting for them to finish (Full Stop-Sessions are not waited for serially). Reflector listener changes involve re-binding, so a warning is logged
 - A changed `sender.read_buffer` applies to the sockets opened from then on (ad hoc measurements and the next run of every session, API sessions included) and re-creates no session. A continuous session keeps its socket until its run ends (e.g. `gotwamp session stop` and `start`)
+- `daemon.limits.max_sessions` counts the sessions of both sources. Like the other `daemon.limits` it is read at startup, and a changed value takes a restart. A reload fails as a whole, changing nothing, if the file has more sessions than its own `max_sessions`, or if its sessions and those of the API together exceed the value in effect
 - Reload failures are logged by the daemon whether triggered by SIGHUP or `ReloadConfig` (`gotwamp config reload`). If the level is fixed with `gotwampd --log-level`, a reload does not apply `daemon.log.level` and returns a warning
 - If the daemon starts without a configuration file (whether at the default location or at the location given with `--config`), it keeps that path and loads a file placed there later on reload
 
@@ -1252,7 +1268,7 @@ service SenderService {
 
 service ReflectorService {
   rpc GetReflectorStatus(GetReflectorStatusRequest) returns (GetReflectorStatusResponse);
-  rpc ListReflectorSessions(ListReflectorSessionsRequest) returns (ListReflectorSessionsResponse); // Full sessions + Light flows
+  rpc ListReflectorSessions(ListReflectorSessionsRequest) returns (ListReflectorSessionsResponse); // Full sessions + Light flows, in pages
 }
 
 message TestSpec {
@@ -1361,6 +1377,8 @@ message TestEvent {
 ```
 
 - If `count` in `RunTest` is unspecified (0), `sender.defaults.count` is used. If the resolved value is not 1–100,000, InvalidArgument (continuous is not allowed. ADR 0005). Cancelling the RPC aborts the run and sends Stop-Sessions. Concurrency is limited to `max_concurrent_tests`, and WatchResults to `max_watchers`
+- `CreateSession` fails with ResourceExhausted once `max_sessions` monitoring sessions exist, configured and API-created together (§9.3). `UpdateSession` does not change the number and is not limited
+- `ListReflectorSessions` answers in pages, so that the response stays below the 4 MiB that gRPC clients accept by default even with a full Light flow table. `limit = 2` in the request is the number of entries, Full sessions and Light flows together; 0 and values above 10,000 mean 10,000 (at most about 3 MB). `next_page_token = 5` in the response is empty on the last page; otherwise the client sends it back as `page_token = 3`, with the same `kind`. An unknown token is InvalidArgument. `full_sessions_total = 3` and `light_flows_total = 4` count everything of the requested `kind`, on the page or not. The order is Full sessions by `accepted_at` and `sid`, then Light flows by `first_received_at`, source and destination: flows that existed before a flood of spoofed sources come before it. The pages are not one snapshot: an entry that exists all along is listed once, one that starts or ends in between may be missing. A client that knows neither field gets the first 10,000 entries
 - Failures inside the daemon (recovered panics, etc.) are returned as a RunError with stage `internal`, and the daemon does not stop
 - Specifying an item that applies to only one mode (§9.2) in a request for the other mode is InvalidArgument (Light `security` and extensions, Full `stamp` and `ssid`, etc.)
 - Other additions (0.4): `TIMESTAMPING_MODE_HARDWARE = 3` in `TimestampingMode`. `GetStatusResponse.store = 12` (`StoreStatus{backend, path, results_written, results_dropped, results_failed}`, §9.4). `FullReflectorSession.security = 13` (the SECURITY column of `gotwamp reflector sessions`)
@@ -1491,7 +1509,7 @@ With `export.otlp.enabled`, the results of the monitoring sessions are sent as O
 - Every run and window summary, failed run and skipped run yields data points. The point's time is the end of the run or window, and its start time the start (for a cumulative sum, the start of counting); a failed or skipped run is an instant
 - The counts of §9.6 are monotonic sums, and the `last_run_*` values are gauges. The names are the Prometheus names with dots for the word boundaries and without the unit and `_total` (`gotwamp.sender.packets.sent`, `gotwamp.sender.last_run.rtt` in `s`); the attributes are the Prometheus labels. The OpenTelemetry-to-Prometheus translation gives the names of §9.6 back. The histograms and `control_setup` are not exported. The full list is in docs/ops/metrics.md
 - As in §9.6, the statistics gauges are sent only for a summary that is neither aborted nor invalid, and the one-way delays only when valid
-- Sums are cumulative from the start of the exporter by default, and restart when a session is deleted or its target, mode or labels change. They count a result even if it is then dropped, and every result carries all the sums of its session (a skipped run: all but the packet counters), so the next one delivered makes up for it. `temporality: delta` sends the counts of each run or window instead: a result has points only for the sums it advanced, and the time ranges of a series do not overlap
+- Sums are cumulative from the start of the exporter by default, and restart when a session is deleted or its target, mode or labels change. They count a result even if it is then dropped, and every result carries all the sums of its session (a skipped run: only `gotwamp.sender.runs{result="skipped"}`, since the summary of the run in progress may follow with an earlier time), so the next one delivered makes up for it. `temporality: delta` sends the counts of each run or window instead: a result has points only for the sums it advanced, and the time ranges of a series do not overlap
 - Resource attributes: `service.name` (`gotwampd`), `service.version`, `host.name`, `service.instance.id` (the host name). `resource_attributes` adds to or overrides them
 - Sending never holds up a measurement: a result goes into a queue of `queue_size`, and when it is full, the new result is dropped and counted (§9.6)
 - One goroutine sends batches of up to `batch_size` results, `flush_interval` after the first at the latest, one request at a time. A request above 3 MiB is split. Errors that OTLP defines as retryable (gRPC `UNAVAILABLE`, `DEADLINE_EXCEEDED` and the like; HTTP 429, 502, 503, 504; failed connections) are retried after 1 s, doubling up to 30 s, with jitter, and no sooner than the receiver asks for (gRPC `RetryInfo`; HTTP `Retry-After`, in seconds or as a date), except that a pause it asks for counts for at most 5 minutes; a batch whose attempt fails 5 minutes or more after its first one counts as failed. Other errors fail the batch at once
@@ -1527,7 +1545,7 @@ With `export.otlp.enabled`, the results of the monitoring sessions are sent as O
 | `gotwamp watch [NAME ...] [--packets]` | Stream results |
 | `gotwamp status` | Daemon status (version, uptime, roles, timestamping, clock sync, max error, number of sessions, store, exporters). The store line is `memory` or `sqlite <path> (N results written, N dropped, N failed)`. Each exporter that is on has a line: `otlp` is `<protocol> <endpoint> (N results sent, N dropped, N failed, N queued[, N points rejected])[, last error at <time>: "..."]`, and `jsonl` is `<path> (N records written, N dropped)[, last error: "..."]` |
 | `gotwamp reflector status` | Listeners, number of connections, number of flows, counters |
-| `gotwamp reflector sessions` | List of Full sessions (the SECURITY column shows the mode) and Light flows |
+| `gotwamp reflector sessions [--limit N]` | List of Full sessions (the SECURITY column shows the mode) and Light flows, oldest first. Shows 1,000 entries by default, Full sessions first; `--limit 0` shows all. The CLI follows the pages of `ListReflectorSessions` (§9.5). When entries are left out, a last line tells the numbers shown and in total; with JSON output it goes to the standard error, and `next_page_token` is not empty |
 | `gotwamp config validate -f FILE` | Validate a configuration file (no daemon required) |
 | `gotwamp config reload` | Equivalent to SIGHUP (shows the diff) |
 | `gotwamp version` | Version, commit, Go version |
@@ -1713,6 +1731,7 @@ Requirements derived from the research notes (research/oss-implementations.md, r
 - Control connections: a peer that does not complete the set-up loses its connection after `setup_timeout`, and `max_connections_per_source` keeps one address from taking every slot (§5.10). After an unauthenticated set-up a connection may still idle for SERVWAIT; the per-source limit and the ACL cover that
 - Reflection loops and third parties: with the default `sender_address: any`, a client the ACL allows can make two Full reflectors loop, or point one at a third party. `sender_address: peer`, authenticated or encrypted modes only (not mixed), and an ACL limited to trusted clients each prevent it (§6.4.1)
 - An unknown KeyID costs the same key derivation as a wrong passphrase and gets the same Accept, so neither the reply nor its timing tells which identities exist
+- API clients: there are no per-RPC permissions (§9.5), so what one client can make the daemon hold is bounded by `daemon.limits`: ad hoc tests (`max_concurrent_tests`), watches (`max_watchers`) and monitoring sessions (`max_sessions`)
 - Dependency vulnerabilities are detected with govulncheck. The cryptography for Auth/Encrypted is limited to the standard library (`crypto/aes`, `crypto/hmac`, `crypto/sha1`, `crypto/pbkdf2`) (M7)
 - TWAMP Light is unauthenticated only (RFC 5357 Appendix I does not define key distribution)
 
@@ -1784,7 +1803,7 @@ Requirements derived from the research notes (research/oss-implementations.md, r
 | daemon | api.tcp.listen | (empty = disabled) |
 | daemon | API over TCP: TLS handshake deadline / concurrency | 10s / 64 |
 | daemon | result_history / max_samples_per_run | 1440 / 100,000 |
-| daemon | max_concurrent_tests / max_watchers | 16 / 32 |
+| daemon | max_concurrent_tests / max_watchers / max_sessions | 16 / 32 / 5,000 |
 | daemon | export.jsonl: path / records / rotate.max_size / rotate.max_files / rotate.daily | /var/lib/gotwamp/results.jsonl / run_summary, window_summary, run_error / 100MiB / 10 / false |
 | daemon | export.otlp: enabled / protocol / url_path / compression / tls.insecure / temporality | false / grpc / /v1/metrics / gzip / false / cumulative |
 | daemon | export.otlp: timeout / queue_size / batch_size / flush_interval | 10s / 2048 / 64 / 5s |
@@ -1794,7 +1813,9 @@ Requirements derived from the research notes (research/oss-implementations.md, r
 | daemon | SQLite writer: queue / records per transaction / retention deletion interval | 4096 records / 256 records / 1h (and at startup) |
 | daemon | JSONL reopen wait / shutdown deadline | 1s / remainder of the shutdown budget (4.5s) |
 | daemon | Tolerance between NIC time and software time with timestamping: hardware | ±1ms |
+| daemon | ListReflectorSessions: entries per response, default and maximum | 10,000 (constant) |
 | CLI | RPC timeout | 30s |
+| CLI | `reflector sessions --limit` | 1000 |
 | CLI | `ping --direct`: timestamping / keys file / other test parameters | auto / (empty) / the Sender rows above |
 
 ### Appendix B. Packet Size Quick Reference (Unauthenticated / Mixed)
@@ -1823,7 +1844,7 @@ RFC 6038 Symmetrical Size and STAMP (padding denoted P):
 | Symmetrical Size (Unauth / Mixed) | 41 + P | 41 + P | The 27-octet MBZ is not included in Padding Length. Padding is not moved |
 | Symmetrical Size (A / E) | 112 + P | 112 + P | MBZ 64 |
 | DSCP and ECN Monitoring (Unauth / Mixed / Light) | 14 + P | max(14 + P, 44) | Symmetric from P = 30; the default 27 gives 41 / 44. A / E: as without it |
-| DSCP and ECN Monitoring with Reflect Octets of L (Unauth / Mixed) | 14 + P (P ≥ 27 + L) | max(14 + P, 44 + L) | Symmetric from P = 30 + L; up to 3 octets longer below that |
+| DSCP and ECN Monitoring with Reflect Octets of L (Unauth / Mixed) | 14 + P (P ≥ 27 + L) | max(14 + P, 44 + L) | Symmetric from P = 30 + L; up to 3 octets longer below that (a test packet shorter than negotiated: up to 30, the difference of the headers) |
 | DSCP and ECN Monitoring with Symmetrical Size (Unauth / Mixed) | 42 + P | max(42 + P, 44) | MBZ 28 (RFC 7750 Figure 4) |
 | STAMP (Light, `stamp`) | 44 + P (P is 0 or at least 4, Extra Padding TLV) | 44 + P | A reflector in STAMP mode uses max(received length, 44) |
 

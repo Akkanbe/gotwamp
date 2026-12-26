@@ -10,9 +10,6 @@ import (
 	"sync"
 	"time"
 
-	"google.golang.org/protobuf/types/known/durationpb"
-	"google.golang.org/protobuf/types/known/timestamppb"
-
 	gotwampv1 "github.com/Akkanbe/gotwamp/internal/api/gen/gotwamp/v1"
 	"github.com/Akkanbe/gotwamp/internal/config"
 	"github.com/Akkanbe/gotwamp/internal/control/keystore"
@@ -375,50 +372,24 @@ func protoDropReason(r reflector.DropReason) gotwampv1.DropReason {
 
 // ListReflectorSessions implements gotwamp.v1.ReflectorService.
 func (r *reflectors) ListReflectorSessions(_ context.Context, req *gotwampv1.ListReflectorSessionsRequest) (*gotwampv1.ListReflectorSessionsResponse, error) {
-	if err := checkReflectorKind(req.GetKind()); err != nil {
+	kind := req.GetKind()
+	if err := checkReflectorKind(kind); err != nil {
 		return nil, err
 	}
-	resp := &gotwampv1.ListReflectorSessionsResponse{}
-	if r == nil {
-		return resp, nil
+	var sessions []server.SessionInfo
+	var flows []reflector.Flow
+	if r != nil && r.control != nil && kind != gotwampv1.ReflectorKind_REFLECTOR_KIND_LIGHT {
+		sessions = r.control.Sessions()
 	}
-	kind := req.GetKind()
-	if r.control != nil && kind != gotwampv1.ReflectorKind_REFLECTOR_KIND_LIGHT {
-		for _, s := range r.control.Sessions() {
-			resp.FullSessions = append(resp.FullSessions, &gotwampv1.FullReflectorSession{
-				Sid:              s.SID[:],
-				ControlPeer:      testrun.Endpoint(s.ControlPeer),
-				Sender:           testrun.Endpoint(s.Sender),
-				Reflector:        testrun.Endpoint(s.Reflector),
-				State:            gotwampv1.FullSessionState(s.State), //nolint:gosec // G115: the states share their numbers
-				Padding:          s.Padding,
-				Dscp:             uint32(s.DSCP),
-				Timeout:          durationpb.New(s.Timeout),
-				AcceptedAt:       timestamppb.New(s.AcceptedAt),
-				PacketsReceived:  s.Stats.Received,
-				PacketsReflected: s.Stats.Reflected,
-				LastReceivedAt:   optTimestamp(s.Stats.LastReceived),
-				Security:         sessionSecurity(s.Security),
-			})
-		}
+	if r != nil && r.light != nil && kind != gotwampv1.ReflectorKind_REFLECTOR_KIND_FULL {
+		flows = r.light.Flows()
 	}
-	if r.light != nil && kind != gotwampv1.ReflectorKind_REFLECTOR_KIND_FULL {
-		for _, f := range r.light.Flows() {
-			resp.LightFlows = append(resp.LightFlows, &gotwampv1.LightFlow{
-				Source:           testrun.Endpoint(f.Source),
-				Destination:      testrun.Endpoint(f.Destination),
-				NextSeq:          f.NextSeq,
-				PacketsReceived:  f.Received,
-				PacketsReflected: f.Reflected,
-				FirstReceivedAt:  timestamppb.New(f.FirstReceived),
-				LastReceivedAt:   timestamppb.New(f.LastReceived),
-			})
-		}
-	}
-	return resp, nil
+	return reflectorPage(req, sessions, flows)
 }
 
 // sessionSecurity converts the security mode of a control connection.
+//
+//declscope:shared // reflectorpage.go reports it
 func sessionSecurity(m wire.SecurityMode) gotwampv1.SecurityMode {
 	switch m {
 	case wire.SecurityUnauthenticated:
