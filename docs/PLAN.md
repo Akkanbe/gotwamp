@@ -2,7 +2,7 @@
 
 | Item | Value |
 |------|------|
-| Version | 0.7 |
+| Version | 0.8 |
 | Created | 2026-10-03 |
 | Updated | 2026-12-26 |
 | Target specification | [docs/SPEC.md](SPEC.md) v0.10 |
@@ -19,6 +19,7 @@ Version history:
 | 0.5 | 2026-12-26 | Third pass of the day: an independent review and a security review of the code merged on 2026-12-26, a release dry run and the staging OTLP run. The status paragraph and the N1 status record them. §11: row 19 decided, rows 20–23 new. Target specification v0.8 |
 | 0.6 | 2026-12-26 | Fourth pass of the day: the two review findings left open (the size of the reflector session list, the number of API-created sessions) are implemented, and a review of the fixes of the third pass found four low-severity defects, fixed. §11: rows 22 and 23 decided, row 20 has a test of the loop, row 24 new. Target specification v0.9 |
 | 0.7 | 2026-12-26 | Fifth pass of the day: the session list is paged and the default of `max_sessions` is 10,000 again; the API over TCP has a read-only level and re-reads its certificates on a reload; the release workflow signs the checksums and the image (not run yet); the search of OTLP error texts is bounded. The result-store change merged as #13 was reviewed after the merge. §11: rows 7, 17, 23 and 24 updated, row 25 new. Target specification v0.10 |
+| 0.8 | 2026-12-26 | A plan for the phase after N1–N7, from an assessment of the repository for its users (people and AI agents), its generality, its standing among similar software and its coverage of the specifications. §6: the assessment and the new items P1–P5, each with tasks and a DoD; they take over what N1, N2, N3, N6 and N7 leave open. §8: free open-source peers that run in Docker (§8.1) and cases I-13 to I-15 (§8.3). §11: rows 26–29 new. §1.3: a note on the non-goals that P4 and P5 would revisit. No code changed |
 
 Status as of 2026-12-26 in one paragraph: M0–M7 are implemented, OTLP export and `gotwamp ping --direct` included (they were the two
 open M7 items). On `main`, the scheduled `ci.yml` has passed 14 times in a row since 2026-12-12 and `interop.yml` every night since
@@ -34,7 +35,8 @@ defects, fixed (CHANGELOG). A fifth pass paged the session list, added a read-on
 and signing to the release workflow (§11 #7, #17, #24; the signing is unverified until a tag is pushed). The result-store change
 merged as #13 was reviewed after the merge, with no medium or high finding (§11 #25 holds what it left open). v0.1.0 has not been
 released: the release workflow has not run on a tag. N3 (real devices), the real-NIC part of N6 and the 24-hour soak of N7 are not
-done. The Status block of each item in §6 "Next phase" says what is done, what is unverified and what remains.
+done. The Status block of each item in §6 "Next phase" says what is done, what is unverified and what remains. What comes after is
+planned in §6 "Value phase" (P1–P5, v0.8 of this plan): release, proof of interoperability, wider use, protocol depth.
 
 ---
 
@@ -71,6 +73,10 @@ and ad hoc measurement like ping / twping.
 Update (v0.2 of this plan): M7 has since implemented the authenticated modes (A / E / M), hardware timestamping, the STAMP base packet
 (with the RFC 8972 SSID) and a SQLite result store with retention (ADR 0011–0014). STAMP TLV processing, OWAMP, OSes other than Linux and a
 GUI remain out of scope.
+
+Update (v0.8 of this plan): §6 "Value phase" proposes to revisit two of these: STAMP TLV processing and the STAMP authenticated mode (P4),
+and other OSes for `gotwamp ping --direct` only (P5). Both stay non-goals until §11 #28 and #29 are decided. OWAMP and a GUI stay out of
+scope.
 
 ---
 
@@ -646,6 +652,182 @@ netns and veth, Docker; no IPv6, no netem qdisc, no systemd.
     runs (NFR-05)
   - Finding, closed: gotwampd had no read-buffer setting; `reflector.read_buffer` and `sender.read_buffer` exist now (§11 #14)
 
+### Value phase (from 2026-12-26)
+
+Added in v0.8 of this plan. N1–N7 close the DoD clauses of M0–M7; this phase asks what makes the repository worth more to those who
+would use it. It starts from an assessment made on 2026-12-26 and orders the work as: release it (P1), prove that it interoperates (P2),
+widen its use (P3), deepen the protocol coverage (P4), and other OSes on demand (P5). P1–P5 take over what N1, N2, N3, N6 and N7 leave
+open; the Status blocks of those items stay the record of what was done.
+
+#### Assessment (2026-12-26)
+
+What was looked at: the documents, the code and the tree at commit `6b7213d`; the state of the repository on GitHub; and the two
+binaries, built and run on loopback (`gotwamp ping --direct` in Full and Light, `--json`, the exit status of a refused connection,
+`gotwamp status --json` against a gotwampd with the reflector role).
+
+Facts:
+
+- Size: 26,186 lines of Go without the tests and the generated code, and 33,080 lines of tests. M0–M7 are implemented, and `ci.yml` is
+  green on `main`
+- Not released: the repository has no tag, no release and no topics. Of the four ways to install in the README, the deb / rpm packages
+  and `docker pull ghcr.io/akkanbe/gotwamp:latest` do not exist yet; `go install` and a build from source work
+- Interoperability is automated against one implementation, perfSONAR. The compatibility knobs of SPEC §11.2 (CMP-01 to CMP-26) come
+  from vendor documentation; none has been checked against a device of Cisco, Juniper or Nokia (N3 is not done)
+
+| Viewpoint | Strengths | Gaps |
+|-----------|-----------|------|
+| Use by people | Output like ping, twping's flags, `ping --direct` without privileges, `config validate`, the operations guide, exit statuses with a meaning, the staging environment | Nothing to install but the source. No threshold on a result (Junos has thresholds and traps; here only the example alerts of docs/ops/metrics.md). No output in twping's `-M` / `-R` formats, which third-party tools parse. No CONTRIBUTING.md or SECURITY.md |
+| Use by AI agents | `--json` / `--output jsonl` on every command, errors with the stage of the run, a typed gRPC API, `config validate`. For work on the code: CLAUDE.md, SPEC, ADRs, the declscope skills | No MCP server, no gRPC reflection, no JSON Schema of the configuration. The JSON output is protojson as it comes (64-bit integers and durations are strings), not documented and without a stability promise. No AGENTS.md for agents other than Claude Code. This plan carries the dated notes of five passes, so the open work is hard to pick out |
+| Generality | Both roles, Full and Light, IPv4 and IPv6, amd64 and arm64, Prometheus / OTLP / JSON Lines / SQLite | Linux only. Every package is under `internal/`, so nothing can be imported as a Go library. No `SO_BINDTODEVICE` (interfaces, VRFs; twping `-B`). The API is gRPC only. No Kubernetes manifests. Fixed send intervals only (twping's default is exponential) |
+| Standing among similar software | None of the 17 implementations in the matrix of research/oss-implementations.md §4 has all of: the four roles, Full and Light, the four security modes, the extension RFCs, kernel and hardware timestamps, and a monitoring daemon with exporters | No users and no release yet. For STAMP TLVs, stamp-suite and teaparty go further; as a Go library, ncode/twamp does |
+| Coverage of the specifications | Six of the ten RFCs of TWAMP itself (table below), three of them checked against perfSONAR (RFC 5357, 5618 and 8545) | STAMP: the base packet only. No PTPv2 timestamp format. RFC 5938, RFC 6038, RFC 7750 and STAMP are untested against any other implementation |
+
+| RFC | Subject | State |
+|-----|---------|-------|
+| 5357, 8545 | TWAMP, TWAMP Light, port 862 | Implemented; perfSONAR in both directions (Full) |
+| 4656 (the parts TWAMP uses), 5618 | Authenticated, Encrypted, Mixed | Implemented; perfSONAR in both directions. TWAMP Light is unauthenticated only |
+| 5938, 6038, 7750 | Individual Session Control, Reflect Octets and Symmetrical Size, DSCP and ECN monitoring | Implemented; untested against another implementation |
+| 8762 | STAMP | The unauthenticated base packet. No authenticated mode (HMAC-SHA-256) |
+| 8972 | STAMP optional extensions | The SSID and the Extra Padding TLV; other TLVs are returned with the U flag, not processed |
+| 8186 | PTPv2 timestamp format | Not implemented: the Z bit is decoded, and that is all (CMP-24). SR OS and SONiC can use the format (SPEC §11.1, §11.2) |
+| 7717 | IKEv2-derived key | Not implemented. The vendor research names no implementation |
+| 8913, 9533; 9503, 9534 | The TWAMP YANG model, LAG micro-sessions; STAMP for segment routing and for LAG | Not implemented |
+
+Conclusion: what limits the value is not a missing feature. It is that nothing is released, that the interoperability gotwamp claims
+is unproven beyond perfSONAR, and that it can be used in one form only (two Linux binaries). P1–P3 address these in that order. P4 is
+where the coverage grows most, and it depends on the peers that P2 brings.
+
+#### P1: Release v0.1.0 and the public face
+
+Takes over the open clauses of N1 and N2 and the 24-hour soak of N7. Everything after it assumes that there is something to install.
+
+- **Tasks**:
+  - Push `v0.1.0-rc.1` (the maintainer's action, §11 #26); the first run of `release.yml`; check the signatures as in
+    docs/ops/release.md and the `sigstore/cosign-installer` pin (§11 #17); make the ghcr.io package public. Then tag v0.1.0 and move
+    the CHANGELOG "Unreleased" section to `[0.1.0]`
+  - A ruleset that restricts who can create `v*` tags (§11 #17)
+  - The first run of `fuzz.yml`: 10 minutes for each target (N2)
+  - The 24-hour soak, with the SQLite store, on a host without other load (N7)
+  - README: until the release, the installation section says which ways exist; afterwards, check each of them on a clean host. Remove
+    the second `docs/ops/staging.md` entry from its list of documents
+  - The repository: a description and topics, CONTRIBUTING.md (the commands of CLAUDE.md for people), SECURITY.md (how to report a
+    vulnerability; the exposure of a reflector is in docs/ops/troubleshooting.md), issue and pull-request templates, and automatic
+    updates of the Go modules and of the pinned Actions
+- **DoD**:
+  - v0.1.0 is released with the tar.gz, deb, rpm, signed checksums and the signed image, and the DoD of N1 and N2 is met
+  - Each way to install in the README has been carried out on a clean host or in a CI job
+  - The 24-hour soak is recorded in docs/ops/performance.md and meets the DoD of M5
+  - The files above exist, and the repository has a description and topics
+- **Status (2026-12-26)**: not started. For what N1, N2 and N7 have done, see their Status blocks
+
+#### P2: Proof of interoperability
+
+Takes over N3. The aim is a published table that says, for each peer, what was tested and what happened: for someone who runs network
+equipment, that table decides whether to try gotwamp.
+
+- **Tasks**:
+  - Free open-source peers in Docker, nightly in `interop.yml` (§8.1, cases I-12 to I-15 of §8.3). They need no account, and they
+    cover what perfSONAR cannot: stamp-suite and teaparty for STAMP, nokia/twampy for TWAMP Light, ncode/twamp for RFC 5938 and
+    RFC 6038. They are test peers only; nothing of them is linked or redistributed. Pin each to a release or a commit
+  - SR Linux under containerlab on a GitHub-hosted runner, as a nightly job. Unverified whether it starts there: in the development
+    container it failed for the missing CAP_SYS_RESOURCE (N3), which a runner's virtual machine should not lack. Then the tasks of N3:
+    the feature check on `ixr-x1b`, `configs/srl.cli`, cases I-05 and I-06
+  - vJunos-router by hand, when an image is at hand (cases I-09 and I-10); it stays out of CI
+  - docs/ops/interop.md gets a compatibility table: peer, version, direction, mode or feature, result, date, and the knobs it took.
+    The README links to it
+  - SPEC §11.2 gets a column that says, for each knob, against which peer it was verified, or "from documentation"; the items of
+    SPEC §11.3 are closed or narrowed to named devices
+  - Captures of the runs go to `test/interop/fixtures/` (§7)
+- **DoD**:
+  - At least three implementations besides perfSONAR run nightly against gotwamp; a peer that cannot be made to work is recorded with
+    the evidence
+  - STAMP, RFC 5938 and RFC 6038 are each tested against one other implementation, or recorded as having no usable peer. RFC 7750
+    stays open if no peer supports it (§11 #18, #19)
+  - The DoD of N3 is met
+  - The compatibility table is published, and SPEC §11.2 says what is verified
+- **Status (2026-12-26)**: not started
+
+#### P3: Wider use
+
+Six items that do not depend on each other; each can be released on its own. The order is by value for its cost. New configuration
+keys, flags and API fields go to the SPEC first, and a new dependency is the owner's change to `go.mod`.
+
+1. **Thresholds.** `gotwamp ping` takes conditions on the summary (for example `--fail-on 'loss>1%,rtt.p95>20ms'`; the syntax is the
+   SPEC's to settle) and tells a breach by its exit status, so that scripts, CI jobs and agents need not parse the output. A
+   monitoring session takes the same conditions as `thresholds`; a breach shows as a metric, a log record and an event of
+   `WatchResults` and JSON Lines. No SNMP
+   - DoD: the exit status of a breach differs from those of SPEC §10.4 and is the same with `--direct`; docs/ops/metrics.md has an
+     alert on the new metric; tests with `testing/synctest` where time is involved
+2. **Entry points for AI agents.**
+   - An MCP server over stdio (`gotwamp mcp`, in the outer layers; an ADR on its tools and on what it may change): `ping`, `status`,
+     `stats`, the session and reflector lists; read-only unless started otherwise, like `read_only_names` (§11 #7)
+   - gRPC reflection on the API, classified as a read-only RPC
+   - A JSON Schema of the configuration file, generated from the configuration types, checked in CI against docs/ops/config.md's keys
+   - A document of the JSON output (docs/ops/output.md): the shape of each command's output, protojson's conventions (64-bit integers
+     and durations as strings, enum names), and from which version the shape is kept stable
+   - AGENTS.md that points to CLAUDE.md, for agents that do not read the latter
+   - This plan: the Result and Status blocks of finished items move to a history document, so that the open work comes first
+   - DoD: an MCP client runs a measurement and reads a session's statistics in a test; `grpcurl` lists the services without the proto
+     files; an editor validates a configuration against the schema; the output document is checked by a test against the real output
+3. **A public Go library.** `internal/twamp/{wire,ntptime,errest}` and `internal/stats` move to `pkg/` (§3 has planned for it; they
+   use the standard library only and do no I/O). An ADR settles the import paths, what v0.x promises, and how `declscope shrink`
+   treats identifiers that are exported for other modules. The sender and the reflector stay internal for now (§11 #27)
+   - DoD: an example program outside the module encodes, decodes and computes statistics with the library; the packages have package
+     documentation and examples on pkg.go.dev; coverage stays at 90% or more
+4. **Binding to an interface.** `--interface` and an `interface` key for the sender's control and test sockets and for the reflector's
+   listeners (`SO_BINDTODEVICE`; a VRF is bound by its master device). The privileges it needs on each kernel are documented
+   - DoD: a component test with two VRFs in a network namespace; `ping --direct --interface` works
+5. **Parity with twping.** The exponential send schedule of RFC 4656 §5 in twping's `-i` syntax (`0.1e`, `1f`), checked against the
+   test vectors of its Appendix B, with the randomness injected as an `io.Reader`; and output in twping's `-M` and `-R` formats
+   (research/oss-implementations.md §1.9), so that tools written for twping read gotwamp's results
+   - DoD: the deviates match the test vectors; a test compares the keys of `-M` with twping's on the same run in the perfSONAR
+     interop suite
+6. **Kubernetes.** Example manifests in `deploy/kubernetes/`: the reflector as a DaemonSet, a sender with its configuration in a
+   ConfigMap, and the scrape configuration. A Helm chart only if someone asks for it
+   - DoD: the manifests are applied to a kind cluster in a CI job, and a measurement between two nodes succeeds
+
+- **Status (2026-12-26)**: not started
+
+#### P4: Protocol depth
+
+The largest item, and the one that changes the coverage table most. Its first part reverses a decision (ADR 0012, §11 #28), so it
+starts with an ADR. It needs the STAMP peers of P2 to be verified against.
+
+- **Tasks**:
+  - STAMP beyond the base packet (RFC 8762, RFC 8972). Why: SR Linux and Junos OS Evolved implement STAMP (§8.1), and most of the
+    extensions published since RFC 8762 are for STAMP (RFC 8972, 9503, 9534), not for TWAMP
+    - The reflector identifies sessions by the SSID
+    - TLVs, generated by the sender and interpreted on both sides: Class of Service, Timestamp Information, Location, Direct
+      Measurement, Follow-Up Telemetry and HMAC. Access Report keeps being returned with the U flag
+    - The authenticated mode: HMAC-SHA-256 truncated to 128 bits, with the keys of the keys file. It is not the authentication of
+      TWAMP and does not interoperate with it
+    - Golden files from the RFC figures, fuzz tests of the TLV decoder, and the cases of §8.3 against stamp-suite and teaparty
+  - RFC 8186, the PTPv2 timestamp format: a `ptptime` package beside `ntptime` (the TAI offset is a parameter, since the protocol
+    layer does not read the clock), Modes bit 9 in TWAMP Full, a configured format for Light and STAMP, and a reflector that answers in
+    the format of the packet it received (CMP-24)
+  - Hardware timestamping on a NIC with a PHC (N6), and the correction of the difference between the PHC and CLOCK_REALTIME
+    (SPEC §13)
+- **Not planned**, with the reason: RFC 7717 (the vendor research names no implementation to test against), the YANG model of
+  RFC 8913 (gotwampd has no NETCONF or gNMI server to carry it), RFC 9533 / 9534 and RFC 9503 (they measure LAG member links and
+  segment-routing paths, which is a router's work), authentication for TWAMP Light (no key distribution is defined; the STAMP
+  authenticated mode is the answer), OWAMP (§1.3)
+- **DoD**:
+  - A new ADR supersedes ADR 0012, and SPEC §6.7 and §13 follow it
+  - gotwamp and one other STAMP implementation exchange each TLV above and authenticated packets, in both directions
+  - A reflector answers a PTPv2 sender in PTPv2 and an NTP sender in NTP; the one-way delays agree between the formats within the
+    Error Estimate
+  - The DoD of N6 is met
+- **Status (2026-12-26)**: not started; waits for §11 #28
+
+#### P5: Other OSes for `ping --direct` (on demand)
+
+- **Tasks**: `gotwamp` (the CLI, with `ping --direct` only) builds and runs on macOS and Windows with user-space timestamps, and the
+  Error Estimate says so. gotwampd, the reflector and kernel timestamps stay Linux-only. CI builds and tests the CLI on both; goreleaser
+  adds the archives
+- **DoD**: the loopback tests of `--direct` pass on the macOS and Windows runners against a reflector in the same process; the README
+  says what each platform supports
+- **Status (2026-12-26)**: not started; taken up only when someone asks for it (§11 #29)
+
 ---
 
 ## 7. Test Strategy
@@ -675,6 +857,7 @@ Research notes: research/oss-implementations.md, research/vendor-cisco.md, resea
 |------|------|----------|-------------------------------|------|
 | Required | perfSONAR `twampd` / `twping` | Docker `perfsonar/testpoint` (free) | **Full only**: twping → gotwampd reflector, gotwamp sender → twampd | OSS reference. **Does not support TWAMP Light**, so it cannot be used for Light verification. Main target for CI automation |
 | Required | gotwamp ⇄ gotwamp | — | All Full / Light combinations | Foundation for regression tests. Fault injection with netem |
+| High (v0.8 of this plan, P2) | Free open-source peers: stamp-suite, teaparty, nokia/twampy, ncode/twamp | GitHub; built into Docker images, pinned to a release or a commit (no account) | stamp-suite and teaparty: **STAMP sender and reflector**, TLVs included. twampy: **Light sender and responder**, Full Control-Client. ncode/twamp: **Full client and server** with A / E / M, RFC 5938 and RFC 6038 (a library with example programs) | They cover what perfSONAR lacks: Light, STAMP, RFC 5938 and RFC 6038. Known from research/oss-implementations.md: twampy's responder replies with 38 octets (its issue #17), which gotwamp discards (CMP-12); the maturity of ncode/twamp is unverified. Test peers only, not linked or redistributed |
 | High | Juniper vJunos-router | juniper.net (free download, containerized with vrnetlab) | **Full Client+Server, Light Client+Server** (vMX-based, Light is 21.1R1+) | The only freely available device that "has an RFC 5357 Control-Client". The Server requires `client-list` (allowed CIDRs). Full on Junos OS is IPv4 only. Behavior on vJunos is not confirmed by primary sources (UNVERIFIED) |
 | High | Nokia SR Linux | `ghcr.io/nokia/srlinux` (free, no account required) | **Full Server+Reflector** (Unauth, default network-instance only), **STAMP reflector** (23.7+), **STAMP sender** (24.7+, OAM-PM IP). No Control-Client. STAMP is wire-compatible with TWAMP Light | Unconfirmed whether the `twamp` / `stamp` / `oam-pm-ip` feature flags are enabled in the container version (check with `info from state system features`). Without a license, the datapath is limited to 1000pps with weekly restarts. Receiver Port must be 862 or 49152–65535 |
 | Out of scope | Arista cEOS-lab | arista.com (free account) | EOS TWAMP is only link-delay for IS-IS FlexAlgo (TWAMP Light, 7280R3/7500R3/7800R3 hardware only, IPv4 only); there is no general-purpose server/reflector | Cannot be verified on cEOS-lab, so it is removed from the plan |
@@ -692,6 +875,7 @@ Key points:
 - gotwampd's **Light reflector** is verified with the Cisco XR/XE PM TWAMP Light querier, the Junos light client, the SR Linux STAMP sender (24.7+) and the SONiC sender. cEOS is out of scope
 - gotwamp's **Light sender** is verified with the SR Linux STAMP reflector (port 862), the Junos light server and the Cisco XR twamp-light responder
 - Some free images still require an account or entitlement on the vendor site, so in CI perfSONAR and gotwamp-to-gotwamp are required, while NOS tests "run if the image is available"
+- The open-source peers need no account and run in Docker, so they can run nightly beside perfSONAR (P2). They are the only peers at hand for STAMP TLVs, RFC 5938 and RFC 6038 until SR Linux runs
 
 ### 8.2 Topology
 
@@ -726,6 +910,9 @@ Key points:
 | I-10 | gotwamp → vJunos server | Full | Inside/outside client-list, port 862/non-862, multiple sessions, server-inactivity-timeout | Accepted / refused as expected |
 | I-11 | gotwamp → Cisco IP SLA TWAMP responder | Full | Start Time real time/0, Modes=2/4, explicit Receiver Port | Record the acceptance conditions and update SPEC §11.3 |
 | I-12 | STAMP sender (stamp-suite / teaparty) → gotwampd light | Light | 44-octet base packet | Reflected, and the sender obtains RTT |
+| I-13 | gotwamp `--light --stamp` → STAMP reflector (stamp-suite / teaparty) | Light | Base packet with and without an SSID, padding as an Extra Padding TLV | Reflected with the SSID copied and the same length; RTT obtained |
+| I-14 | nokia/twampy sender → gotwampd; gotwamp → twampy responder | Light | Default parameters, IPv4 and IPv6 | twampy reports its statistics with no loss. The other direction is recorded as it turns out: a 38-octet reply is discarded by gotwamp (§8.1) |
+| I-15 | gotwamp ⇄ ncode/twamp (its example client and server) | Full | Unauthenticated and A / E; RFC 5938 Start-N / Stop-N; RFC 6038 Reflect Octets and Symmetrical Size | Negotiated and measured in both directions, or each difference recorded with a capture and judged against the RFC text |
 
 ### 8.4 Automation
 
@@ -771,7 +958,7 @@ Key points:
 
 ## 11. Open Questions / To Be Confirmed
 
-Updated on 2026-12-26 (v0.7 of this plan). Rows 1–8 come from v0.1, rows 9–12 from v0.2, rows 13–17 from v0.3, rows 18 and 19 from v0.4, rows 20–23 from v0.5 (which decided row 19); rows 22 and 23 were decided and row 24 was new in v0.6; v0.7 decided rows 17 and 24, completed row 7, and added row 25.
+Updated on 2026-12-26 (v0.7 of this plan). Rows 1–8 come from v0.1, rows 9–12 from v0.2, rows 13–17 from v0.3, rows 18 and 19 from v0.4, rows 20–23 from v0.5 (which decided row 19); rows 22 and 23 were decided and row 24 was new in v0.6; v0.7 decided rows 17 and 24, completed row 7, and added row 25; v0.8 added rows 26–29, the decisions that §6 "Value phase" waits for.
 
 | # | Item | Current choice / status | Decision timing |
 |---|------|--------------|----------|
@@ -800,6 +987,10 @@ Updated on 2026-12-26 (v0.7 of this plan). Rows 1–8 come from v0.1, rows 9–1
 | 23 | Number of sessions created through the API | `daemon.limits.max_sessions`, default 10,000 (1–100,000), counts configured and API-created sessions together: `CreateSession` beyond it gets ResourceExhausted, and a configuration or reload beyond it is refused. It was 5,000 for a few hours, until row 24 was decided. With 10,000 sessions the real binary started in 0.97s and the answer to a reload replacing them all is 2.5MB; above the default, that answer can pass gRPC's 4MiB, and more than 8,192 test sockets at once need a wider `sender_port_range` (read from the code, not tested). An API client that fills the limit blocks a reload that adds sessions | Decided (2026-12-26) |
 | 24 | Size of the `ListSessions` response | Paged, by name: at most 400 sessions a page (6,312 octets per session with every field at its longest), and a page ends before it exceeds 3MiB, because label names and error texts have no length limit; `sessions_total`. `gotwamp session list` follows the pages and shows every session. A gRPC client that does not follow the pages sees the first 400 | Decided (2026-12-26) |
 | 25 | The per-packet records when no reply arrives | The store keeps the records of "the latest run or window", but three cases disagree: a run that fails before sending keeps the records of the run before, a run that loses every packet leaves none, and a continuous run aborted just after a window opened discards the records of the window before. Nothing reads them through the API today (the store's `Packets` has no caller outside the tests and the SQLite store). Found by the review of #13 | Open; before the API exposes the records |
+| 26 | When to push `v0.1.0-rc.1` | Proposed: now, before P2. The release workflow, the signing and the ghcr.io package can only be verified by running them on a tag, and a release candidate promises nothing about interoperability. The alternative is to wait for the compatibility table of P2, so that the first release carries it | Open; the maintainer (P1) |
+| 27 | The scope of a public Go library | Proposed: the protocol layer first (`wire`, `ntptime`, `errest`, `stats`), which uses the standard library only and does no I/O; the sender and the reflector stay internal until their interfaces have settled, because a public API of them has to be kept stable through every refactoring of the daemon | Open; before P3 item 3 |
+| 28 | STAMP beyond the base packet | ADR 0012 limits STAMP to the base packet and the SSID. P4 proposes TLV processing, the authenticated mode and sessions by SSID, which reverses that decision and needs a new ADR. The reason to reconsider: STAMP is what SR Linux and Junos OS Evolved implement beside TWAMP, and where most new extensions go | Open; before P4 |
+| 29 | Other OSes | A non-goal since v0.1 (§1.3). P5 proposes `gotwamp ping --direct` on macOS and Windows with user-space timestamps, and nothing else there | Open; when someone asks for it |
 
 ---
 
