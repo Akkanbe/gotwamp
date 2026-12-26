@@ -60,7 +60,9 @@ MemoryDenyWriteExecute=yes
 RemoveIPC=yes
 SystemCallArchitectures=native
 SystemCallFilter=@system-service
-# Reading the clock state with adjtimex (modes 0) is not in @system-service.
+# Reading the clock state with adjtimex (modes 0) is in @clock, which
+# @system-service does not include; allow it without the calls that set the
+# time. Without CAP_SYS_TIME the kernel still refuses changes.
 # ProtectClock= would forbid it, so it is left off on purpose.
 SystemCallFilter=adjtimex clock_adjtime
 SystemCallErrorNumber=EPERM
