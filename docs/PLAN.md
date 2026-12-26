@@ -2,10 +2,10 @@
 
 | Item | Value |
 |------|------|
-| Version | 0.3 |
+| Version | 0.4 |
 | Created | 2026-10-03 |
 | Updated | 2026-12-26 |
-| Target specification | [docs/SPEC.md](SPEC.md) v0.6 |
+| Target specification | [docs/SPEC.md](SPEC.md) v0.7 |
 | Research notes | [docs/research/](research/) (RFC review / OSS implementation survey / vendor implementation survey) |
 
 Version history:
@@ -15,14 +15,16 @@ Version history:
 | 0.1 | 2026-10-03 | Initial version (draft) |
 | 0.2 | 2026-10-14 | Records where the project stands after M0–M7 and the publication on GitHub. §6: the status of each milestone (dates, each DoD clause met or not, and why), the status of each M7 item, and a new plan for the next phase (N1–N7, each with a DoD). §11: the open questions updated (publication, persistence, remote management and others). §3 and §5: the deliverables and the repository layout match the actual tree (`deploy/staging`, `internal/store/sqlite`, `docs/README.md`, …). §1.3 and §2 #10: notes on what has changed since the interview (M7 scope, documentation now in English) |
 | 0.3 | 2026-12-26 | Records where the project stands after the first pass over the next phase (N1–N7). §6: dated notes (2026-12-26) on the milestone table and on the Result clauses that changed, M7 items 5 and 6 done, and a Status block for each of N1–N7 that takes its tasks and DoD clause by clause. §11: rows 2, 5, 9, 10, 11 and 12 closed (ADRs 0015–0019), rows 13–17 new. §3 and §5: the deliverables and the layout match the tree (`internal/testrun`, `internal/export/otlp`, `test/load`, `release.yml`, `fuzz.yml`, docs/ops accuracy / performance / release) |
+| 0.4 | 2026-12-26 | Second pass of the day, after the first one was merged. §6: M7 item 2 (RFC 7750 in TWAMP Full) done; N7 status with the TWAMP Full load figures, the memory measurement with full histories, and the startup and SIGTERM measurements on the real binary. §11: rows 13, 14 and 15 closed, rows 18 and 19 new. §3 and §5: the real-binary tests of `cmd/gotwampd`, `make load LOAD_RUN=TestLoadFull`; the older load harness in `internal/reflector` is removed |
 
 Status as of 2026-12-26 in one paragraph: M0–M7 are implemented, OTLP export and `gotwamp ping --direct` included (they were the two
 open M7 items). On `main`, the scheduled `ci.yml` has passed 14 times in a row since 2026-12-12 and `interop.yml` every night since
 2026-12-10. The first pass over the next phase (N1–N7) was made on 2026-12-26 in a development container (4 vCPUs, root, netns and veth,
 but no IPv6, no netem and no systemd): the code and the workflows of N1, N2, N4, N5 and N7 are written, and so is the code part of N6.
-What only GitHub Actions can show has not run yet: the release workflow on a tag, the `package` job under systemd, the nightly fuzzing
-and the veth + netem accuracy figures. v0.1.0 has not been released. N3 (real devices), the real-NIC part of N6 and the 24-hour soak
-of N7 are not done. The Status block of each item in §6 "Next phase" says what is done, what is unverified and what remains.
+A second pass on the same day added RFC 7750 in TWAMP Full, the read-buffer settings, the exporters in the status, the TWAMP Full
+load test and tests of the real binary (1,000 sessions, SIGTERM), and settled the memory target (§11 #13–#15). v0.1.0 has not been
+released: the release workflow has not run on a tag. N3 (real devices), the real-NIC part of N6 and the 24-hour soak of N7 are not
+done. The Status block of each item in §6 "Next phase" says what is done, what is unverified and what remains.
 
 ---
 
@@ -85,7 +87,7 @@ Decisions confirmed in the interview on 2026-10-03. See SPEC §2 for the detaile
 
 ## 3. Deliverables
 
-Status as of 2026-12-26 (v0.3 of this plan). What has not run yet is said in each row; §6 "Next phase" has the details.
+Status as of 2026-12-26 (v0.4 of this plan). What has not run yet is said in each row; §6 "Next phase" has the details.
 
 | Deliverable | Description |
 |--------|------|
@@ -99,7 +101,7 @@ Status as of 2026-12-26 (v0.3 of this plan). What has not run yet is said in eac
 | `.goreleaser.yaml`, `deploy/nfpm/` | linux/amd64 and arm64 tar.gz, deb and rpm (with the systemd unit), checksums. `release.yml` runs goreleaser on a `v*` tag (docs/ops/release.md); so far built only locally (snapshot, and a locally tagged clone) |
 | `deploy/containerlab/` | Interop topology (`gotwamp-interop.clab.yml`: perfSONAR / SR Linux / vJunos-router), the lab image, and NOS configurations (`configs/srl.cli`, `configs/vjunos.set`). Not yet deployed |
 | `deploy/staging/` | docker compose test bench on one host: a sender, three reflectors (default, authenticated modes, extensions + STAMP), tc / netem impairment, scenarios, optional perfSONAR and Prometheus + Grafana (`make staging-*`, docs/ops/staging.md) |
-| `test/` | `golden/` (byte sequences from the RFC figures), `component/` (netns + netem, tshark, the accuracy measurement; `make test-component`, `make accuracy`), `soak/` (`make soak`, with send-interval statistics), `load/` (reflector load, `make load`), `interop/perfsonar/` (perfSONAR in Docker, `make interop`) |
+| `test/` | `golden/` (byte sequences from the RFC figures), `component/` (netns + netem, tshark, the accuracy measurement; `make test-component`, `make accuracy`), `soak/` (`make soak`, with send-interval statistics), `load/` (reflector load, TWAMP Light and Full, `make load`), `interop/perfsonar/` (perfSONAR in Docker, `make interop`) |
 | `docs/` | Documentation index and glossary (README.md), specification (SPEC.md), this plan, research notes (research/), ADRs 0001–0019 (adr/), operations guide (ops/: config, metrics with an example Grafana dashboard, troubleshooting, interop, staging, accuracy, performance, release) |
 | `README.md`, `CHANGELOG.md`, `LICENSE` | Project overview and quick start, the change log (Keep a Changelog; everything is still under "Unreleased"), Apache-2.0 |
 | CI | GitHub Actions: `ci.yml` (build for amd64 / arm64, unit tests with race and coverage, component, short soak, lint including declscope, proto, govulncheck, `package`: the deb under systemd; also nightly), `interop.yml` (perfSONAR, nightly), `fuzz.yml` (every fuzz target, nightly) and `release.yml` (on a `v*` tag). `ci.yml` and `interop.yml` are green on `main` (see §6, N2); `fuzz.yml`, `release.yml` and the `package` job have not run yet |
@@ -129,7 +131,7 @@ The actual tree as of 2026-12-26 (v0.3 of this plan; v0.1 showed the planned lay
 ```
 gotwamp/
 ├── cmd/
-│   ├── gotwampd/            # daemon entry point (wiring only)
+│   ├── gotwampd/            # daemon entry point (wiring only); tests of the real binary (1,000 sessions, SIGTERM)
 │   └── gotwamp/             # CLI entry point (cobra)
 ├── api/
 │   └── proto/gotwamp/v1/    # gRPC / protobuf definitions (managed by buf)
@@ -178,7 +180,7 @@ gotwamp/
 │   ├── golden/              # fixed byte sequences derived from RFC figures (encode/decode verification)
 │   ├── component/           # integration tests using loopback / netns + netem, tshark decoding, accuracy measurement
 │   ├── soak/                # soak test (make soak), send-interval statistics
-│   ├── load/                # reflector load test (make load)
+│   ├── load/                # reflector load test, Light and Full (make load, LOAD_RUN=TestLoadFull)
 │   └── interop/perfsonar/   # perfSONAR interop tests (compose, Go tests, run.sh, twampd configuration)
 ├── docs/
 │   ├── README.md            # documentation index and glossary
@@ -412,7 +414,7 @@ half done (mTLS yes, OTLP no), and item 6 is not done. Update (2026-12-26): OTLP
 | # | Item | Status | How it was verified | What remains |
 |---|------|--------|---------------------|--------------|
 | 1 | Authenticated / Encrypted / Mixed, keys file, authenticated interop with perfSONAR | Done (ADR 0011) | Key derivation, AES-CBC and HMAC match vectors made independently with Python / openssl. Loopback tests. perfSONAR in both directions: A / E / M × IPv4 / IPv6 × padding 27 and 1000, and a wrong key refused | TWAMP Light authentication and RFC 7717 are not supported. A / E default to padding 64 since 2026-12-26 (ADR 0015) |
-| 2 | RFC 6038, RFC 7750, RFC 5938 | RFC 6038 and RFC 5938: done. RFC 7750: TWAMP Light only | Golden files from the RFC figures, loopback tests (measured lengths), daemon tests, `FuzzServerConn` | perfSONAR does not support these extensions, so they are untested against other implementations (N3). Full-mode RFC 7750 would need Modes bit 8, which the Server does not offer. An ISC Stop-N cannot ask to discard results |
+| 2 | RFC 6038, RFC 7750, RFC 5938 | RFC 6038, RFC 7750 (Light and Full) and RFC 5938: done (RFC 7750 in Full on 2026-12-26) | Golden files from the RFC figures and independent A / E vectors, negotiation tests, loopback tests (measured lengths), daemon and CLI tests, `FuzzServerConn` | perfSONAR does not support these extensions, so they are untested against other implementations (N3). The RFC 7750 layouts are to be re-checked (§11 #18, #19). An ISC Stop-N cannot ask to discard results |
 | 3 | STAMP base-packet reflector / sender | Done: base packet and the RFC 8972 SSID (ADR 0012) | Golden files, loopback and daemon tests | TLV processing and STAMP authentication are out of scope. Untested against other implementations, SR Linux included (N3) |
 | 4 | Hardware timestamping | Implemented and wired; not verified on hardware (ADR 0014) | A fake ioctl for the code paths. The real ioctl on loopback falls back to kernel timestamps. The development host's virtio NIC has no PHC | Verification on a NIC with a PHC. Timestamps rejected by the PHC guard are exported since 2026-12-26 (`gotwamp_timestamping_hardware_rejected_total`, N6) |
 | 5 | gRPC over TCP + mTLS; OTLP export | mTLS: done (ADR 0010). OTLP: done on 2026-12-26 (ADR 0018, N4) | `TestRemoteAPI` and the CLI tests on loopback. The CLI with `--server` and certificates made with openssl. A test between two hosts was not run. OTLP: an in-process receiver in the tests, and a real OpenTelemetry Collector v0.167.0 run locally | The Docker staging scenario `otlp.sh` has not run against real containers. `gotwamp status` does not show the exporter (§11 #15) |
@@ -588,10 +590,15 @@ netns and veth, Docker; no IPv6, no netem qdisc, no systemd.
   - M5's DoD is met: memory, goroutines and file descriptors stop growing once the result history is full, with no loss
   - NFR-03 is met: the reflector handles 10,000 pps for 60 seconds with no loss
   - NFR-02 is measured, and the results are recorded
-- **Status (2026-12-26)**: partly done. The harnesses are written (docs/ops/performance.md); one of three measurements is taken.
+- **Status (2026-12-26)**: partly done. The harnesses are written (docs/ops/performance.md). NFR-03 is met, NFR-02 is measured but
+    not on a host that can show it, and the 24-hour soak is not run.
   - NFR-03: met. `make load` on 2026-12-26: 10,000 pps for 60 seconds over 10 flows, 600,000 of 600,000 reflected, 0 lost. The
     reflector used 11.7% of one core (11.7µs per packet) with 0.0011 allocations per packet. `rmem_max` 8MiB, SO_RCVBUF 2MiB in
-    effect, a container with 4 vCPUs, host load 1.6. The harness runs the Light reflector; TWAMP Full is not covered
+    effect, a container with 4 vCPUs, host load 1.6
+  - TWAMP Full under the same load (`make load LOAD_RUN=TestLoadFull`, no target of its own; 2026-12-26, load 0.0–0.6): each flow is
+    a session set up over its own control connection. All three runs reflected 600,000 of 600,000 with 0.0009 allocations per
+    packet: Light 12.3% of one core (12.3µs per packet), Full unauthenticated 22.3%, Full encrypted 23.6%. The difference to Light
+    comes with the ten sockets, not with the Full path: with one flow, Full takes 12.2µs per packet and Light 13.2µs
   - NFR-02: the soak harness measures the send-interval error from T1 of consecutive packets (`-soak.interval-stats`,
     `-soak.max-interval-p99`). So far it was measured only on a loaded host (load average 6–27): p50 about 0.3ms, p99 1.4–4.2ms,
     above the 1ms bound. A 10-minute run on the same container
@@ -603,9 +610,19 @@ netns and veth, Docker; no IPv6, no netem qdisc, no systemd.
   - 24-hour soak: not run. The command needs no attendance now: the CSV is written as it goes, an interrupted run still reports, and
     growth is judged by the trend over the second half of the run
   - Finding: the harness history grew with the duration (370MiB of heap for 24 hours); it is capped at 120 results per session now.
-    The product default has the same problem: `daemon.limits.result_history` 1440 with 100 sessions and a full history holds at least
+    The product default had the same problem: `daemon.limits.result_history` 1440 with 100 sessions and a full history held at least
     254MiB of heap, against the RSS target below 200MiB of SPEC §12.1 (§11 #13)
-  - Finding: gotwampd has no read-buffer setting; it always asks for 1MiB (§11 #14)
+  - Memory with full histories (2026-12-26): the history now keeps compact entries, about 1.44KiB per result instead of 1.86KiB. A
+    50-minute soak with 100 sessions × 10pps, one-second windows and `-soak.history=1440` (memory store) filled every history after
+    24 minutes (144,000 entries). From then on the live heap stayed at 211–216MiB and RSS at 437–464MiB, flat, with no loss in
+    2,999,533 packets and about 20% of one core. Decision (the maintainer, 2026-12-26): the default stays 1440 and the target is
+    restated as RSS < 80MiB + sessions × `result_history` × 3KiB (SPEC §12.1; 502MiB for this run). The soak test's default RSS
+    limit follows the formula
+  - Startup and shutdown on the real binary (2026-12-26, `cmd/gotwampd` tests): 0.16–0.18 seconds from process start to a
+    `ListSessions` of 1,000 configured sessions, RSS 76–81MiB, a reload in 37–49ms, `--validate` in 35–42ms. After SIGTERM the
+    process exits in 3–4ms with three reflected Full runs in progress, each ended with Stop-Sessions, and in 14–17ms with 1,000
+    runs (NFR-05)
+  - Finding, closed: gotwampd had no read-buffer setting; `reflector.read_buffer` and `sender.read_buffer` exist now (§11 #14)
 
 ---
 
@@ -732,7 +749,7 @@ Key points:
 
 ## 11. Open Questions / To Be Confirmed
 
-Updated on 2026-12-26 (v0.3 of this plan). Rows 1–8 come from v0.1, rows 9–12 from v0.2; rows 13–17 are new.
+Updated on 2026-12-26 (v0.4 of this plan). Rows 1–8 come from v0.1, rows 9–12 from v0.2, rows 13–17 from v0.3; rows 18 and 19 are new.
 
 | # | Item | Current choice / status | Decision timing |
 |---|------|--------------|----------|
@@ -748,11 +765,13 @@ Updated on 2026-12-26 (v0.3 of this plan). Rows 1–8 come from v0.1, rows 9–1
 | 10 | `reflector.control.enforce_start_time` | Wired (SPEC CMP-26; default false, a change takes a restart) | Decided (2026-12-26, N1) |
 | 11 | Metrics: `DROP_REASON_AUTH`, splitting `packets_stray_total` | The reflector has the reason `auth`. `gotwamp_sender_replies_discarded_total{reason}` (malformed, auth, late, stray, foreign_source) replaces `packets_stray_total`, without an alias (ADR 0016, SPEC §9.6) | Decided (2026-12-26, N1) |
 | 12 | Container image publication | `ghcr.io/akkanbe/gotwamp`, pushed by `release.yml` on a tag (ADR 0017). The package has to be made public after the first push | Decided (2026-12-26, N1) |
-| 13 | `daemon.limits.result_history` default against the RSS target | The default 1440 with 100 sessions and a full history holds at least 254MiB of heap; SPEC §12.1 asks for RSS below 200MiB. Options: lower the default, shrink `sender.Summary`, or restate the target | Undecided; before v0.1.0 |
-| 14 | A read-buffer setting for gotwampd | None: the sockets always ask for 1MiB (2MiB in effect when `rmem_max` allows). NFR-03 is met with it; whether to add a setting is open | Undecided |
-| 15 | The OTLP exporter in `gotwamp status` | Not shown (JSON Lines is not shown either). It would need an optional message in `GetStatusResponse` (endpoint, sent, dropped, failed, rejected points) | Undecided |
+| 13 | `daemon.limits.result_history` default against the RSS target | The default stays 1440. The history keeps compact entries (about 1.44KiB per result), and the target of SPEC §12.1 is restated as RSS < 80MiB + sessions × `result_history` × 3KiB: below 500MiB for 100 sessions (measured 437–464MiB), below 190MiB with 360 | Decided (2026-12-26, by the maintainer) |
+| 14 | A read-buffer setting for gotwampd | `reflector.read_buffer` and `sender.read_buffer` (unset: 1MiB; 4KiB–512MiB). gotwampd logs at startup when `net.core.rmem_max` caps the buffer (SPEC §8.6, §9.2) | Decided (2026-12-26) |
+| 15 | The OTLP exporter in `gotwamp status` | Shown, with the JSON Lines exporter: `GetStatusResponse.otlp` and `.jsonl` (SPEC §9.5, §10.2) | Decided (2026-12-26) |
 | 16 | `CLAUDE.md` dependency diagram | `internal/testrun` added between `internal/{daemon,cli}` and `internal/{schedule,store,export,config}`, as in SPEC §4.3 and §5 of this plan (2026-12-26) | Decided |
 | 17 | Signing of the release artifacts | Not signed (ADR 0017) | Before v1.0 |
+| 18 | RFC 7750: the unauthenticated sender packet with Symmetrical Size | 28 MBZ octets, as in the figure of the published RFC; the research notes had recommended 30. The RFC text was read from a public mirror on GitHub, not from rfc-editor.org | Re-check against the RFC Editor's text and another implementation (N3) |
+| 19 | RFC 7750 with Reflect Octets: padding of 28 + L or 29 + L octets | Refused with Accept 3: gotwamp asks for 30 + L (2 + L with Symmetrical Size). The RFC says the padding SHOULD be at least 28 octets | Revisit if a peer sends it |
 
 ---
 
