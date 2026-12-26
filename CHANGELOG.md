@@ -87,10 +87,15 @@ Work in progress toward the first release (v0.1.0).
 - `reflector.control.max_connections_per_source` (default 0, no limit): caps the concurrent control connections of one client address.
 - `reflector.control.sender_address` (`any` by default, or `peer`): `peer` refuses, with Accept 3, requests that name a sender other than the peer of the control connection.
 - `ListReflectorSessions` answers in pages of at most 10,000 entries (`limit`, `page_token`, `next_page_token`, `full_sessions_total`, `light_flows_total`), oldest first, and `gotwamp reflector sessions` has `--limit N` (default 1000, 0: all).
-- `daemon.limits.max_sessions` (default 5000, 1–100,000) caps the monitoring sessions, configured and API-created together. `CreateSession` beyond it gets `ResourceExhausted`, and a configuration or reload beyond it is refused. The default stays below the about 6,500 sessions at which `ListSessions`, which is not paged, exceeds gRPC's 4MiB message limit.
+- `daemon.limits.max_sessions` (default 10,000, 1–100,000) caps the monitoring sessions, configured and API-created together. `CreateSession` beyond it gets `ResourceExhausted`, and a configuration or reload beyond it is refused.
+- `ListSessions` answers in pages of at most 400 sessions, by name (`limit`, `page_token`, `next_page_token`, `sessions_total`); a page also ends before it exceeds 3MiB. `gotwamp session list` follows the pages and still shows every session. A gRPC client that does not follow `next_page_token` gets only the first 400.
+- `daemon.api.tcp.read_only_names`: client certificates that may only call the RPCs that change nothing and send no test packet; other calls get `PermissionDenied` (ADR 0010).
+- A configuration reload re-reads the certificate, key and CA files of `daemon.api.tcp`. Files that cannot be used fail the reload, and the certificates in use stay.
+- **Signed releases** (ADR 0017, docs/ops/release.md): `checksums.txt` and the container image are signed with Sigstore cosign, keyless, by the release workflow. `checksums.txt.sigstore.json` is a release asset; docs/ops/release.md has the commands to verify both. Not verified until the first tag is pushed.
 - Tests: `TestReflectLoop` shows on loopback, without spoofing, that with `sender_address: any` one packet between two TWAMP Full reflectors that name each other gives more than 1,000 reflections, until a session ends; `TestReflectLoopPeer` shows that `peer` refuses the request with Accept 3 and that the reflector does not answer the other host.
 
 - The configuration check warns when `reflector.control.sender_address: peer` is set with `verify_sender: none`, which gives no protection.
+- Tests: the contract shared by the result stores covers the bounds of `Range` (results of one time, empty and reversed ranges, bounds outside the times a backend can store).
 
 ### Changed
 
@@ -120,6 +125,9 @@ Work in progress toward the first release (v0.1.0).
 - TWAMP Full with DSCP and ECN Monitoring and Reflect Octets, unauthenticated and mixed mode without Symmetrical Size: the reply is `max(request, 44 + L)` octets, up to 3 longer than the request below a padding of 30 + L (for a test packet of the negotiated length; a shorter one can get up to 30 octets more, the difference of the headers). Use 30 + L or more for equal lengths. A session whose replies would exceed `max_packet_size` is refused with Accept 3.
 - A client that sends nothing after the Server Greeting is disconnected after `setup_timeout` (30s) instead of SERVWAIT (900s).
 - `gotwamp reflector sessions`, JSON output included, shows the first 1,000 entries and says when there are more; use `--limit 0` for all.
+- Listing the sessions no longer copies the whole result history of each session, unless its latest result is an error.
+- The API over TCP no longer resumes TLS sessions, so every connection is checked against the CA in use.
+- The error texts of an OTLP receiver are searched for header values in their first 8KiB only, cut at a space; a longer text without a space is not shown.
 
 ### Removed
 
@@ -178,6 +186,14 @@ Found by a review of those fixes:
 - The fragmentation warnings of `gotwamp ping` and of the configuration check count a reply that DSCP and ECN Monitoring makes longer than the test packet (44 + `padding_to_reflect` octets).
 - OTLP export, cumulative temporality: a skipped run sends only `gotwamp.sender.runs{result="skipped"}`, so the counts of the other results cannot go back in time when the summary of the run in progress follows.
 
+- OTLP export: cleaning a receiver's long error text of header values could take seconds of CPU with some header values (1.7s for 64KiB of one letter and a 1,000-octet value of that letter).
+
+In the result store (#13):
+
+- `GetSessionStats` with `since` beyond the year 2262 returned the whole history with `store.backend: sqlite`. It now returns nothing.
+- With `store.backend: memory`, `gotwamp stats --since` returns results in order of their end time, as with `sqlite`; it used the order of publication, which differs after the clock is stepped back.
+- Result store: in continuous sessions, a late reply from the previous window discarded the per-packet records of the current one, and a window without replies left those of the window before (in-memory records, not exposed by the API).
+
 ### Security
 
 - Go 1.26.9 (`go` directive) and golang.org/x/net v0.61.0: fixes GO-2026-6607 (crypto/tls), GO-2026-6608 (net/textproto), GO-2026-6611 / 6612 / 6613 / 6617 (net/http and the HTTP/2 framer that gRPC uses).
@@ -195,4 +211,5 @@ Found by a review of those fixes:
 - Verify hardware timestamping on a NIC with a PHC (ADR 0014); it has run only against a fake ioctl and on loopback
 - Run the 24-hour soak (`make soak SOAK_SESSIONS=100 SOAK_DURATION=24h`, docs/ops/performance.md)
 - Check the RFC 7750 packet layouts against another implementation (docs/PLAN.md §11 #18, #19). They agree with the RFC Editor's text, which has no errata; accepting a padding of 27 + L with Reflect Octets and answering with a longer reply is our interpretation, since neither RFC defines the combination
-- Page `ListSessions`: its response exceeds the gRPC message limit at about 6,500 sessions, which is why `daemon.limits.max_sessions` defaults to 5000 (docs/PLAN.md §11 #24)
+- Decide what "the latest per-packet records" are when a run or a window gets no reply (a failed run keeps those of the run before, a run that loses every packet has none, an aborted window discards those of the window before), before the API exposes them (docs/PLAN.md §11 #25)
+- Check the signatures of the first tagged release (docs/ops/release.md "Verifying a release"): the signing steps have never run. Check the pin `sigstore/cosign-installer@v4.0.0` in `release.yml` before that
