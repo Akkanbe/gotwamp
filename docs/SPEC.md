@@ -2,9 +2,9 @@
 
 | Item | Value |
 |------|------|
-| Version | 0.15 (draft) |
+| Version | 0.16 (draft) |
 | Created | 2026-10-03 |
-| Updated | 2026-12-27 (0.15) |
+| Updated | 2026-12-27 (0.16) |
 | Subject | gotwamp (a TWAMP Sender / Reflector implementation in Go) |
 | Related documents | [docs/PLAN.md](PLAN.md) implementation plan, [docs/research/](research/) research notes |
 
@@ -37,6 +37,7 @@ Version history:
 | 0.13 | 2026-12-26 | (Eighth update of the day.) Reflects the decisions on PLAN §11 #25, #28 and #30: quality per metric in every summary and thresholds on the results (`--fail-on`, `thresholds`, exit statuses 5 and 6), the per-packet records of the store follow the latest summary, and STAMP TLVs and sessions by SSID (RFC 8972, without the authenticated mode). See the table of changes below |
 | 0.14 | 2026-12-27 | Reflects the decision on PLAN §11 #31 and the rest of #28: delegated measurements with `gotwamp mcp --allow-tests` (ADR 0026), the STAMP authenticated mode and HMAC TLV with keys by SSID (ADR 0025), `stamp_zero_ssid`, and the gaps the requirement inventory found. The threshold log tells changes; `jitter_rfc3550` is undefined below two samples in every output. Details in "Changes in 0.14" |
 | 0.15 | 2026-12-27 | Second update of the day. Reflects the decision on PLAN §11 #32 and the rest of P3 item 1: monitoring sessions that share a TWAMP-Control connection (`control_group`, ADR 0027), and comparisons of DSCP values or packet sizes in one ad hoc test with conditions against a baseline (`ping --compare`, ADR 0028). Details in "Changes in 0.15" |
+| 0.16 | 2026-12-27 | Third update of the day. Test packets that are never fragmented: `dont_fragment` for the sender and `reflector.dont_fragment` for the replies, with which a comparison of paddings finds the path MTU (ADR 0029). Details in "Changes in 0.16" |
 
 Changes in 0.2:
 
@@ -180,6 +181,12 @@ Changes in 0.11 (2026-12-26, the sixth update of the day. Reflects the first ite
 | §5.4 / §6.4 / §6.6 / §7.6 / §8.3 / §8.4 / §8.7 (new) / §9 / §10 / §11.2 / §13 / Appendix A | PTPv2 timestamps (RFC 8186): Modes bit 9, `timestamp_format`, reply in kind (CMP-24), the TAI offset (`daemon.clock.tai_offset`), the format reported for each end | PLAN P4 |
 | §11.2 / §11.3 | Each compatibility knob names the peers it was verified against, or "from documentation". The perfSONAR items of §11.3 are closed, and the RFC 5938 / 6038 / 7750 / STAMP, IPv4-mapped and SR Linux items are narrowed | PLAN P2, docs/conformance |
 
+
+Changes in 0.16 (2026-12-27, the third update of the day. What is implemented is taken as authoritative):
+
+| Section | Summary of changes | Source |
+|----|----------|------|
+| §6.1 / §6.1.2 (new) / §6.4 / §6.5 / §7.2 / §7.7.1 / §9.2 / §9.5–§9.9 / §10.2 / §10.3 / Appendix A | `dont_fragment` for the sender (`sender.defaults`, sessions, `TestSpec`, `ping --dont-fragment`) and `reflector.dont_fragment` for the replies: the DF bit and no fragmentation by the sending host (`PMTUDISC_PROBE`, so that the result does not depend on ICMP errors). A packet that the host refuses for its size counts as lost and is reported (`not_sent_too_large`, `not_sent_mtu`); a reply refused for its size is the drop reason `reply_too_large`. Off by default | ADR 0029 |
 
 Changes in 0.15 (2026-12-27, the second update of the day. Reflects the decision on docs/PLAN.md §11 #32 and the rest of §6 P3 item 1. What is implemented is taken as authoritative):
 
@@ -780,7 +787,7 @@ This chapter is based on RFC 5357 §4 and RFC 4656 §4. Rationale: research/rfc-
 | Socket | One socket per session. No `connect()`; `sendmsg`/`recvmsg` are used so that ICMP errors do not make reads fail (the same decision as perfSONAR) |
 | Interface | None by default: the routing table decides. A socket can be bound to a network interface or a VRF (§6.1.1) |
 | Receive buffer | SO_RCVBUF is set to `reflector.read_buffer` (Light listeners and Full session sockets) or `sender.read_buffer` (default 1MiB each). The kernel silently caps it at `net.core.rmem_max`; SO_RCVBUFFORCE is not used. gotwampd compares the size granted with the size requested on a probe socket and logs once per setting (a Warn when the setting was written, Info when it is the default 1MiB), naming `net.core.rmem_max` and the value needed, at startup and when a reload changes `sender.read_buffer` (which also returns it as a warning). Roles that are off are not checked |
-| DF bit | Not set (some devices do not reflect fragmented packets, so keeping padding within the MTU is the user's responsibility. The CLI warns above 1472) |
+| Fragmentation, DF bit | By default DF is not set, and the sending host fragments a packet above its MTU (some devices do not reflect fragmented packets, so keeping padding within the MTU is the user's responsibility. The CLI warns above 1472). `dont_fragment` forbids it (§6.1.2) |
 
 #### 6.1.1 Binding to an Interface
 
@@ -803,6 +810,22 @@ A test, the TWAMP-Control server and each Light listener can name a network inte
 - **Two listeners on the same address and port** are possible when each names another interface; one with an interface and one without are not (the kernel refuses the second, and the configuration check reports it). The same source address can then be two hosts in two VRFs, so the flows (§6.6) and the token buckets of `rate_limit_pps` are kept per interface as well
 - `reflector.control` has one interface. Full in a second VRF takes a second gotwampd
 - It is not `daemon.hardware_interface`, which binds nothing and only says whose card timestamps the sockets on a wildcard address (§8.1)
+
+#### 6.1.2 Forbidding Fragmentation
+
+With `dont_fragment` no test packet of the socket is fragmented by the sending host, and in IPv4 every one has the DF bit, which forbids it to the routers too; in IPv6 routers never fragment (RFC 8200 §4.5). A packet that is too large for the path is then lost, or not sent at all. A comparison of paddings (§7.7.1) with it finds the path MTU (ADR 0029).
+
+| Role | Setting | Packets |
+|------|------|------|
+| Sender | `dont_fragment` (`sender.defaults` and `sender.sessions[]`), `TestSpec.dont_fragment`, `gotwamp ping --dont-fragment` | The test packets, in Full and Light. Not the TWAMP-Control connection |
+| Reflector | `reflector.dont_fragment` | The replies, in Full and Light. One key for both: it is a property of the host's packets, like `reflector.ttl` |
+
+- **Default**: off in both, and nothing changes for a test or a reflector without it. No peer profile sets it. A gotwampd needs no privilege for it
+- **Socket option**: `IP_MTU_DISCOVER` = `IP_PMTUDISC_PROBE` for IPv4 and `IPV6_MTU_DISCOVER` = `IPV6_PMTUDISC_PROBE` for IPv6, in place of `…_DONT`. With `PROBE` the kernel compares a packet with the MTU of the outgoing interface only. It ignores what it learned from ICMP ("fragmentation needed", "packet too big") and the `mtu` of a route, so that the first and the hundredth packet of a size are treated alike and the result does not depend on whether routers send ICMP errors, or filters let them through. With `…_DO` the same size would be sent until an ICMP error arrives and refused by the host after it
+- **A packet above the MTU of the outgoing interface** is refused by the kernel (`EMSGSIZE`) and never leaves the host. This is a result, not a failure: the run goes on, and the sender leaves the packet unanswered. It counts in `sent`, and after `timeout` in `lost`, like one that a router dropped, and is counted in `not_sent_too_large` as well (§7.2). `not_sent_mtu` is the MTU it was compared with, in octets of the IP packet, taken from the kernel once per run or window; 0 when the kernel does not tell it
+- **A packet above the MTU of a later link** leaves the host with DF, and the router there drops it. It is `lost` only
+- **The reflector** counts a reply that the kernel refuses as a dropped packet with the reason `reply_too_large` (§9.6), logs it (Warn, with the size and the client, the first at once and later ones at most once a minute with the number left out), and goes on. In Full the reply has taken its Reflector Sequence Number, as every reply that could not be sent; in Light it has not (RFC 8762 §4.3.1 counts the transmitted packets)
+- **What is tested**: `dont_fragment` of the sender tests the way to the reflector. The replies come back fragmented where they must, unless the reflector forbids it as well: with gotwampd by `reflector.dont_fragment`, with another vendor's reflector only if that has such a setting. A reply is as long as its test packet, unless that is shorter than the header of the reply: gotwampd always answers so (§6.4), and Symmetrical Size (RFC 6038 §5.2.2) and STAMP (RFC 8762 §4.3) ask any reflector to. So what looks like a test packet lost for its size may be a lost reply. When no reply of a size arrives the loss split does not tell (§7.2, rule 4); the counters of the reflector do
 
 ### 6.2 Session-Sender Packet (Unauthenticated, minimum 14 octets)
 
@@ -872,7 +895,7 @@ The following is done for each received packet. The order is fixed for accuracy.
 6. Set the Sequence Number (per-session counter)
 7. Determine the DSCP: in Full, the Type-P from Request-TW-Session (MUST). In Light, `dscp_policy` (default `copy`: read the received packet's DSCP from IP_RECVTOS / IPV6_RECVTCLASS and set it with a per-packet cmsg; `fixed: N` is also possible)
 8. Take T3, write it into Timestamp, and `sendmsg` immediately. No other processing is done between taking T3 and sending
-9. If sending fails with ENOBUFS / EAGAIN, retake T3 and resend exactly once
+9. If sending fails with ENOBUFS / EAGAIN, retake T3 and resend exactly once. With `reflector.dont_fragment`, a reply refused for its size is dropped as `reply_too_large` (§6.1.2)
 
 Other rules:
 
@@ -910,7 +933,7 @@ Send goroutine:
 
 1. Fix the run start time `t0`, and set the scheduled send time of the i-th packet to `t0 + i × interval` (an absolute schedule with no accumulated error), or to that of the exponential schedule below
 2. `time.Sleep` until `spin_before` (default 200µs) before the scheduled time, then wait the rest with a spin interleaved with `runtime.Gosched`
-3. Take T1, encode the packet, and `sendmsg`. If sending fails (ENOBUFS), retake T1 and resend once. If it still fails, record it as `send_error` (distinct from lost)
+3. Take T1, encode the packet, and `sendmsg`. If sending fails (ENOBUFS), retake T1 and resend once. If it still fails, record it as `send_error` (distinct from lost). With `dont_fragment`, a packet refused for its size (EMSGSIZE) is not a `send_error`: it is counted in `not_sent_too_large` and becomes lost after `timeout` (§6.1.2)
 4. Write the send record (seq, T1, user-space send time) to a ring buffer
 5. If kernel TX timestamps are enabled, read the errqueue and record T1' for the matching seq (§8.2)
 6. After sending `count` packets, wait `timeout` and end the run. In continuous mode, aggregation is split per window
@@ -1099,11 +1122,13 @@ For T1, the kernel TX timestamp (T1') is used when available; otherwise the user
 
 | Item | Definition |
 |------|------|
-| `sent` | Number of packets for which sending was attempted (excluding send errors) |
+| `sent` | Number of packets for which sending was attempted (excluding send errors). Includes `not_sent_too_large` |
 | `received` | Number of unique Sender Sequence Numbers accepted |
 | `lost` | Number of sent packets not accepted by `T1 + timeout` (round-trip loss per RFC 6673) |
 | `pending` | Number of sent packets that have not yet reached `T1 + timeout` at aggregation time (window summaries, aborted runs). Counted as neither lost nor received |
 | `loss_ratio` | lost / (sent − pending). If the run ends normally, pending = 0, so lost / sent |
+| `not_sent_too_large` | With `dont_fragment`, the number of packets that the sending host refused because they exceed the MTU of the outgoing interface (§6.1.2). They are among `sent`, and among `lost` (or `pending`), as no reply can come. In the loss split they are lost on the forward path |
+| `not_sent_mtu` | The MTU that refused them, in octets of the IP packet. 0 when there are none, or when the kernel did not tell it |
 | `late` / `stray` | Number of replies dropped in step 3 of the receive procedure in §6.5. Not counted as loss or duplicates |
 | `reflected_mismatch` | With RFC 6038 Reflect Octets, the number of replies in which the padding requested for reflection (`padding_to_reflect` octets) did not come back at the start of the reply's padding (§6.2). The reply is used for measurement (counted in received) |
 | `dup_forward` | Number of additional packets with the same Sender Sequence Number but a different Reflector Sequence Number (duplicated on the forward path) |
@@ -1231,6 +1256,8 @@ An ad hoc test can compare 2 to 8 values of one parameter, DSCP or padding: whet
 
 **Results.** Each row has a summary like that of a test of its own, with the `quality` above, and the DSCP that its replies arrived with. A row with too few samples has the reason in its `quality`; its metrics are not compared.
 
+**Path MTU.** A comparison of paddings with `dont_fragment` (§6.1.2) tells the sizes that pass from those that do not. Without it large packets are fragmented, and a row shows a problem only where fragments are dropped. A row whose packets the sending host refuses is a row with loss and `not_sent_too_large`; the others are not affected, and the thresholds decide as for any loss.
+
 **Thresholds** apply to every row. A comparison takes one more form of condition, `METRIC>baseline+LIMIT` or `METRIC>=baseline+LIMIT`, such as `rtt.p95>baseline+5ms` or `loss>baseline+1%`:
 
 - The value is that of the row less that of the baseline, and is negative where the row is better. The limit has the form it has without `baseline`; for `loss` it is in percentage points
@@ -1265,7 +1292,7 @@ An ad hoc test can compare 2 to 8 values of one parameter, DSCP or padding: whet
 ### 8.2 Handling TX Timestamps
 
 - The Timestamp in the packet (T1) must be fixed before sending, so the user-space time is written
-- The kernel TX timestamp T1' arrives asynchronously in the errqueue after sending. On each iteration of the send loop, the Sender reads the errqueue non-blocking (`MSG_ERRQUEUE | MSG_DONTWAIT`), maps `sock_extended_err.ee_data` (the send counter from OPT_ID) to the seq, and records T1'
+- The kernel TX timestamp T1' arrives asynchronously in the errqueue after sending. On each iteration of the send loop, the Sender reads the errqueue non-blocking (`MSG_ERRQUEUE | MSG_DONTWAIT`), maps `sock_extended_err.ee_data` (the send counter from OPT_ID) to the seq, and records T1'. After a packet refused for its size (§6.1.2) the counter starts anew: kernels before Linux 6.8 count such a packet and later ones do not, so the socket sets OPT_ID again, which makes the kernel count from 0 on all of them
 - If T1' has not been obtained when the reflected packet arrives, wait at most `tx_timestamp_wait` (default 1ms); if still absent, use the user-space T1 and increment `tx_timestamp_missing_total`
 - RTT computation prefers T1'. If there is an inconsistency, such as T1' being 100µs or more older than the user-space T1, fall back to the user-space value (the same sanity check as the DoubleZero implementation)
 - The Reflector must write T3 into the packet, so it cannot use TX timestamps. The Reflector's Error Estimate includes the user-space error of T3
@@ -1414,6 +1441,7 @@ sender:
     padding_fill: auto                   # auto (full: random, light: zero) | random | zero
     dscp: 0                              # 0-63 or ef/af11../cs0..
     ttl: 255
+    dont_fragment: false                 # Send the test packets with DF and never fragment them (§6.1.2)
     control_timeout: 15s
     max_pbkdf2_count: 32768              # Full only. Largest Count of a Server Greeting to accept, 1024-4194304 (§5.4)
     control_dscp: 0
@@ -1514,6 +1542,7 @@ reflector:
     timestamp_format: match_sender       # match_sender (by the Z bit of each packet) | ntp | ptpv2 (§6.6, CMP-24)
   ttl: 255
   max_packet_size: 9000
+  dont_fragment: false                   # Never fragment the replies, Full and Light (§6.1.2). Changes require a restart
   read_buffer: 0                         # SO_RCVBUF of the Light listeners and the Full test sockets, e.g. 8MiB. 0 = 1MiB. Changes require a restart
 
 export:
@@ -1562,7 +1591,7 @@ Validation rules (excerpt):
 - periodic: `frequency ≥ count × interval + timeout + 1s`. An error if not satisfied. With `interval_distribution: exponential`, `count + 6√count + 18` takes the place of `count`: the sending of a run takes longer than that less than once in 60 million runs (§6.5)
 - continuous: `window / interval ≥ 10`
 - `interval_distribution` is `fixed` or `exponential`
-- `padding ≤ max_padding on the reflector side` cannot be verified, so values above 1472 (the non-fragmenting limit for IPv4 with MTU 1500) produce a warning
+- `padding ≤ max_padding on the reflector side` cannot be verified, so values above 1472 (the non-fragmenting limit for IPv4 with MTU 1500) produce a warning. It says that the packets are fragmented on such a path, or with `dont_fragment` that they are lost there or not sent
 - `dscp` is 0–63 or a name. `ttl` 1–255. `interval ≥ 1ms`. `count` 1–1,000,000 (periodic)
 - `labels` keys match `[a-zA-Z_][a-zA-Z0-9_]*`. The metric label names `session` / `target` / `mode` / `direction` / `stat` / `kind` / `result` / `stage` / `reason` / `le` are reserved
 - `dscp_ecn_monitoring` applies to both modes: in Full it is requested from the server and used if offered (§5.4), in Light the reflector must be configured for it
@@ -1667,7 +1696,7 @@ Clients over the UDS, and those over TCP that `allowed_names` lets in, may call 
 | `max_packets` | `count` | PermissionDenied |
 | `max_rate_pps` | 1 / `interval`, which is the mean rate of an exponential schedule | PermissionDenied |
 | `max_duration` | `count × interval + timeout + 1s` (with an exponential schedule the bound of §9.2), and `compat.end_delay` in Full. A test that takes longer all the same, such as one whose control connection is slow, is stopped at `max_duration`: the stream has the aborted summary, if there is one, and ends with ResourceExhausted | PermissionDenied |
-| `max_padding` | `padding`. Large packets are sent as several fragments, which the bounds on packets would not see | PermissionDenied |
+| `max_padding` | `padding`. Large packets are sent as several fragments, which the bounds on packets would not see. `dont_fragment` is not bounded: it sends no more and no larger packets | PermissionDenied |
 | (no key) | `source_address`, and an `interface` other than that of `sender.defaults`: another path can lead to another host of the same address | PermissionDenied |
 | `max_concurrent` | Tests at once. They count towards `daemon.limits.max_concurrent_tests` too, whose excess is also ResourceExhausted | ResourceExhausted |
 | `budget_packets` | The `count` of every test that ran within the last `budget_period`. A test takes its whole count when it starts, sent or not, and it counts until `budget_period` after its end | ResourceExhausted, with the time until there is room if that is known |
@@ -1729,6 +1758,7 @@ message TestSpec {
   PaddingFill padding_fill = 12;
   uint32 dscp = 13;
   uint32 ttl = 14;
+  optional bool dont_fragment = 43;  // Never fragment the test packets (§6.1.2). Unset: sender.defaults
   SecurityMode security = 15;        // Full only. A / E / M require key_id to be in sender.keys_file (InvalidArgument otherwise)
   google.protobuf.Duration control_timeout = 16;
   uint32 max_pbkdf2_count = 34;      // Full only. Largest Count of a Server Greeting to accept, 1024-4194304 (§5.4). 0: sender.defaults
@@ -1824,6 +1854,8 @@ message RunSummary {
   google.protobuf.Timestamp started_at = 7;
   google.protobuf.Timestamp ended_at = 8;
   uint32 sent = 9;  uint32 received = 10;  uint32 lost = 11;  double loss_ratio = 12;
+  uint32 not_sent_too_large = 54;    // Of sent: refused by the sending host for their size, with dont_fragment (§6.1.2)
+  uint32 not_sent_mtu = 55;          // The MTU that refused them. 0: none refused, or not known
   RepliesDiscarded replies_discarded = 39;  // What arrived and was not measured (§6.5). Unset: not known
   uint32 dup_forward = 13;  uint32 dup_reverse = 14;  uint32 reordered = 15;  uint32 reordered_reverse = 16;
   int64 lost_forward_est = 17;  int64 lost_reverse_est = 18;  bool loss_split_valid = 19;
@@ -1989,6 +2021,7 @@ message DscpReceived {
 - Other additions (0.4): `TIMESTAMPING_MODE_HARDWARE = 3` in `TimestampingMode`. `GetStatusResponse.store = 12` (`StoreStatus{backend, path, results_written, results_dropped, results_failed}`, §9.4). `FullReflectorSession.security = 13` (the SECURITY column of `gotwamp reflector sessions`)
 - Other additions (0.6): `DROP_REASON_AUTH = 7` in `DropReason` (§9.6, ADR 0016). `GetStatusResponse.hardware_timestamps_rejected = 13` (§8.1)
 - Other additions (0.7), the exporters in the status: `GetStatusResponse.otlp = 14` (`OTLPStatus{endpoint, protocol, results_sent, results_dropped, results_failed, points_rejected, queue_length, last_error, last_error_at}`, §9.11) and `GetStatusResponse.jsonl = 15` (`JSONLStatus{path, records_written, records_dropped, last_error}`, §9.7). An exporter that is off leaves its message unset. Header values are not part of either
+- Forbidding fragmentation (§6.1.2): `DROP_REASON_REPLY_TOO_LARGE = 8` in `DropReason`. An older gotwampd does not know `TestSpec.dont_fragment` and would fragment: with `--dont-fragment`, `ping`, `session add` and `session update` first ask it with `ResolveTest`, and fail with exit code 4, before anything takes effect, when the resolved test lacks the field
 - Binding to an interface (§6.1.1): `ReflectorListener.interface = 5` and `LightFlow.interface = 8`, empty without one. The order of the Light flows ends with the interface, after the destination, and then the SSID
 - STAMP (§6.7): `LightFlow.ssid = 18`, 0 for none. A session created or updated with the SSID of another STAMP session is accepted, with a warning in the log. The enums `StampTlv`, `StampSyncSource` and `StampTimestampMethod` have the values of the wire (RFC 8972 Tables 2, 7 and 9)
 - The same RPCs are available over the TCP + mTLS API. Keys for authenticated modes exist only in gotwampd's keys files; requests carry only `key_id` (keys never travel over the API)
@@ -2005,6 +2038,7 @@ Labels: `session`, `target`, `mode` (+ user-defined labels). The results of ad h
 | `gotwamp_sender_packets_sent_total` | counter | Packets sent |
 | `gotwamp_sender_packets_received_total` | counter | Packets accepted (unique) |
 | `gotwamp_sender_packets_lost_total` | counter | Packets lost |
+| `gotwamp_sender_packets_not_sent_too_large_total` | counter | With `dont_fragment`: packets the sending host refused for their size (§6.1.2). They are among the sent and the lost ones |
 | `gotwamp_sender_packets_duplicate_total{direction="forward\|reverse"}` | counter | Duplicates |
 | `gotwamp_sender_packets_reordered_total` | counter | Reordering |
 | `gotwamp_sender_rtt_seconds` | histogram | rtt (buckets are configurable) |
@@ -2033,7 +2067,7 @@ Labels: `session`, `target`, `mode` (+ user-defined labels). The results of ad h
 | `gotwamp_sender_reflected_mismatch_total` | counter | RFC 6038: replies that did not return the padding requested for reflection (§7.2) |
 | `gotwamp_reflector_packets_received_total{kind="full\|light",listener}` | counter | `listener` is the listener address for Light, and a comma-separated list of control listener addresses for Full (e.g. `0.0.0.0:862,[::]:862`; the counters of the per-session sockets are summed). A listener that is bound to an interface has it after the address, as in `ss`: `0.0.0.0%vrf-blue:862` |
 | `gotwamp_reflector_packets_reflected_total{kind,listener}` | counter | |
-| `gotwamp_reflector_packets_dropped_total{kind,reason="acl\|malformed\|unknown_session\|rate_limit\|not_started\|drained\|auth"}` | counter | `auth` is an HMAC mismatch (Full A / E, and Light with `stamp_authenticated`, a session without a key included, §6.7). `rate_limit` is an excess over `reflector.control.rate_limit_pps` (`kind="full"`, per session, §5.10) or `reflector.light.rate_limit_pps` (`kind="light"`, per source). `not_started` is arrival before Start-Sessions (with `enforce_start_time`, also before Start Time. §6.4) |
+| `gotwamp_reflector_packets_dropped_total{kind,reason="acl\|malformed\|unknown_session\|rate_limit\|not_started\|drained\|auth\|reply_too_large"}` | counter | `reply_too_large` is a reply above the MTU of the outgoing interface with `reflector.dont_fragment` (§6.1.2). `auth` is an HMAC mismatch (Full A / E, and Light with `stamp_authenticated`, a session without a key included, §6.7). `rate_limit` is an excess over `reflector.control.rate_limit_pps` (`kind="full"`, per session, §5.10) or `reflector.light.rate_limit_pps` (`kind="light"`, per source). `not_started` is arrival before Start-Sessions (with `enforce_start_time`, also before Start Time. §6.4) |
 | `gotwamp_reflector_control_connections_active` / `_total{result}` | gauge / counter | |
 | `gotwamp_reflector_sessions_active{kind}` | gauge | Number of Full sessions / Light flows |
 | `gotwamp_reflector_light_flows_overflow_total` | counter | |
@@ -2068,7 +2102,7 @@ One record per line. Common fields: `type`, `time` (RFC 3339 with nanoseconds), 
 
 - Time values are in seconds (floating point). `window_summary` has the same shape as `run_summary` with a different `type`
 - `replies_discarded` in a summary has the fields of the API message (§9.5), all of them always. The older fields `late` and `stray` of the summary repeat two of them
-- In addition to the example above, summaries include `pending`, `late`, `stray`, `lost_forward_est` / `lost_reverse_est` / `loss_split_valid`, `negative_owd`, `invalid_rtt`, `tx_timestamp_missing` / `tx_timestamp_invalid`, `unsupported_timestamp_format`, `reflected_mismatch`, `aborted` / `invalid`, `clock.max_clock_error_unknown` / `clock.tx_timestamps`, and `dscp_reflected: {count, mode, remarked, ce}` (null if absent). Packet records include `dscp_reflected` / `ecn_reflected` (null if absent), and `dscp_received` / `ecn_received` of the reply
+- In addition to the example above, summaries include `pending`, `not_sent_too_large` / `not_sent_mtu` (§7.2; the MTU is null when there are none or it is not known), `late`, `stray`, `lost_forward_est` / `lost_reverse_est` / `loss_split_valid`, `negative_owd`, `invalid_rtt`, `tx_timestamp_missing` / `tx_timestamp_invalid`, `unsupported_timestamp_format`, `reflected_mismatch`, `aborted` / `invalid`, `clock.max_clock_error_unknown` / `clock.tx_timestamps`, and `dscp_reflected: {count, mode, remarked, ce}` (null if absent). Packet records include `dscp_reflected` / `ecn_reflected` (null if absent), and `dscp_received` / `ecn_received` of the reply
 - `negotiation` in a summary has the fields of the API message (§9.5) with configuration names: `state` is `negotiated` (Full, the fields of the example) or `configured` (Light, only `assumed`: `dscp_ecn_monitoring`, `stamp`), and the whole is null when it is not known. `reason` in a run_error is a lower-case reason of §9.5, left out when the failure is not classified
 - `stamp` in a summary has the fields of `StampSummary` (§9.5), null without `stamp`, and in a packet record those of `StampReply`, null for test packets without a TLV. Names are those of the configuration (`class_of_service`, `sw_local`), and what no reply had is null
 - `timestamps` in a summary is `{sender, reflector, tai_offset}` (§9.5): the formats are `ntp`, `ptpv2` or `mixed`, `reflector` is null without a reply, `tai_offset` is in seconds and null when unknown or not used, and the whole is null when it is not known. Packet records have `sender_timestamp_format` and `reflector_timestamp_format`, by the Z bits of the reply
@@ -2087,7 +2121,7 @@ One record per line. Common fields: `type`, `time` (RFC 3339 with nanoseconds), 
 - The outcome of the thresholds of a monitoring session (§7.7) is logged when it changes, and with the first run or window that completes after the session starts, is created or is redefined: `thresholds breached` and `thresholds not evaluated` at warn, with the values in `breached` and the reasons in `not_evaluated`, by condition, and `thresholds passed` at info. While a session stays breached or not evaluated, the record is repeated at most once per hour (fixed), with the values of the latest result. `results` is the number of results with that outcome since the record before, this one included. Every result is in the metrics, the events and the JSON Lines records. Aborted and invalid runs do not count: they have records of their own
 - Peer address, port, and SID are output as structured fields. Packet content dumps are debug only
 - Monitoring session logs carry session, run_id, and target (plus SID for Full); ad hoc measurement logs carry run_id, target, and mode. The startup log includes the actual timestamping mode
-- Delegated measurements (§9.5) leave audit records with `component` `audit`: `delegated test started` and `delegated test ended` at info, `delegated test refused` at warn. Each has `client` (the CN of the certificate, or `uid:N` over the UDS), `client_id` (`sha256:` and the fingerprint of the certificate, or `uid:N`), `remote` and `target`, with `source_address` if the request has one; unless the request is invalid, `run_id` and the parameters (`mode`, `control_port`, `receiver_port`, `packets`, `interval`, `interval_distribution`, `timeout`, `padding`, `interface`, `dscp`, `security`, `key_id`, `profile`; for a comparison also `compare`, such as `dscp=0,34,46`, with the largest padding of the rows in `padding`, the first DSCP in `dscp`, and an empty `sid`); and `address`, once the target was looked up. The end has `outcome` (`completed`, `stopped`, `time_limit`, `failed`), `sent`, `received`, `lost`, `sid`, `error` and `budget_remaining`; a refusal has `reason`, as in the metric, and `error`
+- Delegated measurements (§9.5) leave audit records with `component` `audit`: `delegated test started` and `delegated test ended` at info, `delegated test refused` at warn. Each has `client` (the CN of the certificate, or `uid:N` over the UDS), `client_id` (`sha256:` and the fingerprint of the certificate, or `uid:N`), `remote` and `target`, with `source_address` if the request has one; unless the request is invalid, `run_id` and the parameters (`mode`, `control_port`, `receiver_port`, `packets`, `interval`, `interval_distribution`, `timeout`, `padding`, `dont_fragment`, `interface`, `dscp`, `security`, `key_id`, `profile`; for a comparison also `compare`, such as `dscp=0,34,46`, with the largest padding of the rows in `padding`, the first DSCP in `dscp`, and an empty `sid`); and `address`, once the target was looked up. The end has `outcome` (`completed`, `stopped`, `time_limit`, `failed`), `sent`, `received`, `lost`, `sid`, `error` and `budget_remaining`; a refusal has `reason`, as in the metric, and `error`
 - Time values are output as strings of the form `43.5ms` in both JSON and text (not as nanosecond integers)
 - Failures to read the clock state are logged once at Warn when they begin and once at Info on recovery (even if the state itself does not change)
 - Secrets (keys, passphrases, pfs contents, OTLP header values) appear in neither logs nor errors
@@ -2110,6 +2144,7 @@ One record per line. Common fields: `type`, `time` (RFC 3339 with nanoseconds), 
 | `light.max_flows` | 65536 | |
 | `light.rate_limit_pps` | 0 | Per-source token bucket |
 | `max_packet_size` | 9000 | UDP payloads larger than this are dropped |
+| `dont_fragment` | false | Never fragment the replies of Full and Light. One above the MTU is dropped, counted and logged (§6.1.2) |
 | `read_buffer` | 0 (= 1MiB) | SO_RCVBUF of the Light listeners and the Full test sockets, up to `net.core.rmem_max` (§6.1) |
 
 ### 9.10 Privileges and Hardening
@@ -2162,7 +2197,7 @@ With `export.otlp.enabled`, the results of the monitoring sessions are sent as O
 | `gotwamp session list` | List monitoring sessions (name, target, mode, schedule, state, last result), all of them, by name. The CLI follows the pages of `ListSessions` (§9.5); JSON output is one document |
 | `gotwamp session show NAME` | Details (spec, the control connection of a session with a `control_group`, and the most recent summary) |
 | `gotwamp session add -f FILE.yaml` / `gotwamp session add NAME --target ... [same flags as ping] --frequency 60s [--control-group GROUP]` | Add (API-originated). A gotwampd that does not know `control_group` leaves it out, of which the CLI warns |
-| `gotwamp session update NAME -f FILE.yaml` | Update (recreate). FILE.yaml accepts the same keys as `sender.sessions[]` (including `profile`, `reflector_sequence`, `dscp_ecn_monitoring`, `security`, `key_id`, `extensions`, `require_extensions`, `octets_to_reflect`, `padding_to_reflect`, `stamp`, `ssid`, `stamp_zero_ssid`, `stamp_tlvs`, `stamp_reply_dscp`, `stamp_authenticated`, `stamp_hmac_tlv`, `timestamp_format`, `thresholds`, `min_samples`, `accuracy_budget`). `tx_timestamp_wait` cannot be specified for API sessions (taken from sender.defaults) |
+| `gotwamp session update NAME -f FILE.yaml` | Update (recreate). FILE.yaml accepts the same keys as `sender.sessions[]` (including `profile`, `dont_fragment`, `reflector_sequence`, `dscp_ecn_monitoring`, `security`, `key_id`, `extensions`, `require_extensions`, `octets_to_reflect`, `padding_to_reflect`, `stamp`, `ssid`, `stamp_zero_ssid`, `stamp_tlvs`, `stamp_reply_dscp`, `stamp_authenticated`, `stamp_hmac_tlv`, `timestamp_format`, `thresholds`, `min_samples`, `accuracy_budget`). `tx_timestamp_wait` cannot be specified for API sessions (taken from sender.defaults) |
 | `gotwamp session remove NAME` | Delete |
 | `gotwamp session start NAME` / `stop NAME` | Pause / resume |
 | `gotwamp stats NAME [--last N] [--since DURATION]` | Recent run/window summaries |
@@ -2209,6 +2244,7 @@ Follows twping's short options and adds long names alongside them.
 | `--padding-fill auto\|random\|zero` | auto | Padding contents (auto: random for Full, 0 for Light) |
 | `-D, --dscp VALUE` | 0 | DSCP value or name |
 | `--ttl N` | 255 | |
+| `--dont-fragment` | off | Send the test packets with the DF bit and never fragment them (§6.1.2): one that is too large for the path is lost, or not sent. With `--compare padding=...` it finds the path MTU. When omitted, the daemon applies `sender.defaults.dont_fragment`; `--dont-fragment=false` turns that off |
 | `-S, --source ADDR` | automatic | Source address |
 | `-B, --interface NAME` | (none) | Bind the control connection and the test socket to a network interface or a VRF (SO_BINDTODEVICE, §6.1.1), as twping's `-B`. When omitted, the daemon applies `sender.defaults.interface`; `--interface ""` asks for none |
 | `-4` / `-6` | auto | Address family |
@@ -2282,6 +2318,12 @@ When one-way delay is invalid, both the forward and reverse lines get `(unsync: 
     malformed: shorter than the 41 octets of a reply, or not a reply. The test packets have 14 octets, and some reflectors answer with no more than they received: try a padding of at least 27 (-s 27)
   rtt      no reply could be used
   ```
+- **Packets not sent**: with `--dont-fragment`, when the host refused packets for their size (`not_sent_too_large`, §7.2), a line after the loss line tells how many, the size of these IP packets, the MTU and the largest padding that fits. The one-line summaries and the NOTE column of a comparison have it as `N not sent, above the MTU of M`
+
+  ```
+  5 sent, 5 lost (100.000%), 0 dup (fwd 0 / rev 0), 0 reordered
+  not sent 5 of them: IP packets of 1528 octets exceed the MTU of the sending host's interface, 1500; padding fits up to 1458
+  ```
 - `dscp/ecn reported by N of M replies` tells what the replies showed (RFC 7750), with the most frequent DSCP and the remarked and CE counts. The line is there when a reply reported them or when they should
 - `format: ptpv2 (sender), ptpv2 (reflector); TAI offset 37 s` tells the timestamp formats on the wire. The line is there when either end used PTPv2; with an unknown TAI offset it ends in `TAI offset unknown: one-way delays not valid`
 - **Thresholds**: the summary ends with a line per condition, and with a line on the clock error before them when there is an accuracy budget. The one-line summaries have `breached: CONDITION, …` and `not evaluated: CONDITION, …`. With JSON output and twping's formats, stderr has one line with the conditions behind the exit code
@@ -2312,7 +2354,7 @@ When one-way delay is invalid, both the forward and reverse lines get `(unsync: 
 - `--ttl` is 1–255 and `-p` is 1–65535 (0 is not allowed)
 - If a Full-only flag (`--security` other than unauthenticated, `--max-pbkdf2-count`, `--isc`, `--symmetrical`, `--reflect-octets`, `--padding-to-reflect`, `--require-extension`) is used in Light, or a Light-only flag (`--stamp`, `--ssid` and every `--stamp-…`) in Full, the test is refused with exit code 2, and nothing is sent. The same holds for `-p` in Light, which has no control connection. With `--light` or `--full` the CLI refuses the flag itself. Otherwise the CLI does not know the mode: the resolution of the test (§9.5) refuses the parameter, in gotwampd or, with `--direct`, in the CLI, and names where the mode comes from. `--dscp-ecn` and `--timestamp-format` apply to both
 - If `reflected_mismatch` is non-zero, the summary includes a `reflect octets: N replies did not return …` line
-- The CLI warns on stderr for test packets exceeding 1472 (IPv4) / 1452 (IPv6) octets. For ping, it decides based on the resolved padding received in RunStarted, the header size of the mode (Appendix B) and the peer's address family. `--symmetrical` counts as in use, although the server may not offer it
+- The CLI warns on stderr for test packets exceeding 1472 (IPv4) / 1452 (IPv6) octets. For ping, it decides based on the resolved padding received in RunStarted, the header size of the mode (Appendix B) and the peer's address family. `--symmetrical` counts as in use, although the server may not offer it. With `--dont-fragment` the warning says that the packets are dropped on such a path or not sent, instead of fragmented
 
 **twping's formats** (`-M`, `-R`) are for tools written for perfSONAR's twping. They exclude each other and `--output json` / `jsonl`; `-R` excludes `-q`, and `-M` prints the same with and without it. Errors and warnings go to stderr, as with JSON, and the exit codes are those of §10.4. When gotwampd dropped events because the CLI was too slow to take them, a warning says how many packets the output lacks. gotwamp computes the delay statistics of `-M` from the packets by twping's definitions, so they differ slightly from those of its own summary.
 
@@ -2331,7 +2373,7 @@ When one-way delay is invalid, both the forward and reverse lines get `(unsync: 
 | `SESSION_PACKET_COUNT`, `SAMPLE_PACKET_COUNT` | `--count` | Same |
 | `BUCKET_WIDTH` | `0.0001` | Same as twping without `-b` |
 | `SESSION_FINISHED` | 1, or 0 for a run that was aborted or is invalid | Same meaning, by gotwamp's criteria (§5.6) |
-| `SENT`, `LOST` | Packets sent and lost | Same. gotwamp does not count packets it failed to send |
+| `SENT`, `LOST` | Packets sent and lost | Same. gotwamp does not count packets it failed to send, except those of `not_sent_too_large` (§7.2), which are lost |
 | `SYNC` | 1 when both clocks were synchronized for every reply | **Differs**: twping's stays 1 unless a packet was lost while its own clock was not synchronized |
 | `MAXERR`, `MAXERR_FWD`, `MAXERR_BCK` | Largest sum of the error estimates of the timestamps of the delay | Same, but the error of T4 is taken to be that of T1, and lost packets do not count |
 | `DUPS_FWD`, `DUPS_BCK` | Duplicates by direction | Same |
@@ -2640,6 +2682,7 @@ A peer profile holds what §11.1 and §11.2 say of one kind of peer, for the tes
 | Sender | interval_distribution | fixed |
 | Sender | padding / padding_fill | 27 (A / E: see below) / auto (Full: random, Light: zero) |
 | Sender | dscp / ttl | 0 / 255 |
+| Sender | dont_fragment | false |
 | Sender | sender_port_range | 49152-57343 |
 | Sender | interface | (empty = not bound) |
 | Sender | receiver_port (Full) | Same as Sender Port |
@@ -2667,6 +2710,7 @@ A peer profile holds what §11.1 and §11.2 say of one kind of peer, for the tes
 | Reflector | light.sequence / flow_timeout / max_flows | per_flow / 900s / 65536 |
 | Reflector | light.dscp_policy / light.dscp_ecn_monitoring | copy / false |
 | Reflector | max_packet_size / max_padding | 9000 / 9000 (Full returns Accept 3 when header length (14 / 48 for A and E) + padding > max_packet_size) |
+| Reflector | dont_fragment | false |
 | Reflector | read_buffer | 0 (= 1MiB) |
 | Reflector | DSCP of the control connection | 0 (fixed. `control.dscp` is reserved) |
 | Reflector | Greeting Count (pbkdf2_count) | 2048 |

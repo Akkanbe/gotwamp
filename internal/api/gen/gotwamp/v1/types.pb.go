@@ -1798,6 +1798,13 @@ type TestSpec struct {
 	Dscp *uint32 `protobuf:"varint,13,opt,name=dscp,proto3,oneof" json:"dscp,omitempty"`
 	// TTL / Hop Limit of test packets, 1-255. Zero means the default, 255.
 	Ttl uint32 `protobuf:"varint,14,opt,name=ttl,proto3" json:"ttl,omitempty"`
+	// Never fragment the test packets: they leave with the DF bit (IPv4), and
+	// the sending host does not fragment them either (IPv4 and IPv6). One that
+	// is too large for the path is lost, or not sent at all
+	// (RunSummary.not_sent_too_large). Compared over values of padding, it
+	// finds the path MTU. The TWAMP-Control connection and the replies of the
+	// reflector are not affected. Unset takes that of sender.defaults.
+	DontFragment *bool `protobuf:"varint,43,opt,name=dont_fragment,json=dontFragment,proto3,oneof" json:"dont_fragment,omitempty"`
 	// Security mode of a Full test. The modes other than unauthenticated need
 	// key_id. A Light test is unauthenticated only.
 	Security SecurityMode `protobuf:"varint,15,opt,name=security,proto3,enum=gotwamp.v1.SecurityMode" json:"security,omitempty"`
@@ -2026,6 +2033,13 @@ func (x *TestSpec) GetTtl() uint32 {
 		return x.Ttl
 	}
 	return 0
+}
+
+func (x *TestSpec) GetDontFragment() bool {
+	if x != nil && x.DontFragment != nil {
+		return *x.DontFragment
+	}
+	return false
 }
 
 func (x *TestSpec) GetSecurity() SecurityMode {
@@ -4532,6 +4546,13 @@ type RunSummary struct {
 	Lost uint32 `protobuf:"varint,11,opt,name=lost,proto3" json:"lost,omitempty"`
 	// lost / sent.
 	LossRatio float64 `protobuf:"fixed64,12,opt,name=loss_ratio,json=lossRatio,proto3" json:"loss_ratio,omitempty"`
+	// Test packets that the sending host refused to send because they exceed
+	// the MTU of the outgoing interface, with TestSpec.dont_fragment only. They
+	// are among sent, and among lost, or pending in an aborted run.
+	NotSentTooLarge uint32 `protobuf:"varint,54,opt,name=not_sent_too_large,json=notSentTooLarge,proto3" json:"not_sent_too_large,omitempty"`
+	// The MTU that refused them, in octets of the IP packet. Zero when there
+	// are none, or when the kernel did not tell it.
+	NotSentMtu uint32 `protobuf:"varint,55,opt,name=not_sent_mtu,json=notSentMtu,proto3" json:"not_sent_mtu,omitempty"`
 	// Datagrams that arrived and were not measured. Unset when it is not known: a
 	// gotwampd that does not report it.
 	RepliesDiscarded *RepliesDiscarded `protobuf:"bytes,39,opt,name=replies_discarded,json=repliesDiscarded,proto3" json:"replies_discarded,omitempty"`
@@ -4719,6 +4740,20 @@ func (x *RunSummary) GetLost() uint32 {
 func (x *RunSummary) GetLossRatio() float64 {
 	if x != nil {
 		return x.LossRatio
+	}
+	return 0
+}
+
+func (x *RunSummary) GetNotSentTooLarge() uint32 {
+	if x != nil {
+		return x.NotSentTooLarge
+	}
+	return 0
+}
+
+func (x *RunSummary) GetNotSentMtu() uint32 {
+	if x != nil {
+		return x.NotSentMtu
 	}
 	return 0
 }
@@ -5757,7 +5792,7 @@ const file_gotwamp_v1_types_proto_rawDesc = "" +
 	"\x0f_zero_addressesB\x18\n" +
 	"\x16_accept_alternate_portB\x1b\n" +
 	"\x19_tolerate_zero_multiplierB\x0f\n" +
-	"\r_control_dscp\"\x94\x10\n" +
+	"\r_control_dscp\"\xd0\x10\n" +
 	"\bTestSpec\x12\x16\n" +
 	"\x06target\x18\x01 \x01(\tR\x06target\x12$\n" +
 	"\x04mode\x18\x02 \x01(\x0e2\x10.gotwamp.v1.ModeR\x04mode\x12\x1d\n" +
@@ -5777,33 +5812,34 @@ const file_gotwamp_v1_types_proto_rawDesc = "" +
 	"\apadding\x18\v \x01(\rH\x05R\apadding\x88\x01\x01\x12:\n" +
 	"\fpadding_fill\x18\f \x01(\x0e2\x17.gotwamp.v1.PaddingFillR\vpaddingFill\x12\x17\n" +
 	"\x04dscp\x18\r \x01(\rH\x06R\x04dscp\x88\x01\x01\x12\x10\n" +
-	"\x03ttl\x18\x0e \x01(\rR\x03ttl\x124\n" +
+	"\x03ttl\x18\x0e \x01(\rR\x03ttl\x12(\n" +
+	"\rdont_fragment\x18+ \x01(\bH\aR\fdontFragment\x88\x01\x01\x124\n" +
 	"\bsecurity\x18\x0f \x01(\x0e2\x18.gotwamp.v1.SecurityModeR\bsecurity\x12B\n" +
 	"\x0fcontrol_timeout\x18\x10 \x01(\v2\x19.google.protobuf.DurationR\x0econtrolTimeout\x12(\n" +
 	"\x10max_pbkdf2_count\x18\" \x01(\rR\x0emaxPbkdf2Count\x121\n" +
 	"\x06compat\x18\x11 \x01(\v2\x19.gotwamp.v1.CompatOptionsR\x06compat\x123\n" +
-	"\x13dscp_ecn_monitoring\x18\x12 \x01(\bH\aR\x11dscpEcnMonitoring\x88\x01\x01\x12\x15\n" +
+	"\x13dscp_ecn_monitoring\x18\x12 \x01(\bH\bR\x11dscpEcnMonitoring\x88\x01\x01\x12\x15\n" +
 	"\x06key_id\x18\x13 \x01(\tR\x05keyId\x125\n" +
 	"\n" +
 	"extensions\x18\x14 \x03(\x0e2\x15.gotwamp.v1.ExtensionR\n" +
 	"extensions\x12/\n" +
-	"\x11octets_to_reflect\x18\x15 \x01(\rH\bR\x0foctetsToReflect\x88\x01\x01\x121\n" +
-	"\x12padding_to_reflect\x18\x16 \x01(\rH\tR\x10paddingToReflect\x88\x01\x01\x12\x19\n" +
-	"\x05stamp\x18\x17 \x01(\bH\n" +
-	"R\x05stamp\x88\x01\x01\x12\x17\n" +
-	"\x04ssid\x18\x18 \x01(\rH\vR\x04ssid\x88\x01\x01\x123\n" +
+	"\x11octets_to_reflect\x18\x15 \x01(\rH\tR\x0foctetsToReflect\x88\x01\x01\x121\n" +
+	"\x12padding_to_reflect\x18\x16 \x01(\rH\n" +
+	"R\x10paddingToReflect\x88\x01\x01\x12\x19\n" +
+	"\x05stamp\x18\x17 \x01(\bH\vR\x05stamp\x88\x01\x01\x12\x17\n" +
+	"\x04ssid\x18\x18 \x01(\rH\fR\x04ssid\x88\x01\x01\x123\n" +
 	"\n" +
 	"stamp_tlvs\x18& \x03(\x0e2\x14.gotwamp.v1.StampTlvR\tstampTlvs\x12-\n" +
-	"\x10stamp_reply_dscp\x18' \x01(\rH\fR\x0estampReplyDscp\x88\x01\x01\x124\n" +
-	"\x13stamp_authenticated\x18( \x01(\bH\rR\x12stampAuthenticated\x88\x01\x01\x12)\n" +
-	"\x0estamp_hmac_tlv\x18) \x01(\bH\x0eR\fstampHmacTlv\x88\x01\x01\x12A\n" +
+	"\x10stamp_reply_dscp\x18' \x01(\rH\rR\x0estampReplyDscp\x88\x01\x01\x124\n" +
+	"\x13stamp_authenticated\x18( \x01(\bH\x0eR\x12stampAuthenticated\x88\x01\x01\x12)\n" +
+	"\x0estamp_hmac_tlv\x18) \x01(\bH\x0fR\fstampHmacTlv\x88\x01\x01\x12A\n" +
 	"\x0fstamp_zero_ssid\x18* \x01(\x0e2\x19.gotwamp.v1.StampZeroSsidR\rstampZeroSsid\x12D\n" +
 	"\x12require_extensions\x18\x19 \x03(\x0e2\x15.gotwamp.v1.ExtensionR\x11requireExtensions\x12F\n" +
 	"\x10timestamp_format\x18\x1a \x01(\x0e2\x1b.gotwamp.v1.TimestampFormatR\x0ftimestampFormat\x12#\n" +
 	"\n" +
-	"thresholds\x18# \x01(\tH\x0fR\n" +
+	"thresholds\x18# \x01(\tH\x10R\n" +
 	"thresholds\x88\x01\x01\x12$\n" +
-	"\vmin_samples\x18$ \x01(\rH\x10R\n" +
+	"\vmin_samples\x18$ \x01(\rH\x11R\n" +
 	"minSamples\x88\x01\x01\x12B\n" +
 	"\x0faccuracy_budget\x18% \x01(\v2\x19.google.protobuf.DurationR\x0eaccuracyBudget\x124\n" +
 	"\acompare\x18. \x01(\v2\x1a.gotwamp.v1.TestComparisonR\acompareB\n" +
@@ -5816,7 +5852,8 @@ const file_gotwamp_v1_types_proto_rawDesc = "" +
 	"\x06_countB\n" +
 	"\n" +
 	"\b_paddingB\a\n" +
-	"\x05_dscpB\x16\n" +
+	"\x05_dscpB\x10\n" +
+	"\x0e_dont_fragmentB\x16\n" +
 	"\x14_dscp_ecn_monitoringB\x14\n" +
 	"\x12_octets_to_reflectB\x15\n" +
 	"\x13_padding_to_reflectB\b\n" +
@@ -6049,7 +6086,7 @@ const file_gotwamp_v1_types_proto_rawDesc = "" +
 	"\x0enot_understood\x18\x03 \x01(\x04R\rnotUnderstood\x12\x1c\n" +
 	"\tmalformed\x18\x04 \x01(\x04R\tmalformed\x12!\n" +
 	"\fnot_verified\x18\x05 \x01(\x04R\vnotVerified\x12\x18\n" +
-	"\amissing\x18\x06 \x01(\x04R\amissing\"\xcd\x0e\n" +
+	"\amissing\x18\x06 \x01(\x04R\amissing\"\x9c\x0f\n" +
 	"\n" +
 	"RunSummary\x12\x18\n" +
 	"\asession\x18\x01 \x01(\tR\asession\x12\x15\n" +
@@ -6066,7 +6103,10 @@ const file_gotwamp_v1_types_proto_rawDesc = "" +
 	" \x01(\rR\breceived\x12\x12\n" +
 	"\x04lost\x18\v \x01(\rR\x04lost\x12\x1d\n" +
 	"\n" +
-	"loss_ratio\x18\f \x01(\x01R\tlossRatio\x12I\n" +
+	"loss_ratio\x18\f \x01(\x01R\tlossRatio\x12+\n" +
+	"\x12not_sent_too_large\x186 \x01(\rR\x0fnotSentTooLarge\x12 \n" +
+	"\fnot_sent_mtu\x187 \x01(\rR\n" +
+	"notSentMtu\x12I\n" +
 	"\x11replies_discarded\x18' \x01(\v2\x1c.gotwamp.v1.RepliesDiscardedR\x10repliesDiscarded\x12\x1f\n" +
 	"\vdup_forward\x18\r \x01(\rR\n" +
 	"dupForward\x12\x1f\n" +

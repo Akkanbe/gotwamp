@@ -784,6 +784,116 @@ func TestSendErrors(t *testing.T) {
 	})
 }
 
+// mtuLink is a link behind an interface with an MTU: as the kernel does, it
+// refuses the packets of the numbers refuse gives and tells the MTU.
+type mtuLink struct {
+	*link
+	mtu   int
+	asked int
+}
+
+func newMTULink(refuse func(seq uint32) bool) *mtuLink {
+	l := &mtuLink{link: newLink(), mtu: 1500}
+	l.writeErr = func(seq uint32, _ int) error {
+		if refuse(seq) {
+			return &net.OpError{Op: "write", Err: os.NewSyscallError("sendmsg", syscall.EMSGSIZE)}
+		}
+		return nil
+	}
+	return l
+}
+
+func (l *mtuLink) RefusingMTU(to netip.AddrPort, from netip.Addr, tos, size int) (int, error) {
+	l.asked++
+	if to != reflectorAddr || from.IsValid() || tos >= 0 || size != wire.SenderHeaderSize+DefaultPadding {
+		return 0, errors.New("asked for another packet")
+	}
+	if l.mtu == 0 {
+		return 0, errors.New("not known")
+	}
+	return l.mtu, nil
+}
+
+// TestNotSentForSize: with DontFragment a packet that the host refuses for its
+// size is lost after the timeout, and counted; the run goes on.
+func TestNotSentForSize(t *testing.T) {
+	all := func(uint32) bool { return true }
+	some := func(seq uint32) bool { return seq == 1 || seq == 4 }
+	for _, tc := range []struct {
+		name           string
+		refuse         func(uint32) bool
+		fragment       bool
+		mtu            int
+		sent, received uint64
+		lost, notSent  uint64
+		sendErrors     uint64
+	}{
+		{"some", some, false, 1500, 5, 3, 2, 2, 0},
+		{"all", all, false, 1500, 5, 0, 5, 5, 0},
+		{"mtu not known", all, false, 0, 5, 0, 5, 5, 0},
+		{"none", func(uint32) bool { return false }, false, 1500, 5, 5, 0, 0, 0},
+		{"without the option", some, true, 1500, 3, 3, 0, 0, 2},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				l := newMTULink(tc.refuse)
+				l.mtu = tc.mtu
+				cfg := testConfig(5)
+				cfg.DontFragment = !tc.fragment
+				t0 := time.Now()
+				sum, rec, err := startRun(t.Context(), t, cfg, l.link, WithConn(l))
+				if err != nil {
+					t.Fatalf("Run: %v", err)
+				}
+				if sum.Sent != tc.sent || sum.Received != tc.received || sum.Lost != tc.lost || sum.Pending != 0 || sum.SendErrors != tc.sendErrors ||
+					sum.NotSentTooLarge != tc.notSent || uint64(len(rec.lost)) != tc.lost {
+					t.Errorf("summary = %+v, %d lost events", sum, len(rec.lost))
+				}
+				wantMTU, wantAsked := tc.mtu, 1
+				if tc.notSent == 0 {
+					wantMTU, wantAsked = 0, 0
+				}
+				if sum.NotSentMTU != wantMTU || l.asked != wantAsked {
+					t.Errorf("MTU %d, asked %d times; want %d, %d", sum.NotSentMTU, l.asked, wantMTU, wantAsked)
+				}
+				if tc.lost > 0 {
+					// Packet 4 leaves at 400 ms and times out 2 s later.
+					if d := sum.EndedAt.Sub(t0); d < 2400*time.Millisecond || d > 2500*time.Millisecond {
+						t.Errorf("the run took %v", d)
+					}
+				}
+			})
+		})
+	}
+}
+
+// TestNotSentForSizeWindows: each window has its own count and MTU, and an
+// aborted one counts what has not timed out yet.
+func TestNotSentForSizeWindows(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		l := newMTULink(func(seq uint32) bool { return seq >= 10 && seq%2 == 0 })
+		cfg := testConfig(0)
+		cfg.Window, cfg.Timeout, cfg.DontFragment = time.Second, 500*time.Millisecond, true
+		ctx, cancel := context.WithCancel(t.Context())
+		time.AfterFunc(2350*time.Millisecond, cancel)
+		_, rec, _ := startRun(ctx, t, cfg, l.link, WithConn(l))
+		if len(rec.summaries) != 3 {
+			t.Fatalf("%d summaries", len(rec.summaries))
+		}
+		for i, want := range []struct {
+			notSent, lost, pending uint64
+			mtu                    int
+		}{{0, 0, 0, 0}, {5, 5, 0, 1500}, {2, 0, 2, 1500}} {
+			if s := rec.summaries[i]; s.NotSentTooLarge != want.notSent || s.Lost != want.lost || s.Pending != want.pending || s.NotSentMTU != want.mtu {
+				t.Errorf("window %d = %+v", i, s)
+			}
+		}
+		if l.asked != 2 {
+			t.Errorf("asked for the MTU %d times, want once per window with refusals", l.asked)
+		}
+	})
+}
+
 func TestReadError(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		l := newLink()

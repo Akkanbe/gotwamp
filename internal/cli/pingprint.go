@@ -239,9 +239,9 @@ func startLine(s *gotwampv1.RunStarted) string {
 	if spec.GetMode() == gotwampv1.Mode_MODE_FULL {
 		from = controlEndpoint(spec)
 	}
-	return fmt.Sprintf("TWAMP %s %s -> reflector %s, %d packets, %s, padding %d, dscp %s",
+	return fmt.Sprintf("TWAMP %s %s -> reflector %s, %d packets, %s, padding %d, dscp %s%s",
 		mode, from, endpoint(s.GetRemote()), spec.GetCount(),
-		intervalText(spec), spec.GetPadding(), dscpName(spec.GetDscp()))
+		intervalText(spec), spec.GetPadding(), dscpName(spec.GetDscp()), dontFragmentText(spec))
 }
 
 // controlEndpoint is the TWAMP-Control server of a Full test.

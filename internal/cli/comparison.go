@@ -134,9 +134,9 @@ func comparisonStart(c *gotwampv1.TestComparison, rows []*gotwampv1.RunStarted) 
 	if c.GetDimension() == gotwampv1.ComparisonDimension_COMPARISON_DIMENSION_PADDING {
 		other = "dscp " + className(spec.GetDscp())
 	}
-	return fmt.Sprintf("TWAMP %s %s: comparison of %s %s, %d packets in turn, %s, %s",
+	return fmt.Sprintf("TWAMP %s %s: comparison of %s %s, %d packets in turn, %s, %s%s",
 		strings.ToLower(strings.TrimPrefix(spec.GetMode().String(), "MODE_")), at, comparedName(c), strings.Join(rowNames(c), ","),
-		count, intervalText(whole), other)
+		count, intervalText(whole), other, dontFragmentText(spec))
 }
 
 // comparisonSummary renders the results of a comparison: the totals, a table
@@ -202,6 +202,8 @@ func dscpSeen(r *gotwampv1.ComparisonRow) string {
 }
 
 // rowNote is what a reader of the line of a row must know.
+//
+//declscope:shared(test) // notsent_test.go compares it with the other outputs
 func rowNote(r *gotwampv1.ComparisonRow) string {
 	var notes []string
 	if e := r.GetError(); e != nil {
@@ -213,6 +215,9 @@ func rowNote(r *gotwampv1.ComparisonRow) string {
 	}
 	if s.GetAborted() {
 		notes = append(notes, "aborted")
+	}
+	if n := notSentNote(s); n != "" {
+		notes = append(notes, n)
 	}
 	if q := s.GetQuality().GetRtt(); s != nil && !q.GetUsable() {
 		reasons := slices.DeleteFunc(slices.Clone(q.GetReasons()), func(r gotwampv1.QualityReason) bool {

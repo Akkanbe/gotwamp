@@ -31,6 +31,7 @@ var counters = [...]counter{
 	{"gotwamp.sender.packets.sent", "Test packets sent.", "", "", func(s *sender.Summary) uint64 { return s.Sent }},
 	{"gotwamp.sender.packets.received", "Distinct test packets reflected back.", "", "", func(s *sender.Summary) uint64 { return s.Received }},
 	{"gotwamp.sender.packets.lost", "Test packets with no reply within the timeout.", "", "", func(s *sender.Summary) uint64 { return s.Lost }},
+	{"gotwamp.sender.packets.not_sent_too_large", "Test packets that the host refused to send for their size, with dont_fragment. They are among the sent and the lost ones.", "", "", func(s *sender.Summary) uint64 { return s.NotSentTooLarge }},
 	{"gotwamp.sender.packets.duplicate", "Duplicate replies, by the path that duplicated them.", "direction", "forward", func(s *sender.Summary) uint64 { return s.DupForward }},
 	{"gotwamp.sender.packets.duplicate", "Duplicate replies, by the path that duplicated them.", "direction", "reverse", func(s *sender.Summary) uint64 { return s.DupReverse }},
 	{"gotwamp.sender.packets.reordered", "Replies reordered (RFC 4737).", "", "", func(s *sender.Summary) uint64 { return s.Reordered }},

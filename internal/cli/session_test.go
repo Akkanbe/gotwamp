@@ -197,7 +197,7 @@ func TestParseSessionFile(t *testing.T) {
 	// that a session copied from gotwampd.yaml is accepted.
 	s, err = parseSessionFile([]byte("name: a\ntarget: x\nmode: light\nreflector_sequence: copy_sender\ndscp_ecn_monitoring: true\ninterval_distribution: exponential\n" +
 		"security: authenticated\nkey_id: alice\nextensions: [reflect_octets]\nrequire_extensions: [dscp_ecn_monitoring]\noctets_to_reflect: 4\nstamp: true\nssid: 9\nstamp_tlvs: [class_of_service, location]\nstamp_reply_dscp: af11\ntimestamp_format: ptpv2\n" +
-		"thresholds: loss>1%\nmin_samples: 5\naccuracy_budget: 1ms\n"))
+		"thresholds: loss>1%\nmin_samples: 5\naccuracy_budget: 1ms\ndont_fragment: true\n"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -208,7 +208,7 @@ func TestParseSessionFile(t *testing.T) {
 		!ts.GetStamp() || ts.GetSsid() != 9 || ts.GetIntervalDistribution() != gotwampv1.IntervalDistribution_INTERVAL_DISTRIBUTION_EXPONENTIAL ||
 		!slices.Equal(ts.GetStampTlvs(), []gotwampv1.StampTlv{gotwampv1.StampTlv_STAMP_TLV_CLASS_OF_SERVICE, gotwampv1.StampTlv_STAMP_TLV_LOCATION}) || ts.GetStampReplyDscp() != 10 ||
 		ts.GetTimestampFormat() != gotwampv1.TimestampFormat_TIMESTAMP_FORMAT_PTPV2 ||
-		ts.GetThresholds() != "loss>1%" || ts.GetMinSamples() != 5 || ts.GetAccuracyBudget().AsDuration() != time.Millisecond {
+		!ts.GetDontFragment() || ts.GetThresholds() != "loss>1%" || ts.GetMinSamples() != 5 || ts.GetAccuracyBudget().AsDuration() != time.Millisecond {
 		t.Errorf("parsed = %v", s)
 	}
 }

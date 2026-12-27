@@ -36,6 +36,7 @@ If you open `metrics.listen` on an external interface, use a firewall to restric
 | `gotwamp_sender_packets_sent_total` | counter | | Test packets sent |
 | `gotwamp_sender_packets_received_total` | counter | | Reflected packets accepted (unique by Sender Sequence Number) |
 | `gotwamp_sender_packets_lost_total` | counter | | Packets with no response before the timeout |
+| `gotwamp_sender_packets_not_sent_too_large_total` | counter | | With `dont_fragment`: packets that this host refused to send because they exceed the MTU of its interface. They are among the sent and the lost ones |
 | `gotwamp_sender_packets_duplicate_total` | counter | `direction` = `forward` / `reverse` | Duplicate responses. If the Reflector Sequence Number is the same, the duplicate occurred on the reverse path (`reverse`); if it differs, on the forward path (`forward`) |
 | `gotwamp_sender_packets_reordered_total` | counter | | Reordering (RFC 4737) |
 | `gotwamp_sender_replies_discarded_total` | counter | `reason` | Datagrams received on the test socket but not used for measurement. See the table below for `reason` |
@@ -134,6 +135,7 @@ Values of `reason`:
 | `not_started` | Full | Arrived before Start-Sessions (or, when Start Time is enforced, before Start Time) |
 | `drained` | Full | Arrived after Stop-Sessions + Timeout |
 | `auth` | Full / Light | Authenticated / Encrypted sessions: a valid length but an HMAC mismatch (a packet sealed with a different key, or tampered with). Light with `stamp_authenticated`: the same, or a packet whose SSID has no key, or one of a sender that is not in the authenticated mode |
+| `reply_too_large` | Both | With `reflector.dont_fragment`: the packet was accepted, but the reply exceeds the MTU of the outgoing interface |
 
 The security mode of Full sessions (authenticated / encrypted / mixed) and the RFC 6038 / RFC 5938 extensions are not metric labels. The `negotiation` of each result tells what the sender used and what the server did not offer (gRPC, JSON Lines, `gotwamp session show`). On the reflector, check each session's mode in the SECURITY column of `gotwamp reflector sessions`. The reasons for authentication failures on control connections (unknown KeyID, wrong passphrase, reused Client-IV) and HMAC mismatches are logged (troubleshooting.md §4, §5).
 
@@ -170,6 +172,7 @@ work.
 | OTLP name | Unit | Extra attributes | Prometheus name |
 |-----------|------|------------------|-----------------|
 | `gotwamp.sender.packets.sent` / `.received` / `.lost` / `.reordered` | `{packet}` | | `gotwamp_sender_packets_sent_total` etc. |
+| `gotwamp.sender.packets.not_sent_too_large` | `{packet}` | | `gotwamp_sender_packets_not_sent_too_large_total` |
 | `gotwamp.sender.packets.duplicate` | `{packet}` | `direction` | `gotwamp_sender_packets_duplicate_total` |
 | `gotwamp.sender.replies.discarded` | `{packet}` | `reason` | `gotwamp_sender_replies_discarded_total` |
 | `gotwamp.sender.invalid_rtt`, `.negative_owd`, `.tx_timestamp_missing`, `.tx_timestamp_invalid`, `.unsupported_timestamp_format`, `.reflected_mismatch`, `.dscp_remarked`, `.ecn_ce` | `{packet}` | | `gotwamp_sender_invalid_rtt_total` etc. |
@@ -186,7 +189,7 @@ work.
 
 - Every data point has the attributes `session`, `target` and `mode`, and the session's `labels`. A label the session does
   not have is left out, not empty.
-- The first seven rows are monotonic sums, the others gauges. With `temporality: cumulative` (default) a sum is the total since
+- The first eight rows are monotonic sums, the others gauges. With `temporality: cumulative` (default) a sum is the total since
   gotwampd started; a result that was dropped is still in the totals of the next one. With `delta` it is the count of that
   run or window alone, only the counters that it advanced are sent, and dropped results are missing from it.
 - Resource attributes: `service.name` = `gotwampd`, `service.version`, `host.name`, and `service.instance.id` = the host name.
@@ -223,7 +226,7 @@ gotwamp_sender_last_run_rtt_seconds{stat="p95", class!="be"}
 )
 ```
 
-A class without a reply has no p95 and is missing from the first result, so alert on its loss as well. The same works for packet sizes, with a label for the padding.
+A class without a reply has no p95 and is missing from the first result, so alert on its loss as well. The same works for packet sizes, with a label for the padding; with `dont_fragment` they watch the path MTU.
 
 ## Example alerts
 

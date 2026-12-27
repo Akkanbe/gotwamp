@@ -59,6 +59,14 @@ type Summary struct {
 	// Aborted reports that the run or window was canceled before it
 	// completed. Its undecided packets are counted in Pending, not in Lost.
 	Aborted bool
+	// NotSentTooLarge counts the packets that the host refused to send
+	// because they exceed the MTU of the outgoing interface, which happens
+	// with Config.DontFragment only (SPEC §6.1.2). They are among Sent, and
+	// among Lost or Pending.
+	NotSentTooLarge uint64
+	// NotSentMTU is the MTU that refused them, in octets of the IP packet; 0
+	// without any, or when the kernel did not tell it.
+	NotSentMTU int
 	// SID identifies the TWAMP session of a Full run; it is zero for Light.
 	SID wire.SID
 	// Negotiation tells which features the run used.

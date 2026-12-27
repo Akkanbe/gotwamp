@@ -109,6 +109,9 @@ func (h *mcpHost) mcpPlanRun(ctx context.Context, api mcpAPI, spec *gotwampv1.Te
 	if spec.GetCompare() != nil && resolved.GetSpec().GetCompare() == nil {
 		return 0, mcpRefusal("this gotwampd is too old for compare: it would measure one value only")
 	}
+	if spec.GetDontFragment() && resolved.GetSpec().DontFragment == nil {
+		return 0, mcpRefusal("this gotwampd is too old for dont_fragment: it would fragment the test packets")
+	}
 	length := runDeadline(resolved.GetSpec(), 0)
 	if length > mcpRunMax {
 		return 0, mcpRefusal(fmt.Sprintf("the test can take %v, and a call at most %v: use a smaller count, interval or timeout", length, mcpRunMax))

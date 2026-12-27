@@ -36,6 +36,7 @@ func TestPrometheusParity(t *testing.T) {
 	full := summaryEvent(store.EventRunSummary, alpha, t0.Add(time.Minute))
 	s := full.Summary
 	s.Reordered, s.InvalidRTT, s.NegativeOWD, s.TxMissing, s.TxInvalid, s.Unsupported, s.ReflectedMismatch = 1, 2, 3, 4, 5, 6, 7
+	s.NotSentTooLarge = 13
 	s.Malformed, s.AuthFailed, s.ForeignSource = 8, 9, 10
 	s.DSCPReflected = stats.DSCPReflected{Count: 97, Mode: 46, Remarked: 11, CE: 12}
 	s.ForwardHops, s.ReverseHops = stats.Hops{Count: 97, Mode: 4}, stats.Hops{Count: 97, Mode: 5}

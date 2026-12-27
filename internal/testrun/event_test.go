@@ -37,13 +37,14 @@ func TestRunSummaryCounters(t *testing.T) {
 	s.SID = wire.SID{1}
 	s.NegativeOWD, s.InvalidRTT, s.TxMissing, s.TxInvalid, s.Unsupported = 1, 2, 3, 4, 5
 	s.Malformed, s.AuthFailed, s.Late, s.Stray, s.ForeignSource = 6, 7, 8, 9, 10
+	s.NotSentTooLarge, s.NotSentMTU = 11, 1400
 	s.MaxClockErrorUnknown, s.TxTimestamps = true, true
 	s.Jitter.IPDVForward = stats.Distribution{Count: 2, Max: 3 * time.Millisecond, P95: 2 * time.Millisecond}
 	s.Jitter.IPDVReverse = stats.Distribution{Count: 2, Max: 5 * time.Millisecond, P95: 4 * time.Millisecond}
 	p := SummaryProto(s, "", "r", nil, nil, gotwampv1.SummaryKind_SUMMARY_KIND_RUN)
 	j := p.GetJitter()
 	if len(p.GetSid()) != 16 || p.GetSid()[0] != 1 || p.GetNegativeOwd() != 1 || p.GetInvalidRtt() != 2 ||
-		p.GetTxTimestampMissing() != 3 || p.GetTxTimestampInvalid() != 4 || p.GetUnsupportedTimestampFormat() != 5 ||
+		p.GetTxTimestampMissing() != 3 || p.GetTxTimestampInvalid() != 4 || p.GetNotSentTooLarge() != 11 || p.GetNotSentMtu() != 1400 || p.GetUnsupportedTimestampFormat() != 5 ||
 		!p.GetClock().GetMaxClockErrorUnknown() || !p.GetClock().GetTxTimestamps() || p.GetDscpReflected() != nil ||
 		j.GetIpdvFwdMax().AsDuration() != 3*time.Millisecond || j.GetIpdvFwdP95().AsDuration() != 2*time.Millisecond ||
 		j.GetIpdvRevMax().AsDuration() != 5*time.Millisecond || j.GetIpdvRevP95().AsDuration() != 4*time.Millisecond {

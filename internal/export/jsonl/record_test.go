@@ -52,6 +52,8 @@ func TestSummaryRecord(t *testing.T) {
 			DSCPReflected:        stats.DSCPReflected{Count: 98, Mode: 46, Remarked: 2, CE: 1},
 		},
 		Invalid:           true,
+		NotSentTooLarge:   1,
+		NotSentMTU:        1500,
 		Malformed:         6,
 		AuthFailed:        7,
 		ForeignSource:     10,
@@ -74,7 +76,7 @@ func TestSummaryRecord(t *testing.T) {
 	checks := map[string]any{
 		"type": "run_summary", "time": "2026-10-03T12:00:10.123456789+09:00", "session": "tokyo-osaka", "run_id": "01J",
 		"sid": "c0000205", "started_at": "2026-10-03T12:00:00.123456789+09:00", "aborted": false,
-		"sent": 100.0, "received": 98.0, "lost": 2.0, "loss_ratio": 0.02, "dup_forward": 1.0,
+		"sent": 100.0, "received": 98.0, "lost": 2.0, "not_sent_too_large": 1.0, "not_sent_mtu": 1500.0, "loss_ratio": 0.02, "dup_forward": 1.0,
 		"lost_forward_est": 2.0, "lost_reverse_est": 0.0, "loss_split_valid": true, "owd_valid": true,
 		"rev_delay": nil, "reflector_delay": nil,
 		"invalid": true, "negative_owd": 1.0, "unsupported_timestamp_format": 2.0,
@@ -140,7 +142,7 @@ func TestSummaryRecord(t *testing.T) {
 		t.Fatal(err)
 	}
 	m = decode(t, line)
-	if m["type"] != "window_summary" || m["window"] != 3.0 || m["rtt"] != nil || m["dscp_reflected"] != nil || m["stamp"] != nil || m["lost_forward_est"] != nil || m["sid"] != nil ||
+	if m["type"] != "window_summary" || m["window"] != 3.0 || m["rtt"] != nil || m["dscp_reflected"] != nil || m["stamp"] != nil || m["lost_forward_est"] != nil || m["not_sent_too_large"] != 0.0 || m["not_sent_mtu"] != nil || m["sid"] != nil ||
 		m["negotiation"] != nil {
 		t.Errorf("window record %s", line)
 	}

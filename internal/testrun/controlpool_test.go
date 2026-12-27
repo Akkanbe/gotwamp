@@ -56,6 +56,15 @@ func newPoolPeer(t *testing.T, features wire.Modes) *poolPeer {
 	return p
 }
 
+// logged returns the log, once the goroutines of the pool have written what
+// they have to: a connection writes its records by itself, and the builder
+// has no lock of its own.
+func (p *poolPeer) logged() string {
+	p.t.Helper()
+	synctest.Wait()
+	return p.log.String()
+}
+
 var poolServer = netip.MustParseAddrPort("192.0.2.10:862")
 
 // acquire asks for the connection of session in group, with change made to
@@ -147,8 +156,8 @@ func TestControlPoolShares(t *testing.T) {
 		first.release()
 		<-first.control.Lost()
 		p.sharing("a", ControlNotConnected)
-		if !strings.Contains(p.log.String(), "no session uses it any more") {
-			t.Errorf("log: %s", p.log)
+		if !strings.Contains(p.logged(), "no session uses it any more") {
+			t.Errorf("log: %s", p.logged())
 		}
 		p.pool.Close()
 	})
@@ -199,8 +208,8 @@ func TestControlPoolLost(t *testing.T) {
 		if l := p.join("b"); !l.reused || p.dials != 2 {
 			t.Errorf("b: %+v, %d connections", l, p.dials)
 		}
-		if !strings.Contains(p.log.String(), "level=WARN msg=\"shared control connection lost\" group=g server=192.0.2.10:862 local=198.51.100.5:40001 sessions=\"[a b]\"") {
-			t.Errorf("log: %s", p.log)
+		if !strings.Contains(p.logged(), "level=WARN msg=\"shared control connection lost\" group=g server=192.0.2.10:862 local=198.51.100.5:40001 sessions=\"[a b]\"") {
+			t.Errorf("log: %s", p.logged())
 		}
 		p.pool.Close()
 	})
@@ -242,8 +251,8 @@ func TestControlPoolWithoutISC(t *testing.T) {
 		} else {
 			l.release()
 		}
-		if n := strings.Count(p.log.String(), "reason=no_individual_session_control"); n != 2 {
-			t.Errorf("%d records, want one for each session:\n%s", n, p.log)
+		if n := strings.Count(p.logged(), "reason=no_individual_session_control"); n != 2 {
+			t.Errorf("%d records, want one for each session:\n%s", n, p.logged())
 		}
 		p.pool.Close()
 	})
@@ -266,7 +275,7 @@ func TestControlPoolMismatch(t *testing.T) {
 		if st.Reason != SeparateMismatch || !strings.Contains(st.Detail, "control_dscp 46 instead of 0") || !strings.Contains(st.Detail, "another passphrase") {
 			t.Errorf("status %+v", st)
 		}
-		if strings.Contains(p.log.String()+st.Detail, "hunter2") {
+		if strings.Contains(p.logged()+st.Detail, "hunter2") {
 			t.Error("the passphrase is in the log or the status")
 		}
 		// Another group is another matter.

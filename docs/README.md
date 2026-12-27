@@ -65,6 +65,7 @@ New records start from [0000-template.md](adr/0000-template.md).
 | [0026](adr/0026-delegated-measurements.md) | Delegated measurements: bounded ad hoc tests for clients such as AI agents, and `gotwamp mcp --allow-tests` |
 | [0027](adr/0027-shared-control-connections.md) | Monitoring sessions that share a control connection (`control_group`, RFC 5938) |
 | [0028](adr/0028-comparisons.md) | Comparisons: DSCP values or packet sizes in one ad hoc test with shared traffic, and thresholds against a baseline |
+| [0029](adr/0029-dont-fragment.md) | Test packets that are not fragmented (DF): `PROBE` instead of `DO`, and a packet that the host refuses for its size is lost, not an error |
 
 ### Operations ([ops/](ops/))
 

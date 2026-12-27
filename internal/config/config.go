@@ -207,6 +207,7 @@ type TestParams struct {
 	PaddingFill            string        `yaml:"padding_fill"` // auto | random | zero
 	DSCP                   DSCP          `yaml:"dscp"`
 	TTL                    int           `yaml:"ttl"`
+	DontFragment           bool          `yaml:"dont_fragment"` // the test packets leave with DF and are never fragmented (SPEC §6.1.2)
 	ControlTimeout         time.Duration `yaml:"control_timeout"`
 	MaxPBKDF2Count         int           `yaml:"max_pbkdf2_count"` // the largest Count of a Server Greeting to accept (RFC 5357 §6)
 	ControlDSCP            DSCP          `yaml:"control_dscp"`
@@ -328,6 +329,9 @@ type Reflector struct {
 	Light         LightReflector `yaml:"light"`
 	TTL           int            `yaml:"ttl"`
 	MaxPacketSize int            `yaml:"max_packet_size"`
+	// DontFragment sends the replies of Full and Light with DF and never
+	// fragments them; one above the MTU is dropped (SPEC §6.1.2).
+	DontFragment bool `yaml:"dont_fragment"`
 	// ReadBuffer is the receive buffer (SO_RCVBUF) the Light listeners and
 	// the test sockets of Full sessions ask for; 0 is the built-in 1 MiB.
 	// The kernel grants at most net.core.rmem_max.

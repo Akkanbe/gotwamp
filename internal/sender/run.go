@@ -135,7 +135,12 @@ type window struct {
 	// sendDone is set once the last packet of the window is sent. Until
 	// then the transmitter calls acc too, under run.mu.
 	sendDone bool
-	// The counters are used by the receiver only.
+	// notSentTooLarge and notSentMTU are Summary.NotSentTooLarge and
+	// NotSentMTU. The transmitter writes them until sendDone is set, and
+	// they are read after that or after the transmitter has ended.
+	notSentTooLarge uint64
+	notSentMTU      int
+	// The other counters are used by the receiver only.
 	malformed, foreign   uint64
 	authFailed           uint64
 	reflectedMismatch    uint64
@@ -349,7 +354,8 @@ func (r *run) wait(ctx context.Context, timer *time.Timer, at time.Time) bool {
 
 // send stamps and sends packet seq. The packet is recorded before it is
 // handed to the socket, so that a reply can never arrive unannounced; a
-// packet that cannot be sent is turned into a send error.
+// packet that cannot be sent is turned into a send error, unless it was too
+// large to be sent without fragmentation.
 func (r *run) send(w *window, seq uint32) {
 	b := r.packet
 	ee := r.estimate(w)
@@ -368,17 +374,37 @@ func (r *run) send(w *window, seq uint32) {
 		r.mu.Unlock()
 		err = r.write(b, seq)
 	}
-	if err != nil {
+	switch {
+	case err == nil:
+		if r.tlvs != nil {
+			r.tlvs.transmitted++
+		}
+	case r.cfg.DontFragment && errors.Is(err, syscall.EMSGSIZE):
+		r.refused(w, len(b))
+	default:
 		r.mu.Lock()
 		w.acc.Unsent(seq)
 		r.mu.Unlock()
-	} else if r.tlvs != nil {
-		r.tlvs.transmitted++
 	}
 	if r.tx != nil {
 		// Collect T1' every iteration (SPEC §8.2), which also keeps the
 		// error queue from filling the receive buffer.
 		r.tx.drain()
+	}
+}
+
+// refused counts a packet of w, of size octets, that the host did not send
+// for its size (SPEC §6.1.2). The packet stays among those that wait for a
+// reply and times out as lost, like one that a router with the same MTU
+// dropped. The MTU is asked for once per window.
+func (r *run) refused(w *window, size int) {
+	w.notSentTooLarge++
+	if w.notSentTooLarge > 1 {
+		return
+	}
+	if m, ok := r.conn.(tstamp.MTUReporter); ok {
+		// Without an answer the MTU stays 0, not known.
+		w.notSentMTU, _ = m.RefusingMTU(r.cfg.Target, netip.Addr{}, -1, size)
 	}
 }
 
@@ -691,6 +717,8 @@ func (r *run) emit(w *window, now time.Time, aborted bool) {
 		StartedAt:         started,
 		EndedAt:           now,
 		Aborted:           aborted,
+		NotSentTooLarge:   w.notSentTooLarge,
+		NotSentMTU:        w.notSentMTU,
 		Malformed:         w.malformed,
 		AuthFailed:        w.authFailed,
 		ReflectedMismatch: w.reflectedMismatch,

@@ -2,10 +2,10 @@
 
 | Item | Value |
 |------|------|
-| Version | 0.15 |
+| Version | 0.16 |
 | Created | 2026-10-03 |
 | Updated | 2026-12-27 |
-| Target specification | [docs/SPEC.md](SPEC.md) v0.15 |
+| Target specification | [docs/SPEC.md](SPEC.md) v0.16 |
 | Research notes | [docs/research/](research/) (RFC review / OSS implementation survey / vendor implementation survey) |
 
 Version history:
@@ -27,6 +27,7 @@ Version history:
 | 0.13 | 2026-12-27 | §8.5: RFC 8762 and 8972 are in the requirement inventory, with a profile and totals of their own, and the STAMP runs are linked to the requirements they verify. §5: the interop suites share `test/interop/interoptest` |
 | 0.14 | 2026-12-27 | Second pass of the day. §11: #31 is decided (ADR 0026) and the rest of #28 (ADR 0025). §6 P3 item 2: delegated measurements and `gotwamp mcp --allow-tests`. §6 P4: the STAMP authenticated mode, the HMAC TLV and `stamp_zero_ssid`; eight of the nine STAMP gaps of the inventory are closed or named as a deviation. §8.5: new STAMP totals. Target SPEC v0.14 |
 | 0.15 | 2026-12-27 | Third pass of the day. §11: #32 is decided (ADR 0027); #27 and Kubernetes (§6 P3 item 6) are deferred. §6 P3 item 1: the comparisons (ADR 0028). §6 P4: shared control connections. Target SPEC v0.15 |
+| 0.16 | 2026-12-27 | Fourth pass of the day. §6 P3 item 1: `dont_fragment` (ADR 0029) lifts the limit of the padding comparisons. Target SPEC v0.16 |
 
 Status as of 2026-12-26 in one paragraph: M0–M7 are implemented, OTLP export and `gotwamp ping --direct` included (they were the two
 open M7 items). On `main`, the scheduled `ci.yml` has passed 14 times in a row since 2026-12-12 and `interop.yml` every night since
@@ -545,9 +546,12 @@ inputs are available. New configuration keys, flags and API fields go to SPEC fi
     really are synchronized, and the alert rules in a real Prometheus. Comparisons (2026-12-27, ADR 0028):
     `gotwamp ping --compare` over DSCP values or packet sizes, through gotwampd, with `--direct` and in the MCP tools; the rows
     share the traffic of one test, and a condition can compare a row with the first. The DoD case is tested. Checked with the
-    real binaries on loopback and in a network namespace that drops one class or large packets. Limits: test packets are sent
-    without DF, so a padding comparison shows an MTU problem only where fragments are dropped; a comparison in Full opens a
-    control connection per row. Open: a comparison on a real network, and the PromQL examples in a real Prometheus
+    real binaries on loopback and in a network namespace that drops one class or large packets. With `dont_fragment`
+    (ADR 0029, SPEC §6.1.2) the test packets carry the DF bit and are never fragmented, so that a padding comparison finds
+    the path MTU whether ICMP errors come back or not; `reflector.dont_fragment` does the same for the replies. Checked in
+    network namespaces with a Linux router and a link of 1400 octets, IPv4 only. Limits: a comparison in Full opens a control
+    connection per row; a row that is lost does not tell the direction when both ends forbid fragments. Open: a comparison on
+    a real network and through a tunnel, IPv6, and the PromQL examples in a real Prometheus
   - Item 2, entry points for AI agents: done are gRPC reflection (v1 and v1alpha, read-only, checked with `grpcurl`), the JSON
     Schema of the configuration (`gotwamp config schema`), `gotwamp capabilities` (RPC `GetCapabilities`), `gotwamp config resolve`
     and `gotwamp ping --dry-run` (RPC `ResolveTest`; no socket to the target and no DNS query, tested), docs/ops/output.md with

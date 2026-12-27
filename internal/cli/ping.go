@@ -37,6 +37,7 @@ type pingFlags struct {
 	dscp           string
 	compare        string // of ping only: a monitoring session has none
 	ttl            uint32
+	dontFragment   bool
 	source         string
 	iface          string
 	ipv4, ipv6     bool
@@ -173,6 +174,7 @@ func (pf *pingFlags) register(f *pflag.FlagSet) {
 	f.StringVar(&pf.paddingFill, "padding-fill", "auto", "padding content: auto, random or zero")
 	f.StringVarP(&pf.dscp, "dscp", "D", "0", "DSCP value or name (ef, af41, cs5, ...)")
 	f.Uint32Var(&pf.ttl, "ttl", 255, "TTL / Hop Limit")
+	f.BoolVar(&pf.dontFragment, "dont-fragment", false, "send the test packets with the DF bit and never fragment them: one too large for the path is lost or not sent; with --compare padding=... it finds the path MTU")
 	f.StringVarP(&pf.source, "source", "S", "", "source address")
 	f.StringVarP(&pf.iface, "interface", "B", "", "network interface or VRF to bind the control connection and the test socket to")
 	f.BoolVarP(&pf.ipv4, "ipv4", "4", false, "use IPv4")
@@ -314,6 +316,9 @@ func (pf *pingFlags) spec(fs *pflag.FlagSet, target string) (*gotwampv1.TestSpec
 			return nil, exitf(ExitUsage, "--ttl %d is not in 1-255", pf.ttl)
 		}
 		s.Ttl = pf.ttl
+	}
+	if set("dont-fragment") {
+		s.DontFragment = &pf.dontFragment
 	}
 	if set("dscp-ecn") {
 		s.DscpEcnMonitoring = &pf.dscpECN
@@ -493,14 +498,18 @@ func fragmentWarning(s *gotwampv1.RunStarted) string {
 	}
 	header, exact := senderHeaderSize(s.GetSpec())
 	size := header + int(s.GetSpec().GetPadding())
+	sent := size
 	if spec := s.GetSpec(); exact && header == wire.SenderHeaderSize && spec.GetDscpEcnMonitoring() && spec.GetMode() != gotwampv1.Mode_MODE_LIGHT {
 		size = max(size, wire.ReflectorDSCPECNHeaderSize+int(spec.GetPaddingToReflect()))
 	}
-	if size > limit {
-		upTo := ""
-		if !exact {
-			upTo = "up to "
-		}
+	upTo := ""
+	if !exact {
+		upTo = "up to "
+	}
+	switch {
+	case s.GetSpec().GetDontFragment() && sent > limit:
+		return fmt.Sprintf("test packets of %s%d octets exceed %d, the largest UDP payload on a 1500-octet path; with dont_fragment they are lost there, or not sent", upTo, sent, limit)
+	case size > limit:
 		return fmt.Sprintf("test packets of %s%d octets exceed %d, the largest UDP payload unfragmented on a 1500-octet path", upTo, size, limit)
 	}
 	return ""

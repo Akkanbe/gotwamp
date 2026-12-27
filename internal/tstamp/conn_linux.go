@@ -33,6 +33,10 @@ type udpConn struct {
 	rbuf int
 	// onRejected is Options.OnHardwareRejected.
 	onRejected func(ifname string)
+	// bound is Options.BindInterface.
+	bound string
+	// tos is Options.TOS, the TOS of the packets that set none.
+	tos int
 
 	rxMu  sync.Mutex
 	rxOOB []byte
@@ -47,7 +51,6 @@ type udpConn struct {
 	// counter of the kernel and txNext advance together.
 	idMu   sync.Mutex
 	txNext uint32
-	eqMu   sync.Mutex
 	txq    *txQueue // nil without transmit timestamps
 }
 
@@ -79,6 +82,8 @@ func Listen(network string, local netip.AddrPort, opts Options) (Conn, error) {
 		txOOB: newTOSCmsg(v6),
 
 		onRejected: opts.OnHardwareRejected,
+		bound:      opts.BindInterface,
+		tos:        opts.TOS,
 	}
 	u.srcOOB, u.srcTOSLen = newSourceCmsgs(v6)
 	if err := u.setup(ttl, rbuf, opts); err != nil {
@@ -90,6 +95,8 @@ func Listen(network string, local netip.AddrPort, opts Options) (Conn, error) {
 
 // listenUDP binds a UDP socket to local, and before that to the interface
 // ifname when it is not empty.
+//
+//declscope:shared // refusingMTU sends from a socket bound the same way
 func listenUDP(network string, local netip.AddrPort, ifname string) (*net.UDPConn, error) {
 	if ifname == "" {
 		return net.ListenUDP(network, net.UDPAddrFromAddrPort(local))
@@ -143,14 +150,21 @@ func (u *udpConn) setup(ttl, rbuf int, o Options) error {
 		value         int
 		onlyIfNonZero bool
 	}
+	// The DF bit stays clear (SPEC §6.1): Linux sets it on UDP by default.
+	// Without fragmentation it is PROBE, not DO (SPEC §6.1.2): DO also
+	// refuses what exceeds a path MTU learned from an ICMP error, so that the
+	// result of a test would depend on whether one came back (ADR 0029).
+	pmtu4, pmtu6 := unix.IP_PMTUDISC_DONT, unix.IPV6_PMTUDISC_DONT
+	if o.DontFragment {
+		pmtu4, pmtu6 = unix.IP_PMTUDISC_PROBE, unix.IPV6_PMTUDISC_PROBE
+	}
 	opts := []sockopt{
 		{"IP_TTL", unix.IPPROTO_IP, unix.IP_TTL, ttl, false},
 		{"IP_TOS", unix.IPPROTO_IP, unix.IP_TOS, tos, true},
 		{"IP_RECVTTL", unix.IPPROTO_IP, unix.IP_RECVTTL, 1, false},
 		{"IP_RECVTOS", unix.IPPROTO_IP, unix.IP_RECVTOS, 1, false},
 		{"IP_PKTINFO", unix.IPPROTO_IP, unix.IP_PKTINFO, 1, false},
-		// The DF bit stays clear (SPEC §6.1): Linux sets it on UDP by default.
-		{"IP_MTU_DISCOVER", unix.IPPROTO_IP, unix.IP_MTU_DISCOVER, unix.IP_PMTUDISC_DONT, false},
+		{"IP_MTU_DISCOVER", unix.IPPROTO_IP, unix.IP_MTU_DISCOVER, pmtu4, false},
 	}
 	if u.v6 {
 		opts = []sockopt{
@@ -159,8 +173,8 @@ func (u *udpConn) setup(ttl, rbuf int, o Options) error {
 			{"IPV6_RECVHOPLIMIT", unix.IPPROTO_IPV6, unix.IPV6_RECVHOPLIMIT, 1, false},
 			{"IPV6_RECVTCLASS", unix.IPPROTO_IPV6, unix.IPV6_RECVTCLASS, 1, false},
 			{"IPV6_RECVPKTINFO", unix.IPPROTO_IPV6, unix.IPV6_RECVPKTINFO, 1, false},
-			// Fragment at the source rather than rely on path MTU discovery.
-			{"IPV6_MTU_DISCOVER", unix.IPPROTO_IPV6, unix.IPV6_MTU_DISCOVER, unix.IPV6_PMTUDISC_DONT, false},
+			// DONT fragments at the source rather than rely on path MTU discovery.
+			{"IPV6_MTU_DISCOVER", unix.IPPROTO_IPV6, unix.IPV6_MTU_DISCOVER, pmtu6, false},
 		}
 	}
 	var serr error
@@ -207,7 +221,7 @@ func (u *udpConn) setup(ttl, rbuf int, o Options) error {
 		u.hw.Err = errors.New("tstamp: the kernel refused SO_TIMESTAMPING with hardware flags")
 	}
 	if txOn {
-		u.txq = newTxQueue(rc)
+		u.txq = newTxQueue(rc, hwOn)
 	}
 	return nil
 }
@@ -247,6 +261,20 @@ func (u *udpConn) Hardware() HardwareStatus { return u.hw }
 
 func (u *udpConn) ReadBuffer() int { return u.rbuf }
 
+func (u *udpConn) RefusingMTU(to netip.AddrPort, from netip.Addr, tos, size int) (int, error) {
+	if !u.v6 {
+		to = netip.AddrPortFrom(to.Addr().Unmap(), to.Port())
+		from = from.Unmap()
+	}
+	if !from.IsValid() {
+		from = u.local.Addr()
+	}
+	if tos < 0 {
+		tos = u.tos
+	}
+	return refusingMTU(to, from, u.bound, tos, size)
+}
+
 func (u *udpConn) WriteTo(b []byte, to netip.AddrPort, tos int) (time.Time, error) {
 	at, _, err := u.write(b, to, netip.Addr{}, tos)
 	return at, err
@@ -270,8 +298,6 @@ func (u *udpConn) ReadTxTimestamps(fn func(id uint32, at time.Time)) (int, error
 	if u.txq == nil {
 		return 0, ErrUnsupported
 	}
-	u.eqMu.Lock()
-	defer u.eqMu.Unlock()
 	return u.txq.read(fn)
 }
 
@@ -322,9 +348,17 @@ func (u *udpConn) write(b []byte, to netip.AddrPort, from netip.Addr, tos int) (
 	id := u.txNext
 	// The kernel numbers every packet it accepted, including one a full
 	// device queue then dropped (ENOBUFS); it takes the number back on the
-	// earlier errors.
-	if u.txq != nil && (err == nil || errors.Is(err, unix.ENOBUFS)) {
+	// earlier errors. A packet refused for its size is the exception:
+	// kernels differ in whether they have numbered it, and DontFragment
+	// makes it an ordinary result, so the numbering starts anew. Should that
+	// fail, the timestamps after it may find no packet, and the sender falls
+	// back to its own send times.
+	switch {
+	case u.txq == nil:
+	case err == nil || errors.Is(err, unix.ENOBUFS):
 		u.txNext++
+	case errors.Is(err, unix.EMSGSIZE):
+		_ = u.txq.renumber(u.txNext)
 	}
 	if err != nil {
 		return at, id, fmt.Errorf("tstamp: send to %s: %w", to, err)

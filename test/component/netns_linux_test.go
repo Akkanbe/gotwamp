@@ -191,6 +191,8 @@ func addVRF(t *testing.T, ns, name, table string) {
 }
 
 // exec runs a command inside namespace ns and returns its output.
+//
+//declscope:shared // dontfragment_linux_test.go changes the MTU of a link with it
 func (tp *topology) exec(ns string, args ...string) string {
 	tp.t.Helper()
 	return run(tp.t, "ip", append([]string{"netns", "exec", ns}, args...)...)

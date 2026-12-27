@@ -131,7 +131,9 @@ func exhausted(reason, format string, args ...any) error {
 // check returns an error for a test that exceeds a bound of one test. It
 // needs no network: a target that is a name passes, and its address is
 // checked before the test starts. defaults are sender.defaults. A comparison
-// counts as the one test whose traffic it has.
+// counts as the one test whose traffic it has. dont_fragment needs no bound: a
+// test with it sends no more and no larger packets than one without, and no
+// fragments.
 //
 //declscope:shared // RunTest and ResolveTest check a request with it
 func (d *delegation) check(test *testrun.AdHoc, defaults *config.TestParams, spec *gotwampv1.TestSpec) error {
@@ -260,7 +262,7 @@ func (t *delegatedTest) describe(test *testrun.AdHoc) {
 	p := &test.Params
 	t.log = t.log.With("run_id", test.ID, "mode", p.Mode, "control_port", p.ControlPort, "receiver_port", p.ReceiverPort,
 		"packets", p.Count, "interval", p.Interval, "interval_distribution", p.IntervalDistribution, "timeout", p.Timeout,
-		"padding", p.Padding, "interface", p.Interface, "dscp", int(p.DSCP), "security", p.Security, "key_id", p.KeyID, "profile", p.Profile)
+		"padding", p.Padding, "dont_fragment", p.DontFragment, "interface", p.Interface, "dscp", int(p.DSCP), "security", p.Security, "key_id", p.KeyID, "profile", p.Profile)
 	if c := test.Comparison(); c != "" {
 		t.log = t.log.With("compare", c)
 	}

@@ -132,6 +132,9 @@ type Config struct {
 	TimestampFormat TimestampFormat
 	// TTL is the TTL or Hop Limit of replies (1–255).
 	TTL int
+	// DontFragment sends the replies without fragmentation (SPEC §6.1.2). One
+	// that exceeds the MTU is dropped, counted as DropReplyTooLarge and logged.
+	DontFragment bool
 	// MaxPacketSize drops longer UDP payloads.
 	MaxPacketSize int
 	// Timestamping selects how receive timestamps are taken.

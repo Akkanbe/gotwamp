@@ -6,12 +6,15 @@ import (
 	"bytes"
 	"encoding/binary"
 	"errors"
+	"fmt"
 	"net"
 	"net/netip"
 	"os"
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
+	"syscall"
 	"testing"
 	"time"
 
@@ -540,26 +543,206 @@ func TestSourceAddress(t *testing.T) {
 	}
 }
 
-// TestDFCleared: path MTU discovery is off, so IPv4 packets go without DF
-// (SPEC §6.1).
-func TestDFCleared(t *testing.T) {
+// TestMTUDiscovery: by default path MTU discovery is off, so that IPv4 packets
+// go without DF (SPEC §6.1). DontFragment sets PROBE, with which the kernel
+// sets DF and looks at the MTU of the interface only (SPEC §6.1.2).
+func TestMTUDiscovery(t *testing.T) {
 	for _, f := range families {
-		c := listenLoopback(t, f, Options{}).(*udpConn)
-		rc, err := c.c.SyscallConn()
-		if err != nil {
-			t.Fatal(err)
-		}
-		level, opt, want := unix.IPPROTO_IP, unix.IP_MTU_DISCOVER, unix.IP_PMTUDISC_DONT
-		if f.network == "udp6" {
-			level, opt, want = unix.IPPROTO_IPV6, unix.IPV6_MTU_DISCOVER, unix.IPV6_PMTUDISC_DONT
-		}
-		var got int
-		var gerr error
-		_ = rc.Control(func(fd uintptr) { got, gerr = unix.GetsockoptInt(int(fd), level, opt) })
-		if gerr != nil || got != want {
-			t.Errorf("%s: MTU discover = %d, %v; want %d", f.network, got, gerr, want)
+		for _, dont := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s/DontFragment=%v", f.network, dont), func(t *testing.T) {
+				c := listenLoopback(t, f, Options{DontFragment: dont}).(*udpConn)
+				rc, err := c.c.SyscallConn()
+				if err != nil {
+					t.Fatal(err)
+				}
+				level, opt, want := unix.IPPROTO_IP, unix.IP_MTU_DISCOVER, unix.IP_PMTUDISC_DONT
+				if dont {
+					want = unix.IP_PMTUDISC_PROBE
+				}
+				if f.network == "udp6" {
+					level, opt, want = unix.IPPROTO_IPV6, unix.IPV6_MTU_DISCOVER, unix.IPV6_PMTUDISC_DONT
+					if dont {
+						want = unix.IPV6_PMTUDISC_PROBE
+					}
+				}
+				var got int
+				var gerr error
+				_ = rc.Control(func(fd uintptr) { got, gerr = unix.GetsockoptInt(int(fd), level, opt) })
+				if gerr != nil || got != want {
+					t.Errorf("MTU discover = %d, %v; want %d", got, gerr, want)
+				}
+			})
 		}
 	}
+}
+
+// TestRefusedForSize: with DontFragment a packet above the MTU is refused with
+// EMSGSIZE and the socket goes on. Its transmit timestamps stay paired with
+// the packets, whether the kernel numbered the refused ones or not: the
+// numbering starts anew after each of them.
+func TestRefusedForSize(t *testing.T) {
+	lo, err := net.InterfaceByName("lo")
+	if err != nil {
+		t.Skip(err)
+	}
+	for _, f := range families {
+		t.Run(f.network, func(t *testing.T) {
+			header := 28
+			if f.network == "udp6" {
+				header = 48
+			}
+			size := lo.MTU - header + 1
+			if size > 65535 {
+				t.Skipf("no UDP payload exceeds the MTU of lo, %d", lo.MTU)
+			}
+			if f.network == "udp4" && lo.MTU >= 65535 {
+				size++ // 65508 octets of payload fit in this MTU, not in an IPv4 packet
+			}
+			rx := listenLoopback(t, f, Options{})
+			tx := listenLoopback(t, f, Options{DontFragment: true, TxTimestamps: true})
+			for range 3 {
+				if _, err := tx.WriteTo(make([]byte, size), rx.LocalAddr(), -1); !errors.Is(err, syscall.EMSGSIZE) {
+					t.Fatalf("WriteTo of %d octets: %v, want EMSGSIZE", size, err)
+				}
+			}
+			// For the MTU of lo, 65536, some kernels tell the largest IPv4
+			// packet, 65535, with which they compared the packet.
+			told := func(mtu int) bool {
+				return mtu == lo.MTU || f.network == "udp4" && lo.MTU > 65535 && mtu == 65535
+			}
+			if mtu, err := tx.(MTUReporter).RefusingMTU(rx.LocalAddr(), netip.Addr{}, -1, size); err != nil || !told(mtu) {
+				t.Errorf("RefusingMTU = %d, %v; want %d", mtu, err, lo.MTU)
+			}
+			// The source and the TOS of a packet that sets its own.
+			if mtu, err := tx.(MTUReporter).RefusingMTU(rx.LocalAddr(), f.loopback, 0xb8, size); err != nil || !told(mtu) {
+				t.Errorf("RefusingMTU from %v with TOS 0xb8 = %d, %v; want %d", f.loopback, mtu, err, lo.MTU)
+			}
+			if mtu, err := tx.(MTUReporter).RefusingMTU(rx.LocalAddr(), netip.Addr{}, -1, 100); err == nil {
+				t.Errorf("RefusingMTU of a small packet = %d, want an error", mtu)
+			}
+			if _, _, _, err := readUntil(tx, 10*time.Millisecond); !errors.Is(err, os.ErrDeadlineExceeded) {
+				t.Errorf("read after the refusals: %v", err)
+			}
+			tt := tx.(TxTimestamper)
+			if !tt.TxTimestamps() {
+				t.Skip("no transmit timestamps")
+			}
+			// Two packets, a refused one, and a third: the kernel counts
+			// from 0 again for the third, which is packet 2 all the same.
+			var want []uint32
+			send := func() {
+				t.Helper()
+				_, id, err := tt.WriteToID([]byte{1}, rx.LocalAddr(), -1)
+				if err != nil || id != uint32(len(want)) {
+					t.Fatalf("WriteToID = %d, %v; want identifier %d", id, err, len(want))
+				}
+				want = append(want, id)
+			}
+			send()
+			send()
+			if _, _, err := tt.WriteToID(make([]byte, size), rx.LocalAddr(), -1); !errors.Is(err, syscall.EMSGSIZE) {
+				t.Fatalf("WriteToID of %d octets: %v, want EMSGSIZE", size, err)
+			}
+			if q := tx.(*udpConn).txq; q.base != 2 {
+				t.Errorf("the kernel's number 0 is packet %d, want 2", q.base)
+			}
+			send()
+			var got []uint32
+			for deadline := time.Now().Add(2 * time.Second); len(got) < len(want); time.Sleep(time.Millisecond) {
+				if _, err := tt.ReadTxTimestamps(func(id uint32, _ time.Time) { got = append(got, id) }); err != nil {
+					t.Fatal(err)
+				}
+				if time.Now().After(deadline) {
+					break
+				}
+			}
+			if !slices.Equal(got, want) {
+				t.Errorf("transmit timestamps of packets %v, want %v", got, want)
+			}
+		})
+	}
+}
+
+// TestRefusedWhileReadingTimestamps: a sender holds its own lock around a
+// send, and takes it in the callback of ReadTxTimestamps. A send that is
+// refused for its size renumbers the transmit timestamps; it must not wait
+// for a reader that is in its callback.
+func TestRefusedWhileReadingTimestamps(t *testing.T) {
+	lo, err := net.InterfaceByName("lo")
+	if err != nil {
+		t.Skip(err)
+	}
+	f := families[0]
+	size := lo.MTU - 28 + 1
+	if size > 65535 {
+		t.Skipf("no UDP payload exceeds the MTU of lo, %d", lo.MTU)
+	}
+	if lo.MTU >= 65535 {
+		size++
+	}
+	rx := listenLoopback(t, f, Options{})
+	tx := listenLoopback(t, f, Options{DontFragment: true, TxTimestamps: true})
+	tt := tx.(TxTimestamper)
+	if !tt.TxTimestamps() {
+		t.Skip("no transmit timestamps")
+	}
+	if _, _, err := tt.WriteToID([]byte{1}, rx.LocalAddr(), -1); err != nil {
+		t.Fatal(err)
+	}
+	var (
+		mu       sync.Mutex // the sender's
+		once     sync.Once
+		reading  = make(chan struct{})
+		readDone = make(chan struct{})
+		got      []uint32
+	)
+	mu.Lock()
+	go func() {
+		defer close(readDone)
+		for deadline := time.Now().Add(2 * time.Second); len(got) == 0 && time.Now().Before(deadline); time.Sleep(time.Millisecond) {
+			_, _ = tt.ReadTxTimestamps(func(id uint32, _ time.Time) {
+				once.Do(func() { close(reading) })
+				mu.Lock()
+				got = append(got, id)
+				mu.Unlock()
+			})
+		}
+	}()
+	select {
+	case <-reading:
+	case <-readDone:
+		mu.Unlock()
+		t.Fatal("no transmit timestamp")
+	}
+	// The reader is in its callback and waits for mu.
+	refused := make(chan error, 1)
+	go func() {
+		_, _, err := tt.WriteToID(make([]byte, size), rx.LocalAddr(), -1)
+		refused <- err
+	}()
+	select {
+	case err := <-refused:
+		if !errors.Is(err, syscall.EMSGSIZE) {
+			t.Errorf("WriteToID of %d octets: %v, want EMSGSIZE", size, err)
+		}
+	case <-time.After(2 * time.Second):
+		t.Error("the refused send waits for the reader of the timestamps, which waits for the sender")
+	}
+	mu.Unlock()
+	<-readDone
+	mu.Lock()
+	defer mu.Unlock()
+	if !slices.Equal(got, []uint32{0}) {
+		t.Errorf("transmit timestamps of packets %v, want [0]", got)
+	}
+}
+
+// readUntil reads one datagram and gives up after d.
+func readUntil(c Conn, d time.Duration) (int, netip.AddrPort, RxMeta, error) {
+	if err := c.SetReadDeadline(time.Now().Add(d)); err != nil {
+		return 0, netip.AddrPort{}, RxMeta{}, err
+	}
+	return c.ReadFrom(make([]byte, 64))
 }
 
 func TestWriteToFromDoesNotAllocate(t *testing.T) {

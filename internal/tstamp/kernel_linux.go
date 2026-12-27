@@ -5,6 +5,7 @@ package tstamp
 import (
 	"errors"
 	"fmt"
+	"sync"
 	"syscall"
 	"time"
 	"unsafe"
@@ -87,37 +88,105 @@ func enableKernelTimestamping(rc syscall.RawConn, hw, tx bool) (txOn, hwOn bool,
 //declscope:shared // a Conn with transmit timestamps holds one
 type txQueue struct {
 	rc    syscall.RawConn
-	oob   []byte
-	msg   unix.Msghdr
 	drain func(fd uintptr)
+	reset func(fd uintptr)
+	// flags are those of SO_TIMESTAMPING on the socket.
+	flags int
 
-	// Set for the duration of one read.
-	fn  func(id uint32, at time.Time)
-	n   int
-	err error
+	// readMu admits one reader at a time and covers its callbacks. mu guards
+	// what follows it and is never held during a callback: a callback may
+	// take a lock that a sender holds while its send renumbers.
+	readMu sync.Mutex
+	mu     sync.Mutex
+	oob    []byte
+	msg    unix.Msghdr
+	// base is the identifier of the packet that the kernel numbers 0: the
+	// kernel counts from 0 again after renumber.
+	base uint32
+	// queued are the timestamps taken off the socket that no reader has
+	// had yet, with the identifiers of their packets. spare is the buffer
+	// of the reader's last batch.
+	queued, spare []txStamp
+	err           error
 }
 
 //declscope:shared // Listen creates one for a Conn with transmit timestamps
-func newTxQueue(rc syscall.RawConn) *txQueue {
-	q := &txQueue{rc: rc, oob: make([]byte, errQueueOOBSize)}
+func newTxQueue(rc syscall.RawConn, hw bool) *txQueue {
+	q := &txQueue{rc: rc, oob: make([]byte, errQueueOOBSize), flags: rxTimestamping | txTimestamping}
+	if hw {
+		q.flags |= rxHardware | txHardware
+	}
 	q.drain = q.drainFD
+	q.reset = q.resetFD
 	return q
 }
 
-// read drains the error queue without waiting.
+// txStamp is a transmit timestamp with the identifier of its packet.
+type txStamp struct {
+	id uint32
+	at time.Time
+}
+
+// renumber makes the kernel number the next packet it accepts 0, and takes
+// that packet for next. After a send that the kernel refused, its counter may
+// or may not have advanced: before Linux 6.8 it numbers a packet before it
+// compares the size with the MTU, since then after. Setting OPT_ID anew
+// starts the counter at 0 on every kernel. The timestamps in the queue belong
+// to packets from before; they are kept for the next read. One that comes
+// after this, for a packet sent before, would be taken for a later packet:
+// that needs a timestamp later than a whole send that was refused in between.
+//
+//declscope:shared // the write of a Conn calls it after a send refused for its size
+func (q *txQueue) renumber(next uint32) error {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	q.err = nil
+	cerr := q.rc.Control(q.reset)
+	if cerr == nil {
+		cerr = q.err
+	}
+	if cerr != nil {
+		return fmt.Errorf("tstamp: renumber transmit timestamps: %w", cerr)
+	}
+	q.base = next
+	return nil
+}
+
+func (q *txQueue) resetFD(fd uintptr) {
+	q.drainFD(fd)
+	if q.err != nil {
+		return
+	}
+	s := int(fd)
+	if q.err = setsockoptInt(s, unix.SOL_SOCKET, unix.SO_TIMESTAMPING, q.flags&^unix.SOF_TIMESTAMPING_OPT_ID); q.err != nil {
+		return
+	}
+	q.err = setsockoptInt(s, unix.SOL_SOCKET, unix.SO_TIMESTAMPING, q.flags)
+}
+
+// read drains the error queue without waiting and hands fn the timestamps,
+// those that renumber found included. fn runs without the lock of the queue.
 //
 //declscope:shared // ReadTxTimestamps delegates to it
 func (q *txQueue) read(fn func(id uint32, at time.Time)) (int, error) {
-	q.fn, q.n, q.err = fn, 0, nil
-	cerr := q.rc.Control(q.drain)
-	q.fn = nil
-	if cerr != nil {
-		return q.n, fmt.Errorf("tstamp: read error queue: %w", cerr)
+	q.readMu.Lock()
+	defer q.readMu.Unlock()
+	q.mu.Lock()
+	q.err = nil
+	err := q.rc.Control(q.drain)
+	if err == nil {
+		err = q.err
 	}
-	if q.err != nil {
-		return q.n, fmt.Errorf("tstamp: read error queue: %w", q.err)
+	batch := q.queued
+	q.queued, q.spare = q.spare[:0], batch
+	q.mu.Unlock()
+	for _, s := range batch {
+		fn(s.id, s.at)
 	}
-	return q.n, nil
+	if err != nil {
+		return len(batch), fmt.Errorf("tstamp: read error queue: %w", err)
+	}
+	return len(batch), nil
 }
 
 func (q *txQueue) drainFD(fd uintptr) {
@@ -141,8 +210,7 @@ func (q *txQueue) drainFD(fd uintptr) {
 			continue
 		}
 		if id, at, ok := parseTxTimestamp(q.oob[:q.msg.Controllen]); ok {
-			q.fn(id, at)
-			q.n++
+			q.queued = append(q.queued, txStamp{q.base + id, at})
 		}
 	}
 }

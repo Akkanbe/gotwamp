@@ -311,7 +311,7 @@ When replies arrive but cannot be used, the summary has a `discarded` line with 
 - **NAT**: the address in Request-TW-Session is the one inside the NAT, and the peer discards packets after checking the source. Try `zero_addresses: true`. If gotwampd is the reflector, consider `verify_sender: none` (for PAT). When the reflector is the one behind the translation (published container ports, destination NAT), the Receiver Address the client names is not local to it and the session is refused with Accept=3; `zero_addresses: true` avoids that as well.
 - **Start Time**: with `start_time: now` and a peer whose clock is behind, packets are discarded as arriving before the Start Time (SR Linux `enforce-test-session-start-time`). Use the default `zero` (start immediately).
 - **Peer defines sessions by 4-tuple**: Cisco IOS-XE Light, Huawei, SONiC and others require the source port to match as well. Fix `sender_port`.
-- **MTU**: a large `padding` causes fragmentation, and fragments may not be reflected. Keep padding at or below 1458 on IPv4 and 1438 on IPv6, or 1424 and 1404 with `--security auth` / `encrypted` (`gotwamp ping` prints a warning otherwise).
+- **MTU**: a large `padding` causes fragmentation, and fragments may not be reflected. With `dont_fragment` it is lost on a path with a smaller MTU, or not sent, which the summary then says. Keep padding at or below 1458 on IPv4 and 1438 on IPv6, or 1424 and 1404 with `--security auth` / `encrypted` (`gotwamp ping` prints a warning otherwise).
 - **IPv6 UDP checksum**: gotwamp always computes it. Combined with implementations that send 0, packets may be discarded on the peer side (Nokia's default).
 
 ### Comparing traffic classes and packet sizes
@@ -331,16 +331,62 @@ Exit status 5 means that a value is worse than allowed, 6 that none is but one c
 | One class has a higher delay, no loss | Its queue is served later: a shaper, or a scheduler that prefers others |
 | A class has the loss and delay of `be`, and `DSCP AT` shows another value at the reflector | The path remarks it: look for the first hop that does not trust the marking. Without `--dscp-ecn` (or, with STAMP, `--stamp-tlv class_of_service`) the reflector does not tell, and the column has `-` |
 | Only the DSCP at the sender differs | The way back remarks it, or the reflector does not copy the DSCP of the test packets to its replies |
-| All loss begins at a size, and it is total | MTU: fragments, or packets above the tunnel's or the interface's MTU, are dropped. Narrow it down with sizes in between |
+| All loss begins at a size, and it is total | MTU. With `--dont-fragment`, that size is the limit of the path: [Finding the path MTU](#finding-the-path-mtu). Without it, fragments are dropped, usually by a firewall or the reflector |
+| `N not sent, above the MTU of M` | With `--dont-fragment`: this host's own interface does not take that size, and nothing left the host |
 | Loss grows with the size | A policer counts octets, or the line has bit errors |
 | Delay grows with the size, no loss | Normal on a slow link: a larger packet takes longer to send |
 | `no replies` or `too few samples` | Nothing can be said of the delay of that value, and thresholds on it are `not evaluated`. Its loss still counts |
 
-- **Fragments**: gotwamp lets its test packets be fragmented. A padding above the MTU therefore shows a problem only where fragments are dropped, by a firewall or a reflector for example. The path is fine for UDP if all sizes pass, but not necessarily free of fragmentation. `gotwamp ping` warns when a packet exceeds 1500 octets with its headers
+- **Fragments**: unless told otherwise, gotwamp lets its test packets be fragmented, and all sizes pass where fragments do. `--dont-fragment` forbids it. `gotwamp ping` warns when a packet exceeds 1500 octets with its headers
 - **Enough packets**: each value gets `-c` divided by the number of values. Set `--min-samples` so that a p95 over a handful of packets does not decide
 - **One replies, the others do not, in Light**: a peer that accepts one source port only cannot be compared against, since each value has a source port of its own
 - **`connect` or `greeting` fails in Full only with `--compare`**: each value has a control connection of its own, up to 8 at a time. Raise the peer's limit of connections by client, or compare fewer values
 - **A difference that comes and goes**: with so few packets, chance plays a part. Repeat the test, or compare all the time with [a session for each class](metrics.md#comparing-traffic-classes-or-packet-sizes)
+
+### Finding the path MTU
+
+With `--dont-fragment` every test packet leaves whole, in IPv4 with the DF bit, or not at all. A size that the path does not take is then lost, also where a firewall filters the ICMP errors. Compare sizes on both sides of the ones you suspect:
+
+```bash
+gotwamp ping -q -c 100 --dont-fragment --compare padding=0,1258,1358,1430,1458,1459 --fail-on 'loss>baseline+1%' TARGET
+```
+
+```
+PADDING  SENT  LOST           MEDIAN  P95     P99     P95 VS BASE  DSCP AT REFLECTOR/SENDER  NOTE
+0 *      17    0 (0.000%)     0.03ms  0.05ms  0.05ms  -            -/be                      -
+1258     17    0 (0.000%)     0.03ms  0.08ms  0.16ms  +0.03ms      -/be                      -
+1358     17    0 (0.000%)     0.03ms  0.05ms  0.08ms  +0.01ms      -/be                      -
+1430     17    17 (100.000%)  -       -       -       -            -/-                       no replies
+1458     16    16 (100.000%)  -       -       -       -            -/-                       no replies
+1459     16    16 (100.000%)  -       -       -       -            -/-                       16 not sent, above the MTU of 1500; no replies
+```
+
+- **The largest padding that passes gives the MTU**: padding plus the headers below. Here 1358 + 42 = 1400 passes and 1430 + 42 = 1472 does not, so the MTU is between 1400 and 1471. Repeat with values in between
+- **A lost row** (`no replies`): the packets left this host and were dropped on the way. The limit is on the path
+- **A row with `not sent`**: this host's own interface is the limit, and the path was not tested with that size. `not_sent_too_large` and `not_sent_mtu` in the JSON output have the same, and `gotwamp_sender_packets_not_sent_too_large_total` for monitoring sessions with `dont_fragment: true`
+- **Loss at every size, or loss that is not total**, has another cause than the MTU
+
+Octets of the IP packet that are not padding:
+
+| Test | IPv4 | IPv6 | Largest padding at MTU 1500 (IPv4 / IPv6) |
+|------|------|------|------|
+| Default | 42 (20 IP + 8 UDP + 14) | 62 (40 + 8 + 14) | 1458 / 1438 |
+| `--security auth` / `encrypted` | 76 | 96 | 1424 / 1404 |
+| `--symmetrical`, where the server offers it | 69 | 89 | 1431 / 1411 |
+| `--stamp` | 72 | 92 | 1428 / 1408 |
+
+`--stamp-tlv` and the authenticated mode of STAMP add more. With `not sent`, the summary of a single test says which padding fits.
+
+What a packet has to fit in depends on the way there. PPPoE takes 8 octets (MTU 1492), GRE over IPv4 24 (1476), VXLAN over IPv4 50 (1450), and IPsec an amount that depends on its algorithms and mode. A tunnel that fragments the packets it wraps, and joins them at its other end, does not show here.
+
+**The way back.** `--dont-fragment` is about the test packets. The replies are as large (with gotwampd, with `--symmetrical` where the server offers it, and with STAMP), and they are fragmented where they have to be, so the result is the MTU of the way there. To test the way back as well:
+
+- A gotwampd as the reflector: set `reflector.dont_fragment: true` there. Replies that its own interface does not take are counted as `reply_too_large` (`gotwamp reflector status`) and logged. Since that holds for every sender, set it on a reflector for such tests only
+- Another vendor's reflector: unless it has such a setting, only the way there is tested. Swap the roles, with a sender at the other end
+
+A lost row does not tell the direction when both forbid fragments. Compare `RECEIVED` of `gotwamp reflector status` before and after: if it grows by the packets of that row, the replies are lost.
+
+The limits of this method: each value of a comparison has a source port of its own, so with several paths of the same cost (ECMP) they may go different ways and meet different MTUs; and a route of this host with an `mtu` below that of the interface is not respected.
 
 ## 5. Packets are not reflected (reflector side)
 
@@ -355,6 +401,7 @@ Check `gotwamp_reflector_packets_dropped_total{reason}`.
 | `not_started` | Full: arrived before Start-Sessions (and, when Start Time is enforced, before the Start Time) | The sender is sending without waiting for Start-Ack. If Start Time is enforced, the first packets are dropped when the sender's clock is ahead (during an NTP adjustment, for example), so stop enforcing it (default) |
 | `drained` | Full: arrived after Stop-Sessions + Timeout | Increase the sender's Timeout |
 | `auth` | Full Authenticated / Encrypted: an HMAC mismatch | The test packet key (derived from the control connection key and the SID) does not match, or packets are changed or forged on the way. If every packet of a session is dropped, suspect an interoperability problem in the peer's implementation |
+| `reply_too_large` | `reflector.dont_fragment` is set, and the reply exceeds the MTU of the outgoing interface. The log has the size and the MTU | Expected while the path MTU is tested. Otherwise unset the key, or use a smaller `padding` |
 
 On the sender side, replies that arrive but are not measured are counted in `gotwamp_sender_replies_discarded_total{reason}` ([metrics.md](metrics.md)): `late` means the `timeout` is shorter than the round trip, `auth` a key mismatch or tampering, `foreign_source` that replies come from another address or port than the target (NAT, or a reflector answering from another address).
 

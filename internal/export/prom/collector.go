@@ -100,6 +100,7 @@ type sessionMetrics struct {
 	sent, received, lost   uint64
 	dupForward, dupReverse uint64
 	reordered              uint64
+	notSentTooLarge        uint64
 	// The per-packet anomalies of SPEC §7.4, §7.6, §8.1 and §8.2.
 	invalidRTT, negativeOWD, txMissing, txInvalid uint64
 	unsupported                                   uint64
@@ -246,6 +247,7 @@ func (c *Collector) Publish(e store.Event) {
 		m.sent += s.Sent
 		m.received += s.Received
 		m.lost += s.Lost
+		m.notSentTooLarge += s.NotSentTooLarge
 		m.dupForward += s.DupForward
 		m.dupReverse += s.DupReverse
 		m.reordered += s.Reordered
@@ -371,6 +373,7 @@ func (c *Collector) Collect(ch chan<- prometheus.Metric) {
 // descs are the per-session metric descriptors of one scrape.
 type descs struct {
 	sent, received, lost, dup, reordered   *prometheus.Desc
+	notSentTooLarge                        *prometheus.Desc
 	invalidRTT, negativeOWD                *prometheus.Desc
 	txMissing, txInvalid, unsupported      *prometheus.Desc
 	discarded, reflectedMismatch           *prometheus.Desc
@@ -387,6 +390,7 @@ func newDescs(e emitter) descs {
 		sent:              e.desc("gotwamp_sender_packets_sent_total", "Test packets sent."),
 		received:          e.desc("gotwamp_sender_packets_received_total", "Distinct test packets reflected back."),
 		lost:              e.desc("gotwamp_sender_packets_lost_total", "Test packets with no reply within the timeout."),
+		notSentTooLarge:   e.desc("gotwamp_sender_packets_not_sent_too_large_total", "Test packets that the host refused to send for their size, with dont_fragment. They are among the sent and the lost ones."),
 		dup:               e.desc("gotwamp_sender_packets_duplicate_total", "Duplicate replies, by the path that duplicated them.", "direction"),
 		reordered:         e.desc("gotwamp_sender_packets_reordered_total", "Replies reordered (RFC 4737)."),
 		invalidRTT:        e.desc("gotwamp_sender_invalid_rtt_total", "Replies with a negative RTT, left out of the statistics (a clock step)."),
@@ -436,6 +440,7 @@ func (c *Collector) collectSession(e emitter, d descs, m *sessionMetrics, lv []s
 	e.value(d.sent, counter, float64(m.sent), lv...)
 	e.value(d.received, counter, float64(m.received), lv...)
 	e.value(d.lost, counter, float64(m.lost), lv...)
+	e.value(d.notSentTooLarge, counter, float64(m.notSentTooLarge), lv...)
 	e.value(d.dup, counter, float64(m.dupForward), with(lv, "forward")...)
 	e.value(d.dup, counter, float64(m.dupReverse), with(lv, "reverse")...)
 	e.value(d.reordered, counter, float64(m.reordered), lv...)

@@ -92,6 +92,7 @@ func summaryText(target string, s *gotwampv1.RunSummary) string {
 	fmt.Fprintf(&b, "%d sent, %d lost (%.3f%%), %d dup (fwd %d / rev %d), %d reordered\n",
 		s.GetSent(), s.GetLost(), 100*s.GetLossRatio(), s.GetDupForward()+s.GetDupReverse(),
 		s.GetDupForward(), s.GetDupReverse(), s.GetReordered())
+	b.WriteString(notSentText(s))
 	discarded := discardText(s)
 	b.WriteString(discarded)
 	rtt := s.GetRtt()
@@ -212,6 +213,9 @@ func summaryNotes(s *gotwampv1.RunSummary) []string {
 	var notes []string
 	if s.GetAborted() {
 		notes = append(notes, "aborted")
+	}
+	if n := notSentNote(s); n != "" {
+		notes = append(notes, n)
 	}
 	if d := discardList(s.GetRepliesDiscarded()); d != "" {
 		notes = append(notes, "discarded: "+d)

@@ -141,7 +141,7 @@ The `packet` event of the second reply is left out.
           "ipv": "ADDRESS_FAMILY_AUTO",
           "source_address": "",
           "interface": "",
-          "control_port": 41263,
+          "control_port": 37389,
           "receiver_port": 0,
           "sender_port": 0,
           "count": 2,
@@ -152,6 +152,7 @@ The `packet` event of the second reply is left out.
           "padding_fill": "PADDING_FILL_AUTO",
           "dscp": 0,
           "ttl": 255,
+          "dont_fragment": false,
           "security": "SECURITY_MODE_UNAUTHENTICATED",
           "control_timeout": "15s",
           "max_pbkdf2_count": 32768,
@@ -187,16 +188,16 @@ The `packet` event of the second reply is left out.
         },
         "local": {
           "address": "127.0.0.1",
-          "port": 49352,
+          "port": 54223,
           "control_port": 0
         },
         "remote": {
           "address": "127.0.0.1",
-          "port": 20640,
+          "port": 26665,
           "control_port": 0
         },
-        "sid": "fwAAAe7a5KeRW5V08CJp1Q==",
-        "started_at": "2026-12-27T01:13:11.567921737Z",
+        "sid": "fwAAAe7bMUCB5HEZu9Vg0w==",
+        "started_at": "2026-12-27T06:40:00.507473167Z",
         "negotiation": {
           "state": "NEGOTIATION_STATE_NEGOTIATED",
           "offered_modes": 895,
@@ -220,21 +221,21 @@ The `packet` event of the second reply is left out.
         }
       },
       "session": "",
-      "run_id": "01MATGY2MFR8YSFG33AX7ETC5C"
+      "run_id": "01MAV3MFZVRAGTY77WJSDSNE6E"
     },
     {
       "packet": {
         "seq": 0,
         "reflector_seq": 0,
-        "t1": "2026-12-27T01:13:11.568192502Z",
-        "t2": "2026-12-27T01:13:11.568193338Z",
-        "t3": "2026-12-27T01:13:11.568240461Z",
-        "t4": "2026-12-27T01:13:11.568244411Z",
-        "rtt": "0.000004786s",
-        "rtt_raw": "0.000051909s",
-        "fwd_delay": "0.000000836s",
-        "rev_delay": "0.000003950s",
-        "reflector_delay": "0.000047123s",
+        "t1": "2026-12-27T06:40:00.507589841Z",
+        "t2": "2026-12-27T06:40:00.507590489Z",
+        "t3": "2026-12-27T06:40:00.507606841Z",
+        "t4": "2026-12-27T06:40:00.507620527Z",
+        "rtt": "0.000014334s",
+        "rtt_raw": "0.000030686s",
+        "fwd_delay": "0.000000648s",
+        "rev_delay": "0.000013686s",
+        "reflector_delay": "0.000016352s",
         "owd_valid": true,
         "sender_ttl_at_reflector": 255,
         "reflector_ttl_received": 255,
@@ -258,15 +259,15 @@ The `packet` event of the second reply is left out.
           "error": "0.000150681s"
         },
         "t1_from_kernel": true,
-        "clock_offset_hint": "-0.000001557s"
+        "clock_offset_hint": "-0.000006519s"
       },
       "session": "",
-      "run_id": "01MATGY2MFR8YSFG33AX7ETC5C"
+      "run_id": "01MAV3MFZVRAGTY77WJSDSNE6E"
     },
     {
       "summary": {
         "session": "",
-        "run_id": "01MATGY2MFR8YSFG33AX7ETC5C",
+        "run_id": "01MAV3MFZVRAGTY77WJSDSNE6E",
         "spec": {
           "target": "127.0.0.1",
           "mode": "MODE_FULL",
@@ -274,7 +275,7 @@ The `packet` event of the second reply is left out.
           "ipv": "ADDRESS_FAMILY_AUTO",
           "source_address": "",
           "interface": "",
-          "control_port": 41263,
+          "control_port": 37389,
           "receiver_port": 0,
           "sender_port": 0,
           "count": 2,
@@ -285,6 +286,7 @@ The `packet` event of the second reply is left out.
           "padding_fill": "PADDING_FILL_AUTO",
           "dscp": 0,
           "ttl": 255,
+          "dont_fragment": false,
           "security": "SECURITY_MODE_UNAUTHENTICATED",
           "control_timeout": "15s",
           "max_pbkdf2_count": 32768,
@@ -320,21 +322,23 @@ The `packet` event of the second reply is left out.
         },
         "local": {
           "address": "127.0.0.1",
-          "port": 49352,
+          "port": 54223,
           "control_port": 0
         },
         "remote": {
           "address": "127.0.0.1",
-          "port": 20640,
+          "port": 26665,
           "control_port": 0
         },
-        "sid": "fwAAAe7a5KeRW5V08CJp1Q==",
-        "started_at": "2026-12-27T01:13:11.568117811Z",
-        "ended_at": "2026-12-27T01:13:11.578632950Z",
+        "sid": "fwAAAe7bMUCB5HEZu9Vg0w==",
+        "started_at": "2026-12-27T06:40:00.507562399Z",
+        "ended_at": "2026-12-27T06:40:00.517701589Z",
         "sent": 2,
         "received": 2,
         "lost": 0,
         "loss_ratio": 0,
+        "not_sent_too_large": 0,
+        "not_sent_mtu": 0,
         "replies_discarded": {
           "malformed": "0",
           "auth": "0",
@@ -350,62 +354,62 @@ The `packet` event of the second reply is left out.
         "lost_reverse_est": "0",
         "loss_split_valid": true,
         "rtt": {
-          "min": "0.000004786s",
-          "mean": "0.000017810s",
-          "median": "0.000017810s",
-          "max": "0.000030834s",
-          "p95": "0.000029532s",
-          "p99": "0.000030574s",
-          "stddev": "0.000018419s",
+          "min": "0.000014334s",
+          "mean": "0.000022719s",
+          "median": "0.000022719s",
+          "max": "0.000031103s",
+          "p95": "0.000030265s",
+          "p99": "0.000030935s",
+          "stddev": "0.000011857s",
           "samples": 2
         },
         "fwd_delay": {
-          "min": "0.000000836s",
-          "mean": "0.000009627s",
-          "median": "0.000009627s",
-          "max": "0.000018417s",
-          "p95": "0.000017538s",
-          "p99": "0.000018241s",
-          "stddev": "0.000012432s",
+          "min": "0.000000648s",
+          "mean": "0.000007609s",
+          "median": "0.000007609s",
+          "max": "0.000014570s",
+          "p95": "0.000013874s",
+          "p99": "0.000014431s",
+          "stddev": "0.000009844s",
           "samples": 2
         },
         "rev_delay": {
-          "min": "0.000003950s",
-          "mean": "0.000008184s",
-          "median": "0.000008184s",
-          "max": "0.000012417s",
-          "p95": "0.000011994s",
-          "p99": "0.000012332s",
-          "stddev": "0.000005987s",
+          "min": "0.000013686s",
+          "mean": "0.000015110s",
+          "median": "0.000015110s",
+          "max": "0.000016533s",
+          "p95": "0.000016391s",
+          "p99": "0.000016505s",
+          "stddev": "0.000002013s",
           "samples": 2
         },
         "reflector_delay": {
-          "min": "0.000047123s",
-          "mean": "0.000051557s",
-          "median": "0.000051557s",
-          "max": "0.000055991s",
-          "p95": "0.000055548s",
-          "p99": "0.000055902s",
-          "stddev": "0.000006271s",
+          "min": "0.000016352s",
+          "mean": "0.000036204s",
+          "median": "0.000036204s",
+          "max": "0.000056056s",
+          "p95": "0.000054071s",
+          "p99": "0.000055659s",
+          "stddev": "0.000028075s",
           "samples": 2
         },
         "owd_valid": true,
         "jitter": {
-          "ipdv_rtt_mean": "0.000026048s",
-          "ipdv_rtt_max": "0.000026048s",
-          "ipdv_rtt_p95": "0.000026048s",
-          "ipdv_fwd_mean": "0.000017581s",
-          "ipdv_rev_mean": "0.000008467s",
-          "pdv_rtt_p95": "0.000024746s",
-          "pdv_rtt_p99": "0.000025788s",
-          "pdv_rtt_p999": "0.000026022s",
-          "jitter_rfc3550": "0.000001628s",
-          "rtt_stddev": "0.000018419s",
-          "jitter_p95_p50": "0.000011722s",
-          "ipdv_fwd_max": "0.000017581s",
-          "ipdv_fwd_p95": "0.000017581s",
-          "ipdv_rev_max": "0.000008467s",
-          "ipdv_rev_p95": "0.000008467s"
+          "ipdv_rtt_mean": "0.000016769s",
+          "ipdv_rtt_max": "0.000016769s",
+          "ipdv_rtt_p95": "0.000016769s",
+          "ipdv_fwd_mean": "0.000013922s",
+          "ipdv_rev_mean": "0.000002847s",
+          "pdv_rtt_p95": "0.000015931s",
+          "pdv_rtt_p99": "0.000016601s",
+          "pdv_rtt_p999": "0.000016752s",
+          "jitter_rfc3550": "0.000001048s",
+          "rtt_stddev": "0.000011857s",
+          "jitter_p95_p50": "0.000007546s",
+          "ipdv_fwd_max": "0.000013922s",
+          "ipdv_fwd_p95": "0.000013922s",
+          "ipdv_rev_max": "0.000002847s",
+          "ipdv_rev_p95": "0.000002847s"
         },
         "hops": {
           "fwd_min": 0,
@@ -526,7 +530,7 @@ The `packet` event of the second reply is left out.
         }
       },
       "session": "",
-      "run_id": "01MATGY2MFR8YSFG33AX7ETC5C"
+      "run_id": "01MAV3MFZVRAGTY77WJSDSNE6E"
     }
   ]
 }
@@ -535,6 +539,7 @@ The `packet` event of the second reply is left out.
 - `rtt` is without the processing time of the reflector, `rtt_raw` with it
 - `fwd_delay` and `rev_delay` mean something only when `owd_valid` is true, which needs synchronized clocks on both sides. `clock.max_clock_error` is their error bound
 - `spec` is what was asked for. `negotiation` is what the peer agreed to
+- `not_sent_too_large` counts the packets that this host refused to send because they exceed the MTU of its interface, which only happens with `--dont-fragment`, and `not_sent_mtu` is that MTU in octets of the IP packet (0 when nothing was refused, or it is not known). They are in `sent` and in `lost`: `lost` less `not_sent_too_large` were lost on the way. An older gotwampd refuses nothing, and has 0 in both
 - `quality` says of each metric whether it is `usable`, with the `reasons` when it is not ([SPEC §7.7](../SPEC.md#77-result-quality-and-thresholds)). A metric with fewer samples than `--min-samples` is not usable, and neither are one-way delays without synchronized clocks. `one_way` has the clock error that both ends told (`error_bound`)
 
 ### Thresholds
@@ -592,6 +597,8 @@ With `--fail-on`, the summary has `thresholds`: the `outcome` of the test, and t
 - There is a `started` for each value, whose `spec` has the value and its share of the packets. `started`, `packet`, `lost` and `error` have the `row` that they belong to, counted from 0 in the order of the values
 - `comparison` comes at the end in place of `summary`. A value that cannot be set up ends the test with an `error` instead, before any packet is sent. One that fails later has its `error` in the `rows`, and an `error` event follows
 - Each of the `rows` has a complete `summary` with `quality` and `thresholds`, and `dscp_received`: the DSCP that the replies arrived with. The DSCP that the reflector received is `dscp_reflected` of the summary (`--dscp-ecn`, or the STAMP TLV)
+
+With `--dont-fragment`, a value of the padding that this host's interface does not take has its packets in `not_sent_too_large` and `not_sent_mtu` of its `summary`; one that the path drops has them in `lost` only ([Finding the path MTU](troubleshooting.md#finding-the-path-mtu)).
 
 Below, the path drops large packets. The first value is the baseline, here no padding, and a condition such as `rtt.p95>baseline+5ms` compares the others with it.
 
@@ -966,7 +973,7 @@ What the peer supports cannot be known without asking it, so there is no `negoti
       "ipv": "ADDRESS_FAMILY_AUTO",
       "source_address": "",
       "interface": "",
-      "control_port": 39855,
+      "control_port": 45073,
       "receiver_port": 0,
       "sender_port": 0,
       "count": 2,
@@ -977,6 +984,7 @@ What the peer supports cannot be known without asking it, so there is no `negoti
       "padding_fill": "PADDING_FILL_AUTO",
       "dscp": 0,
       "ttl": 255,
+      "dont_fragment": false,
       "security": "SECURITY_MODE_UNAUTHENTICATED",
       "control_timeout": "15s",
       "max_pbkdf2_count": 32768,
@@ -1022,7 +1030,7 @@ What the peer supports cannot be known without asking it, so there is no `negoti
   "source": "SESSION_SOURCE_API",
   "last_error": {
     "stage": "RUN_STAGE_CONNECT",
-    "message": "connect: dial tcp 127.0.0.1:39855: connect: connection refused",
+    "message": "connect: dial tcp 127.0.0.1:45073: connect: connection refused",
     "accept": 0,
     "reason": "RUN_ERROR_REASON_CONNECT_FAILED"
   },
@@ -1030,7 +1038,7 @@ What the peer supports cannot be known without asking it, so there is no `negoti
   "runs_ok": "0",
   "runs_failed": "1",
   "runs_skipped": "0",
-  "last_run_at": "2026-12-27T04:29:08.594376823Z"
+  "last_run_at": "2026-12-27T06:40:02.095529410Z"
 }
 ```
 
@@ -1347,6 +1355,7 @@ The lists in the next two examples are shortened to one entry each.
   "padding_fill": "auto",
   "dscp": 0,
   "ttl": 255,
+  "dont_fragment": false,
   "control_timeout": "15s",
   "max_pbkdf2_count": 32768,
   "control_dscp": 0,

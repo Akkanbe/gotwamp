@@ -86,6 +86,7 @@ type Light struct {
 	limiter   *rateLimiter // nil when unlimited
 	acl       []netip.Prefix
 	hook      Hook
+	tooLarge  tooLargeReplies
 
 	// mu guards the lifecycle fields below it.
 	mu      sync.Mutex
@@ -129,13 +130,14 @@ func ListenLight(cfg Config, deps Deps) (*Light, error) {
 	if l.log == nil {
 		l.log = slog.New(slog.DiscardHandler)
 	}
+	l.tooLarge.log, l.tooLarge.enabled = l.log, cfg.DontFragment
 	if cfg.RateLimitPPS > 0 {
 		l.limiter = newRateLimiter(cfg.RateLimitPPS)
 	}
 	for i, p := range cfg.ACL {
 		l.acl[i] = unmapPrefix(p)
 	}
-	opts := tstamp.Options{TTL: cfg.TTL, Mode: cfg.Timestamping, ReadBuffer: cfg.ReadBuffer}
+	opts := tstamp.Options{TTL: cfg.TTL, DontFragment: cfg.DontFragment, Mode: cfg.Timestamping, ReadBuffer: cfg.ReadBuffer}
 	if cfg.DSCPPolicy == DSCPFixed {
 		opts.TOS = int(cfg.DSCPFixed) << 2
 	}
@@ -353,6 +355,10 @@ func (l *Light) handle(ln *listener, est *estimator, keys *stampKeyring, buf []b
 	}
 	t3, err := sendReply(ln.conn, buf[:m], from, replyFrom, tos, clk, sealer)
 	if err != nil {
+		if l.tooLarge.refused(ln.conn, err, m, from, replyFrom, tos) {
+			ln.counters.dropped[DropReplyTooLarge].Add(1)
+			return
+		}
 		ln.counters.sendErrors.Add(1)
 		l.log.Debug("light reflector: send failed", "listener", ln.addr, "to", from, "err", err)
 		return

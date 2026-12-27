@@ -83,6 +83,9 @@ func (g *globals) resolveTest(ctx context.Context, spec *gotwampv1.TestSpec) (*g
 		if asksForQuality(spec) {
 			return nil, errQualityUnknown()
 		}
+		if spec.GetDontFragment() {
+			return nil, errDontFragmentUnknown()
+		}
 		return nil, exitf(ExitProtocol, "this gotwampd is too old for --dry-run")
 	}
 	if err != nil {
@@ -98,17 +101,20 @@ func (g *globals) resolveTest(ctx context.Context, spec *gotwampv1.TestSpec) (*g
 	if spec.GetCompare() != nil && resp.GetSpec().GetCompare() == nil {
 		return nil, errComparisonUnknown()
 	}
+	if spec.GetDontFragment() && resp.GetSpec().DontFragment == nil {
+		return nil, errDontFragmentUnknown()
+	}
 	return resp, nil
 }
 
-// checkKnown makes sure that gotwampd applies the peer profile, the thresholds
-// and the comparison of spec, before a request that takes effect. A gotwampd
+// checkKnown makes sure that gotwampd applies the peer profile, the thresholds,
+// the comparison and dont_fragment of spec, before a request that takes effect. A gotwampd
 // that does not know the fields would leave them out: it would measure with
 // other settings, and pass every result.
 //
 //declscope:shared // session add and update check their test with it
 func (g *globals) checkKnown(ctx context.Context, spec *gotwampv1.TestSpec) error {
-	if spec.GetProfile() == "" && !asksForQuality(spec) && spec.GetCompare() == nil {
+	if spec.GetProfile() == "" && !asksForQuality(spec) && spec.GetCompare() == nil && !spec.GetDontFragment() {
 		return nil
 	}
 	// A session may have a count that an ad hoc test may not.
@@ -124,6 +130,10 @@ func (g *globals) checkKnown(ctx context.Context, spec *gotwampv1.TestSpec) erro
 	}
 	_, err := g.resolveTest(ctx, probe)
 	return err
+}
+
+func errDontFragmentUnknown() error {
+	return exitf(ExitProtocol, "this gotwampd is too old for --dont-fragment: it would fragment the test packets")
 }
 
 func errProfileUnknown() error {

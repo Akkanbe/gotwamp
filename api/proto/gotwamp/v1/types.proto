@@ -276,6 +276,13 @@ message TestSpec {
   optional uint32 dscp = 13;
   // TTL / Hop Limit of test packets, 1-255. Zero means the default, 255.
   uint32 ttl = 14;
+  // Never fragment the test packets: they leave with the DF bit (IPv4), and
+  // the sending host does not fragment them either (IPv4 and IPv6). One that
+  // is too large for the path is lost, or not sent at all
+  // (RunSummary.not_sent_too_large). Compared over values of padding, it
+  // finds the path MTU. The TWAMP-Control connection and the replies of the
+  // reflector are not affected. Unset takes that of sender.defaults.
+  optional bool dont_fragment = 43;
   // Security mode of a Full test. The modes other than unauthenticated need
   // key_id. A Light test is unauthenticated only.
   SecurityMode security = 15;
@@ -1052,6 +1059,13 @@ message RunSummary {
   uint32 lost = 11;
   // lost / sent.
   double loss_ratio = 12;
+  // Test packets that the sending host refused to send because they exceed
+  // the MTU of the outgoing interface, with TestSpec.dont_fragment only. They
+  // are among sent, and among lost, or pending in an aborted run.
+  uint32 not_sent_too_large = 54;
+  // The MTU that refused them, in octets of the IP packet. Zero when there
+  // are none, or when the kernel did not tell it.
+  uint32 not_sent_mtu = 55;
   // Datagrams that arrived and were not measured. Unset when it is not known: a
   // gotwampd that does not report it.
   RepliesDiscarded replies_discarded = 39;
