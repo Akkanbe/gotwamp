@@ -257,7 +257,7 @@ func checkReflectedTLVs(t *testing.T, request, reply []byte) {
 			break
 		}
 	}
-	wire.ReadTLVs(request, reply, func(typ wire.TLVType, status wire.TLVStatus, v wire.TLV) {
+	wire.ReadTLVs(request, reply, nil, 0, func(typ wire.TLVType, status wire.TLVStatus, v wire.TLV) {
 		if (status == wire.TLVAnswered) != (v != nil) || status == wire.TLVMissing {
 			t.Fatalf("type %d: status %d, %x", typ, status, v)
 		}
@@ -278,7 +278,7 @@ func FuzzReadTLVs(f *testing.F) {
 	f.Add(answer[:50])
 	f.Fuzz(func(t *testing.T, got []byte) {
 		var types []wire.TLVType
-		wire.ReadTLVs(sent, got, func(typ wire.TLVType, status wire.TLVStatus, v wire.TLV) {
+		wire.ReadTLVs(sent, got, nil, 0, func(typ wire.TLVType, status wire.TLVStatus, v wire.TLV) {
 			types = append(types, typ)
 			if status != wire.TLVAnswered {
 				return

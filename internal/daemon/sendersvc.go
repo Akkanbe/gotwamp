@@ -402,11 +402,31 @@ func (s *senderService) CreateSession(_ context.Context, req *gotwampv1.CreateSe
 		return nil, schedError(spec.Name, err)
 	}
 	s.log.Info("session created", "session", spec.Name)
+	s.warnSSID(sched, spec)
 	st, err := sched.Get(spec.Name)
 	if err != nil {
 		return nil, schedError(spec.Name, err)
 	}
 	return &gotwampv1.CreateSessionResponse{Session: s.sessionView(st)}, nil
+}
+
+// warnSSID logs a warning when the STAMP session spec of the API has the SSID
+// of another one: "An implementation MUST NOT assign the same identifier to
+// different STAMP test sessions" (RFC 8972 §3). Load warns of those of the
+// file.
+func (s *senderService) warnSSID(sched *schedule.Scheduler, spec schedule.SessionSpec) {
+	opts, _ := spec.Options.(sessionOptions)
+	if !opts.def.STAMP || opts.def.SSID == 0 {
+		return
+	}
+	for _, st := range sched.List() {
+		other, _ := st.Spec.Options.(sessionOptions)
+		if st.Spec.Name != spec.Name && other.def.STAMP && other.def.SSID == opts.def.SSID {
+			s.log.Warn("two STAMP sessions have the same SSID, against RFC 8972 section 3",
+				"session", spec.Name, "other", st.Spec.Name, "ssid", opts.def.SSID)
+			return
+		}
+	}
 }
 
 func (s *senderService) UpdateSession(_ context.Context, req *gotwampv1.UpdateSessionRequest) (*gotwampv1.UpdateSessionResponse, error) {
@@ -427,6 +447,7 @@ func (s *senderService) UpdateSession(_ context.Context, req *gotwampv1.UpdateSe
 		return nil, schedError(spec.Name, err)
 	}
 	s.log.Info("session updated", "session", spec.Name)
+	s.warnSSID(sched, spec)
 	st, err := sched.Get(spec.Name)
 	if err != nil {
 		return nil, schedError(spec.Name, err)

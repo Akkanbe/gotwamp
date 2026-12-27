@@ -2,6 +2,7 @@ package sender
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 	"slices"
 	"time"
@@ -10,12 +11,37 @@ import (
 )
 
 // This file is the sender's side of STAMP beyond the base packet (SPEC §6.7):
-// what the replies say about the SSID and about the TLVs of RFC 8972.
+// the authenticated base packets, and what the replies say about the SSID and
+// about the TLVs of RFC 8972.
+
+// ErrSSIDNotReturned ends a run with Config.StopOnZeroSSID.
+var ErrSSIDNotReturned = errors.New("sender: the reflector returned SSID 0: it does not support the SSID of RFC 8972")
+
+// stampBase returns the length of the STAMP base packets of cfg.
+//
+//declscope:shared // the packet is built, sent and read behind it
+func stampBase(cfg Config) int {
+	if cfg.STAMPAuthenticated {
+		return wire.STAMPAuthBaseSize
+	}
+	return wire.STAMPBaseSize
+}
+
+// replySSID returns the SSID of a reply to a packet of cfg.
+//
+//declscope:shared // the receiver tells the sessions apart with it
+func replySSID(cfg Config, b []byte) uint16 {
+	if cfg.STAMPAuthenticated {
+		return wire.STAMPAuthSSID(b)
+	}
+	return wire.STAMPSSID(b)
+}
 
 // STAMPReply is what one reply says about the TLVs of its packet. A pointer
 // is nil unless the reflector answered that TLV.
 type STAMPReply struct {
-	// TLVs are the TLVs of Config.STAMPTLVs in their order.
+	// TLVs are those of the test packet in its order: Config.STAMPTLVs, the
+	// HMAC TLV and the padding.
 	TLVs           []STAMPTLVStatus
 	Location       *wire.Location
 	Timestamps     *wire.TimestampInfo
@@ -46,7 +72,10 @@ type STAMPFollowUp struct {
 // STAMPSummary is what the accepted replies of a run or window said about
 // STAMP.
 type STAMPSummary struct {
-	// TLVs are the TLVs of Config.STAMPTLVs in their order.
+	// Authenticated is the authenticated mode of STAMP.
+	Authenticated bool
+	// TLVs are those of the test packets in their order: Config.STAMPTLVs,
+	// the HMAC TLV and the padding.
 	TLVs []STAMPTLVCount
 	// SSIDNotReturned counts the replies with SSID 0 to packets with another:
 	// a reflector that does not support it (RFC 8972 §3).
@@ -61,6 +90,11 @@ type STAMPSummary struct {
 	// DSCP asked for (RP is not 0), and ReplyDSCPRemarked those whose
 	// reflector did and that arrived with another.
 	ReplyDSCPRefused, ReplyDSCPRemarked uint64
+	// ReplyCE counts the replies whose reflector used the DSCP asked for and
+	// that arrived marked Congestion Experienced: "the Session-Sender will
+	// save the DSCP and ECN values for analysis of the CoS in the reverse
+	// direction" (RFC 8972 §4.4).
+	ReplyCE uint64
 	// DirectMeasurement and FollowUp are those of the last reply that had
 	// them.
 	DirectMeasurement *wire.DirectMeasurement
@@ -108,12 +142,13 @@ type stampTLVs struct {
 	transmitted uint32
 }
 
-// newSTAMPTLVs returns the state for packets that hold the TLVs r in b, or
-// nil when r has none.
+// newSTAMPTLVs returns the state for packets that hold the TLVs b, or nil when
+// there are none. The padding is one of them, so that every TLV of a reply is
+// validated (RFC 8972 §4).
 //
 //declscope:shared // runSession makes it from the packet
-func newSTAMPTLVs(r wire.TLVRequest, b []byte) *stampTLVs {
-	if len(r.Types) == 0 {
+func newSTAMPTLVs(b []byte) *stampTLVs {
+	if len(b) == 0 {
 		return nil
 	}
 	s := &stampTLVs{sent: bytes.Clone(b)}
@@ -136,12 +171,13 @@ func (s *stampTLVs) count() {
 	}
 }
 
-// read reads the TLVs of the reply b, whose base packet is p, received at t4.
+// read reads b, the TLVs of the reply whose base packet is p, received at t4.
+// auth verifies them where the test packets have an HMAC TLV.
 //
 //declscope:shared // the receiver calls it for every reply
-func (s *stampTLVs) read(b []byte, p *wire.ReflectorPacket, f *windowFormat, t4 time.Time) *STAMPReply {
-	r := &STAMPReply{TLVs: make([]STAMPTLVStatus, 0, len(wire.RequestTLVs))}
-	wire.ReadTLVs(s.sent, b[min(len(b), wire.STAMPBaseSize):], func(typ wire.TLVType, status wire.TLVStatus, t wire.TLV) {
+func (s *stampTLVs) read(b []byte, auth *wire.STAMPAuth, p *wire.ReflectorPacket, f *windowFormat, t4 time.Time) *STAMPReply {
+	r := &STAMPReply{TLVs: make([]STAMPTLVStatus, 0, len(wire.RequestTLVs)+2)}
+	wire.ReadTLVs(s.sent, b, auth, p.Seq, func(typ wire.TLVType, status wire.TLVStatus, t wire.TLV) {
 		r.TLVs = append(r.TLVs, STAMPTLVStatus{typ, status})
 		if status != wire.TLVAnswered {
 			return
@@ -177,9 +213,15 @@ func newSTAMPSummary(cfg Config) *STAMPSummary {
 	if !cfg.STAMP {
 		return nil
 	}
-	s := &STAMPSummary{}
+	s := &STAMPSummary{Authenticated: cfg.STAMPAuthenticated}
 	for _, typ := range cfg.STAMPTLVs.Types {
 		s.TLVs = append(s.TLVs, STAMPTLVCount{Type: typ})
+	}
+	if cfg.STAMPTLVs.HMAC {
+		s.TLVs = append(s.TLVs, STAMPTLVCount{Type: wire.TLVHMAC})
+	}
+	if cfg.Padding > 0 {
+		s.TLVs = append(s.TLVs, STAMPTLVCount{Type: wire.TLVExtraPadding})
 	}
 	return s
 }
@@ -222,6 +264,9 @@ func (s *STAMPSummary) add(r *STAMPReply, wantDSCP uint8, tos int) {
 			s.ReplyDSCPRefused++
 		case tos >= 0 && tos>>2 != int(wantDSCP):
 			s.ReplyDSCPRemarked++
+		}
+		if c.RP == 0 && tos >= 0 && tos&3 == 3 {
+			s.ReplyCE++
 		}
 	}
 	if r.DirectMeasurement != nil {

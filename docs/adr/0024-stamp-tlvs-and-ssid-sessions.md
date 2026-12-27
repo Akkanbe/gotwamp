@@ -1,6 +1,6 @@
 # 0024. STAMP: the TLVs of RFC 8972 and sessions by SSID, without authentication
 
-- Status: Accepted
+- Status: Accepted. Superseded in part by [ADR 0025](0025-stamp-authentication.md): the authenticated mode and the HMAC TLV are in scope there, and the sender can stop on a zero SSID
 - Date: 2026-12-26
 - Related: RFC 8762 §4, RFC 8972 §3–§4, SPEC §6.7, §9.5, §11.2 (CMP-15, CMP-27, CMP-28), PLAN §11 #28, [ADR 0003](0003-light-reflector-per-flow-sequence.md), [ADR 0011](0011-auth-layer-and-keystore.md), [ADR 0012](0012-stamp-compatibility-scope.md) (superseded in the parts below), [ADR 0022](0022-json-output-stability.md)
 

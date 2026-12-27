@@ -19,7 +19,6 @@ import (
 	"github.com/Akkanbe/gotwamp/internal/profile"
 	"github.com/Akkanbe/gotwamp/internal/stats"
 	"github.com/Akkanbe/gotwamp/internal/twamp/deviate"
-	"github.com/Akkanbe/gotwamp/internal/twamp/wire"
 )
 
 // Problem is one finding of Validate.
@@ -400,6 +399,7 @@ func (k *checker) sender(s *Sender) {
 	k.readBuffer("sender.read_buffer", s.ReadBuffer)
 	k.params("sender.defaults", &s.Defaults, true)
 	k.security("sender.defaults", &s.Defaults, s.KeysFile)
+	k.stampSessions(s)
 	applied := s.Defaults.WithProfile(s.Defaults.Profile)
 	applied.Resolve(applied)
 	k.profile("sender.defaults", &applied)
@@ -548,14 +548,11 @@ func (k *checker) params(path string, p *TestParams, checkCount bool) {
 	header := 14
 	switch {
 	case p.STAMP:
-		header = 44
+		header = stampPacketSize(p)
 	case p.Security == "authenticated" || p.Security == "encrypted":
 		header = 48
 	}
 	size := header + p.Padding
-	if p.STAMP {
-		size += wire.TLVRequest{Types: STAMPTLVs(p.STAMPTLVs)}.Size()
-	}
 	// With DSCP and ECN Monitoring the reply holds every octet to reflect
 	// after its 44-octet header, and can be longer than the test packet.
 	if p.Mode == "full" && p.DSCPECNMonitoring && !p.STAMP && header == 14 && !slices.Contains(p.Extensions, "symmetrical_size") {
@@ -584,27 +581,9 @@ func (k *checker) params(path string, p *TestParams, checkCount bool) {
 	k.list(path+".require_extensions", p.RequireExtensions, offeredExtensions)
 	k.between(path+".octets_to_reflect", p.OctetsToReflect, 0, 65535)
 	k.between(path+".padding_to_reflect", p.PaddingToReflect, 0, 65535)
-	k.between(path+".ssid", p.SSID, 0, 65535)
-	k.list(path+".stamp_tlvs", p.STAMPTLVs, stampTLVs)
-	if p.STAMPReplyDSCP != "" {
-		if _, err := ParseDSCP(p.STAMPReplyDSCP); err != nil {
-			k.errorf(path+".stamp_reply_dscp", "%v", err)
-		}
-	}
 	k.oneOf(path+".timestamp_format", p.TimestampFormat, "ntp", "ptpv2")
 	k.criteria(path, p)
-	switch {
-	case p.STAMP && p.DSCPECNMonitoring:
-		k.errorf(path+".stamp", "excludes dscp_ecn_monitoring: STAMP keeps offset 41 MBZ (RFC 8762 §4.3.1)")
-	case p.STAMP && p.Padding > 0 && p.Padding < 4:
-		k.errorf(path+".padding", "%d is shorter than the 4-octet STAMP Extra Padding TLV header", p.Padding)
-	case p.SSID != 0 && !p.STAMP:
-		k.errorf(path+".ssid", "needs stamp")
-	case len(p.STAMPTLVs) > 0 && !p.STAMP:
-		k.errorf(path+".stamp_tlvs", "needs stamp")
-	case p.STAMPReplyDSCP != "" && !slices.Contains(p.STAMPTLVs, "class_of_service"):
-		k.errorf(path+".stamp_tlvs", "lacks class_of_service, the TLV that carries stamp_reply_dscp")
-	}
+	k.stamp(path, p)
 	for _, key := range p.otherModeKeys() {
 		k.errorf(path+"."+key, "does not apply to %s mode", p.Mode)
 	}
@@ -786,9 +765,7 @@ func (k *checker) reflector(r *Reflector) {
 	k.list("reflector.control.extensions", c.Extensions, offeredExtensions)
 
 	l := r.Light
-	if l.STAMP && l.DSCPECNMonitoring {
-		k.errorf("reflector.light.stamp", "excludes dscp_ecn_monitoring: STAMP keeps offset 41 MBZ (RFC 8762 §4.3.1)")
-	}
+	k.lightSTAMP(&l)
 	k.lightListeners("reflector.light.listeners", l.Listeners)
 	k.prefixes("reflector.light.acl", l.ACL)
 	k.oneOf("reflector.light.sequence", l.Sequence, "per_flow", "copy_sender")
@@ -916,6 +893,7 @@ func (c *Config) checkSecretFiles() error {
 		{"daemon.api.tcp.key", c.Daemon.API.TCP.Key},
 		{"sender.keys_file", c.Sender.KeysFile},
 		{"reflector.control.keys_file", c.Reflector.Control.KeysFile},
+		{"reflector.light.stamp_keys_file", c.Reflector.Light.STAMPKeysFile},
 	}
 	if o := c.Export.OTLP; o.Enabled {
 		files = append(files, []struct{ key, path string }{

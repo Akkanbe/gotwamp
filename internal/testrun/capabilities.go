@@ -25,10 +25,10 @@ func Capabilities(version, commit string) *gotwampv1.Capabilities {
 			{Role: gotwampv1.TwampRole_TWAMP_ROLE_CONTROL_CLIENT, Modes: []gotwampv1.Mode{full}, Enabled: true},
 			{Role: gotwampv1.TwampRole_TWAMP_ROLE_SESSION_SENDER, Modes: []gotwampv1.Mode{full, light}, Enabled: true},
 		},
-		// SPEC §6.7 and ADR 0024 draw this line.
+		// SPEC §6.7, ADR 0024 and ADR 0025 draw this line.
 		Stamp: &gotwampv1.StampCapability{
-			Base: true, Ssid: true, Tlvs: true,
-			SenderTlvs: STAMPTLVsProto(append([]wire.TLVType{wire.TLVExtraPadding}, wire.RequestTLVs...)),
+			Base: true, Ssid: true, Authenticated: true, Tlvs: true,
+			SenderTlvs: STAMPTLVsProto(append(append([]wire.TLVType{wire.TLVExtraPadding}, wire.RequestTLVs...), wire.TLVHMAC)),
 		},
 		Timestamping: []*gotwampv1.TimestampingCapability{
 			timestampingCapability(tstamp.ModeUserspace), timestampingCapability(tstamp.ModeKernel),

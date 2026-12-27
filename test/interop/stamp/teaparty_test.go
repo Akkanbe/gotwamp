@@ -3,8 +3,10 @@
 package stamp_test
 
 import (
+	"bytes"
 	"context"
 	"fmt"
+	"net/http"
 	"net/netip"
 	"os"
 	"path/filepath"
@@ -53,6 +55,26 @@ func startTeaparty(t *testing.T, loopback netip.Addr, stateless bool) netip.Addr
 	return addr
 }
 
+// provisionTeaparty gives teaparty's reflector key for the session of the
+// packets from source with ssid. It takes keys for IPv4 only, and only as
+// text. A session it was not told of has the key 00.
+//
+//declscope:shared // the tests of the authenticated mode need a key both sides have
+func provisionTeaparty(t *testing.T, source netip.AddrPort, ssid uint16, key string) {
+	t.Helper()
+	body := fmt.Sprintf(`{"src_ip":%q,"src_port":%d,"dst_ip":%q,"dst_port":%d,"key":%q,"ssid":%d}`,
+		source.Addr(), source.Port(), source.Addr(), teapartyPort, key, ssid)
+	url := fmt.Sprintf("http://%v/session", netip.AddrPortFrom(source.Addr(), teapartyMetaPort))
+	resp, err := http.Post(url, "application/json", strings.NewReader(body))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("teaparty refused the session: %s", resp.Status)
+	}
+}
+
 // teapartySequence is the Sequence Number of the only packet teaparty's
 // sender sends.
 //
@@ -96,12 +118,17 @@ func runTeaparty(t *testing.T, addr netip.AddrPort, options, tlvs []string) (r t
 	args := append([]string{"-d", "sender", "--src-port", strconv.Itoa(peerSenderPort)}, options...)
 	args = append(append(args, addr.Addr().String(), strconv.Itoa(int(addr.Port()))), tlvs...)
 	cmd := teaparty.command(args...)
+	var out bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &out, &out
+	if err := cmd.Start(); err != nil {
+		t.Fatalf("start teaparty: %v", err)
+	}
 	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
 	defer cancel()
 	stop := context.AfterFunc(ctx, func() { _ = cmd.Process.Signal(syscall.SIGTERM) })
 	defer stop()
-	out, err := cmd.CombinedOutput()
-	r.log = string(out)
+	err := cmd.Wait()
+	r.log = out.String()
 	number := func(re *regexp.Regexp) int {
 		m := re.FindStringSubmatch(r.log)
 		if m == nil {
@@ -112,7 +139,7 @@ func runTeaparty(t *testing.T, addr netip.AddrPort, options, tlvs []string) (r t
 	}
 	r.sent, r.received = number(teapartySent), number(teapartyReceived)
 	if r.sent == 0 {
-		t.Fatalf("%s sent nothing: %v\n%s", strings.Join(cmd.Args, " "), err, out)
+		t.Fatalf("%s sent nothing: %v\n%s", strings.Join(cmd.Args, " "), err, r.log)
 	}
 	if r.received == 0 {
 		return r, false

@@ -10,6 +10,7 @@ import (
 	gotwampv1 "github.com/Akkanbe/gotwamp/internal/api/gen/gotwamp/v1"
 	"github.com/Akkanbe/gotwamp/internal/control/client"
 	"github.com/Akkanbe/gotwamp/internal/schedule"
+	"github.com/Akkanbe/gotwamp/internal/sender"
 	"github.com/Akkanbe/gotwamp/internal/store"
 )
 
@@ -39,6 +40,7 @@ func TestErrorReason(t *testing.T) {
 		{stage("start", client.ErrUnexpectedMessage), "protocol_error"},
 		{stage("test", errors.New("no socket")), "local_failure"},
 		{errors.New("sendmsg: no route"), "local_failure"},
+		{sender.ErrSSIDNotReturned, "ssid_not_returned"},
 		{stage("internal", errors.New("panic")), "internal"},
 		{stage("request", errors.New("padding too short")), ""},
 	} {

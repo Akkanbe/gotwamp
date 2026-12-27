@@ -58,7 +58,7 @@ When `gotwamp` and gotwampd have different versions, a field that `gotwamp` does
 | 1 | `ping`: no reply arrived, or the test failed on the sending host. Otherwise an error without a status of its own | `ping`: the document, with a `summary` or an `error` event. Otherwise empty |
 | 2 | Wrong arguments, or an invalid configuration | Empty, but for `config validate` |
 | 3 | gotwampd cannot be reached. Not with `--direct` | Empty |
-| 4 | The control connection or the peer failed: refused, timed out, no common security mode, a required extension not offered. Also a call that an older gotwampd does not know | `ping`: the document, with an `error` event. Otherwise empty |
+| 4 | The control connection or the peer failed: refused, timed out, no common security mode, a required extension not offered, or no SSID in a reply with `--stamp-zero-ssid stop`. Also a call that an older gotwampd does not know | `ping`: the document, with an `error` event. Otherwise empty |
 | 5 | `ping`: a threshold (`--fail-on`) was breached, also when no reply arrived | The document |
 | 6 | `ping`: no threshold was breached, but at least one could not be evaluated: it did not pass either | The document |
 | 130 | Interrupted (SIGINT) | `ping`: the document, with the summary up to then and `"aborted": true` |
@@ -141,7 +141,7 @@ The `packet` event of the second reply is left out.
           "ipv": "ADDRESS_FAMILY_AUTO",
           "source_address": "",
           "interface": "",
-          "control_port": 33755,
+          "control_port": 41263,
           "receiver_port": 0,
           "sender_port": 0,
           "count": 2,
@@ -176,6 +176,9 @@ The `packet` event of the second reply is left out.
           "stamp": false,
           "ssid": 0,
           "stamp_tlvs": [],
+          "stamp_authenticated": false,
+          "stamp_hmac_tlv": false,
+          "stamp_zero_ssid": "STAMP_ZERO_SSID_CONTINUE",
           "require_extensions": [],
           "timestamp_format": "TIMESTAMP_FORMAT_NTP",
           "thresholds": "",
@@ -184,16 +187,16 @@ The `packet` event of the second reply is left out.
         },
         "local": {
           "address": "127.0.0.1",
-          "port": 53758,
+          "port": 49352,
           "control_port": 0
         },
         "remote": {
           "address": "127.0.0.1",
-          "port": 22940,
+          "port": 20640,
           "control_port": 0
         },
-        "sid": "fwAAAe7axAWEuqZADzMfpw==",
-        "started_at": "2026-12-26T22:53:57.518622106Z",
+        "sid": "fwAAAe7a5KeRW5V08CJp1Q==",
+        "started_at": "2026-12-27T01:13:11.567921737Z",
         "negotiation": {
           "state": "NEGOTIATION_STATE_NEGOTIATED",
           "offered_modes": 895,
@@ -217,25 +220,26 @@ The `packet` event of the second reply is left out.
         }
       },
       "session": "",
-      "run_id": "01MAT8Z4CEFMC0Y9K781RJ3A6Q"
+      "run_id": "01MATGY2MFR8YSFG33AX7ETC5C"
     },
     {
       "packet": {
         "seq": 0,
         "reflector_seq": 0,
-        "t1": "2026-12-26T22:53:57.518811774Z",
-        "t2": "2026-12-26T22:53:57.518823534Z",
-        "t3": "2026-12-26T22:53:57.518872586Z",
-        "t4": "2026-12-26T22:53:57.518892337Z",
-        "rtt": "0.000031511s",
-        "rtt_raw": "0.000080563s",
-        "fwd_delay": "0.000011760s",
-        "rev_delay": "0.000019751s",
-        "reflector_delay": "0.000049052s",
+        "t1": "2026-12-27T01:13:11.568192502Z",
+        "t2": "2026-12-27T01:13:11.568193338Z",
+        "t3": "2026-12-27T01:13:11.568240461Z",
+        "t4": "2026-12-27T01:13:11.568244411Z",
+        "rtt": "0.000004786s",
+        "rtt_raw": "0.000051909s",
+        "fwd_delay": "0.000000836s",
+        "rev_delay": "0.000003950s",
+        "reflector_delay": "0.000047123s",
         "owd_valid": true,
         "sender_ttl_at_reflector": 255,
         "reflector_ttl_received": 255,
         "dscp_received": 0,
+        "ecn_received": 0,
         "duplicate": false,
         "duplicate_kind": "DUPLICATE_KIND_UNSPECIFIED",
         "reordered": false,
@@ -254,15 +258,15 @@ The `packet` event of the second reply is left out.
           "error": "0.000150681s"
         },
         "t1_from_kernel": true,
-        "clock_offset_hint": "-0.000003995s"
+        "clock_offset_hint": "-0.000001557s"
       },
       "session": "",
-      "run_id": "01MAT8Z4CEFMC0Y9K781RJ3A6Q"
+      "run_id": "01MATGY2MFR8YSFG33AX7ETC5C"
     },
     {
       "summary": {
         "session": "",
-        "run_id": "01MAT8Z4CEFMC0Y9K781RJ3A6Q",
+        "run_id": "01MATGY2MFR8YSFG33AX7ETC5C",
         "spec": {
           "target": "127.0.0.1",
           "mode": "MODE_FULL",
@@ -270,7 +274,7 @@ The `packet` event of the second reply is left out.
           "ipv": "ADDRESS_FAMILY_AUTO",
           "source_address": "",
           "interface": "",
-          "control_port": 33755,
+          "control_port": 41263,
           "receiver_port": 0,
           "sender_port": 0,
           "count": 2,
@@ -305,6 +309,9 @@ The `packet` event of the second reply is left out.
           "stamp": false,
           "ssid": 0,
           "stamp_tlvs": [],
+          "stamp_authenticated": false,
+          "stamp_hmac_tlv": false,
+          "stamp_zero_ssid": "STAMP_ZERO_SSID_CONTINUE",
           "require_extensions": [],
           "timestamp_format": "TIMESTAMP_FORMAT_NTP",
           "thresholds": "",
@@ -313,17 +320,17 @@ The `packet` event of the second reply is left out.
         },
         "local": {
           "address": "127.0.0.1",
-          "port": 53758,
+          "port": 49352,
           "control_port": 0
         },
         "remote": {
           "address": "127.0.0.1",
-          "port": 22940,
+          "port": 20640,
           "control_port": 0
         },
-        "sid": "fwAAAe7axAWEuqZADzMfpw==",
-        "started_at": "2026-12-26T22:53:57.518727065Z",
-        "ended_at": "2026-12-26T22:53:57.528817071Z",
+        "sid": "fwAAAe7a5KeRW5V08CJp1Q==",
+        "started_at": "2026-12-27T01:13:11.568117811Z",
+        "ended_at": "2026-12-27T01:13:11.578632950Z",
         "sent": 2,
         "received": 2,
         "lost": 0,
@@ -343,62 +350,62 @@ The `packet` event of the second reply is left out.
         "lost_reverse_est": "0",
         "loss_split_valid": true,
         "rtt": {
-          "min": "0.000012191s",
-          "mean": "0.000021851s",
-          "median": "0.000021851s",
-          "max": "0.000031511s",
-          "p95": "0.000030545s",
-          "p99": "0.000031318s",
-          "stddev": "0.000013661s",
+          "min": "0.000004786s",
+          "mean": "0.000017810s",
+          "median": "0.000017810s",
+          "max": "0.000030834s",
+          "p95": "0.000029532s",
+          "p99": "0.000030574s",
+          "stddev": "0.000018419s",
           "samples": 2
         },
         "fwd_delay": {
-          "min": "0.000004045s",
-          "mean": "0.000007903s",
-          "median": "0.000007903s",
-          "max": "0.000011760s",
-          "p95": "0.000011374s",
-          "p99": "0.000011683s",
-          "stddev": "0.000005455s",
+          "min": "0.000000836s",
+          "mean": "0.000009627s",
+          "median": "0.000009627s",
+          "max": "0.000018417s",
+          "p95": "0.000017538s",
+          "p99": "0.000018241s",
+          "stddev": "0.000012432s",
           "samples": 2
         },
         "rev_delay": {
-          "min": "0.000008146s",
-          "mean": "0.000013949s",
-          "median": "0.000013949s",
-          "max": "0.000019751s",
-          "p95": "0.000019171s",
-          "p99": "0.000019635s",
-          "stddev": "0.000008206s",
+          "min": "0.000003950s",
+          "mean": "0.000008184s",
+          "median": "0.000008184s",
+          "max": "0.000012417s",
+          "p95": "0.000011994s",
+          "p99": "0.000012332s",
+          "stddev": "0.000005987s",
           "samples": 2
         },
         "reflector_delay": {
-          "min": "0.000039460s",
-          "mean": "0.000044256s",
-          "median": "0.000044256s",
-          "max": "0.000049052s",
-          "p95": "0.000048572s",
-          "p99": "0.000048956s",
-          "stddev": "0.000006783s",
+          "min": "0.000047123s",
+          "mean": "0.000051557s",
+          "median": "0.000051557s",
+          "max": "0.000055991s",
+          "p95": "0.000055548s",
+          "p99": "0.000055902s",
+          "stddev": "0.000006271s",
           "samples": 2
         },
         "owd_valid": true,
         "jitter": {
-          "ipdv_rtt_mean": "0.000019320s",
-          "ipdv_rtt_max": "0.000019320s",
-          "ipdv_rtt_p95": "0.000019320s",
-          "ipdv_fwd_mean": "0.000007715s",
-          "ipdv_rev_mean": "0.000011605s",
-          "pdv_rtt_p95": "0.000018354s",
-          "pdv_rtt_p99": "0.000019127s",
-          "pdv_rtt_p999": "0.000019301s",
-          "jitter_rfc3550": "0.000001208s",
-          "rtt_stddev": "0.000013661s",
-          "jitter_p95_p50": "0.000008694s",
-          "ipdv_fwd_max": "0.000007715s",
-          "ipdv_fwd_p95": "0.000007715s",
-          "ipdv_rev_max": "0.000011605s",
-          "ipdv_rev_p95": "0.000011605s"
+          "ipdv_rtt_mean": "0.000026048s",
+          "ipdv_rtt_max": "0.000026048s",
+          "ipdv_rtt_p95": "0.000026048s",
+          "ipdv_fwd_mean": "0.000017581s",
+          "ipdv_rev_mean": "0.000008467s",
+          "pdv_rtt_p95": "0.000024746s",
+          "pdv_rtt_p99": "0.000025788s",
+          "pdv_rtt_p999": "0.000026022s",
+          "jitter_rfc3550": "0.000001628s",
+          "rtt_stddev": "0.000018419s",
+          "jitter_p95_p50": "0.000011722s",
+          "ipdv_fwd_max": "0.000017581s",
+          "ipdv_fwd_p95": "0.000017581s",
+          "ipdv_rev_max": "0.000008467s",
+          "ipdv_rev_p95": "0.000008467s"
         },
         "hops": {
           "fwd_min": 0,
@@ -519,7 +526,7 @@ The `packet` event of the second reply is left out.
         }
       },
       "session": "",
-      "run_id": "01MAT8Z4CEFMC0Y9K781RJ3A6Q"
+      "run_id": "01MATGY2MFR8YSFG33AX7ETC5C"
     }
   ]
 }
@@ -676,13 +683,14 @@ In TWAMP Light nothing is negotiated. `assumed` lists what the options say of th
 
 ### A STAMP test with TLVs
 
-`stamp` of the `summary` tells what the replies said about STAMP. `tlvs` counts the replies by what became of each TLV that the test asked with (`--stamp-tlv`). The other fields are what the last reply with that TLV held. The `packet` events have a `stamp` object too when the test asks with TLVs. The DSCP and ECN of the Class of Service TLV are in `dscp_reflected`, as with `--dscp-ecn`. [SPEC §6.7](../SPEC.md#67-stamp-rfc-8762--rfc-8972) describes the TLVs.
+`stamp` of the `summary` tells what the replies said about STAMP. `authenticated` tells whether the run used the authenticated mode of STAMP (`--stamp-authenticated`). `tlvs` counts the replies by what became of each TLV of the test packets: those that the test asked with (`--stamp-tlv`), the HMAC TLV and the padding. The other fields are what the last reply with that TLV held. The `packet` events have a `stamp` object too when the test packets have a TLV, and the padding is one. The DSCP and ECN of the Class of Service TLV are in `dscp_reflected`, as with `--dscp-ecn`. [SPEC §6.7](../SPEC.md#67-stamp-rfc-8762--rfc-8972) describes the TLVs.
 
 <!-- example: ping-stamp -->
 `gotwamp ping --json -q --light --stamp --ssid 7 --stamp-tlv location,timestamp_information,class_of_service,direct_measurement,follow_up_telemetry 192.0.2.10` has exit status 0. The `stamp` of the `summary`:
 
 ```json
 {
+  "authenticated": false,
   "tlvs": [
     {
       "tlv": "STAMP_TLV_LOCATION",
@@ -723,18 +731,26 @@ In TWAMP Light nothing is negotiated. `assumed` lists what the options say of th
       "malformed": "0",
       "not_verified": "0",
       "missing": "0"
+    },
+    {
+      "tlv": "STAMP_TLV_EXTRA_PADDING",
+      "answered": "2",
+      "not_understood": "0",
+      "malformed": "0",
+      "not_verified": "0",
+      "missing": "0"
     }
   ],
   "ssid_not_returned": "0",
   "location": {
     "destination": {
       "address": "127.0.0.1",
-      "port": 37764,
+      "port": 35007,
       "control_port": 0
     },
     "source": {
       "address": "127.0.0.1",
-      "port": 53168,
+      "port": 52994,
       "control_port": 0
     },
     "source_mac": ""
@@ -748,6 +764,7 @@ In TWAMP Light nothing is negotiated. `assumed` lists what the options say of th
   },
   "reply_dscp_refused": "0",
   "reply_dscp_remarked": "0",
+  "reply_ce": "0",
   "direct_measurement": {
     "sender_tx": 2,
     "reflector_rx": 2,
@@ -755,7 +772,7 @@ In TWAMP Light nothing is negotiated. `assumed` lists what the options say of th
   },
   "follow_up_telemetry": {
     "reflector_seq": 0,
-    "sent_at": "2026-12-26T23:00:33.592965633Z",
+    "sent_at": "2026-12-27T01:13:12.769588079Z",
     "method": "STAMP_TIMESTAMP_METHOD_SW_LOCAL"
   }
 }
@@ -841,7 +858,7 @@ What the peer supports cannot be known without asking it, so there is no `negoti
       "ipv": "ADDRESS_FAMILY_AUTO",
       "source_address": "",
       "interface": "",
-      "control_port": 33181,
+      "control_port": 45011,
       "receiver_port": 0,
       "sender_port": 0,
       "count": 2,
@@ -876,6 +893,9 @@ What the peer supports cannot be known without asking it, so there is no `negoti
       "stamp": false,
       "ssid": 0,
       "stamp_tlvs": [],
+      "stamp_authenticated": false,
+      "stamp_hmac_tlv": false,
+      "stamp_zero_ssid": "STAMP_ZERO_SSID_CONTINUE",
       "require_extensions": [],
       "timestamp_format": "TIMESTAMP_FORMAT_NTP",
       "thresholds": "",
@@ -893,7 +913,7 @@ What the peer supports cannot be known without asking it, so there is no `negoti
   "source": "SESSION_SOURCE_API",
   "last_error": {
     "stage": "RUN_STAGE_CONNECT",
-    "message": "connect: dial tcp 127.0.0.1:33181: connect: connection refused",
+    "message": "connect: dial tcp 127.0.0.1:45011: connect: connection refused",
     "accept": 0,
     "reason": "RUN_ERROR_REASON_CONNECT_FAILED"
   },
@@ -901,7 +921,7 @@ What the peer supports cannot be known without asking it, so there is no `negoti
   "runs_ok": "0",
   "runs_failed": "1",
   "runs_skipped": "0",
-  "last_run_at": "2026-12-26T22:53:58.720122510Z"
+  "last_run_at": "2026-12-27T01:13:12.787324717Z"
 }
 ```
 
@@ -1237,6 +1257,9 @@ The lists in the next two examples are shortened to one entry each.
   "ssid": 0,
   "stamp_tlvs": [],
   "stamp_reply_dscp": "",
+  "stamp_authenticated": false,
+  "stamp_hmac_tlv": false,
+  "stamp_zero_ssid": "continue",
   "timestamp_format": "ntp",
   "thresholds": "",
   "min_samples": 1,
@@ -1407,7 +1430,7 @@ Every list is shortened to one entry in the examples.
     "stamp": {
       "base": true,
       "ssid": true,
-      "authenticated": false,
+      "authenticated": true,
       "tlvs": true,
       "sender_tlvs": [
         "STAMP_TLV_EXTRA_PADDING"
@@ -1484,7 +1507,7 @@ Every list is shortened to one entry in the examples.
       "stamp": {
         "base": true,
         "ssid": true,
-        "authenticated": false,
+        "authenticated": true,
         "tlvs": true,
         "sender_tlvs": [
           "STAMP_TLV_EXTRA_PADDING"
@@ -1545,7 +1568,8 @@ In the messages of the API that the commands print. Fields that are not in the t
 |------|------|------|
 | `PacketResult` | `rtt`, `rtt_raw`, `fwd_delay`, `rev_delay`, `reflector_delay`, `clock_offset_hint` | The timestamps are in a format that gotwamp cannot convert |
 | `PacketResult` | `dscp_reflected`, `ecn_reflected` | The reply did not carry them (RFC 7750, or the STAMP Class of Service TLV) |
-| `PacketResult` | `stamp` | The test asked with no STAMP TLV |
+| `PacketResult` | `ecn_received` | The kernel did not tell the TOS octet of the reply. `dscp_received` is then 0 |
+| `PacketResult` | `stamp` | The test sent no STAMP packets, or packets without a TLV: `padding` 0 and no `stamp_tlvs` |
 | `StampReply` | `location`, `timestamp_information`, `reply_dscp_refused`, `direct_measurement`, `follow_up_telemetry` | The reflector did not answer the TLV (`tlvs` has the status), or had nothing to report in the Follow-Up Telemetry TLV |
 | `StampLocation` | `destination`, `source` | The reflector did not report that end |
 | `StampFollowUp` | `sent_at` | gotwamp cannot convert the timestamp |

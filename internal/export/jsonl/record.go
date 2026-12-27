@@ -188,9 +188,12 @@ type packetRecord struct {
 	T1FromKernel    bool     `json:"t1_from_kernel"`
 	SenderTTL       uint8    `json:"sender_ttl"`
 	ReflectorTTL    *uint8   `json:"reflector_ttl"`
-	DSCPReflected   *uint8   `json:"dscp_reflected"`
-	ECNReflected    *uint8   `json:"ecn_reflected"`
-	// STAMP is null without stamp_tlvs.
+	// The DSCP and ECN of the reply as it arrived.
+	DSCPReceived  *uint8 `json:"dscp_received"`
+	ECNReceived   *uint8 `json:"ecn_received"`
+	DSCPReflected *uint8 `json:"dscp_reflected"`
+	ECNReflected  *uint8 `json:"ecn_reflected"`
+	// STAMP is null when the test packet has no TLV, not even padding.
 	STAMP *stampReplyRecord `json:"stamp"`
 	// The formats of T1, and of T2 and T3, by the Z bits of the reply.
 	SenderFormat    string `json:"sender_timestamp_format"`
@@ -383,6 +386,10 @@ func packet(h header, p sender.PacketResult, loc *time.Location) packetRecord {
 	if p.Record.ReplyTTL != 0 {
 		ttl := p.Record.ReplyTTL
 		r.ReflectorTTL = &ttl
+	}
+	if p.TOS >= 0 {
+		dscp, ecn := uint8(p.TOS>>2), uint8(p.TOS&3) //nolint:gosec // G115: TOS is 0-255
+		r.DSCPReceived, r.ECNReceived = &dscp, &ecn
 	}
 	if p.Record.HasDSCPECN {
 		dscp, ecn := p.Record.DSCPECN>>2, p.Record.DSCPECN&3

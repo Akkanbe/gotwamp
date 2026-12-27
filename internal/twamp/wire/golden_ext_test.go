@@ -278,7 +278,7 @@ func TestGoldenSTAMPTLVs(t *testing.T) {
 	}
 
 	seen := map[wire.TLVType]wire.TLVStatus{}
-	wire.ReadTLVs(sender, reflector, func(typ wire.TLVType, status wire.TLVStatus, v wire.TLV) {
+	wire.ReadTLVs(sender, reflector, nil, 0, func(typ wire.TLVType, status wire.TLVStatus, v wire.TLV) {
 		seen[typ] = status
 		switch typ {
 		case wire.TLVLocation:

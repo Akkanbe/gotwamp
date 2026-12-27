@@ -58,6 +58,9 @@ type sessionFile struct {
 	SSID                   *uint32        `yaml:"ssid"`
 	STAMPTLVs              []string       `yaml:"stamp_tlvs"`
 	STAMPReplyDSCP         *config.DSCP   `yaml:"stamp_reply_dscp"`
+	STAMPAuthenticated     *bool          `yaml:"stamp_authenticated"`
+	STAMPHMACTLV           *bool          `yaml:"stamp_hmac_tlv"`
+	STAMPZeroSSID          *string        `yaml:"stamp_zero_ssid"`
 	TimestampFormat        *string        `yaml:"timestamp_format"`
 	Thresholds             *string        `yaml:"thresholds"`
 	MinSamples             *uint32        `yaml:"min_samples"`
@@ -177,6 +180,12 @@ func parseSessionFile(b []byte) (*gotwampv1.SessionSpec, error) {
 		v := uint32(*f.STAMPReplyDSCP)
 		t.StampReplyDscp = &v
 	}
+	t.StampAuthenticated, t.StampHmacTlv = f.STAMPAuthenticated, f.STAMPHMACTLV
+	if f.STAMPZeroSSID != nil {
+		if t.StampZeroSsid, err = parseStampZeroSSID(*f.STAMPZeroSSID); err != nil {
+			return nil, fmt.Errorf("stamp_zero_ssid: %w", err)
+		}
+	}
 	if f.TimestampFormat != nil {
 		if t.TimestampFormat, err = parseTimestampFormat(*f.TimestampFormat); err != nil {
 			return nil, fmt.Errorf("timestamp_format: %w", err)
@@ -257,6 +266,17 @@ func parseExtensions(names []string) ([]gotwampv1.Extension, error) {
 	return exts, nil
 }
 
+// parseStampZeroSSID converts the values of stamp_zero_ssid.
+//
+//declscope:shared // --stamp-zero-ssid takes the same values
+func parseStampZeroSSID(s string) (gotwampv1.StampZeroSsid, error) {
+	v, ok := enumValue(gotwampv1.StampZeroSsid_value, "STAMP_ZERO_SSID_", s)
+	if !ok {
+		return 0, fmt.Errorf("%q is not continue or stop", s)
+	}
+	return gotwampv1.StampZeroSsid(v), nil
+}
+
 // parseStampTLVs converts the configuration names of STAMP TLVs.
 //
 //declscope:shared // --stamp-tlv takes the same names
@@ -264,7 +284,8 @@ func parseStampTLVs(names []string) ([]gotwampv1.StampTlv, error) {
 	var tlvs []gotwampv1.StampTlv
 	for _, name := range names {
 		v, ok := enumValue(gotwampv1.StampTlv_value, "STAMP_TLV_", name)
-		if !ok || gotwampv1.StampTlv(v) == gotwampv1.StampTlv_STAMP_TLV_EXTRA_PADDING {
+		switch t := gotwampv1.StampTlv(v); {
+		case !ok, t == gotwampv1.StampTlv_STAMP_TLV_EXTRA_PADDING, t == gotwampv1.StampTlv_STAMP_TLV_HMAC:
 			return nil, fmt.Errorf("%q is not location, timestamp_information, class_of_service, direct_measurement or follow_up_telemetry", name)
 		}
 		tlvs = append(tlvs, gotwampv1.StampTlv(v))

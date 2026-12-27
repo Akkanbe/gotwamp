@@ -14,12 +14,14 @@ import (
 //
 //declscope:shared // the summary record holds it
 type stampRecord struct {
+	Authenticated   bool             `json:"authenticated"`
 	SSIDNotReturned uint64           `json:"ssid_not_returned"`
 	TLVs            []stampTLVRecord `json:"tlvs"`
 	stampValues
 	LocationChanges   uint64 `json:"location_changes"`
 	ReplyDSCPRefused  uint64 `json:"reply_dscp_refused"`
 	ReplyDSCPRemarked uint64 `json:"reply_dscp_remarked"`
+	ReplyCE           uint64 `json:"reply_ce"`
 }
 
 type stampTLVRecord struct {
@@ -85,8 +87,8 @@ func stampSummary(s *sender.STAMPSummary, loc *time.Location) *stampRecord {
 		return nil
 	}
 	r := &stampRecord{
-		SSIDNotReturned: s.SSIDNotReturned, TLVs: []stampTLVRecord{}, LocationChanges: s.LocationChanges,
-		ReplyDSCPRefused: s.ReplyDSCPRefused, ReplyDSCPRemarked: s.ReplyDSCPRemarked,
+		Authenticated: s.Authenticated, SSIDNotReturned: s.SSIDNotReturned, TLVs: []stampTLVRecord{}, LocationChanges: s.LocationChanges,
+		ReplyDSCPRefused: s.ReplyDSCPRefused, ReplyDSCPRemarked: s.ReplyDSCPRemarked, ReplyCE: s.ReplyCE,
 		stampValues: newSTAMPValues(s.Location, s.Timestamps, s.DirectMeasurement, s.FollowUp, loc),
 	}
 	for _, t := range s.TLVs {

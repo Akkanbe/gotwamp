@@ -1,6 +1,7 @@
 package testrun
 
 import (
+	"errors"
 	"fmt"
 	"slices"
 
@@ -52,8 +53,30 @@ func testSecurity(p config.TestParams, keys keystore.Store) (testSecret, error) 
 	return s, nil
 }
 
-// CheckSecurity reports whether keys hold what the security mode of p needs.
+// stampKey returns the key of a STAMP test that is authenticated or has an
+// HMAC TLV, and nil for the others.
+//
+//declscope:shared // NewPlan resolves every Light test's key with it
+func stampKey(p config.TestParams, keys keystore.Store) ([]byte, error) {
+	if !p.STAMPProtected() {
+		return nil, nil
+	}
+	if keys == nil {
+		return nil, errors.New("the integrity protection of STAMP needs sender.keys_file")
+	}
+	key, ok := keys.Passphrase(p.KeyID)
+	if !ok {
+		return nil, fmt.Errorf("key_id %q is not in sender.keys_file", p.KeyID)
+	}
+	return key, nil
+}
+
+// CheckSecurity reports whether keys hold what p needs of them.
 func CheckSecurity(p config.TestParams, keys keystore.Store) error {
+	if p.Mode == "light" {
+		_, err := stampKey(p, keys)
+		return err
+	}
 	_, err := testSecurity(p, keys)
 	return err
 }

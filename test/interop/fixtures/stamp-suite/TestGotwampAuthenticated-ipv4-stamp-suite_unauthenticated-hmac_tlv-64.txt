@@ -1,0 +1,45 @@
+# Peer: stamp-suite, commit b609e5b2853cdc4b11d4f92bb942fd19d0d15a24
+# Case: TestGotwampAuthenticated/ipv4/stamp-suite_unauthenticated/hmac_tlv
+# Date: 2026-12-27
+
+# datagram 1, 64 octets
+O
+0000  00 00 00 00 ee da e8 61 d8 1e bc 36 3f ff 12 34
+0010  00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+0020  00 00 00 00 00 00 00 00 00 00 00 00 80 08 00 10
+0030  21 39 11 f2 5a 56 99 07 2c 09 d0 c9 41 31 17 83
+
+# datagram 2, 64 octets
+I ttl=255 tos=0
+0000  00 00 00 00 ee da e8 61 d8 25 14 83 00 01 12 34
+0010  ee da e8 61 d8 24 4d ec 00 00 00 00 ee da e8 61
+0020  d8 1e bc 36 3f ff 00 00 ff 00 00 00 00 08 00 10
+0030  21 39 11 f2 5a 56 99 07 2c 09 d0 c9 41 31 17 83
+
+# datagram 3, 64 octets
+O
+0000  00 00 00 01 ee da e8 61 da c5 45 55 3f ff 12 34
+0010  00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+0020  00 00 00 00 00 00 00 00 00 00 00 00 80 08 00 10
+0030  ef a2 5b fb 5b 0b 9b bb 0f 34 b7 30 99 50 54 d2
+
+# datagram 4, 64 octets
+I ttl=255 tos=0
+0000  00 00 00 01 ee da e8 61 da cf 32 0e 00 01 12 34
+0010  ee da e8 61 da ce 19 c2 00 00 00 01 ee da e8 61
+0020  da c5 45 55 3f ff 00 00 ff 00 00 00 00 08 00 10
+0030  ef a2 5b fb 5b 0b 9b bb 0f 34 b7 30 99 50 54 d2
+
+# datagram 39, 64 octets
+O
+0000  00 00 00 13 ee da e8 62 08 bf af 02 3f ff 12 34
+0010  00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+0020  00 00 00 00 00 00 00 00 00 00 00 00 80 08 00 10
+0030  f3 ed dc 6b 1a 29 d9 f0 1f 33 4c 54 c2 42 67 61
+
+# datagram 40, 64 octets
+I ttl=255 tos=0
+0000  00 00 00 13 ee da e8 62 08 c8 5a e6 00 01 12 34
+0010  ee da e8 62 08 c7 41 bf 00 00 00 13 ee da e8 62
+0020  08 bf af 02 3f ff 00 00 ff 00 00 00 00 08 00 10
+0030  f3 ed dc 6b 1a 29 d9 f0 1f 33 4c 54 c2 42 67 61

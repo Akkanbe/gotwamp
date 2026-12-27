@@ -78,7 +78,9 @@ requirements:
         spec: ["6.7"]
         code: [internal/config/config.go#TestParams]
         tests: [internal/sender.TestSTAMPSender]
-        note: "The user gives the SSID of a test (ssid). gotwamp generates none and does not check that it is unique."
+        note: >-
+          The user gives the SSID of a test (ssid). gotwamp generates none, and warns when two sessions have
+          the same.
 
   - id: RFC8972-3-02
     section: "3"
@@ -102,12 +104,14 @@ requirements:
       settings: [stamp-ssid]
     stamp:
       session-sender:
-        status: not-implemented
+        status: partial
         spec: ["6.7", "9.2"]
-        code: [internal/config/validate.go#checker.params]
+        code: [internal/config/stamp.go#checker.stampSessions]
+        tests: [internal/config.TestSTAMPSSIDWarning, internal/daemon.TestSessionSSIDWarning]
         note: >-
-          gotwamp assigns no identifier; it sends the one the user gives, and accepts the same ssid in two sessions
-          without a warning. Their addresses or source ports still tell them apart.
+          gotwamp assigns no identifier; it sends the one the user gives. The same ssid in two sessions gives
+          a warning and is not refused: their addresses or source ports still tell them apart, and
+          configurations with it exist.
 
   - id: RFC8972-3-04
     section: "3"
@@ -242,11 +246,11 @@ requirements:
       settings: [stamp-ssid]
     stamp:
       session-sender:
-        status: not-implemented
-        spec: ["6.7"]
+        status: implemented
+        spec: ["6.7", "9.2", "9.5"]
         code: [internal/sender/run.go#run.handle]
-        tests: [internal/sender.TestSTAMPTLVsUnanswered]
-        note: "gotwamp goes on with the session and counts the replies (ssid_not_returned)."
+        tests: [internal/sender.TestStopOnZeroSSID, internal/cli.TestPingZeroSSID]
+        note: "With stamp_zero_ssid stop. The default, continue, goes on and counts the replies (ssid_not_returned)."
 
   - id: RFC8972-3-13
     section: "3"
@@ -257,9 +261,11 @@ requirements:
       settings: [stamp-ssid]
     stamp:
       session-sender:
-        status: not-implemented
-        spec: ["6.7"]
-        note: "There is no setting: gotwamp always goes on. SPEC 6.7 says so (ADR 0024)."
+        status: implemented
+        spec: ["6.7", "9.2", "10.3"]
+        code: [internal/sender/run.go#run.handle, internal/config/stamp.go#checker.stamp]
+        tests: [internal/sender.TestStopOnZeroSSID, internal/cli.TestPingZeroSSID]
+        note: "The setting is stamp_zero_ssid: continue or stop."
 
   - id: RFC8972-3-14
     section: "3"
@@ -269,13 +275,19 @@ requirements:
       security: [authenticated]
     stamp:
       session-sender:
-        status: not-implemented
+        status: implemented
         spec: ["6.7"]
-        note: "gotwamp has no authenticated mode of STAMP. SPEC 6.7 leaves it to an ADR of its own."
+        code:
+          - internal/twamp/wire/stampauth.go#STAMPSenderPacket.PutAuthHeader
+          - internal/twamp/wire/stampauth.go#ReflectorPacket.DecodeSTAMPAuth
+        tests: [internal/twamp/wire.TestGoldenSTAMPAuth, internal/sender.TestSTAMPAuthenticated]
       session-reflector:
-        status: not-implemented
+        status: implemented
         spec: ["6.7"]
-        note: "gotwamp has no authenticated mode of STAMP. SPEC 6.7 leaves it to an ADR of its own."
+        code:
+          - internal/twamp/wire/stampauth.go#STAMPAuthSSID
+          - internal/twamp/wire/stampauth.go#ReflectorPacket.ReflectSTAMPAuth
+        tests: [internal/twamp/wire.TestGoldenSTAMPAuth, internal/reflector.TestLightSTAMPAuthenticated]
 
   - id: RFC8972-4-01
     section: "4"
@@ -325,12 +337,13 @@ requirements:
         status: not-applicable
         note: "gotwamp sends no TLV for Private Use."
       session-reflector:
-        status: not-implemented
+        status: implemented
         spec: ["6.7"]
         code: [internal/twamp/wire/stamptlv.go#TLV.Malformed]
+        tests: [internal/twamp/wire.TestReflectTLVs]
         note: >-
-          A TLV for Private Use shorter than 4 octets comes back like any unknown type, with the U flag but not the M
-          flag.
+          A shorter one gets the M flag. gotwamp implements no type for Private Use, and does not look at the
+          Enterprise Code.
 
   - id: RFC8972-4-04
     section: "4"
@@ -420,12 +433,11 @@ requirements:
           - internal/twamp/wire/tlvreflect.go#TLVFacts.ReflectTLVs
           - internal/twamp/wire/tlvreflect.go#TLV.markMalformed
           - internal/twamp/wire/stamptlv.go#TLV.Malformed
-        tests: [internal/twamp/wire.TestReflectTLVs]
+        tests: [internal/twamp/wire.TestReflectTLVs, internal/twamp/wire.TestTLVMalformed]
         note: >-
-          Done for the TLVs of a sender that sets the flags as it must. When the first octet behind the base packet is
-          not 100xxxxx, nothing is marked or cleared (RFC8972-4-06). One to three octets at the end, too few for the
-          header of a TLV, come back without a mark. A wrong Length is not looked for in the types the reflector does
-          not process, nor in any TLV beside an HMAC TLV, unless the TLV runs past the packet.
+          Done for the TLVs of a sender that sets the flags as it must. When the first octet behind the base
+          packet is not 100xxxxx, the octets are padding and nothing is marked or cleared: the deviation of
+          RFC8972-4-06.
 
   - id: RFC8972-4-10
     section: "4"
@@ -446,9 +458,10 @@ requirements:
       4.8).
     stamp:
       session-reflector:
-        status: not-implemented
+        status: implemented
         spec: ["6.7"]
-        note: "The reflector has no key and verifies no HMAC. SPEC 6.7 leaves it to an ADR of its own."
+        code: [internal/twamp/wire/tlvreflect.go#markUnverified]
+        tests: [internal/twamp/wire.TestReflectTLVsHMAC, internal/reflector.TestLightSTAMPIntegrity]
 
   - id: RFC8972-4-12
     section: "4"
@@ -495,10 +508,14 @@ requirements:
         status: partial
         spec: ["6.7"]
         code: [internal/sender/stamp.go#newSTAMPTLVs, internal/twamp/wire/tlvrequest.go#ReadTLVs]
-        tests: [internal/twamp/wire.TestReadTLVs, internal/sender.TestSTAMPTLVsUnanswered]
+        tests:
+          - internal/twamp/wire.TestReadTLVs
+          - internal/sender.TestSTAMPTLVsUnanswered
+          - internal/sender.TestSTAMPPadding
         note: >-
-          The sender looks behind the base packet of a reply only when the test asks with stamp_tlvs, and then for the
-          TLVs it sent.
+          The sender looks behind the base packet of a reply when its test packets have a TLV, padding and the
+          HMAC TLV included. A reply to a test packet without any is taken for a base packet whatever its
+          length: what follows would answer nothing. SPEC 6.7 says so.
       session-reflector:
         status: partial
         spec: ["6.7"]
@@ -517,13 +534,13 @@ requirements:
       TLV
     stamp:
       session-sender:
-        status: partial
+        status: implemented
         spec: ["6.7"]
         code: [internal/sender/stamp.go#stampTLVs.read, internal/twamp/wire/tlvrequest.go#ReadTLVs]
-        tests: [internal/twamp/wire.TestReadTLVs, internal/sender.TestSTAMPTLVs]
+        tests: [internal/twamp/wire.TestReadTLVs, internal/sender.TestSTAMPTLVs, internal/sender.TestSTAMPPadding]
         note: >-
-          The TLVs of stamp_tlvs are validated. Of the Extra Padding TLV only the I flag is looked at, and nothing
-          when the test sends no other TLV.
+          Every TLV that answers one of the test packet, Extra Padding included. For octets that answer none,
+          see RFC8972-4-14.
 
   - id: RFC8972-4-16
     section: "4"
@@ -625,13 +642,11 @@ requirements:
       settings: [stamp-extra-padding]
     stamp:
       session-sender:
-        status: partial
-        spec: ["6.2"]
+        status: implemented
+        spec: ["6.2", "6.7"]
         code: [internal/sender/sender.go#Sender.fillPadding]
         tests: [internal/sender.TestPadding]
-        note: >-
-          Light pads with zeros by default (padding_fill auto). padding_fill random gives pseudorandom octets. SPEC
-          6.2 records the choice for the padding of TWAMP Light; the same default holds inside the TLV.
+        note: "The default (padding_fill auto) for the value of the TLV. The padding of TWAMP Light stays zeros."
 
   - id: RFC8972-4.1-03
     section: "4.1"
@@ -1515,13 +1530,13 @@ requirements:
       settings: [stamp-tlvs]
     stamp:
       session-sender:
-        status: partial
+        status: implemented
         spec: ["6.7", "9.5"]
-        code: [internal/sender/stamp.go#STAMPSummary.add]
+        code: [internal/sender/stamp.go#STAMPSummary.add, internal/sender/run.go#run.handle]
         tests: [internal/sender.TestSTAMPTLVs]
         note: >-
-          The results have the DSCP each reply arrived with and count those that were remarked (reply_dscp_remarked),
-          but not the ECN of the replies.
+          The results have the DSCP and the ECN each reply arrived with, and count the replies that were
+          remarked (reply_dscp_remarked) or marked Congestion Experienced (reply_ce).
 
   - id: RFC8972-4.4-11
     section: "4.4"
@@ -2030,13 +2045,19 @@ requirements:
       security: [authenticated]
     stamp:
       session-sender:
-        status: not-implemented
+        status: implemented
         spec: ["6.7"]
-        note: "gotwamp has no authenticated mode of STAMP. SPEC 6.7 leaves it to an ADR of its own."
+        code: [internal/config/stamp.go#TestParams.STAMPHMAC, internal/twamp/wire/tlvrequest.go#TLVRequest.Put]
+        tests: [internal/sender.TestSTAMPAuthenticated, internal/config.TestSTAMPProtection]
+        note: "With stamp_tlvs, the HMAC TLV is added without being asked for."
       session-reflector:
-        status: not-implemented
+        status: implemented
         spec: ["6.7"]
-        note: "gotwamp has no authenticated mode of STAMP. SPEC 6.7 leaves it to an ADR of its own."
+        code:
+          - internal/twamp/wire/tlvreflect.go#TLVFacts.ReflectTLVs
+          - internal/twamp/wire/stampauth.go#onlyExtraPadding
+        tests: [internal/twamp/wire.TestReflectTLVsHMAC, internal/reflector.TestLightSTAMPAuthenticated]
+        note: "TLVs that come without the HMAC TLV are taken for a failed verification."
 
   - id: RFC8972-4.8-02
     section: "4.8"
@@ -2044,17 +2065,16 @@ requirements:
     text: "The HMAC TLV MUST follow all TLVs included in a STAMP test packet except for the Extra Padding TLV."
     stamp:
       session-sender:
-        status: not-implemented
+        status: implemented
         spec: ["6.7"]
-        note: >-
-          gotwamp has no key for STAMP and neither sends nor verifies an HMAC TLV. SPEC 6.7 leaves it to an ADR of its
-          own.
+        code: [internal/twamp/wire/tlvrequest.go#TLVRequest.Put]
+        tests: [internal/sender.TestSTAMPHMACTLV, internal/twamp/wire.TestReadTLVsHMAC]
       session-reflector:
-        status: not-implemented
+        status: implemented
         spec: ["6.7"]
-        note: >-
-          gotwamp has no key for STAMP and neither sends nor verifies an HMAC TLV. SPEC 6.7 leaves it to an ADR of its
-          own.
+        code: [internal/twamp/wire/tlvreflect.go#TLVFacts.ReflectTLVs]
+        tests: [internal/twamp/wire.TestReflectTLVsHMAC]
+        note: "The reply keeps the order of the request, which was checked."
 
   - id: RFC8972-4.8-03
     section: "4.8"
@@ -2064,17 +2084,17 @@ requirements:
       processed as HMAC verification failure, as defined below in this section.
     stamp:
       session-sender:
-        status: not-implemented
+        status: implemented
         spec: ["6.7"]
-        note: >-
-          gotwamp has no key for STAMP and neither sends nor verifies an HMAC TLV. SPEC 6.7 leaves it to an ADR of its
-          own.
+        code: [internal/twamp/wire/tlvrequest.go#ReadTLVs, internal/twamp/wire/stampauth.go#STAMPAuth.verifyTLVs]
+        tests: [internal/twamp/wire.TestReadTLVsHMAC]
       session-reflector:
-        status: not-implemented
+        status: implemented
         spec: ["6.7"]
-        note: >-
-          The position is not looked at: the TLVs of a packet with an HMAC TLV come back with the U flag, not the I
-          flag. SPEC 6.7 leaves the TLV to an ADR of its own.
+        code:
+          - internal/twamp/wire/tlvreflect.go#TLVFacts.ReflectTLVs
+          - internal/twamp/wire/stampauth.go#STAMPAuth.verifyTLVs
+        tests: [internal/twamp/wire.TestReflectTLVsHMAC]
 
   - id: RFC8972-4.8-04
     section: "4.8"
@@ -2082,17 +2102,15 @@ requirements:
     text: "The HMAC TLV MAY be used to protect the integrity of STAMP extensions in the STAMP unauthenticated mode."
     stamp:
       session-sender:
-        status: not-implemented
-        spec: ["6.7"]
-        note: >-
-          gotwamp has no key for STAMP and neither sends nor verifies an HMAC TLV. SPEC 6.7 leaves it to an ADR of its
-          own.
+        status: implemented
+        spec: ["6.7", "9.2"]
+        code: [internal/twamp/wire/tlvrequest.go#TLVRequest.Put]
+        tests: [internal/sender.TestSTAMPHMACTLV]
       session-reflector:
-        status: not-implemented
-        spec: ["6.7"]
-        note: >-
-          gotwamp has no key for STAMP and neither sends nor verifies an HMAC TLV. SPEC 6.7 leaves it to an ADR of its
-          own.
+        status: implemented
+        spec: ["6.7", "9.2"]
+        code: [internal/reflector/stamp.go#Light.answerTLVs]
+        tests: [internal/reflector.TestLightSTAMPIntegrity]
 
   - id: RFC8972-4.8-05
     section: "4.8"
@@ -2102,17 +2120,17 @@ requirements:
       extensions in the STAMP unauthenticated mode.
     stamp:
       session-sender:
-        status: not-implemented
-        spec: ["6.7"]
-        note: >-
-          gotwamp has no key for STAMP and neither sends nor verifies an HMAC TLV. SPEC 6.7 leaves it to an ADR of its
-          own.
+        status: implemented
+        spec: ["6.7", "9.2", "10.3"]
+        code: [internal/config/stamp.go#checker.stamp]
+        tests: [internal/config.TestSTAMPProtection, internal/sender.TestSTAMPHMACTLV]
+        note: "The control is stamp_hmac_tlv."
       session-reflector:
-        status: not-implemented
-        spec: ["6.7"]
-        note: >-
-          gotwamp has no key for STAMP and neither sends nor verifies an HMAC TLV. SPEC 6.7 leaves it to an ADR of its
-          own.
+        status: implemented
+        spec: ["6.7", "9.2"]
+        code: [internal/config/stamp.go#checker.lightSTAMP]
+        tests: [internal/daemon.TestSTAMPKeysFile, internal/reflector.TestLightSTAMPIntegrity]
+        note: "The control is reflector.light.stamp_keys_file."
 
   - id: RFC8972-4.8-06
     section: "4.8"
@@ -2123,17 +2141,15 @@ requirements:
       HMAC field.
     stamp:
       session-sender:
-        status: not-implemented
+        status: implemented
         spec: ["6.7"]
-        note: >-
-          gotwamp has no key for STAMP and neither sends nor verifies an HMAC TLV. SPEC 6.7 leaves it to an ADR of its
-          own.
+        code: [internal/twamp/wire/stampauth.go#STAMPAuth.SealTLVs, internal/twamp/wire/stampauth.go#STAMPAuth.hmac]
+        tests: [internal/twamp/wire.TestGoldenSTAMPAuth, internal/twamp/wire.TestReadTLVsHMAC]
       session-reflector:
-        status: not-implemented
+        status: implemented
         spec: ["6.7"]
-        note: >-
-          gotwamp has no key for STAMP and neither sends nor verifies an HMAC TLV. SPEC 6.7 leaves it to an ADR of its
-          own.
+        code: [internal/twamp/wire/stampauth.go#STAMPAuth.sealTLVs, internal/twamp/wire/stampauth.go#STAMPAuth.hmac]
+        tests: [internal/twamp/wire.TestGoldenSTAMPAuth, internal/twamp/wire.TestReflectTLVsHMAC]
 
   - id: RFC8972-4.8-07
     section: "4.8"
@@ -2143,17 +2159,18 @@ requirements:
       verified before using any data in the included STAMP TLVs.
     stamp:
       session-sender:
-        status: not-implemented
+        status: implemented
         spec: ["6.7"]
-        note: >-
-          The sender does not look for an HMAC TLV in a reply and verifies none. It sends none, so a reflector has no
-          reason to return one.
+        code: [internal/twamp/wire/tlvrequest.go#ReadTLVs]
+        tests: [internal/twamp/wire.TestReadTLVsHMAC, internal/sender.TestSTAMPHMACTLV]
       session-reflector:
-        status: partial
+        status: implemented
         spec: ["6.7"]
-        code: [internal/twamp/wire/tlvreflect.go#TLVFacts.ReflectTLVs, internal/twamp/wire/tlvreflect.go#containsHMAC]
-        tests: [internal/twamp/wire.TestReflectTLVs]
-        note: "The HMAC is not verified, and so no TLV of the packet is used: all of them come back with the U flag."
+        code: [internal/twamp/wire/tlvreflect.go#TLVFacts.ReflectTLVs]
+        tests: [internal/twamp/wire.TestReflectTLVsHMAC, internal/reflector.TestLightSTAMPIntegrity]
+        note: >-
+          Without a key for the session nothing can be verified, and no TLV of the packet is used: all of them
+          come back with the U flag.
 
   - id: RFC8972-4.8-08
     section: "4.8"
@@ -2165,11 +2182,10 @@ requirements:
       reflected packet to 1 before transmitting the reflected test packet.
     stamp:
       session-reflector:
-        status: not-implemented
+        status: implemented
         spec: ["6.7"]
-        note: >-
-          The reflector verifies no HMAC. It copies the TLVs of a packet with an HMAC TLV back unprocessed, with the U
-          flag and never the I flag.
+        code: [internal/twamp/wire/tlvreflect.go#markUnverified]
+        tests: [internal/twamp/wire.TestReflectTLVsHMAC, internal/reflector.TestLightSTAMPIntegrity]
 
   - id: RFC8972-4.8-09
     section: "4.8"
@@ -2192,9 +2208,10 @@ requirements:
       reflected extended STAMP packet.
     stamp:
       session-sender:
-        status: not-implemented
+        status: implemented
         spec: ["6.7"]
-        note: "The sender verifies no HMAC. SPEC 6.7 leaves it to an ADR of its own."
+        code: [internal/twamp/wire/tlvrequest.go#ReadTLVs]
+        tests: [internal/twamp/wire.TestReadTLVsHMAC, internal/sender.TestSTAMPHMACTLV]
 
   - id: RFC8972-6-01
     section: "6"
@@ -2209,13 +2226,13 @@ requirements:
         code: [internal/twamp/wire/tlvrequest.go#ReadTLVs]
         tests: [internal/twamp/wire.TestReadTLVs, internal/sender.TestSTAMPTLVsUnanswered]
       session-reflector:
-        status: partial
+        status: implemented
         spec: ["6.7"]
-        code: [internal/twamp/wire/stamptlv.go#HasTLVs, internal/twamp/wire/tlvreflect.go#TLVFacts.ReflectTLVs]
+        code: [internal/twamp/wire/tlvreflect.go#TLVFacts.ReflectTLVs]
         tests: [internal/twamp/wire.TestReflectTLVs]
         note: >-
-          The M flag of the first TLV is checked: with it set, no TLV is processed. In a later TLV it is cleared
-          without a look at it; the Length decides.
+          With the M flag in the first TLV, the octets behind the base packet are not taken for TLVs, and none
+          is processed.
 
   - id: RFC8972-6-02
     section: "6"

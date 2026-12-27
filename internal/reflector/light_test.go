@@ -594,6 +594,28 @@ func TestSendRetry(t *testing.T) {
 	}
 }
 
+// TestSequenceAfterFailedSend: a reply that the socket refused does not use up
+// a Reflector Sequence Number, which would look like a loss on the way back.
+func TestSequenceAfterFailedSend(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		h := start(t, reflector.Config{}, reflector.Deps{})
+		meta := tstamp.RxMeta{TTL: 64, TOS: -1}
+		if p, _ := h.reflect(0, senderPacket(0, 41), senderA, meta); p.Seq != 0 {
+			t.Errorf("first reply has number %d", p.Seq)
+		}
+		h.conns[0].writeErrs = []error{syscall.EPERM}
+		if out := h.send(0, senderPacket(1, 41), senderA, meta); len(out) != 0 {
+			t.Fatalf("%d replies through a socket that refuses", len(out))
+		}
+		if f := h.light.Flows()[0]; f.NextSeq != 1 || f.Received != 2 || f.Reflected != 1 {
+			t.Errorf("flow %+v", f)
+		}
+		if p, _ := h.reflect(0, senderPacket(2, 41), senderA, meta); p.Seq != 1 {
+			t.Errorf("the reply after the refused one has number %d, want 1", p.Seq)
+		}
+	})
+}
+
 func TestErrorEstimate(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		calls := 0
@@ -861,6 +883,9 @@ func TestConfigValidation(t *testing.T) {
 		{MaxPacketSize: 13},
 		{MaxPacketSize: 65508},
 		{UserspaceError: -1},
+		{STAMP: true, STAMPAuthenticated: true},
+		{STAMPAuthenticated: true, STAMPKeys: reflector.STAMPKeys{Default: []byte{1}}},
+		{STAMPKeys: reflector.STAMPKeys{BySSID: map[uint16][]byte{1: {1}}}},
 	}
 	for _, c := range bad {
 		if err := c.WithDefaults().Validate(); err == nil {

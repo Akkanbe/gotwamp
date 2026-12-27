@@ -20,6 +20,8 @@ func TestStampText(t *testing.T) {
 		class     = gotwampv1.StampTlv_STAMP_TLV_CLASS_OF_SERVICE
 		counters  = gotwampv1.StampTlv_STAMP_TLV_DIRECT_MEASUREMENT
 		followUp  = gotwampv1.StampTlv_STAMP_TLV_FOLLOW_UP_TELEMETRY
+		hmac      = gotwampv1.StampTlv_STAMP_TLV_HMAC
+		padding   = gotwampv1.StampTlv_STAMP_TLV_EXTRA_PADDING
 		hwAssist  = gotwampv1.StampTimestampMethod_STAMP_TIMESTAMP_METHOD_HW_ASSIST
 		freeClock = gotwampv1.StampSyncSource_STAMP_SYNC_SOURCE_FREE_RUNNING
 	)
@@ -38,6 +40,14 @@ func TestStampText(t *testing.T) {
 			"each fate", &gotwampv1.StampSummary{Tlvs: []*gotwampv1.StampSummary_Tlv{{Tlv: timing, NotUnderstood: 1, Malformed: 1, NotVerified: 1}}},
 			"stamp timestamp_information: answered by 0 of 3 replies, 1 not understood, 1 malformed, 1 not verified\n",
 		},
+		{
+			"authenticated", &gotwampv1.StampSummary{Authenticated: true, Tlvs: []*gotwampv1.StampSummary_Tlv{tlv(hmac, 3), tlv(padding, 3)}},
+			"stamp: authenticated mode\nstamp hmac: answered by 3 of 3 replies\n",
+		},
+		{
+			"padding", &gotwampv1.StampSummary{Tlvs: []*gotwampv1.StampSummary_Tlv{tlv(padding, 2)}},
+			"stamp extra_padding: answered by 2 of 3 replies, 1 missing\n",
+		},
 		{"behind a nat", &gotwampv1.StampSummary{
 			Tlvs: []*gotwampv1.StampSummary_Tlv{tlv(location, 3)}, LocationChanges: 2,
 			Location: &gotwampv1.StampLocation{Source: &gotwampv1.Endpoint{Address: "2001:db8::1", Port: 4000}, Destination: &gotwampv1.Endpoint{Port: 862}, SourceMac: []byte{2, 0, 0, 0, 0, 1}},
@@ -54,8 +64,8 @@ func TestStampText(t *testing.T) {
 			TimestampInformation: &gotwampv1.StampTimestampInformation{TimestampIn: hwAssist, SyncSourceOut: freeClock},
 		}, "stamp timestamp_information: answered by 2 of 3 replies, 1 missing: T2 hw_assist, clock (not reported); T3 (not reported), clock free_running\n"},
 		{
-			"reply dscp", &gotwampv1.StampSummary{Tlvs: []*gotwampv1.StampSummary_Tlv{tlv(class, 3)}, ReplyDscpRefused: 1, ReplyDscpRemarked: 2},
-			"stamp class_of_service: answered by 3 of 3 replies: reply dscp ef, 1 refused, 2 remarked\n",
+			"reply dscp", &gotwampv1.StampSummary{Tlvs: []*gotwampv1.StampSummary_Tlv{tlv(class, 3)}, ReplyDscpRefused: 1, ReplyDscpRemarked: 2, ReplyCe: 1},
+			"stamp class_of_service: answered by 3 of 3 replies: reply dscp ef, 1 refused, 2 remarked, 1 ce\n",
 		},
 		{"counters", &gotwampv1.StampSummary{
 			Tlvs:              []*gotwampv1.StampSummary_Tlv{tlv(counters, 3)},

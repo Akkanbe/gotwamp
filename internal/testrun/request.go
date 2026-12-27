@@ -48,6 +48,7 @@ func CheckSpec(s *gotwampv1.TestSpec) error {
 		{"interval_distribution", s.GetIntervalDistribution()},
 		{"padding_fill", s.GetPaddingFill()},
 		{"security", s.GetSecurity()},
+		{"stamp_zero_ssid", s.GetStampZeroSsid()},
 		{"compat.start_time", s.GetCompat().GetStartTime()},
 		{"compat.reflector_sequence", s.GetCompat().GetReflectorSequence()},
 	}
@@ -59,7 +60,7 @@ func CheckSpec(s *gotwampv1.TestSpec) error {
 	// A Light test ignores the mode it would inherit from sender.defaults,
 	// but one the request asks for is a mistake (RFC 5357 Appendix I).
 	if s.GetMode() == gotwampv1.Mode_MODE_LIGHT && s.GetSecurity() > gotwampv1.SecurityMode_SECURITY_MODE_UNAUTHENTICATED {
-		return errors.New("security: TWAMP Light is unauthenticated only")
+		return errors.New("security: TWAMP Light is unauthenticated only; stamp_authenticated asks for the authenticated mode of STAMP")
 	}
 	for _, e := range s.GetExtensions() {
 		if _, ok := extensionName(e); !ok {
@@ -156,7 +157,7 @@ func checkOpenMode(spec *gotwampv1.TestSpec, p *config.TestParams) error {
 	mode, other, params := "Light", "Full", []parameter{
 		{"control_port", spec.GetControlPort() != 0},
 		{"security", protected},
-		{"key_id", spec.GetKeyId() != ""},
+		{"key_id", spec.GetKeyId() != "" && !p.STAMPProtected()},
 		{"max_pbkdf2_count", spec.GetMaxPbkdf2Count() != 0},
 		{"extensions", len(spec.GetExtensions()) > 0},
 		{"require_extensions", len(spec.GetRequireExtensions()) > 0},
@@ -169,6 +170,9 @@ func checkOpenMode(spec *gotwampv1.TestSpec, p *config.TestParams) error {
 			{"ssid", spec.GetSsid() != 0},
 			{"stamp_tlvs", len(spec.GetStampTlvs()) > 0},
 			{"stamp_reply_dscp", spec.StampReplyDscp != nil},
+			{"stamp_authenticated", spec.GetStampAuthenticated()},
+			{"stamp_hmac_tlv", spec.GetStampHmacTlv()},
+			{"stamp_zero_ssid", spec.GetStampZeroSsid() == gotwampv1.StampZeroSsid_STAMP_ZERO_SSID_STOP},
 		}
 	}
 	var names []string

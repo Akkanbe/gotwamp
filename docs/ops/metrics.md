@@ -45,7 +45,7 @@ Values of `reason` (every one is always exported, at 0 too; SPEC §6.5, ADR 0016
 | Value | Meaning |
 |----|------|
 | `malformed` | From the reflector but not decodable: shorter than 41 octets (44 with RFC 7750 monitoring, 112 in authenticated modes). With `tolerate_zero_multiplier: false`, also an Error Estimate Multiplier of 0 |
-| `auth` | Authenticated / Encrypted sessions: a valid length but an HMAC mismatch (a different key, or changed on the way) |
+| `auth` | Authenticated / Encrypted sessions, and those with `stamp_authenticated`: a valid length but an HMAC mismatch (a different key, or changed on the way; for STAMP also a reflector that is not in the authenticated mode) |
 | `late` | Arrived after `timeout`; the packet stays counted as lost. JSON Lines `late` |
 | `stray` | The Sender Sequence Number matches no packet in flight. JSON Lines `stray` |
 | `foreign_source` | From an address or port other than the target's, or a STAMP reply with another session's SSID |
@@ -133,7 +133,7 @@ Values of `reason`:
 | `rate_limit` | Both | Exceeded a rate limit: `reflector.light.rate_limit_pps`, per source (`kind="light"`), or `reflector.control.rate_limit_pps`, per test session (`kind="full"`) |
 | `not_started` | Full | Arrived before Start-Sessions (or, when Start Time is enforced, before Start Time) |
 | `drained` | Full | Arrived after Stop-Sessions + Timeout |
-| `auth` | Full | Authenticated / Encrypted sessions: a valid length but an HMAC mismatch (a packet sealed with a different key, or tampered with) |
+| `auth` | Full / Light | Authenticated / Encrypted sessions: a valid length but an HMAC mismatch (a packet sealed with a different key, or tampered with). Light with `stamp_authenticated`: the same, or a packet whose SSID has no key, or one of a sender that is not in the authenticated mode |
 
 The security mode of Full sessions (authenticated / encrypted / mixed) and the RFC 6038 / RFC 5938 extensions are not metric labels. The `negotiation` of each result tells what the sender used and what the server did not offer (gRPC, JSON Lines, `gotwamp session show`). On the reflector, check each session's mode in the SECURITY column of `gotwamp reflector sessions`. The reasons for authentication failures on control connections (unknown KeyID, wrong passphrase, reused Client-IV) and HMAC mismatches are logged (troubleshooting.md §4, §5).
 

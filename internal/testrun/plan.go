@@ -45,14 +45,19 @@ type Plan struct {
 
 // NewPlan resolves a validated test definition against the settings of the
 // sending process and its keys. A Full test's security mode takes its key
-// from keys; TWAMP Light is unauthenticated only and ignores the mode.
+// from keys; TWAMP Light is unauthenticated only and ignores the mode. The
+// key of a STAMP test comes from keys too.
 func NewPlan(target, ipv, source string, p config.TestParams, d config.Daemon, keys keystore.Store) (Plan, error) {
 	var secret testSecret
+	var stampSecret []byte
+	var err error
 	if p.Mode == "full" {
-		var err error
-		if secret, err = testSecurity(p, keys); err != nil {
-			return Plan{}, err
-		}
+		secret, err = testSecurity(p, keys)
+	} else {
+		stampSecret, err = stampKey(p, keys)
+	}
+	if err != nil {
+		return Plan{}, err
 	}
 	senderPorts, err := config.ParsePortRange(p.SenderPortRange)
 	if err != nil {
@@ -100,6 +105,9 @@ func NewPlan(target, ipv, source string, p config.TestParams, d config.Daemon, k
 			STAMP:              p.STAMP,
 			SSID:               uint16(min(max(p.SSID, 0), 65535)), //nolint:gosec // G115: clamped
 			STAMPTLVs:          stampRequest(&p),
+			STAMPAuthenticated: p.STAMPAuthenticated,
+			STAMPKey:           stampSecret,
+			StopOnZeroSSID:     p.STAMPZeroSSID == "stop",
 			PTPv2Timestamps:    p.TimestampFormat == "ptpv2",
 			DropZeroMultiplier: !p.TolerateZeroMultiplier,
 			MaxSamples:         d.Limits.MaxSamplesPerRun,

@@ -30,7 +30,7 @@ const (
 	// tlvIntegrity (I) is set by the Session-Reflector on every TLV of a
 	// packet whose HMAC TLV did not verify.
 	//
-	//declscope:shared // ReadTLVs (tlvrequest.go) looks for it
+	//declscope:shared // ReadTLVs (tlvrequest.go) looks for it, tlvreflect.go sets it
 	tlvIntegrity = 0x20
 )
 
@@ -81,9 +81,19 @@ const (
 	tlvFollowUpSize          = 16
 )
 
+const tlvAccessReportSize = 4
+
+// tlvHMACSize is the HMAC TLV without its header.
+//
+//declscope:shared // stampauth.go verifies and fills it
+const tlvHMACSize = 16
+
+// The types for Private Use (RFC 8972 Table 1), whose value begins with the
+// SMI enterprise code of the vendor (§4).
 const (
-	tlvAccessReportSize = 4
-	tlvHMACSize         = 16
+	tlvPrivateUseFirst    TLVType = 252
+	tlvPrivateUseLast     TLVType = 254
+	tlvEnterpriseCodeSize         = 4
 )
 
 // TLV is one STAMP TLV, header included, in the memory of its packet.
@@ -127,8 +137,9 @@ func (t TLV) overruns() bool {
 
 // Malformed reports whether the TLV runs past the packet or its length is
 // not valid for its type (RFC 8972 §4), the sub-TLVs of Location and
-// Timestamp Information included. The length of a type that RFC 8972 does not
-// define is not known to be wrong.
+// Timestamp Information included. A type for Private Use has room for the
+// enterprise code of its vendor. The length of any other type that RFC 8972
+// does not define is not known to be wrong.
 func (t TLV) Malformed() bool {
 	if t.overruns() {
 		return true
@@ -150,7 +161,7 @@ func (t TLV) Malformed() bool {
 	case TLVHMAC:
 		return n != tlvHMACSize
 	}
-	return false
+	return t.Type() >= tlvPrivateUseFirst && t.Type() <= tlvPrivateUseLast && n < tlvEnterpriseCodeSize
 }
 
 // malformedSubTLV returns the offset of the first malformed sub-TLV in b, or

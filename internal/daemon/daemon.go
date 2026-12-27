@@ -138,7 +138,7 @@ func Start(ctx context.Context, cfg *config.Config, opts Options) (_ *Daemon, er
 
 	open := &socketOpener{iface: cfg.Daemon.HardwareInterface, log: d.log.With("component", "tstamp")}
 	if cfg.Reflector.Enabled {
-		if d.refl, err = startReflectors(cfg, keys.reflector, open, d.clock, d.log); err != nil {
+		if d.refl, err = startReflectors(cfg, keys, open, d.clock, d.log); err != nil {
 			return nil, fmt.Errorf("%w: %w", ErrStartup, err)
 		}
 	}

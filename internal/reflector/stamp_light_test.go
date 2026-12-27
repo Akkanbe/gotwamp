@@ -88,7 +88,7 @@ func everyTLV() []byte {
 // readTLVs returns the TLVs a reply answered, by type.
 func readTLVs(sent []byte, tx txPacket) map[wire.TLVType]wire.TLV {
 	out := map[wire.TLVType]wire.TLV{}
-	wire.ReadTLVs(sent, tx.b[wire.STAMPBaseSize:], func(typ wire.TLVType, _ wire.TLVStatus, v wire.TLV) {
+	wire.ReadTLVs(sent, tx.b[wire.STAMPBaseSize:], nil, 0, func(typ wire.TLVType, _ wire.TLVStatus, v wire.TLV) {
 		if v != nil {
 			out[typ] = v
 		}

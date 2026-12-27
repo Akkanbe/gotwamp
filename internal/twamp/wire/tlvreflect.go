@@ -1,9 +1,6 @@
 package wire
 
-import (
-	"net/netip"
-	"slices"
-)
+import "net/netip"
 
 // This file is the Session-Reflector's side of the STAMP TLVs (RFC 8972 §4):
 // what it writes into the TLVs of a packet, and which it leaves alone.
@@ -31,6 +28,15 @@ type TLVFacts struct {
 	// FollowUp fills the Follow-Up Telemetry TLV: the zero value when the
 	// reflector is stateless or has sent no reply yet.
 	FollowUp FollowUp
+	// Auth verifies the HMAC TLV of the request and makes that of the reply
+	// (RFC 8972 §4.8); nil without a key.
+	Auth *STAMPAuth
+	// Authenticated says that the base packet was authenticated: TLVs other
+	// than a single Extra Padding TLV then need an HMAC TLV.
+	Authenticated bool
+	// RequestSeq and ReplySeq are the Sequence Numbers of the two base
+	// packets, which the HMAC TLVs cover.
+	RequestSeq, ReplySeq uint32
 }
 
 // ReflectTLVs processes b, the octets after the STAMP base packet of a
@@ -39,47 +45,66 @@ type TLVFacts struct {
 //
 // The octets are TLVs only when HasTLVs says so; otherwise they stay as they
 // are. A TLV that is processed gets its answer and the U flag cleared. Access
-// Report, HMAC and unknown types get the U flag and are otherwise unchanged.
-// A malformed TLV gets the M flag beside U, since it was not processed, and
-// what follows it is returned as received.
+// Report and unknown types get the U flag and are otherwise unchanged. A
+// malformed TLV, or one that arrived with the M flag, gets the M flag beside
+// U, since it was not processed, and what follows it is returned as received.
 //
-// With an HMAC TLV in the packet, no TLV is processed: the HMAC must be
-// verified "before using any data in the included STAMP TLVs" (RFC 8972
-// §4.8), and there is no key to do it with.
+// The HMAC is verified "before using any data in the included STAMP TLVs"
+// (RFC 8972 §4.8). Where that fails, no TLV is processed and each gets the I
+// flag. Without Auth nothing can be verified: a packet with an HMAC TLV then
+// comes back with the U flag on every TLV. The HMAC TLV of a reply is computed
+// last, over what the reply holds, a malformed TLV included.
 func (f *TLVFacts) ReflectTLVs(b []byte) (dscp int) {
 	dscp = -1
 	if !HasTLVs(b) {
 		return dscp
 	}
-	hmac := containsHMAC(b)
-	for {
-		t, rest := NextTLV(b)
-		if t == nil {
+	at := hmacTLVOffset(b)
+	process := at < 0
+	if f.Auth != nil && (!process || f.Authenticated && !onlyExtraPadding(b)) {
+		if at < 0 || !f.Auth.verifyTLVs(b, at, f.RequestSeq) {
+			markUnverified(b)
 			return dscp
 		}
+		process = true
+		defer func() {
+			b[at] = 0
+			f.Auth.sealTLVs(b, at, f.ReplySeq)
+		}()
+	}
+	for rest := b; len(rest) > 0; {
+		var t TLV
+		if t, rest = NextTLV(rest); t == nil {
+			rest[0] = TLVUnrecognized | TLVMalformed
+			return dscp
+		}
+		malformed := t.Flags()&TLVMalformed != 0 || t.Malformed()
 		// Until it is processed, the TLV is one the reflector did not
 		// understand. Whatever else the sender set is not for it to set.
 		t[0] = TLVUnrecognized
-		if t.overruns() || !hmac && slices.Contains(ReflectedTLVs, t.Type()) && t.Malformed() {
+		if malformed {
 			t.markMalformed()
 			return dscp
 		}
-		if !hmac && f.answer(t, &dscp) {
+		if process && f.answer(t, &dscp) {
 			t[0] = 0
 		}
-		b = rest
 	}
+	return dscp
 }
 
-// containsHMAC reports whether an HMAC TLV is among the TLVs in b.
-func containsHMAC(b []byte) bool {
-	for {
+// markUnverified sets the I flag on every TLV of b, none of which has been
+// processed, and the M flag on octets that are no whole TLV.
+func markUnverified(b []byte) {
+	for len(b) > 0 {
 		t, rest := NextTLV(b)
+		b[0] = TLVUnrecognized | tlvIntegrity
 		if t == nil {
-			return false
+			b[0] |= TLVMalformed
+			return
 		}
-		if t.Type() == TLVHMAC {
-			return true
+		if t.overruns() {
+			b[0] |= TLVMalformed
 		}
 		b = rest
 	}

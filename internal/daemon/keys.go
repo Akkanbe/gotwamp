@@ -1,18 +1,21 @@
 package daemon
 
 import (
+	"errors"
 	"fmt"
+	"strconv"
 
 	"github.com/Akkanbe/gotwamp/internal/config"
 	"github.com/Akkanbe/gotwamp/internal/control/keystore"
+	"github.com/Akkanbe/gotwamp/internal/reflector"
 	"github.com/Akkanbe/gotwamp/internal/testrun"
 	"github.com/Akkanbe/gotwamp/internal/twamp/wire"
 )
 
 // keyStores are the shared secrets of the authenticated, encrypted and
-// mixed modes (perfSONAR pfs files), read once at startup: a changed file
-// takes a restart, as sender.keys_file and reflector.control.keys_file are
-// listed in config.Diff's Restart.
+// mixed modes and of STAMP (perfSONAR pfs files), read once at startup: a
+// changed file takes a restart, as sender.keys_file and the reflector section
+// are listed in config.Diff's Restart.
 //
 //declscope:shared // Start reads them for the sender service and the control server
 type keyStores struct {
@@ -20,6 +23,8 @@ type keyStores struct {
 	sender keystore.Store
 	// reflector is reflector.control.keys_file; nil without one.
 	reflector keystore.Store
+	// stamp is reflector.light.stamp_keys_file.
+	stamp reflector.STAMPKeys
 }
 
 // loadKeys reads the keys files of cfg and checks that sender.defaults
@@ -43,12 +48,41 @@ func loadKeys(cfg *config.Config) (keyStores, error) {
 		}
 		ks.reflector = m
 	}
-	if d := cfg.Sender.Defaults; d.Mode == "full" {
-		if err := testrun.CheckSecurity(d, ks.sender); err != nil {
-			return ks, fmt.Errorf("sender.defaults: %w", err)
+	if l := cfg.Reflector.Light; l.STAMPKeysFile != "" && l.STAMP && cfg.Reflector.Enabled {
+		m, err := keystore.LoadPFS(l.STAMPKeysFile)
+		if err == nil {
+			ks.stamp, err = stampKeys(m)
+		}
+		if err != nil {
+			return ks, fmt.Errorf("reflector.light.stamp_keys_file: %w", err)
 		}
 	}
+	if err := testrun.CheckSecurity(cfg.Sender.Defaults, ks.sender); err != nil {
+		return ks, fmt.Errorf("sender.defaults: %w", err)
+	}
 	return ks, nil
+}
+
+// stampKeys reads the identities of a keys file as those of STAMP sessions:
+// an SSID in decimal, or default. An error does not quote the identity: when
+// the columns are swapped, it is the key.
+func stampKeys(m keystore.Map) (reflector.STAMPKeys, error) {
+	keys := reflector.STAMPKeys{BySSID: map[uint16][]byte{}}
+	for id, key := range m {
+		if id == "default" {
+			keys.Default = key
+			continue
+		}
+		ssid, err := strconv.ParseUint(id, 10, 16)
+		if err != nil || ssid == 0 || strconv.FormatUint(ssid, 10) != id {
+			return reflector.STAMPKeys{}, errors.New(`an identity (first column) is neither "default" nor an SSID, 1 to 65535 in decimal`)
+		}
+		keys.BySSID[uint16(ssid)] = key
+	}
+	if len(m) == 0 {
+		return keys, errors.New("holds no key")
+	}
+	return keys, nil
 }
 
 // offeredModes converts reflector.control.modes.

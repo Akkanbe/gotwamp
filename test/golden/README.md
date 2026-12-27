@@ -60,6 +60,9 @@ The following files, transcribed by hand from the RFC figures, are checked by `i
 - `stamp-sender.hex` / `stamp-reflector.hex`: the STAMP base packets of RFC 8762 §4.2.1 / §4.3.1 and the SSID / TLV of RFC 8972
 - `stamp-tlvs-sender.hex` / `stamp-tlvs-reflector.hex`: the STAMP TLVs of RFC 8972 §4.1–§4.7 (Figures 7–15) as a
   Session-Sender asks with them, and the answer of a stateful Session-Reflector
+- `stamp-auth-sender.hex` / `stamp-auth-reflector.hex`: the packets of STAMP's authenticated mode, RFC 8762 §4.2.2 /
+  §4.3.2 with the SSID and the HMAC TLV of RFC 8972 §3 / §4.8. `stamp-auth.py` writes both files: the fields are
+  transcribed by hand, and the HMACs come from Python's hmac and hashlib (`internal/twamp/wire/stampauth_test.go`)
 
 ## PTPv2 timestamps (RFC 8186)
 

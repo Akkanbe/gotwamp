@@ -131,6 +131,21 @@ func overlay(p *config.TestParams, s *gotwampv1.TestSpec) error {
 		}
 		p.STAMPReplyDSCP = strconv.Itoa(int(d))
 	}
+	if s.StampAuthenticated != nil {
+		p.STAMPAuthenticated = s.GetStampAuthenticated()
+	}
+	if s.StampHmacTlv != nil {
+		p.STAMPHMACTLV = s.GetStampHmacTlv()
+	}
+	switch s.GetStampZeroSsid() {
+	case gotwampv1.StampZeroSsid_STAMP_ZERO_SSID_UNSPECIFIED:
+	case gotwampv1.StampZeroSsid_STAMP_ZERO_SSID_CONTINUE:
+		p.STAMPZeroSSID = "continue"
+	case gotwampv1.StampZeroSsid_STAMP_ZERO_SSID_STOP:
+		p.STAMPZeroSSID = "stop"
+	default:
+		return fmt.Errorf("stamp_zero_ssid: unknown value %d", s.GetStampZeroSsid())
+	}
 	format, err := timestampFormatName(s.GetTimestampFormat())
 	if err != nil {
 		return err
@@ -248,39 +263,42 @@ func SpecProto(target, ipv, source string, p config.TestParams) *gotwampv1.TestS
 		portRange = &gotwampv1.PortRange{First: uint32(r.First), Last: uint32(r.Last)}
 	}
 	spec := &gotwampv1.TestSpec{
-		Target:            target,
-		Mode:              mode,
-		Profile:           ptr(p.Profile),
-		Ipv:               fam,
-		SourceAddress:     source,
-		Interface:         ptr(p.Interface),
-		ControlPort:       u32(p.ControlPort),
-		ReceiverPort:      ptr(u32(p.ReceiverPort)),
-		SenderPort:        ptr(u32(p.SenderPort)),
-		Count:             ptr(u32(p.Count)),
-		Interval:          durationpb.New(p.Interval),
-		Timeout:           durationpb.New(p.Timeout),
-		Padding:           ptr(u32(p.Padding)),
-		PaddingFill:       fill,
-		Dscp:              ptr(uint32(p.DSCP)),
-		Ttl:               u32(p.TTL),
-		Security:          protoSecurity(p.Security),
-		KeyId:             p.KeyID,
-		ControlTimeout:    durationpb.New(p.ControlTimeout),
-		MaxPbkdf2Count:    u32(p.MaxPBKDF2Count),
-		DscpEcnMonitoring: ptr(p.DSCPECNMonitoring),
-		Extensions:        extensionsProto(FeatureModes(p.Extensions, false)),
-		RequireExtensions: extensionsProto(FeatureModes(p.RequireExtensions, false)),
-		OctetsToReflect:   ptr(u32(p.OctetsToReflect)),
-		PaddingToReflect:  ptr(u32(p.PaddingToReflect)),
-		Stamp:             ptr(p.STAMP),
-		Ssid:              ptr(u32(p.SSID)),
-		StampTlvs:         STAMPTLVsProto(config.STAMPTLVs(p.STAMPTLVs)),
-		StampReplyDscp:    stampReplyDSCPProto(&p),
-		TimestampFormat:   timestampFormatProto(p.TimestampFormat),
-		Thresholds:        ptr(p.Thresholds),
-		MinSamples:        ptr(u32(max(p.MinSamples, 1))), // 0 in a session stored before there was one
-		AccuracyBudget:    durationpb.New(p.AccuracyBudget),
+		Target:             target,
+		Mode:               mode,
+		Profile:            ptr(p.Profile),
+		Ipv:                fam,
+		SourceAddress:      source,
+		Interface:          ptr(p.Interface),
+		ControlPort:        u32(p.ControlPort),
+		ReceiverPort:       ptr(u32(p.ReceiverPort)),
+		SenderPort:         ptr(u32(p.SenderPort)),
+		Count:              ptr(u32(p.Count)),
+		Interval:           durationpb.New(p.Interval),
+		Timeout:            durationpb.New(p.Timeout),
+		Padding:            ptr(u32(p.Padding)),
+		PaddingFill:        fill,
+		Dscp:               ptr(uint32(p.DSCP)),
+		Ttl:                u32(p.TTL),
+		Security:           protoSecurity(p.Security),
+		KeyId:              p.KeyID,
+		ControlTimeout:     durationpb.New(p.ControlTimeout),
+		MaxPbkdf2Count:     u32(p.MaxPBKDF2Count),
+		DscpEcnMonitoring:  ptr(p.DSCPECNMonitoring),
+		Extensions:         extensionsProto(FeatureModes(p.Extensions, false)),
+		RequireExtensions:  extensionsProto(FeatureModes(p.RequireExtensions, false)),
+		OctetsToReflect:    ptr(u32(p.OctetsToReflect)),
+		PaddingToReflect:   ptr(u32(p.PaddingToReflect)),
+		Stamp:              ptr(p.STAMP),
+		Ssid:               ptr(u32(p.SSID)),
+		StampTlvs:          STAMPTLVsProto(config.STAMPTLVs(p.STAMPTLVs)),
+		StampReplyDscp:     stampReplyDSCPProto(&p),
+		StampAuthenticated: ptr(p.STAMPAuthenticated),
+		StampHmacTlv:       ptr(p.STAMPHMACTLV),
+		StampZeroSsid:      stampZeroSSIDProto(p.STAMPZeroSSID),
+		TimestampFormat:    timestampFormatProto(p.TimestampFormat),
+		Thresholds:         ptr(p.Thresholds),
+		MinSamples:         ptr(u32(max(p.MinSamples, 1))), // 0 in a session stored before there was one
+		AccuracyBudget:     durationpb.New(p.AccuracyBudget),
 		Compat: &gotwampv1.CompatOptions{
 			ZeroAddresses:          ptr(p.ZeroAddresses),
 			StartTime:              start,

@@ -56,6 +56,9 @@ type pingFlags struct {
 	ssid             uint32
 	stampTLVs        []string
 	stampReplyDSCP   string
+	stampAuth        bool
+	stampHMACTLV     bool
+	stampZeroSSID    string
 	timestampFormat  string
 	thresholds       thresholdFlags
 	quiet            bool
@@ -182,7 +185,7 @@ func (pf *pingFlags) register(f *pflag.FlagSet) {
 	f.BoolVar(&pf.dscpECN, "dscp-ecn", false, "read the DSCP and ECN the reflector received (RFC 7750; Full: where the server offers it)")
 	f.StringVar(&pf.security, "security", "unauthenticated",
 		"TWAMP-Control mode: unauthenticated, auth, encrypted or mixed (Full only; the key comes from gotwampd's sender.keys_file, or --keys-file with --direct)")
-	f.StringVar(&pf.keyID, "key-id", "", "KeyID of the shared secret in gotwampd's sender.keys_file, or in --keys-file with --direct")
+	f.StringVar(&pf.keyID, "key-id", "", "KeyID of the shared secret in gotwampd's sender.keys_file, or in --keys-file with --direct (for --security, --stamp-authenticated and --stamp-hmac-tlv)")
 	f.BoolVar(&pf.isc, "isc", false, "use Individual Session Control where the server offers it (RFC 5938, Full)")
 	f.BoolVar(&pf.symmetrical, "symmetrical", false, "use Symmetrical Size where the server offers it (RFC 6038, Full)")
 	f.Uint32Var(&pf.reflectOctets, "reflect-octets", 0,
@@ -199,6 +202,12 @@ func (pf *pingFlags) register(f *pflag.FlagSet) {
 			"location, timestamp_information, class_of_service, direct_measurement or follow_up_telemetry (repeatable)")
 	f.StringVar(&pf.stampReplyDSCP, "stamp-reply-dscp", "",
 		"DSCP the replies should have, with --stamp-tlv class_of_service; without it that of the test packets")
+	f.BoolVar(&pf.stampAuth, "stamp-authenticated", false,
+		"use the authenticated mode of STAMP (RFC 8762, with --stamp) with the key --key-id, for which the reflector must be configured too")
+	f.BoolVar(&pf.stampHMACTLV, "stamp-hmac-tlv", false,
+		"protect the TLVs with an HMAC TLV of the key --key-id (RFC 8972, with --stamp); --stamp-authenticated with --stamp-tlv always does")
+	f.StringVar(&pf.stampZeroSSID, "stamp-zero-ssid", "continue",
+		"what to do when the reflector does not return the --ssid: continue, or stop (RFC 8972)")
 	f.StringVar(&pf.timestampFormat, "timestamp-format", "ntp",
 		"timestamps of the test packets: ntp, or ptpv2 (RFC 8186; Full: where the server offers it, for both directions)")
 	pf.thresholds.register(f)
@@ -305,7 +314,7 @@ func (pf *pingFlags) spec(fs *pflag.FlagSet, target string) (*gotwampv1.TestSpec
 	}
 	if set("security") {
 		if light && pf.security != "unauthenticated" && pf.security != "open" {
-			return nil, exitf(ExitUsage, "--security applies to TWAMP-Control (Full); TWAMP Light is unauthenticated only")
+			return nil, exitf(ExitUsage, "--security applies to TWAMP-Control (Full); TWAMP Light is unauthenticated only (--stamp-authenticated is the authenticated mode of STAMP)")
 		}
 		switch pf.security {
 		case "unauthenticated", "open":
@@ -321,8 +330,8 @@ func (pf *pingFlags) spec(fs *pflag.FlagSet, target string) (*gotwampv1.TestSpec
 		}
 	}
 	if set("key-id") {
-		if light {
-			return nil, exitf(ExitUsage, "--key-id applies to TWAMP-Control (Full), not --light")
+		if light && !pf.stampAuth && !pf.stampHMACTLV {
+			return nil, exitf(ExitUsage, "--key-id applies to TWAMP-Control (Full); with --light it needs --stamp-authenticated or --stamp-hmac-tlv")
 		}
 		s.KeyId = pf.keyID
 	}
@@ -395,7 +404,7 @@ func (pf *pingFlags) extensions(set func(string) bool, s *gotwampv1.TestSpec) er
 			return exitf(ExitUsage, "--%s applies to TWAMP Full, not --light", name)
 		}
 	}
-	for _, name := range []string{"stamp", "ssid", "stamp-tlv", "stamp-reply-dscp"} {
+	for _, name := range []string{"stamp", "ssid", "stamp-tlv", "stamp-reply-dscp", "stamp-authenticated", "stamp-hmac-tlv", "stamp-zero-ssid"} {
 		if s.GetMode() == gotwampv1.Mode_MODE_FULL && set(name) {
 			return exitf(ExitUsage, "--%s applies to TWAMP Light, not --full", name)
 		}
@@ -442,6 +451,17 @@ func (pf *pingFlags) extensions(set func(string) bool, s *gotwampv1.TestSpec) er
 			return exitf(ExitUsage, "--stamp-reply-dscp: %w", err)
 		}
 		s.StampReplyDscp = new(uint32(d))
+	}
+	if set("stamp-authenticated") {
+		s.StampAuthenticated = &pf.stampAuth
+	}
+	if set("stamp-hmac-tlv") {
+		s.StampHmacTlv = &pf.stampHMACTLV
+	}
+	if set("stamp-zero-ssid") {
+		if s.StampZeroSsid, err = parseStampZeroSSID(pf.stampZeroSSID); err != nil {
+			return exitf(ExitUsage, "--stamp-zero-ssid: %w", err)
+		}
 	}
 	return nil
 }

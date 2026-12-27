@@ -9,6 +9,7 @@ import (
 	gotwampv1 "github.com/Akkanbe/gotwamp/internal/api/gen/gotwamp/v1"
 	"github.com/Akkanbe/gotwamp/internal/control/client"
 	"github.com/Akkanbe/gotwamp/internal/schedule"
+	"github.com/Akkanbe/gotwamp/internal/sender"
 	"github.com/Akkanbe/gotwamp/internal/twamp/wire"
 )
 
@@ -29,6 +30,7 @@ var causes = []struct {
 	{client.ErrInvalidPort, gotwampv1.RunErrorReason_RUN_ERROR_REASON_PROTOCOL_ERROR},
 	{client.ErrReflectedOctets, gotwampv1.RunErrorReason_RUN_ERROR_REASON_PROTOCOL_ERROR},
 	{client.ErrUnexpectedMessage, gotwampv1.RunErrorReason_RUN_ERROR_REASON_PROTOCOL_ERROR},
+	{sender.ErrSSIDNotReturned, gotwampv1.RunErrorReason_RUN_ERROR_REASON_SSID_NOT_RETURNED},
 	{wire.ErrIntegrity, gotwampv1.RunErrorReason_RUN_ERROR_REASON_PROTOCOL_ERROR},
 }
 

@@ -30,7 +30,7 @@ type PacketResult struct {
 	// kernel transmit timestamp T1' instead of the user-space T1 written in
 	// the packet (SPEC §8.2).
 	T1FromKernel bool
-	// STAMP is what the reply says about the TLVs of Config.STAMPTLVs; nil
+	// STAMP is what the reply says about the TLVs of the test packet; nil
 	// without them.
 	STAMP *STAMPReply
 }
@@ -72,7 +72,7 @@ type Summary struct {
 	// DropZeroMultiplier.
 	Malformed uint64
 	// AuthFailed counts replies of a valid length that failed the HMAC of an
-	// authenticated or encrypted session: sealed with another key, or changed
+	// authenticated or encrypted session, or of STAMP's authenticated mode: sealed with another key, or changed
 	// on the way. They are not in Malformed.
 	AuthFailed uint64
 	// ForeignSource counts datagrams from any address or port other than

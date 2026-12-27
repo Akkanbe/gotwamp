@@ -24,6 +24,9 @@ type stampCapture struct {
 	// ttl and TOS of the datagrams gotwamp received.
 	inTTL, inTOS int
 	ptp          bool // the requests have PTPv2 timestamps
+	// auth: both datagrams are in the authenticated format, with
+	// stampAuthKey. hmac: gotwampd had the key, for the HMAC TLV.
+	auth, hmac bool
 	// tlvs are the flags and the type of each TLV of a reply, up to the first
 	// malformed one.
 	tlvs []uint16
@@ -33,7 +36,19 @@ type stampCapture struct {
 const (
 	u  = uint16(wire.TLVUnrecognized) << 8
 	um = u | uint16(wire.TLVMalformed)<<8
+	ui = u | 0x2000
 )
+
+// stampAuthKey is the key of test/interop/stamp.
+const stampAuthKey = "0123456789abcdef"
+
+// base returns the octets of the base packet.
+func (c stampCapture) base() int {
+	if c.auth {
+		return wire.STAMPAuthBaseSize
+	}
+	return wire.STAMPBaseSize
+}
 
 // stampCaptures describes the captures of the runs with the STAMP peers.
 // teaparty's sender sends one packet, numbered 34, in each of three runs.
@@ -99,6 +114,19 @@ var stampCaptures = map[string]stampCapture{
 	"teaparty/TestTeapartyToGotwampd-ipv4-twamp_light_hmac-64":                  {octets: 64, seqs: []uint32{0, 1, 2}, light: true, ttl: 64, inTTL: 64},
 	"teaparty/TestTeapartyToGotwampd-ipv4-light.stamp_unassigned_type-80":       {octets: 80, seqs: []uint32{0, 1, 2}, ttl: 64, inTTL: 64, tlvs: []uint16{u | 0xff}},
 	"teaparty/TestTeapartyToGotwampd-ipv4-twamp_light_unassigned_type-80":       {octets: 80, seqs: []uint32{0, 1, 2}, light: true, ttl: 64, inTTL: 64},
+	// The authenticated mode, and the HMAC TLV in both modes.
+	"stamp-suite/TestGotwampAuthenticated-ipv4-stamp-suite_stateful-base-112":           {octets: 112, seqs: []uint32{0, 1, 19}, ssid: 0x1234, ttl: 255, inTTL: 255, auth: true},
+	"stamp-suite/TestGotwampAuthenticated-ipv4-stamp-suite_stateful-hmac_tlv-132":       {octets: 132, seqs: []uint32{0, 1, 19}, ssid: 0x1234, ttl: 255, inTTL: 255, auth: true, hmac: true, tlvs: []uint16{8}},
+	"stamp-suite/TestGotwampAuthenticated-ipv4-stamp-suite_unauthenticated-hmac_tlv-64": {octets: 64, seqs: []uint32{0, 1, 19}, ssid: 0x1234, ttl: 255, inTTL: 255, hmac: true, tlvs: []uint16{8}},
+	"stamp-suite/TestStampSuiteAuthenticated-ipv4-mode_A_base-112":                      {octets: 112, seqs: []uint32{0, 1, 19}, ssid: 0x1234, ttl: 255, inTTL: 255, auth: true},
+	"stamp-suite/TestStampSuiteAuthenticated-ipv4-mode_O_extra_padding_64-132":          {octets: 132, seqs: []uint32{0, 1, 19}, ssid: 0x1234, ttl: 255, inTTL: 255, hmac: true, tlvs: []uint16{1, 8}},
+	"teaparty/TestGotwampAuthenticated-ipv4-teaparty-base-112":                          {octets: 112, seqs: []uint32{1, 2, 20}, ssid: 0x1234, ttl: 255, inTTL: 64, auth: true},
+	"teaparty/TestGotwampAuthenticated-ipv4-teaparty-hmac_tlv-132":                      {octets: 132, seqs: []uint32{1, 2, 20}, ssid: 0x1234, ttl: 255, inTTL: 64, auth: true, hmac: true, tlvs: []uint16{8}},
+	"teaparty/TestGotwampAuthenticated-ipv4-teaparty_unauthenticated-hmac_tlv-64":       {octets: 64, seqs: []uint32{1, 2, 20}, ssid: 0x1234, ttl: 255, inTTL: 64, hmac: true, tlvs: []uint16{8}},
+	"teaparty/TestTeapartyAuthenticated-ipv4-base-112":                                  {octets: 112, seqs: []uint32{0}, ssid: 0x1234, ttl: 64, inTTL: 64, auth: true},
+	"teaparty/TestTeapartyAuthenticated-ipv4-hmac_tlv-132":                              {octets: 132, seqs: []uint32{0}, ssid: 0x1234, ttl: 64, inTTL: 64, auth: true, hmac: true, tlvs: []uint16{8}},
+	"teaparty/TestTeapartyAuthenticated-ipv4-extra_padding-132":                         {octets: 132, seqs: []uint32{0}, ssid: 0x1234, ttl: 64, inTTL: 64, auth: true, tlvs: []uint16{1}},
+	"teaparty/TestTeapartyAuthenticated-ipv4-class_of_service_without_the_hmac_tlv-120": {octets: 120, seqs: []uint32{0}, ssid: 0x1234, ttl: 64, inTTL: 64, auth: true, tlvs: []uint16{ui | 4}},
 	// A TLV sent without the U flag, which gotwampd leaves as it is.
 	"teaparty/TestTLVWithoutUFlag-ipv4-70": {octets: 70, seqs: []uint32{0}, ttl: 64, inTTL: 64, tlvs: []uint16{1}},
 }
@@ -154,22 +182,37 @@ func checkSTAMPExchange(t *testing.T, req, rep datagram, want stampCapture, i in
 	}
 
 	// The request: the base packet has nothing but these fields.
-	var q wire.SenderPacket
-	if err := q.Decode(req.data); err != nil {
-		t.Fatalf("request %d: %v", i, err)
+	var q wire.STAMPSenderPacket
+	var p wire.ReflectorPacket
+	put, decodeReply := q.PutHeader, p.Decode
+	if want.auth {
+		put, decodeReply = q.PutAuthHeader, p.DecodeSTAMPAuth
+		if err := q.DecodeAuth(req.data); err != nil {
+			t.Fatalf("request %d: %v", i, err)
+		}
+	} else {
+		var light wire.SenderPacket
+		if err := light.Decode(req.data); err != nil {
+			t.Fatalf("request %d: %v", i, err)
+		}
+		q = wire.STAMPSenderPacket{Seq: light.Seq, Timestamp: light.Timestamp, ErrorEstimate: light.ErrorEstimate}
 	}
-	base := make([]byte, wire.STAMPBaseSize)
-	stamp := wire.STAMPSenderPacket{Seq: q.Seq, Timestamp: q.Timestamp, ErrorEstimate: q.ErrorEstimate, SSID: want.ssid}
-	if err := stamp.PutHeader(base); err != nil {
+	base := make([]byte, want.base())
+	q.SSID = want.ssid
+	if err := put(base); err != nil {
 		t.Fatal(err)
 	}
-	if !bytes.Equal(base, req.data[:wire.STAMPBaseSize]) || q.ErrorEstimate.PTP() != want.ptp {
+	if want.auth {
+		if err := wire.NewSTAMPAuth([]byte(stampAuthKey)).SealBase(base); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if !bytes.Equal(base, req.data[:want.base()]) || q.ErrorEstimate.PTP() != want.ptp {
 		t.Errorf("request %d is not what its fields encode to: % x", i, req.data)
 	}
 
 	// The reply.
-	var p wire.ReflectorPacket
-	if err := p.Decode(rep.data); err != nil {
+	if err := decodeReply(rep.data); err != nil {
 		t.Fatalf("reply %d: %v", i, err)
 	}
 	if p.Seq != want.seqs[i] || p.SenderTTL != want.ttl {
@@ -185,14 +228,17 @@ func checkSTAMPExchange(t *testing.T, req, rep datagram, want stampCapture, i in
 // the ports are those of test/interop/stamp, which gives it no clock state, and
 // nothing was lost. The follow-up of the last exchange tells of a reply
 // that is not in the capture, so it is taken from rep.
-func gotwampdFacts(req, rep datagram, p wire.ReflectorPacket) wire.TLVFacts {
+func gotwampdFacts(req, rep datagram, p wire.ReflectorPacket, want stampCapture) wire.TLVFacts {
 	loopback := netip.AddrFrom4([4]byte{127, 0, 0, 1})
 	info := wire.TimestampInfo{MethodIn: wire.TimestampSWLocal, MethodOut: wire.TimestampSWLocal}
 	f := wire.TLVFacts{
 		Location: wire.Location{Destination: loopback, DestinationPort: 28895, Source: loopback, SourcePort: 28897}, ReportLocation: true,
 		Timestamps: info, TOS: req.tos, OnlyDSCP: -1, Counted: true, Received: p.Seq + 1, Transmitted: p.Seq + 1,
 	}
-	for t, rest := wire.NextTLV(rep.data[wire.STAMPBaseSize:]); t != nil; t, rest = wire.NextTLV(rest) {
+	if want.auth || want.hmac {
+		f.Auth, f.Authenticated, f.RequestSeq, f.ReplySeq = wire.NewSTAMPAuth([]byte(stampAuthKey)), want.auth, p.SenderSeq, p.Seq
+	}
+	for t, rest := wire.NextTLV(rep.data[want.base():]); t != nil; t, rest = wire.NextTLV(rest) {
 		if t.Type() == wire.TLVFollowUpTelemetry {
 			f.FollowUp = t.FollowUp()
 		}
@@ -202,21 +248,27 @@ func gotwampdFacts(req, rep datagram, p wire.ReflectorPacket) wire.TLVFacts {
 
 // checkSTAMPReflected checks that reply number i is what gotwampd makes of its
 // request, given the numbers and times in p: octet for octet, and for the
-// replies of a peer up to its TLVs, whose values differ.
+// replies of a peer up to its TLVs, whose values differ. Those of a peer with
+// an HMAC TLV have to verify.
 func checkSTAMPReflected(t *testing.T, req, rep datagram, p wire.ReflectorPacket, want stampCapture, i int) {
 	t.Helper()
 	made := bytes.Clone(req.data)
 	reflect := p.ReflectSTAMP
 	if want.light {
 		reflect = p.Reflect
+	} else if want.auth {
+		reflect = p.ReflectSTAMPAuth
 	}
 	if _, err := reflect(made, len(made)); err != nil {
 		t.Fatalf("reply %d: %v", i, err)
 	}
 	if !want.light {
-		facts := gotwampdFacts(req, rep, p)
-		facts.ReflectTLVs(made[wire.STAMPBaseSize:])
-		tlvs := rep.data[wire.STAMPBaseSize:]
+		facts := gotwampdFacts(req, rep, p, want)
+		facts.ReflectTLVs(made[want.base():])
+		if want.auth {
+			_ = facts.Auth.SealBase(made)
+		}
+		tlvs := rep.data[want.base():]
 		for j, tlv := range want.tlvs {
 			at := walkTLVs(tlvs, j)
 			if at < 0 || uint16(tlvs[at])<<8|uint16(tlvs[at+1]) != tlv {
@@ -224,9 +276,16 @@ func checkSTAMPReflected(t *testing.T, req, rep datagram, p wire.ReflectorPacket
 			}
 		}
 	}
+	if want.hmac {
+		wire.ReadTLVs(req.data[want.base():], rep.data[want.base():], wire.NewSTAMPAuth([]byte(stampAuthKey)), p.Seq, func(typ wire.TLVType, status wire.TLVStatus, _ wire.TLV) {
+			if status != wire.TLVAnswered {
+				t.Errorf("reply %d: TLV %v is %v", i, typ, status)
+			}
+		})
+	}
 	compared := len(made)
 	if rep.received {
-		compared = wire.STAMPBaseSize
+		compared = want.base()
 	}
 	if !bytes.Equal(made[:compared], rep.data[:compared]) {
 		t.Errorf("reply %d is not what gotwampd makes of the request:\n% x\n% x", i, rep.data, made)

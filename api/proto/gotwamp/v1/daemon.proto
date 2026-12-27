@@ -286,7 +286,8 @@ message StampCapability {
   // The TLVs that the Session-Sender can ask with.
   repeated StampTlv sender_tlvs = 14;
   // The TLVs that the Session-Reflector answers; it returns the others as not
-  // understood. Empty in local, which has no reflector.
+  // understood. The HMAC TLV is among them when the Light reflector has keys
+  // for it. Empty in local, which has no reflector.
   repeated StampTlv reflector_tlvs = 15;
 }
 

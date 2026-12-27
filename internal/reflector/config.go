@@ -121,6 +121,13 @@ type Config struct {
 	// STAMPHideLocation answers the Location TLV with zeros instead of the
 	// addresses and ports of the packet (RFC 8972 §4.2.2, "local policy").
 	STAMPHideLocation bool
+	// STAMPAuthenticated answers only packets of STAMP's authenticated mode
+	// (RFC 8762 §4.2.2) that a key of STAMPKeys verifies, in the same mode;
+	// any other is dropped, those of TWAMP Light senders included.
+	STAMPAuthenticated bool
+	// STAMPKeys verify the packets of the authenticated mode, and the HMAC
+	// TLVs (RFC 8972 §4.8) in both modes.
+	STAMPKeys STAMPKeys
 	// TimestampFormat selects the format of T2 and T3, in STAMP replies too.
 	TimestampFormat TimestampFormat
 	// TTL is the TTL or Hop Limit of replies (1–255).
@@ -138,6 +145,19 @@ type Config struct {
 	UserspaceError time.Duration
 	KernelError    time.Duration
 }
+
+// STAMPKeys are the keys of STAMP's HMACs. STAMP names no key on the wire: the
+// SSID, which can be read before a packet is verified, tells which one it is.
+type STAMPKeys struct {
+	// BySSID are the keys of the sessions with these SSIDs.
+	BySSID map[uint16][]byte
+	// Default is the key of every other session, the one without an SSID
+	// included; nil for none.
+	Default []byte
+}
+
+// empty reports whether k has no key.
+func (k STAMPKeys) empty() bool { return len(k.BySSID) == 0 && k.Default == nil }
 
 // WithDefaults returns c with zero values replaced by the defaults.
 func (c Config) WithDefaults() Config {
@@ -216,6 +236,12 @@ func (c Config) Validate() error {
 	}
 	if c.STAMP && c.DSCPECNMonitoring {
 		errs = append(errs, errors.New("stamp and dscp_ecn_monitoring exclude each other: STAMP keeps offset 41 MBZ (RFC 8762 §4.3.1)"))
+	}
+	switch {
+	case (c.STAMPAuthenticated || !c.STAMPKeys.empty()) && !c.STAMP:
+		errs = append(errs, errors.New("the stamp authentication needs stamp"))
+	case c.STAMPAuthenticated && c.STAMPKeys.empty():
+		errs = append(errs, errors.New("the stamp authenticated mode needs a key"))
 	}
 	if c.TimestampFormat > TimestampPTPv2 {
 		errs = append(errs, fmt.Errorf("unknown timestamp format %d", c.TimestampFormat))

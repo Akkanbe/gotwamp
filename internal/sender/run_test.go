@@ -65,6 +65,10 @@ type link struct {
 	// stamp, when set, makes the reflector a STAMP one, which processes the
 	// TLVs of packet seq with it (RFC 8972 §4).
 	stamp func(seq uint32, tlvs []byte)
+	// stampAuth, when set beside stamp, answers in the authenticated mode.
+	stampAuth *wire.STAMPAuth
+	// tos is the TOS octet the replies arrive with.
+	tos int
 	// replyFormat is the format the reflector writes T2 and T3 in. Its Error
 	// Estimate is reflectorEst, whose Z bit may contradict it.
 	replyFormat wire.TimeFormat
@@ -146,7 +150,12 @@ func (l *link) reflect(b []byte, t2 time.Time, bh behavior) {
 		n   int
 		err error
 	)
-	if l.stamp != nil {
+	if l.stampAuth != nil {
+		if n, err = rp.ReflectSTAMPAuth(buf, len(b)); err == nil {
+			l.stamp(rp.SenderSeq, rp.Padding)
+			_ = l.stampAuth.SealBase(buf[:n])
+		}
+	} else if l.stamp != nil {
 		if n, err = rp.ReflectSTAMP(buf, len(b)); err == nil {
 			l.stamp(rp.SenderSeq, rp.Padding)
 		}
@@ -194,7 +203,7 @@ func (l *link) ReadFrom(b []byte) (int, netip.AddrPort, tstamp.RxMeta, error) {
 		select {
 		case dg := <-l.in:
 			n := copy(b, dg.b)
-			return n, dg.from, tstamp.RxMeta{At: time.Now(), TTL: 252, TOS: 0}, nil
+			return n, dg.from, tstamp.RxMeta{At: time.Now(), TTL: 252, TOS: l.tos}, nil
 		case <-expired:
 		case <-l.wake:
 		}

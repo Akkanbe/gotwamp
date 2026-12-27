@@ -232,7 +232,7 @@ type TestParams struct {
 	// another mode from sender.defaults unauthenticated, and no KeyID.
 	Security string `yaml:"security"` // unauthenticated | authenticated | encrypted | mixed
 	// KeyID names the shared secret in sender.keys_file (RFC 4656: up to 80
-	// octets of UTF-8).
+	// octets of UTF-8), for Security and for the integrity protection of STAMP.
 	KeyID string `yaml:"key_id"`
 	// Extensions are the TWAMP extensions a Full test uses where the server
 	// offers them: individual_session_control (RFC 5938), reflect_octets
@@ -259,6 +259,14 @@ type TestParams struct {
 	// test packets (ReplyDSCP).
 	STAMPTLVs      []string `yaml:"stamp_tlvs"`
 	STAMPReplyDSCP string   `yaml:"stamp_reply_dscp"`
+	// STAMPAuthenticated is the authenticated mode of STAMP (RFC 8762
+	// §4.2.2), and STAMPHMACTLV the HMAC TLV of RFC 8972 §4.8, both with the
+	// key KeyID. Neither is the Security of TWAMP.
+	STAMPAuthenticated bool `yaml:"stamp_authenticated"`
+	STAMPHMACTLV       bool `yaml:"stamp_hmac_tlv"`
+	// STAMPZeroSSID is what a reply without the SSID of the test leads to
+	// (RFC 8972 §3): it is counted, or ends the run.
+	STAMPZeroSSID string `yaml:"stamp_zero_ssid"` // continue | stop
 	// TimestampFormat is the format of the timestamps of the test packets
 	// (RFC 8186). ptpv2 in a Full test asks the server for it, and falls
 	// back to ntp both ways where it is not offered.
@@ -370,6 +378,14 @@ type LightReflector struct {
 	// STAMPLocation answers the Location TLV with the addresses and ports of
 	// the packet; false answers with zeros (RFC 8972 §4.2.2).
 	STAMPLocation bool `yaml:"stamp_location"`
+	// STAMPKeysFile holds the keys of STAMP sessions (RFC 8762 §4.4, RFC 8972
+	// §4.8) in the format of the other keys files: the identity is an SSID, or
+	// default for the sessions without a key of their own.
+	STAMPKeysFile string `yaml:"stamp_keys_file"`
+	// STAMPAuthenticated is the authenticated mode of STAMP: packets that the
+	// keys of STAMPKeysFile do not verify are dropped, those of TWAMP Light
+	// among them.
+	STAMPAuthenticated bool `yaml:"stamp_authenticated"`
 	// TimestampFormat is the format of the timestamps in the replies:
 	// match_sender answers each packet in the format of its own timestamp
 	// (CMP-24).
@@ -522,6 +538,7 @@ func Default() *Config {
 				TxTimestampWait:        time.Millisecond,
 				ReflectorSequence:      "stateful",
 				Security:               "unauthenticated",
+				STAMPZeroSSID:          "continue",
 				TimestampFormat:        "ntp",
 				MinSamples:             1,
 			},
@@ -682,7 +699,7 @@ const (
 //
 // It clears the values p inherited that do not apply to its mode: the
 // security mode, the key and the Full extensions of a Light test, and STAMP
-// of a Full one; and the STAMP TLVs of a Light test that turns STAMP off. So
+// of a Full one; and the rest of STAMP in a Light test that turns it off. So
 // a Light session may inherit sender.defaults written for
 // Full tests, and what it reports is what it runs with: unauthenticated. A
 // value the session sets itself stays, and Validate refuses it. It gives a test without a
@@ -705,8 +722,20 @@ func (p *TestParams) Resolve(defaults TestParams) {
 		// TWAMP Light is unauthenticated only (RFC 5357 Appendix I): the
 		// test must not report a protection it runs without. A mode that
 		// a profile would have to lower was noted by takeProfileMode.
-		if p.Security == defaults.Security && p.KeyID == defaults.KeyID {
-			p.Security, p.KeyID = "unauthenticated", ""
+		if !p.STAMP {
+			// A test that turns STAMP off does without what it inherits of
+			// it: a request through the API has no way to name no TLV.
+			if slices.Equal(p.STAMPTLVs, defaults.STAMPTLVs) {
+				p.STAMPTLVs = nil
+			}
+			p.clearInheritedSTAMP(&defaults)
+		}
+		// The integrity protection of STAMP needs the key, not the mode.
+		if p.Security == defaults.Security && (p.KeyID == defaults.KeyID || p.STAMPProtected()) {
+			p.Security = "unauthenticated"
+			if !p.STAMPProtected() {
+				p.KeyID = ""
+			}
 		}
 		if slices.Equal(p.Extensions, defaults.Extensions) {
 			p.Extensions = nil
@@ -720,11 +749,6 @@ func (p *TestParams) Resolve(defaults TestParams) {
 		if p.PaddingToReflect == defaults.PaddingToReflect {
 			p.PaddingToReflect = 0
 		}
-		// A test that turns STAMP off does without the TLVs it inherits: a
-		// request through the API has no way to name none.
-		if !p.STAMP && slices.Equal(p.STAMPTLVs, defaults.STAMPTLVs) {
-			p.STAMPTLVs = nil
-		}
 		// Other TLVs than the defaults ask for may leave their reply DSCP
 		// without the TLV that carries it.
 		if p.STAMPReplyDSCP == defaults.STAMPReplyDSCP && !slices.Equal(p.STAMPTLVs, defaults.STAMPTLVs) &&
@@ -735,6 +759,7 @@ func (p *TestParams) Resolve(defaults TestParams) {
 		if p.STAMP == defaults.STAMP && p.SSID == defaults.SSID &&
 			slices.Equal(p.STAMPTLVs, defaults.STAMPTLVs) && p.STAMPReplyDSCP == defaults.STAMPReplyDSCP {
 			p.STAMP, p.SSID, p.STAMPTLVs, p.STAMPReplyDSCP = false, 0, nil, ""
+			p.clearInheritedSTAMP(&defaults)
 		}
 		for _, name := range p.RequireExtensions {
 			switch {

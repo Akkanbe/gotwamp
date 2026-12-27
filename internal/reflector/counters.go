@@ -15,7 +15,7 @@ const (
 	DropRateLimit                        // rate limit exceeded: per source (Light), per session (Full)
 	DropNotStarted                       // Full session not started yet
 	DropDrained                          // after Stop-Sessions plus Timeout (Full)
-	DropAuth                             // failed its HMAC: another key, or changed on the way (Full)
+	DropAuth                             // failed its HMAC: another key, or changed on the way (Full, STAMP)
 	numDropReasons
 )
 

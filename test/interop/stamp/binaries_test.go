@@ -3,8 +3,11 @@
 package stamp_test
 
 import (
+	"encoding/hex"
 	"fmt"
 	"net/netip"
+	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"testing"
@@ -85,6 +88,52 @@ func TestBinaries(t *testing.T) {
 			r, ok := runTeaparty(t, daemon, []string{"--ssid", "4661"}, nil)
 			if !ok || !r.accepted || r.ssid != 4661 || r.received != wire.STAMPBaseSize {
 				t.Errorf("teaparty: reply %v %+v", ok, r)
+			}
+		})
+	})
+}
+
+// I-12 and I-13 with the released binaries in the authenticated mode, with the
+// keys in the files gotwampd and gotwamp ping --direct read.
+func TestBinariesAuthenticated(t *testing.T) {
+	const key = "0123456789abcdef"
+	eachFamily(t, func(t *testing.T, loopback netip.Addr) {
+		dir, work := interoptest.BuildGotwamp(t), t.TempDir()
+		senderKeys, stampKeys := filepath.Join(work, "sender.keys"), filepath.Join(work, "stamp.keys")
+		for file, identity := range map[string]string{senderKeys: "lab", stampKeys: "4660"} {
+			if err := os.WriteFile(file, fmt.Appendf(nil, "%s %x\n", identity, key), 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		// The first line belongs to the section sender, which StartDaemon
+		// opens.
+		socket := interoptest.StartDaemon(t, dir, fmt.Sprintf(`  keys_file: %q
+reflector:
+  enabled: true
+  control:
+    listen: ["127.0.0.1:%d"]
+  light:
+    stamp: true
+    stamp_keys_file: %q
+    stamp_authenticated: true
+    listeners:
+      - listen: %q
+`, senderKeys, reflectorPort, stampKeys, netip.AddrPortFrom(loopback, reflectorPort)))
+		addr := startStampSuiteAuthenticated(t, loopback, []byte(key))
+		for by, how := range map[string][]string{"direct": {"--direct", "--keys-file", senderKeys}, "gotwampd": {"--socket", socket}} {
+			t.Run("ping "+by+" to stamp-suite", func(t *testing.T) {
+				sum, exit := ping(t, dir, addr, append(how, "--ssid", "4660", "--stamp-authenticated", "--key-id", "lab", "--stamp-tlv", "class_of_service")...)
+				if sum.Sent != 50 || sum.Received != 50 || exit != 0 {
+					t.Errorf("summary %+v, exit status %d", sum, exit)
+				}
+			})
+		}
+		t.Run("stamp-suite to gotwampd", func(t *testing.T) {
+			sum, log := runStampSuite(t, netip.AddrPortFrom(loopback, reflectorPort), 50,
+				"--ssid", "4660", "--auth-mode", "A", "--hmac-key", hex.EncodeToString([]byte(key)), "--cos")
+			checkStampSuite(t, sum, 50)
+			if n := strings.Count(log, "HMAC:ok"); n != 50 {
+				t.Errorf("the peer verified the HMAC TLV of %d replies:\n%s", n, log)
 			}
 		})
 	})

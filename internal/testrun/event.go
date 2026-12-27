@@ -50,7 +50,8 @@ func PacketEvent(r sender.PacketResult) *gotwampv1.TestEvent {
 		T1FromKernel:         r.T1FromKernel,
 	}
 	if r.TOS >= 0 {
-		pr.DscpReceived = uint32(r.TOS >> 2) //nolint:gosec // G115: TOS is 0-255
+		pr.DscpReceived = uint32(r.TOS >> 2)    //nolint:gosec // G115: TOS is 0-255
+		pr.EcnReceived = ptr(uint32(r.TOS & 3)) //nolint:gosec // G115: 0-3
 	}
 	if m.DelayUsable {
 		pr.Rtt = durationpb.New(m.RTT)

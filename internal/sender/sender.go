@@ -51,8 +51,8 @@ const maxPadding = 9000
 type PaddingFill uint8
 
 const (
-	// PaddingAuto is random for TWAMP Full and zero for TWAMP Light (SPEC
-	// §6.2): some Light reflectors read the padding as STAMP TLVs.
+	// PaddingAuto is random for TWAMP Full and STAMP, and zero for TWAMP
+	// Light (SPEC §6.2): some Light reflectors read the padding as STAMP TLVs.
 	PaddingAuto PaddingFill = iota
 	// PaddingRandom fills the padding with pseudo-random octets.
 	PaddingRandom
@@ -146,9 +146,22 @@ type Config struct {
 	// 4-octet header. Replies are read as TWAMP replies, which they are on
 	// the wire; one carrying another non-zero SSID counts as foreign.
 	STAMP bool
+	// STAMPAuthenticated is the authenticated mode of STAMP (RFC 8762
+	// §4.2.2), for which the reflector must be configured too: 112-octet bases
+	// under the HMAC of STAMPKey, in both directions. A reply that fails its
+	// HMAC counts as AuthFailed. TLVs other than the padding then get an HMAC
+	// TLV, whatever STAMPTLVs.HMAC says (RFC 8972 §4.8).
+	STAMPAuthenticated bool
+	// STAMPKey is the key of the authenticated mode and of the HMAC TLV that
+	// STAMPTLVs.HMAC asks for.
+	STAMPKey []byte
 	// SSID is the STAMP Session-Sender Identifier (RFC 8972 §3); 0 sends
 	// none.
 	SSID uint16
+	// StopOnZeroSSID ends the run with ErrSSIDNotReturned when a reply to a
+	// packet with an SSID has none: the reflector does not support it. Without
+	// it such replies are counted (RFC 8972 §3).
+	StopOnZeroSSID bool
 	// STAMPTLVs are the TLVs of a STAMP packet that ask the reflector for
 	// something (RFC 8972 §4), after the base and before the padding. What
 	// the replies say is in PacketResult.STAMP and Summary.STAMP; the DSCP
@@ -388,7 +401,10 @@ func (s *Sender) fillPadding() error {
 	s.packet = make([]byte, hdr+s.cfg.Padding)
 	defer s.finishPadding(hdr)
 	fill := s.cfg.PaddingFill
-	if fill != PaddingRandom && (fill != PaddingAuto || !s.opts.full) || s.cfg.Padding == 0 {
+	// RFC 8972 §4.1 wants the Extra Padding TLV "filled by a sequence of
+	// pseudorandom numbers", and behind the header of the TLV they cannot be
+	// taken for one.
+	if fill != PaddingRandom && (fill != PaddingAuto || !s.opts.full && !s.cfg.STAMP) || s.cfg.Padding == 0 {
 		return nil
 	}
 	r := s.opts.rand
@@ -424,10 +440,10 @@ func (s *Sender) seedSchedule() error {
 
 // header returns the length of the Session-Sender header: 14, or 48 in the
 // authenticated and encrypted modes, grown by the MBZ octets of Symmetrical
-// Size, or the 44-octet STAMP base and the TLVs before the padding.
+// Size, or the STAMP base of 44 or 112 octets and the TLVs before the padding.
 func (s *Sender) header() int {
 	if s.cfg.STAMP {
-		return wire.STAMPBaseSize + s.cfg.STAMPTLVs.Size()
+		return stampBase(s.cfg) + s.cfg.STAMPTLVs.Size()
 	}
 	return s.opts.layout.layout.SenderHeaderSize(s.opts.security.testMode())
 }
@@ -445,7 +461,7 @@ func (s *Sender) finishPadding(hdr int) {
 	if !s.cfg.STAMP {
 		return
 	}
-	_ = s.cfg.STAMPTLVs.Put(s.packet[wire.STAMPBaseSize:]) // normalize checked them
+	_ = s.cfg.STAMPTLVs.Put(s.packet[stampBase(s.cfg):]) // normalize checked them
 	if len(padding) > 0 {
 		_ = wire.PutExtraPadding(padding) // and the length
 	}
@@ -490,8 +506,12 @@ func normalize(cfg *Config, full bool) error {
 		return fmt.Errorf("sender: stamp padding %d is shorter than the 4-octet Extra Padding TLV header", cfg.Padding)
 	case cfg.SSID != 0 && !cfg.STAMP:
 		return errors.New("sender: an SSID needs stamp")
-	case len(cfg.STAMPTLVs.Types) > 0 && !cfg.STAMP:
+	case (len(cfg.STAMPTLVs.Types) > 0 || cfg.STAMPTLVs.HMAC) && !cfg.STAMP:
 		return errors.New("sender: stamp tlvs need stamp")
+	case cfg.STAMPAuthenticated && !cfg.STAMP:
+		return errors.New("sender: the stamp authenticated mode needs stamp")
+	case (cfg.STAMPAuthenticated || cfg.STAMPTLVs.HMAC) && len(cfg.STAMPKey) == 0:
+		return errors.New("sender: the integrity protection of stamp needs a key")
 	case cfg.Padding < 0 || cfg.Padding > maxPadding:
 		return fmt.Errorf("sender: padding %d out of range 0-%d", cfg.Padding, maxPadding)
 	case cfg.DSCP < 0 || cfg.DSCP > 63:
@@ -506,6 +526,11 @@ func normalize(cfg *Config, full bool) error {
 		return fmt.Errorf("sender: read buffer %d is negative", cfg.ReadBuffer)
 	case cfg.UserspaceError < 0 || cfg.KernelError < 0 || cfg.HardwareError < 0 || cfg.MethodError < 0:
 		return errors.New("sender: timestamping errors must not be negative")
+	}
+	// "All authenticated STAMP base packets … MUST additionally authenticate
+	// the optional TLVs", but for a single Extra Padding TLV (RFC 8972 §4.8).
+	if cfg.STAMPAuthenticated && len(cfg.STAMPTLVs.Types) > 0 {
+		cfg.STAMPTLVs.HMAC = true
 	}
 	return checkSTAMPTLVs(cfg.STAMPTLVs)
 }

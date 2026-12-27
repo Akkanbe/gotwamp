@@ -52,7 +52,7 @@ enum IntervalDistribution {
 enum PaddingFill {
   // Inherit the default (auto).
   PADDING_FILL_UNSPECIFIED = 0;
-  // Pseudo-random for Full, all zero for Light.
+  // Pseudo-random for Full and STAMP, all zero for TWAMP Light.
   PADDING_FILL_AUTO = 1;
   // Pseudo-random octets.
   PADDING_FILL_RANDOM = 2;
@@ -62,7 +62,8 @@ enum PaddingFill {
 
 // SecurityMode is the TWAMP security mode of a Full test (RFC 4656 §3.1). The
 // modes other than unauthenticated need a shared secret (TestSpec.key_id).
-// TWAMP Light is unauthenticated only.
+// TWAMP Light is unauthenticated only; the authenticated mode of STAMP is
+// another one (TestSpec.stamp_authenticated).
 enum SecurityMode {
   // Inherit the default (unauthenticated).
   SECURITY_MODE_UNSPECIFIED = 0;
@@ -164,6 +165,9 @@ enum RunErrorReason {
   RUN_ERROR_REASON_LOCAL_FAILURE = 11;
   // A failure inside gotwamp (for example, a recovered panic).
   RUN_ERROR_REASON_INTERNAL = 12;
+  // The reflector returned SSID 0, and stamp_zero_ssid is
+  // STAMP_ZERO_SSID_STOP.
+  RUN_ERROR_REASON_SSID_NOT_RETURNED = 13;
 }
 
 // ReflectorSequence tells how the reflector numbers its replies.
@@ -288,7 +292,8 @@ message TestSpec {
   // not offered.
   optional bool dscp_ecn_monitoring = 18;
   // KeyID of the shared secret in gotwampd's sender.keys_file, for the
-  // modes other than unauthenticated (RFC 4656: up to 80 octets of UTF-8).
+  // modes other than unauthenticated (RFC 4656: up to 80 octets of UTF-8), and
+  // for stamp_authenticated and stamp_hmac_tlv.
   string key_id = 19;
   // TWAMP extensions a Full test uses where the server offers them; those it
   // does not offer are left out, and Negotiation.skipped names them. Empty
@@ -313,6 +318,16 @@ message TestSpec {
   // DSCP, 0-63, that the Class of Service TLV asks the reflector to send its
   // replies with (STAMP_TLV_CLASS_OF_SERVICE).
   optional uint32 stamp_reply_dscp = 39;
+  // Use the authenticated mode of STAMP (RFC 8762 §4.2.2): packets with an
+  // HMAC of the key of key_id, both ways. Nothing is negotiated: the reflector
+  // must be configured for it with the same key. It is not the authenticated
+  // mode of TWAMP, which security asks for.
+  optional bool stamp_authenticated = 40;
+  // Protect the TLVs with an HMAC TLV of the key of key_id (RFC 8972 §4.8).
+  // stamp_authenticated with stamp_tlvs always does.
+  optional bool stamp_hmac_tlv = 41;
+  // What to do when the reflector returns no SSID.
+  StampZeroSsid stamp_zero_ssid = 42;
   // TWAMP extensions a Full test cannot do without: it asks for them as if
   // extensions (or dscp_ecn_monitoring) named them, and fails with
   // RUN_ERROR_REASON_EXTENSION_NOT_OFFERED, before any test packet, when the
@@ -354,6 +369,17 @@ enum Extension {
   EXTENSION_PTPV2_TIMESTAMP = 5;
 }
 
+// StampZeroSsid is what a STAMP test with an ssid does when a reply comes
+// back with SSID 0, from a reflector that does not support it (RFC 8972 §3).
+enum StampZeroSsid {
+  // Not set: the daemon's sender.defaults apply.
+  STAMP_ZERO_SSID_UNSPECIFIED = 0;
+  // Go on, and count the replies in StampSummary.ssid_not_returned.
+  STAMP_ZERO_SSID_CONTINUE = 1;
+  // End the run with RUN_ERROR_REASON_SSID_NOT_RETURNED.
+  STAMP_ZERO_SSID_STOP = 2;
+}
+
 // StampTlv is a TLV of a STAMP packet (RFC 8972 §4) that gotwamp processes.
 // The values are the types on the wire.
 enum StampTlv {
@@ -373,6 +399,9 @@ enum StampTlv {
   STAMP_TLV_DIRECT_MEASUREMENT = 5;
   // Follow-Up Telemetry (§4.7): the send time of the previous reply.
   STAMP_TLV_FOLLOW_UP_TELEMETRY = 7;
+  // HMAC (§4.8): the integrity of the other TLVs. Not a value of
+  // TestSpec.stamp_tlvs, which has stamp_hmac_tlv for it.
+  STAMP_TLV_HMAC = 8;
 }
 
 // StampTlvStatus is what became of a STAMP TLV that a test packet asked with
@@ -387,7 +416,8 @@ enum StampTlvStatus {
   // The reflector found it, or one before it, malformed (the M flag), or the
   // reply is malformed there.
   STAMP_TLV_STATUS_MALFORMED = 3;
-  // The reflector could not verify the integrity of the TLVs (the I flag).
+  // The integrity of the TLVs could not be verified: by the reflector (the I
+  // flag), or by gotwamp in the reply.
   STAMP_TLV_STATUS_NOT_VERIFIED = 4;
   // The reply does not hold it: the reflector knows nothing of TLVs.
   STAMP_TLV_STATUS_MISSING = 5;
@@ -556,7 +586,8 @@ message StampReply {
     // What became of it.
     StampTlvStatus status = 2;
   }
-  // The TLVs of stamp_tlvs, in the order of the packet.
+  // The TLVs of the test packet in its order: those of stamp_tlvs, the HMAC
+  // TLV and the padding.
   repeated Tlv tlvs = 1;
   // Unless answered, each of the following is unset.
   StampLocation location = 2;
@@ -604,6 +635,8 @@ message PacketResult {
   uint32 reflector_ttl_received = 14;
   // DSCP of the reflected packet as received by the sender.
   uint32 dscp_received = 15;
+  // ECN of the reflected packet as received by the sender.
+  optional uint32 ecn_received = 35;
   // Whether this packet duplicates one already accepted.
   bool duplicate = 16;
   // Which path duplicated the packet, when duplicate is set.
@@ -622,9 +655,11 @@ message PacketResult {
   // DSCP of the test packet as the reflector received it (RFC 7750, or the
   // Class of Service TLV of RFC 8972).
   optional uint32 dscp_reflected = 23;
-  // ECN of the test packet as the reflector received it (RFC 7750).
+  // ECN of the test packet as the reflector received it (RFC 7750, or the
+  // Class of Service TLV of RFC 8972).
   optional uint32 ecn_reflected = 24;
-  // What the reply says about the STAMP TLVs. Unset without stamp_tlvs.
+  // What the reply says about the STAMP TLVs. Unset when the test packet has
+  // none, not even padding.
   StampReply stamp = 34;
 }
 
@@ -930,7 +965,11 @@ message StampSummary {
     // The reply did not hold it.
     uint64 missing = 6;
   }
-  // The TLVs of stamp_tlvs, in the order of the packet.
+  // Whether the run used the authenticated mode of STAMP
+  // (TestSpec.stamp_authenticated).
+  bool authenticated = 10;
+  // The TLVs of the test packets in their order: those of stamp_tlvs, the
+  // HMAC TLV and the padding.
   repeated Tlv tlvs = 1;
   // Replies with SSID 0 to test packets with another: the reflector does not
   // support the SSID (RFC 8972 §3).
@@ -947,6 +986,9 @@ message StampSummary {
   // Replies whose reflector used the DSCP asked for and that arrived with
   // another: it was changed on the way back.
   uint64 reply_dscp_remarked = 7;
+  // Replies whose reflector used the DSCP asked for and that arrived marked
+  // Congestion Experienced: congestion on the way back.
+  uint64 reply_ce = 11;
   // The counters in the last reply that had them.
   StampDirectMeasurement direct_measurement = 8;
   // The follow-up in the last reply that had one.

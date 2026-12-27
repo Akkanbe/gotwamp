@@ -167,6 +167,7 @@ func TestPacketRecord(t *testing.T) {
 			},
 			Reordered: true,
 		},
+		TOS:                    10<<2 | 3,
 		T1FromKernel:           true,
 		SenderErrorEstimate:    errest.New(true, true, 10, 210),
 		ReflectorErrorEstimate: errest.New(true, false, 10, 210),
@@ -179,7 +180,7 @@ func TestPacketRecord(t *testing.T) {
 		`"seq":7,"reflector_seq":6,"window":2,"t1":"2026-10-03T03:00:00.123456789Z","t2":"2026-10-03T03:00:00.127456789Z",` +
 		`"t3":"2026-10-03T03:00:00.127956789Z","t4":"2026-10-03T03:00:00.131956789Z","rtt":0.008,"rtt_raw":0.0085,"fwd_delay":0.004,` +
 		`"rev_delay":0.004,"reflector_delay":0.0005,"clock_offset_hint":-0.00025,"owd_valid":true,"t1_from_kernel":true,` +
-		`"sender_ttl":251,"reflector_ttl":252,"dscp_reflected":46,"ecn_reflected":1,"stamp":null,"sender_timestamp_format":"ptpv2","reflector_timestamp_format":"ntp",` +
+		`"sender_ttl":251,"reflector_ttl":252,"dscp_received":10,"ecn_received":3,"dscp_reflected":46,"ecn_reflected":1,"stamp":null,"sender_timestamp_format":"ptpv2","reflector_timestamp_format":"ntp",` +
 		`"kind":"duplicate_forward","dup":true,"reordered":true}` + "\n"
 	if string(line) != want {
 		t.Errorf("packet record\n got %s\nwant %s", line, want)
@@ -188,11 +189,12 @@ func TestPacketRecord(t *testing.T) {
 	// Timestamps in an unsupported format leave the delays undefined.
 	p.Record.ReplyTTL = 0
 	p.Record.HasDSCPECN = false
+	p.TOS = -1
 	p.Result.Kind = stats.KindAccepted
 	p.Result.Metrics = stats.Metrics{}
 	line, _ = encode(store.Event{Kind: store.EventPacket, Session: &store.SessionInfo{}, Packet: p}, time.UTC)
 	if m := decode(t, line); m["reflector_ttl"] != nil || m["dup"] != false || m["session"] != "" ||
-		m["rtt"] != nil || m["rtt_raw"] != nil || m["clock_offset_hint"] != nil || m["dscp_reflected"] != nil {
+		m["rtt"] != nil || m["rtt_raw"] != nil || m["clock_offset_hint"] != nil || m["dscp_reflected"] != nil || m["dscp_received"] != nil || m["ecn_received"] != nil {
 		t.Errorf("packet record %s", line)
 	}
 }
@@ -222,13 +224,14 @@ func TestSTAMPRecords(t *testing.T) {
 	}
 	s := &sender.Summary{STAMP: &sender.STAMPSummary{
 		TLVs:            []sender.STAMPTLVCount{{Type: wire.TLVLocation, Answered: 1, NotUnderstood: 2, Malformed: 3, NotVerified: 4, Missing: 5}},
-		SSIDNotReturned: 6, Location: loc, LocationChanges: 7, Timestamps: info, ReplyDSCPRefused: 8, ReplyDSCPRemarked: 9, DirectMeasurement: counters,
+		SSIDNotReturned: 6, Location: loc, LocationChanges: 7, Timestamps: info, ReplyDSCPRefused: 8, ReplyDSCPRemarked: 9, ReplyCE: 10, DirectMeasurement: counters,
+		Authenticated: true,
 	}}
 	if line, err = encode(store.Event{Kind: store.EventRunSummary, Session: &store.SessionInfo{}, Summary: s}, time.UTC); err != nil {
 		t.Fatal(err)
 	}
-	if want := `"stamp":{"ssid_not_returned":6,"tlvs":[{"tlv":"location","answered":1,"not_understood":2,"malformed":3,"not_verified":4,"missing":5}],` + values +
-		`"follow_up_telemetry":null,"location_changes":7,"reply_dscp_refused":8,"reply_dscp_remarked":9}`; !strings.Contains(string(line), want) {
+	if want := `"stamp":{"authenticated":true,"ssid_not_returned":6,"tlvs":[{"tlv":"location","answered":1,"not_understood":2,"malformed":3,"not_verified":4,"missing":5}],` + values +
+		`"follow_up_telemetry":null,"location_changes":7,"reply_dscp_refused":8,"reply_dscp_remarked":9,"reply_ce":10}`; !strings.Contains(string(line), want) {
 		t.Errorf("summary record\n got %s\nwant %s", line, want)
 	}
 }

@@ -8,10 +8,89 @@ import (
 )
 
 // This file is what the Light reflector does with STAMP packets beyond the
-// base packet (SPEC §6.7): the sessions told apart by SSID (RFC 8972 §3) and
-// the answers to the TLVs (RFC 8972 §4).
+// base packet (SPEC §6.7): the authenticated mode (RFC 8762 §4.4, ADR 0025),
+// the sessions told apart by SSID (RFC 8972 §3) and the answers to the TLVs
+// (RFC 8972 §4).
 
-// sessionSSID returns the SSID of a request that identifies its session
+// lightRequest is what the reflector reads of a test packet before it writes
+// the reply over it.
+type lightRequest struct {
+	seq uint32
+	// ptpv2 tells the format of the timestamp.
+	ptpv2 bool
+	// ssid identifies the session beside the addresses.
+	ssid uint16
+	// key protects the reply; nil when there is no key for the session.
+	key *replySealer
+}
+
+// stampKeyring holds the keys that one listener goroutine has used, set up for
+// computing HMACs.
+type stampKeyring struct {
+	keys     STAMPKeys
+	bySSID   map[uint16]*replySealer
+	fallback *replySealer
+}
+
+// of returns the key of the session ssid, or nil when it has none.
+func (r *stampKeyring) of(ssid uint16) *replySealer {
+	if k, ok := r.bySSID[ssid]; ok {
+		return k
+	}
+	if key, ok := r.keys.BySSID[ssid]; ok {
+		if r.bySSID == nil {
+			r.bySSID = make(map[uint16]*replySealer)
+		}
+		k := &replySealer{stampAuth: wire.NewSTAMPAuth(key)}
+		r.bySSID[ssid] = k
+		return k
+	}
+	if r.fallback == nil && r.keys.Default != nil {
+		r.fallback = &replySealer{stampAuth: wire.NewSTAMPAuth(r.keys.Default)}
+	}
+	return r.fallback
+}
+
+// readRequest reads the base packet of the test packet b, which in the
+// authenticated mode of STAMP must first pass its HMAC, "verified as early as
+// possible" (RFC 8762 §4.4). ok is false for a packet to drop, for reason.
+//
+//declscope:shared // handle (light.go) calls it for every packet
+func (l *Light) readRequest(b []byte, keys *stampKeyring) (req lightRequest, reason DropReason, ok bool) {
+	if len(b) > l.cfg.MaxPacketSize {
+		return req, DropMalformed, false
+	}
+	if l.cfg.STAMPAuthenticated {
+		var p wire.STAMPSenderPacket
+		if p.DecodeAuth(b) != nil {
+			return req, DropMalformed, false
+		}
+		k := keys.of(p.SSID)
+		if k == nil || k.stampAuth.OpenBase(b) != nil {
+			return req, DropAuth, false
+		}
+		return lightRequest{seq: p.Seq, ptpv2: p.ErrorEstimate.PTP(), ssid: p.SSID, key: k}, 0, true
+	}
+	var p wire.SenderPacket
+	if p.Decode(b) != nil {
+		return req, DropMalformed, false
+	}
+	req = lightRequest{seq: p.Seq, ptpv2: p.ErrorEstimate.PTP(), ssid: l.sessionSSID(b)}
+	req.key = keys.of(req.ssid)
+	return req, 0, true
+}
+
+// stampBase returns the length of the STAMP base packets.
+//
+//declscope:shared // handle (light.go) finds the TLVs behind them
+func (l *Light) stampBase() int {
+	if l.cfg.STAMPAuthenticated {
+		return wire.STAMPAuthBaseSize
+	}
+	return wire.STAMPBaseSize
+}
+
+// sessionSSID returns the SSID of an unauthenticated request that identifies its session
 // beside the addresses, or 0.
 //
 // A TWAMP Light sender has padding at the offsets of the SSID, which may
@@ -38,7 +117,7 @@ func (l *Light) sessionSSID(request []byte) uint16 {
 // The policy for the latter is the DSCP policy: a sender whose DSCP is copied
 // chooses the class of the reply already, and with DSCPFixed only the fixed
 // DSCP is permitted.
-func (l *Light) answerTLVs(b []byte, k flowKey, p flowPacket, c replyClock, rx tstamp.RxMeta, tos int) int {
+func (l *Light) answerTLVs(b []byte, req lightRequest, k flowKey, p flowPacket, c replyClock, rx tstamp.RxMeta, tos int) int {
 	if !wire.HasTLVs(b) {
 		return tos
 	}
@@ -57,6 +136,11 @@ func (l *Light) answerTLVs(b []byte, k flowKey, p flowPacket, c replyClock, rx t
 		Counted:     p.stateful,
 		Received:    uint32(p.received),      //nolint:gosec // G115: wraps
 		Transmitted: uint32(p.reflected + 1), //nolint:gosec // G115: wraps
+
+		Authenticated: l.cfg.STAMPAuthenticated, RequestSeq: req.seq, ReplySeq: p.seq,
+	}
+	if req.key != nil {
+		f.Auth = req.key.stampAuth
 	}
 	if a := k.dst.Addr(); !a.IsUnspecified() {
 		f.Location.Destination = a

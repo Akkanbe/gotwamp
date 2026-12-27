@@ -27,13 +27,17 @@ func STAMPTLVsProto(types []wire.TLVType) []gotwampv1.StampTlv {
 }
 
 // STAMPHeaderSize returns the octets of a STAMP test packet of spec before
-// its padding: the base packet and the TLVs of stamp_tlvs.
+// its padding: the base packet, the TLVs of stamp_tlvs and the HMAC TLV.
 func STAMPHeaderSize(spec *gotwampv1.TestSpec) int {
 	var r wire.TLVRequest
 	for _, t := range wire.RequestTLVs {
 		if slices.Contains(spec.GetStampTlvs(), gotwampv1.StampTlv(t)) {
 			r.Types = append(r.Types, t)
 		}
+	}
+	r.HMAC = spec.GetStampHmacTlv() || spec.GetStampAuthenticated() && len(r.Types) > 0
+	if spec.GetStampAuthenticated() {
+		return wire.STAMPAuthBaseSize + r.Size()
 	}
 	return wire.STAMPBaseSize + r.Size()
 }
@@ -49,6 +53,8 @@ func stampTLVNames(tlvs []gotwampv1.StampTlv) ([]string, error) {
 		switch {
 		case t == gotwampv1.StampTlv_STAMP_TLV_EXTRA_PADDING:
 			return nil, errors.New("stamp_tlvs: set padding to ask for the Extra Padding TLV")
+		case t == gotwampv1.StampTlv_STAMP_TLV_HMAC:
+			return nil, errors.New("stamp_tlvs: set stamp_hmac_tlv to ask for the HMAC TLV")
 		case i < 0:
 			return nil, fmt.Errorf("stamp_tlvs: unknown value %d", t)
 		}
@@ -63,7 +69,18 @@ func stampTLVNames(tlvs []gotwampv1.StampTlv) ([]string, error) {
 //declscope:shared // NewPlan configures the sender with it
 func stampRequest(p *config.TestParams) wire.TLVRequest {
 	dscp, _ := p.ReplyDSCP()
-	return wire.TLVRequest{Types: config.STAMPTLVs(p.STAMPTLVs), ReplyDSCP: uint8(dscp)}
+	return wire.TLVRequest{Types: config.STAMPTLVs(p.STAMPTLVs), ReplyDSCP: uint8(dscp), HMAC: p.STAMPHMAC()}
+}
+
+// stampZeroSSIDProto converts a stamp_zero_ssid of the configuration; empty,
+// in a session stored before there was one, is the default.
+//
+//declscope:shared // SpecProto reports it
+func stampZeroSSIDProto(s string) gotwampv1.StampZeroSsid {
+	if s == "stop" {
+		return gotwampv1.StampZeroSsid_STAMP_ZERO_SSID_STOP
+	}
+	return gotwampv1.StampZeroSsid_STAMP_ZERO_SSID_CONTINUE
 }
 
 // stampReplyDSCPProto reports the DSCP asked for; nil when none is.
@@ -121,12 +138,14 @@ func stampSummaryProto(s *sender.STAMPSummary) *gotwampv1.StampSummary {
 		return nil
 	}
 	ps := &gotwampv1.StampSummary{
+		Authenticated:        s.Authenticated,
 		SsidNotReturned:      s.SSIDNotReturned,
 		Location:             stampLocationProto(s.Location),
 		LocationChanges:      s.LocationChanges,
 		TimestampInformation: stampTimestampsProto(s.Timestamps),
 		ReplyDscpRefused:     s.ReplyDSCPRefused,
 		ReplyDscpRemarked:    s.ReplyDSCPRemarked,
+		ReplyCe:              s.ReplyCE,
 		DirectMeasurement:    stampCountersProto(s.DirectMeasurement),
 		FollowUpTelemetry:    stampFollowUpProto(s.FollowUp),
 	}

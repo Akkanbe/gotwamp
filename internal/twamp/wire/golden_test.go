@@ -23,7 +23,7 @@ type codec interface {
 
 // readGolden loads test/golden/<name>: hexadecimal octets, whitespace and
 // "#" comments ignored.
-func readGolden(t *testing.T, name string) []byte {
+func readGolden(t testing.TB, name string) []byte {
 	t.Helper()
 	raw, err := os.ReadFile(filepath.Join("..", "..", "..", "test", "golden", name)) //nolint:gosec // names are constants of this test
 	if err != nil {
