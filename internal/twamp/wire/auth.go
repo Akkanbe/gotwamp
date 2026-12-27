@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"hash"
+	"strings"
 	"io"
 )
 
@@ -60,7 +61,7 @@ func KeyID(id string) ([keyIDSize]byte, error) {
 		return b, errors.New("key id is empty")
 	case len(id) > keyIDSize:
 		return b, fmt.Errorf("key id is %d octets, above %d", len(id), keyIDSize)
-	case bytes.IndexByte([]byte(id), 0) >= 0:
+	case strings.IndexByte(id, 0) >= 0:
 		return b, errors.New("key id contains a zero octet")
 	}
 	copy(b[:], id)
