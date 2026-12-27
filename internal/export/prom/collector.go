@@ -609,6 +609,17 @@ func (c *Collector) collectDaemon(sess emitter) {
 		e.value(e.desc("gotwamp_delegated_tests_running", "Ad hoc tests of delegated clients running now."), gauge, float64(s.Running))
 		e.value(e.desc("gotwamp_delegated_packets_sent_total", "Test packets sent for delegated clients."), counter, float64(s.PacketsSent))
 		e.value(e.desc("gotwamp_delegated_budget_remaining_packets", "Packets that delegated clients can still ask for now."), gauge, float64(s.BudgetRemaining))
+		clientRefused := e.desc("gotwamp_delegated_client_tests_refused_total", "Ad hoc tests of one delegated client refused before anything was sent.", "client")
+		clientRunning := e.desc("gotwamp_delegated_client_tests_running", "Ad hoc tests of one delegated client running now.", "client")
+		clientSent := e.desc("gotwamp_delegated_client_packets_sent_total", "Test packets sent for one delegated client.", "client")
+		clientUsed := e.desc("gotwamp_delegated_client_budget_used_packets", "Packets of the budget of all delegated clients that one client takes now.", "client")
+		for _, name := range sortedKeys(s.Clients) {
+			cs := s.Clients[name]
+			e.value(clientRefused, counter, float64(cs.Refused), name)
+			e.value(clientRunning, gauge, float64(cs.Running), name)
+			e.value(clientSent, counter, float64(cs.PacketsSent), name)
+			e.value(clientUsed, gauge, float64(cs.BudgetUsed), name)
+		}
 	}
 	if c.cfg.JSONLDropped != nil {
 		e.value(e.desc("gotwamp_jsonl_dropped_total", "JSON Lines records dropped because the writer fell behind."),

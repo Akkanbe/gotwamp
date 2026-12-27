@@ -1728,6 +1728,7 @@ In the messages of the API that the commands print. Fields that are not in the t
 | `GetStatusResponse` | `otlp`, `jsonl` | The exporter is off |
 | `GetStatusResponse` | `access` | Not known: it comes from an older gotwampd |
 | `ClientAccess` | `delegation` | This client may only read, or gotwampd delegates no tests |
+| `DelegationStatus` | `client` | Not known: it comes from an older gotwampd, which has no limits per client |
 | `OTLPStatus` | `last_error_at` | There was no error |
 | `FullReflectorSession` | `last_received_at` | No test packet has arrived yet |
 | `Capabilities` | `access` | In `local` of `capabilities`, or it comes from an older gotwampd |

@@ -8,7 +8,7 @@ import "time"
 // moment, the packets of the period before were sent by tests that still
 // count, however the starts and ends of the tests fall.
 //
-//declscope:shared // delegation.go charges the tests; it holds the lock
+//declscope:shared // delegationuse.go charges the tests; it holds the lock
 type packetBudget struct {
 	limit  int
 	period time.Duration
@@ -35,21 +35,26 @@ const budgetSteps = 1000
 
 // remaining returns how many packets a test that starts now may have.
 //
-//declscope:shared // delegation.go reports it
-func (b *packetBudget) remaining(now time.Time) int {
+//declscope:shared // delegationuse.go reports it
+func (b *packetBudget) remaining(now time.Time) int { return b.limit - b.used(now) }
+
+// used returns how many packets count now.
+//
+//declscope:shared // delegationuse.go reports it
+func (b *packetBudget) used(now time.Time) int {
 	for len(b.ended) > 0 && now.Sub(b.ended[0].at) >= b.period {
 		b.ended = b.ended[1:]
 	}
-	left := b.limit - b.running
+	n := b.running
 	for _, e := range b.ended {
-		left -= e.packets
+		n += e.packets
 	}
-	return left
+	return n
 }
 
 // charge takes n packets, or reports that they are not left.
 //
-//declscope:shared // delegation.go charges a test when it starts
+//declscope:shared // delegationuse.go charges a test when it starts
 func (b *packetBudget) charge(n int, now time.Time) bool {
 	if n > b.remaining(now) {
 		return false
@@ -61,7 +66,7 @@ func (b *packetBudget) charge(n int, now time.Time) bool {
 // wait returns how long it takes until n packets are left if no other test
 // starts, or 0 if that depends on the tests that are running.
 //
-//declscope:shared // delegation.go tells a client that is refused
+//declscope:shared // delegationuse.go tells a client that is refused
 func (b *packetBudget) wait(n int, now time.Time) time.Duration {
 	left := b.remaining(now)
 	for _, e := range b.ended {
@@ -74,12 +79,12 @@ func (b *packetBudget) wait(n int, now time.Time) time.Duration {
 
 // giveBack returns the n packets of a test that never started.
 //
-//declscope:shared // delegation.go refuses tests after it charged them
+//declscope:shared // delegationuse.go refuses tests after it charged them
 func (b *packetBudget) giveBack(n int) { b.running -= n }
 
 // end notes that a test charged with n packets has ended.
 //
-//declscope:shared // delegation.go ends the tests
+//declscope:shared // delegationuse.go ends the tests
 func (b *packetBudget) end(n int, now time.Time) {
 	b.running -= n
 	if last := len(b.ended) - 1; last >= 0 && !now.After(b.ended[last].at) {

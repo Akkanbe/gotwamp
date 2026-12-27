@@ -2,7 +2,8 @@
 
 - Status: Accepted
 - Date: 2026-12-27
-- Related: PLAN P3 item 2, PLAN §11 #31, SPEC §9.2, §9.5, §9.6, §9.8, §10.8, §12.3, ADR 0010, ADR 0020
+- Related: PLAN P3 item 2, PLAN §11 #31, SPEC §9.2, §9.5, §9.6, §9.8, §10.8, §12.3, ADR 0010, ADR 0020, ADR 0030 (adds limits per client and
+  bounds on ports and on the size of a packet)
 
 ## Context
 
@@ -83,9 +84,10 @@ nothing for `stop_test` to stop. A test that can take more than 5 minutes is ref
 
 - An operator who wants an agent to measure sets the destinations, and gives `gotwamp mcp` its flag. Either alone changes nothing.
 - Any port of an allowed address can be reached: a TCP connection to `control_port`, and UDP packets. The destinations should be reflectors.
+  Changed by ADR 0030: only the ports of `control_ports` and `light_ports`.
 - gotwampd looks up a name before it refuses it, so a client can have it send DNS queries for names of its choice. It takes one of the places
   of `max_concurrent` for that, and the refusal is in the log.
-- One client can use the budget and the places of all. The audit records show which.
+- One client can use the budget and the places of all. The audit records show which. Changed by ADR 0030: unless there is a limit per client.
 - The budget starts anew with gotwampd.
 - An authenticated client can fill the log with refusals; each is one line.
 - A new parameter of `TestSpec` that sends packets elsewhere, or more of them, needs a check in `delegation.go`.

@@ -119,12 +119,17 @@ At least one of `sender.enabled` and `reflector.enabled` must be `true`.
 | `limits.max_watchers` | `32` | 1–1,024 | Number of `WatchResults` (`gotwamp watch`) streams that can be open concurrently. Excess requests get `ResourceExhausted` |
 | `limits.max_sessions` | `10000` | 1–100,000 | Number of monitoring sessions, those of `sender.sessions` and those created through the API (`gotwamp session add`) together. `CreateSession` beyond it gets `ResourceExhausted`. A configuration file with more sessions is an error. A reload is refused, and changes nothing, if its sessions and those of the API together exceed the value gotwampd started with: remove API sessions (`gotwamp session remove`), or raise the value and restart. The limit reserves nothing: the memory follows `limits.result_history`, and more than 8,192 test sockets open at once, with no `source` or with the same one, need a wider `sender_port_range`. Above the default, the answer to `gotwamp config reload` can exceed the 4MiB of a gRPC message when a reload replaces most sessions; the reload itself is applied, as the log shows |
 | `delegation.destinations` | `[]` | CIDR prefixes or addresses. IPv4 prefixes in IPv4 form | Addresses that delegated clients may measure ([Delegated Tests](#delegated-tests)). Empty: they may run no test. A prefix of length 0 allows every address of the family (a warning is logged) |
+| `delegation.control_ports` | `[862]` | Ports 1–65535, and ranges such as `8620-8629` | TCP ports of the destinations that a delegated TWAMP Full test may connect to. Empty: no Full test. A list with every port is allowed, with a warning |
+| `delegation.light_ports` | `[862]` | As `delegation.control_ports` | UDP ports of the destinations that a delegated TWAMP Light or STAMP test may send to. Empty: no such test |
+| `delegation.sender_ports` | `[1024-65535]` | As `delegation.control_ports`, but not empty | UDP ports of this host that a delegated test may send from. A test that chooses no port uses `sender_port_range`, which has to be within the list |
 | `delegation.max_rate_pps` | `50` | 1–1,000 | Most packets per second of a delegated test |
 | `delegation.max_packets` | `1000` | 1–100,000 | Most packets of a delegated test |
 | `delegation.max_duration` | `60s` | Greater than 0, up to `1h` | Longest delegated test: packets × interval + timeout + 1s. One that takes longer all the same is stopped then |
-| `delegation.max_padding` | `1400` | 0–9,000 | Most octets of padding in the packets of a delegated test. The default keeps a packet within one Ethernet frame. A test that sets no padding has 27 octets, or 64 with authentication or encryption |
+| `delegation.max_padding` | `1400` | 0–9,000 | Most octets of padding in the packets of a delegated test. With its header, STAMP TLVs and other extras, a packet has at most 1452 octets, one Ethernet frame, or `max_padding` + 52 if that is more. A test that sets no padding has 27 octets, or 64 with authentication or encryption |
 | `delegation.max_concurrent` | `2` | 1–1,024 | Delegated tests at once, of all clients together. They count toward `limits.max_concurrent_tests` too |
+| `delegation.max_concurrent_per_client` | `0` | 0–1,024 | Delegated tests at once of one client. 0: only `delegation.max_concurrent` limits them |
 | `delegation.budget_packets` | `10000` | 1–1,000,000,000 | Packets that the delegated tests of all clients together may send within any `delegation.budget_period` |
+| `delegation.budget_packets_per_client` | `0` | 0–1,000,000,000 | Packets that the delegated tests of one client may send within any `delegation.budget_period`. 0: only `delegation.budget_packets` limits them |
 | `delegation.budget_period` | `1h` | Greater than 0, up to `24h` | See `delegation.budget_packets` |
 
 ### Remote Management (`daemon.api.tcp`)
@@ -166,26 +171,33 @@ daemon:
   api:
     tcp:
       # listen, ca, cert, key as above
-      delegated_names: [ai-agent]
+      delegated_names: [ai-agent, ci-runner]
   delegation:
     destinations: [192.0.2.0/24, "2001:db8:10::/48"]
+    light_ports: [862, 20000-20100]   # the Light reflectors there
     max_packets: 600
     budget_packets: 20000
+    budget_packets_per_client: 10000
+    max_concurrent: 2
+    max_concurrent_per_client: 1
 ```
 
-- **The bounds hold for all delegated clients together**, whatever a test asks for. A test beyond one is refused before anything is sent, with the name and the value of the bound in the error
-- **Destinations** are checked on the address that the test goes to. For a name, gotwampd looks it up, checks the address and uses that address, so a name that changes between the two does no harm. Any port of an allowed address can be measured, so list reflectors rather than whole networks where other services would mind. Leave out NAT64 and 6to4 prefixes, whose addresses stand for IPv4 ones
+- **A test beyond a bound is refused** before anything is sent, whatever it asks for, with the name and the value of the bound in the error
+- **`max_concurrent` and `budget_packets` hold for all delegated clients together**, and `max_concurrent_per_client` and `budget_packets_per_client` for each of them besides. Without the latter, one client can use up everything, and the others are refused; with two or more `delegated_names`, gotwampd warns of that. No client can shut out another if the limits of all clients together fit into the totals, as in the example. Higher ones let a client use what the others leave
+- **A client** is the entry of `delegated_names` that its certificate matches. A renewed certificate goes on with the use of the old one, and all certificates with one name share. Give each agent a name of its own to keep them apart
+- **Destinations** are checked on the address that the test goes to. For a name, gotwampd looks it up, checks the address and uses that address, so a name that changes between the two does no harm. Leave out NAT64 and 6to4 prefixes, whose addresses stand for IPv4 ones
+- **Ports**: only 862 unless the lists say otherwise, TCP for TWAMP Full (`control_ports`) and UDP for Light and STAMP (`light_ports`). With other ports a client can find out which services the destinations run, from the address of gotwampd, so list those of the reflectors only. `[1-65535]` allows all of them. In Full, the server says to which UDP port of its own address the test packets go, and that port is not checked: list servers that you trust with that
 - **The path** is that of `sender.defaults`: a delegated test cannot choose a source address or another interface
-- **The budget** counts the packets a test asks for from its start until `budget_period` after its end, also if it is stopped or fails. It is not stored: a restart starts with a whole one
-- `gotwamp status` with the client's certificate shows its access, the bounds and what is left. `gotwamp status` over the UDS shows them too
+- **The budget** counts the packets a test asks for from its start until `budget_period` after its end, also if it is stopped or fails. It is not stored: a restart starts with a whole one, for every client
+- `gotwamp status` with the client's certificate shows its access, the bounds, what all clients have left and what this one has. `gotwamp status` over the UDS shows them too. Who used how much is in the audit records and, by client, in the [metrics](metrics.md)
 
-**Audit records.** Each delegated test leaves records in the log with `component=audit`: `delegated test started` and `delegated test ended` at info, or `delegated test refused` at warn. They have the name and the fingerprint of the certificate, the address of the client, the target and its address, the parameters, and the outcome or the reason:
+**Audit records.** Each delegated test leaves records in the log with `component=audit`: `delegated test started` and `delegated test ended` at info, or `delegated test refused` at warn. They have the name and the fingerprint of the certificate, the name that the test counts for (`share`), the address of the client, the target and its address, the parameters, and the outcome or the reason. A test refused because all clients together have used what there is has the ones that use the most in `used_by`:
 
 ```sh
 journalctl -u gotwampd -o cat | jq -c 'select(.component == "audit")'
 ```
 
-**Over the UDS** a client has full access, since whoever may open the socket may do everything. A client can ask gotwampd to treat it as a delegated one, as `gotwamp mcp --allow-tests` does with every call; the bounds and the audit records then hold for it, with `uid:N` as the name.
+**Over the UDS** a client has full access, since whoever may open the socket may do everything. A client can ask gotwampd to treat it as a delegated one, as `gotwamp mcp --allow-tests` does with every call; the bounds and the audit records then hold for it, with `uid:N` as the name. All programs of one user are one client.
 
 #### Creating Certificates (Example: openssl)
 

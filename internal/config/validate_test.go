@@ -286,7 +286,12 @@ daemon:
     max_duration: 61m
     max_padding: 9001
     max_concurrent: 0
+    max_concurrent_per_client: 1025
     budget_packets: 0
+    budget_packets_per_client: -1
+    control_ports: [0, 862]
+    light_ports: [862, 8629-8620]
+    sender_ports: []
     budget_period: 25h
 `))
 	for _, w := range []string{
@@ -294,13 +299,15 @@ daemon:
 		`daemon.delegation.destinations[0]: "reflector.example"`, "daemon.delegation.destinations[1]: ", "daemon.delegation.destinations[2]: ",
 		"daemon.delegation.max_rate_pps: ", "daemon.delegation.max_packets: ", "daemon.delegation.max_duration: ", "daemon.delegation.max_padding: ",
 		"daemon.delegation.max_concurrent: ", "daemon.delegation.budget_packets: ", "daemon.delegation.budget_period: ",
+		"daemon.delegation.max_concurrent_per_client: ", "daemon.delegation.budget_packets_per_client: ",
+		`daemon.delegation.control_ports[0]: port range "0" is not a port or first-last`, "daemon.delegation.light_ports[1]: ", "daemon.delegation.sender_ports: is empty",
 	} {
 		if err == nil || !strings.Contains(err.Error(), w) {
 			t.Errorf("missing %q in: %v", w, err)
 		}
 	}
-	if err == nil || strings.Contains(err.Error(), "destinations[3]") {
-		t.Errorf("a single address is refused: %v", err)
+	if err == nil || strings.Contains(err.Error(), "destinations[3]") || strings.Contains(err.Error(), "control_ports[1]") {
+		t.Errorf("a single address or port is refused: %v", err)
 	}
 	const tcp = `daemon: {api: {tcp: {listen: "127.0.0.1:9443", ca: /a, cert: /b, key: /c, delegated_names: [agent]}}`
 	for doc, path := range map[string]string{
@@ -317,6 +324,45 @@ daemon:
 		}
 		if path == "" && len(c.Warnings()) > 0 || path != "" && !hasWarning(c, path) {
 			t.Errorf("%s: warnings %v, want one of %q", doc, c.Warnings(), path)
+		}
+	}
+}
+
+// TestDelegationWarnings: gotwampd warns where one client can use up what all
+// have, of ports that open more than reflectors, and where a delegated test
+// that names no port is always refused.
+func TestDelegationWarnings(t *testing.T) {
+	const two = `daemon: {api: {tcp: {listen: "127.0.0.1:9443", ca: /a, cert: /b, key: /c, delegated_names: [agent, other]}}, delegation: {destinations: [192.0.2.0/24]`
+	const one = `daemon: {delegation: {destinations: [192.0.2.0/24]`
+	const on = "}}\nsender: {enabled: true, defaults: {"
+	const path = "daemon.delegation."
+	for doc, want := range map[string][]string{
+		two + `}}`: {path + "max_concurrent_per_client", path + "budget_packets_per_client"},
+		two + `, max_concurrent_per_client: 1, budget_packets_per_client: 10000}}`: nil,
+		one + `, max_concurrent_per_client: 3, budget_packets_per_client: 10001}}`: {path + "max_concurrent_per_client", path + "budget_packets_per_client"},
+		one + `, control_ports: [1-65535], light_ports: [1-861, 862-65535]}}`:      {path + "control_ports", path + "light_ports"},
+		one + `, control_ports: [], light_ports: []}}`:                             nil,
+		one + on + `}}`: nil,
+		one + on + `control_port: 8620, receiver_port: 20000}}`:                                      {path + "control_ports"},
+		one + `, control_ports: [862, 8620-8629]` + on + `control_port: 8620}}`:                      nil,
+		one + on + `mode: light}}`:                                                                   nil,
+		one + on + `mode: light, control_port: 8620, receiver_port: 20000}}`:                         {path + "light_ports"},
+		one + `, light_ports: []` + on + `profile: srlinux-stamp}}`:                                  {path + "light_ports"},
+		one + on + `sender_port: 53}}`:                                                               {path + "sender_ports"},
+		one + on + `sender_port_range: 1000-2000}}`:                                                  {path + "sender_ports"},
+		one + `, sender_ports: [20000-29999, 30000-40000]` + on + `sender_port_range: 25000-35000}}`: nil,
+	} {
+		c, err := Parse([]byte(doc))
+		if err != nil {
+			t.Errorf("%s: %v", doc, err)
+			continue
+		}
+		var got []string
+		for _, w := range c.Warnings() {
+			got = append(got, w.Path)
+		}
+		if !slices.Equal(got, want) {
+			t.Errorf("%s: warnings %v, want %v", doc, c.Warnings(), want)
 		}
 	}
 }

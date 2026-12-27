@@ -173,7 +173,7 @@ func Start(ctx context.Context, cfg *config.Config, opts Options) (_ *Daemon, er
 	if d.otlp != nil {
 		sinks = append(sinks, d.otlp)
 	}
-	dg, err := newDelegation(cfg.Daemon.Delegation, d.log.With("component", "audit"))
+	dg, err := newDelegation(cfg.Daemon.Delegation, cfg.Daemon.API.TCP.DelegatedNames, d.log.With("component", "audit"))
 	if err != nil {
 		return nil, err
 	}

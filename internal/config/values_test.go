@@ -3,6 +3,7 @@ package config
 import (
 	"io/fs"
 	"net/netip"
+	"strings"
 	"testing"
 )
 
@@ -73,6 +74,55 @@ func TestFileMode(t *testing.T) {
 	for _, s := range []string{"", "rw", "1000", "0x1"} {
 		if _, err := (API{SocketMode: s}).FileMode(); err == nil {
 			t.Errorf("FileMode(%q) succeeded", s)
+		}
+	}
+}
+
+// TestPortRanges: a range is contained if several entries cover it together.
+func TestPortRanges(t *testing.T) {
+	p, err := ParsePortRanges([]string{"3000-3999", "862", "2000-2999", "65535"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.Join(p.Strings(), " "); got != "3000-3999 862 2000-2999 65535" {
+		t.Errorf("ranges = %s", got)
+	}
+	for r, want := range map[PortRange]bool{
+		{862, 862}: true, {861, 862}: false, {862, 863}: false, {2500, 3500}: true, {2000, 3999}: true, {2000, 4000}: false,
+		{65535, 65535}: true, {65534, 65535}: false, {0, 0}: false,
+	} {
+		if p.Contain(r) != want {
+			t.Errorf("contains %v: %v", r, !want)
+		}
+	}
+	if (PortRanges{}).Contain(SinglePort(862)) {
+		t.Error("no range contains a port")
+	}
+	if _, err := ParsePortRanges([]string{"862", "x"}); err == nil {
+		t.Error("x is a port")
+	}
+}
+
+// TestPacketSize: the header of the security mode and of the extensions
+// counts, and Symmetrical Size where the test asks for it.
+func TestPacketSize(t *testing.T) {
+	for _, tt := range []struct {
+		p    TestParams
+		want int
+	}{
+		{TestParams{Mode: "light", Security: "unauthenticated"}, 114},
+		{TestParams{Mode: "full", Security: "mixed"}, 114},
+		{TestParams{Mode: "full", Security: "authenticated"}, 148},
+		{TestParams{Mode: "full", Security: "encrypted"}, 148},
+		{TestParams{Mode: "full", Security: "unauthenticated", Extensions: []string{"symmetrical_size"}}, 141},
+		{TestParams{Mode: "full", Security: "unauthenticated", DSCPECNMonitoring: true, Extensions: []string{"symmetrical_size"}}, 142},
+		{TestParams{Mode: "full", Security: "encrypted", Extensions: []string{"symmetrical_size"}}, 212},
+		{TestParams{Mode: "light", STAMP: true}, 144},
+		{TestParams{Mode: "light", STAMP: true, STAMPAuthenticated: true}, 212},
+	} {
+		tt.p.Padding = 100
+		if got := tt.p.PacketSize(); got != tt.want {
+			t.Errorf("%+v: %d octets, want %d", tt.p, got, tt.want)
 		}
 	}
 }

@@ -642,12 +642,29 @@ func TestDelegation(t *testing.T) {
 		return DelegationStats{
 			Tests: map[string]uint64{"completed": 3, "failed": 0}, Refused: map[string]uint64{"budget": 2},
 			Running: 1, PacketsSent: 30, BudgetRemaining: 70,
+			Clients: map[string]DelegationClientStats{"agent": {Refused: 2, Running: 1, PacketsSent: 30, BudgetUsed: 25}, "(other)": {BudgetUsed: 5}},
 		}
 	}})
 	want := `
 # HELP gotwamp_delegated_budget_remaining_packets Packets that delegated clients can still ask for now.
 # TYPE gotwamp_delegated_budget_remaining_packets gauge
 gotwamp_delegated_budget_remaining_packets 70
+# HELP gotwamp_delegated_client_budget_used_packets Packets of the budget of all delegated clients that one client takes now.
+# TYPE gotwamp_delegated_client_budget_used_packets gauge
+gotwamp_delegated_client_budget_used_packets{client="(other)"} 5
+gotwamp_delegated_client_budget_used_packets{client="agent"} 25
+# HELP gotwamp_delegated_client_packets_sent_total Test packets sent for one delegated client.
+# TYPE gotwamp_delegated_client_packets_sent_total counter
+gotwamp_delegated_client_packets_sent_total{client="(other)"} 0
+gotwamp_delegated_client_packets_sent_total{client="agent"} 30
+# HELP gotwamp_delegated_client_tests_refused_total Ad hoc tests of one delegated client refused before anything was sent.
+# TYPE gotwamp_delegated_client_tests_refused_total counter
+gotwamp_delegated_client_tests_refused_total{client="(other)"} 0
+gotwamp_delegated_client_tests_refused_total{client="agent"} 2
+# HELP gotwamp_delegated_client_tests_running Ad hoc tests of one delegated client running now.
+# TYPE gotwamp_delegated_client_tests_running gauge
+gotwamp_delegated_client_tests_running{client="(other)"} 0
+gotwamp_delegated_client_tests_running{client="agent"} 1
 # HELP gotwamp_delegated_packets_sent_total Test packets sent for delegated clients.
 # TYPE gotwamp_delegated_packets_sent_total counter
 gotwamp_delegated_packets_sent_total 30
@@ -665,6 +682,8 @@ gotwamp_delegated_tests_total{result="failed"} 0
 	names := []string{
 		"gotwamp_delegated_tests_total", "gotwamp_delegated_tests_refused_total", "gotwamp_delegated_tests_running",
 		"gotwamp_delegated_packets_sent_total", "gotwamp_delegated_budget_remaining_packets",
+		"gotwamp_delegated_client_tests_refused_total", "gotwamp_delegated_client_tests_running",
+		"gotwamp_delegated_client_packets_sent_total", "gotwamp_delegated_client_budget_used_packets",
 	}
 	if err := testutil.CollectAndCompare(c, strings.NewReader(want), names...); err != nil {
 		t.Error(err)

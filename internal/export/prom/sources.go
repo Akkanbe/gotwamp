@@ -74,4 +74,18 @@ type DelegationStats struct {
 	PacketsSent uint64
 	// BudgetRemaining is what is left of the packet budget.
 	BudgetRemaining int
+	// Clients has the same by client. The source bounds their number.
+	Clients map[string]DelegationClientStats
+}
+
+// DelegationClientStats describe the ad hoc tests of one delegated client.
+type DelegationClientStats struct {
+	// Refused counts the tests refused, whatever the bound.
+	Refused uint64
+	// Running is the number of tests now.
+	Running int
+	// PacketsSent counts the test packets of the tests that ended.
+	PacketsSent uint64
+	// BudgetUsed is what the tests take of the packet budget now.
+	BudgetUsed int
 }

@@ -119,25 +119,47 @@ func clientAccess(c *x509.Certificate, t config.APITCP) accessLevel {
 	}
 }
 
-// hasName reports whether the Common Name or a Subject Alternative Name of
-// c is one of names. DNS names compare without case.
+// clientShare returns whose use of daemon.delegation the tests of a client
+// certificate count for: the entry of delegated_names or allowed_names that
+// it matches, so that a renewed certificate is the same client.
+//
+//declscope:shared // remote.go gives it to the connection
+func clientShare(c *x509.Certificate, t config.APITCP) clientKey {
+	if name, ok := matchName(c, t.DelegatedNames); ok {
+		return clientKey{kind: clientListed, name: name}
+	}
+	if name, ok := matchName(c, t.AllowedNames); ok {
+		return clientKey{kind: clientAllowed, name: name}
+	}
+	return clientKey{kind: clientCertificate, name: clientName(c)}
+}
+
+// hasName reports whether c has one of names.
 func hasName(c *x509.Certificate, names []string) bool {
-	if c.Subject.CommonName != "" && slices.Contains(names, c.Subject.CommonName) {
-		return true
-	}
-	for _, d := range c.DNSNames {
-		if slices.ContainsFunc(names, func(n string) bool { return strings.EqualFold(n, d) }) {
-			return true
-		}
-	}
+	_, ok := matchName(c, names)
+	return ok
+}
+
+// matchName returns the first of names that is the Common Name or a Subject
+// Alternative Name of c. DNS names compare without case.
+func matchName(c *x509.Certificate, names []string) (string, bool) {
 	ids := slices.Clone(c.EmailAddresses)
+	if c.Subject.CommonName != "" {
+		ids = append(ids, c.Subject.CommonName)
+	}
 	for _, ip := range c.IPAddresses {
 		ids = append(ids, ip.String())
 	}
 	for _, u := range c.URIs {
 		ids = append(ids, u.String())
 	}
-	return slices.ContainsFunc(ids, func(id string) bool { return slices.Contains(names, id) })
+	i := slices.IndexFunc(names, func(name string) bool {
+		return slices.Contains(ids, name) || slices.ContainsFunc(c.DNSNames, func(d string) bool { return strings.EqualFold(name, d) })
+	})
+	if i < 0 {
+		return "", false
+	}
+	return names[i], true
 }
 
 // accessServerOptions make the gRPC server enforce rpcAccess on unary and
@@ -174,6 +196,8 @@ type caller struct {
 	// id tells the client from the others: the fingerprint of its
 	// certificate, or the user.
 	id string
+	// share is whose use of daemon.delegation its tests count for.
+	share clientKey
 	// remote is the address it is connected from.
 	remote string
 }
@@ -257,7 +281,7 @@ func (accessCreds) ServerHandshake(c net.Conn) (net.Conn, credentials.AuthInfo, 
 		return c, accessInfo{c.client}, nil
 	case *net.UnixConn:
 		user := peerUser(c)
-		return c, accessInfo{caller{level: accessFull, name: user, id: user}}, nil
+		return c, accessInfo{caller{level: accessFull, name: user, id: user, share: clientKey{kind: clientUser, name: user}}}, nil
 	default:
 		return nil, nil, fmt.Errorf("API connection of an unknown kind %T", c)
 	}

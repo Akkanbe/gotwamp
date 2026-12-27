@@ -26,7 +26,7 @@ func mcpInstructions(h *mcpHost) string {
 	if h.allowTests {
 		can = `One tool acts: run_test has gotwampd send test packets to a reflector, for a measurement of up to a few minutes. None changes a setting.
 
-gotwampd allows run_test only within the bounds its administrator set: which addresses, how many packets, how fast, for how long, how many tests at once, and a budget of packets that all clients share. get_status shows them in access.delegation, with what is left of the budget. A test outside of them is refused with the bound in the error, and nothing is sent. Do not repeat a refused test unchanged; if the task needs more, tell the user which bound is in the way. When monitoring sessions already measure a path, read their results instead of testing it again.`
+gotwampd allows run_test only within the bounds its administrator set: which addresses and ports, how many packets, how fast, for how long, how many tests at once, and a budget of packets, for this client and for all clients together. get_status shows them in access.delegation, with what is left for all, and in its client what is left for you; a test needs room in both. A test outside of them is refused with the bound in the error, and nothing is sent. Do not repeat a refused test unchanged; if the task needs more, tell the user which bound is in the way. When monitoring sessions already measure a path, read their results instead of testing it again.`
 	}
 	return `gotwampd is a daemon that measures network paths with TWAMP (RFC 5357): it sends test packets to a reflector and reports round-trip time, one-way delay, jitter and packet loss. These tools read the state and the results of one gotwampd. ` + can + `
 

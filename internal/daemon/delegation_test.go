@@ -26,6 +26,8 @@ import (
 // agent2, connected over TCP with mutual TLS.
 type delegationSite struct {
 	*running
+	// ca signs the clients.
+	ca                   *testpki.CA
 	agent, agent2, admin gotwampv1.SenderServiceClient
 	status               gotwampv1.DaemonServiceClient // as agent
 	light                netip.AddrPort
@@ -43,22 +45,28 @@ func startDelegationSite(t *testing.T, change func(*config.Config)) *delegationS
 	d := &c.Daemon.Delegation
 	d.Destinations = []string{"127.0.0.1", "2001:db8::/32"}
 	d.MaxRatePPS, d.MaxPackets, d.MaxDuration, d.MaxPadding = 100, 50, 5*time.Second, 200
+	// The reflector and the sinks have any free port (TestDelegationPorts has
+	// the lists).
+	d.ControlPorts, d.LightPorts = []string{"1-65535"}, []string{"1-65535"}
 	if change != nil {
 		change(c)
 	}
 	if err := c.Validate(); err != nil {
 		t.Fatal(err)
 	}
-	s := &delegationSite{running: start(t, c, Options{})}
+	s := &delegationSite{running: start(t, c, Options{}), ca: ca}
 	t.Cleanup(func() { s.stop(t) })
-	dial := func(name string) *grpc.ClientConn {
-		return dialRemote(t, s.d.RemoteAddr().String(), remoteClientTLS(t, ca.Path, ca.Client(name)))
-	}
-	agent := dial("agent")
+	agent := s.dial(t, "agent")
 	s.agent, s.status = gotwampv1.NewSenderServiceClient(agent), gotwampv1.NewDaemonServiceClient(agent)
-	s.agent2, s.admin = gotwampv1.NewSenderServiceClient(dial("agent2")), gotwampv1.NewSenderServiceClient(dial("admin"))
+	s.agent2, s.admin = gotwampv1.NewSenderServiceClient(s.dial(t, "agent2")), gotwampv1.NewSenderServiceClient(s.dial(t, "admin"))
 	s.light = s.d.LightAddrs()[0]
 	return s
+}
+
+// dial connects with a new certificate for name.
+func (s *delegationSite) dial(t *testing.T, name string) *grpc.ClientConn {
+	t.Helper()
+	return dialRemote(t, s.d.RemoteAddr().String(), remoteClientTLS(t, s.ca.Path, s.ca.Client(name)))
 }
 
 // delegation returns what the agent is told of its bounds.
@@ -545,8 +553,9 @@ func TestClientAccessReported(t *testing.T) {
 			t.Errorf("%q: GetCapabilities says %v", tt.ask, caps.GetCapabilities().GetAccess())
 		}
 	}
-	want := `destinations:"127.0.0.1/32" destinations:"2001:db8::/32" max_rate_pps:100 max_packets:50 max_duration:{seconds:5} max_padding:200 ` +
-		`max_concurrent:2 budget_packets:10000 budget_period:{seconds:3600} budget_remaining:10000`
+	want := `destinations:"127.0.0.1/32" destinations:"2001:db8::/32" control_ports:"1-65535" light_ports:"1-65535" sender_ports:"1024-65535" max_rate_pps:100 max_packets:50 max_duration:{seconds:5} max_padding:200 ` +
+		`max_concurrent:2 budget_packets:10000 budget_period:{seconds:3600} budget_remaining:10000 ` +
+		`client:{name:"agent" max_concurrent:2 budget_packets:10000 budget_remaining:10000}`
 	if got := strings.Join(strings.Fields(s.delegation(t).String()), " "); got != want {
 		t.Errorf("delegation = %s\nwant %s", got, want)
 	}

@@ -213,6 +213,13 @@ func (k *checker) portRange(path, s string) {
 	}
 }
 
+// portRanges checks a list of ports and ranges.
+func (k *checker) portRanges(path string, list []string) {
+	for i, s := range list {
+		k.portRange(fmt.Sprintf("%s[%d]", path, i), s)
+	}
+}
+
 // Validate checks c, records its warnings (see Warnings) and returns an
 // *Error when anything is wrong.
 func (c *Config) Validate() error {
@@ -225,6 +232,7 @@ func (c *Config) Validate() error {
 	}
 	k.daemon(&c.Daemon)
 	k.sender(&c.Sender)
+	k.delegatedDefaults(c)
 	if n, limit := len(c.Sender.Sessions), c.Daemon.Limits.MaxSessions; limit > 0 && n > limit {
 		k.errorf("sender.sessions", "%d sessions exceed daemon.limits.max_sessions (%d)", n, limit)
 	}
@@ -291,42 +299,6 @@ func (k *checker) daemon(d *Daemon) {
 	k.between("daemon.limits.max_watchers", d.Limits.MaxWatchers, 1, maxConcurrency)
 	k.between("daemon.limits.max_sessions", d.Limits.MaxSessions, 1, maxSessions)
 	k.delegation(d)
-}
-
-// delegation checks the bounds of the delegated tests.
-func (k *checker) delegation(d *Daemon) {
-	const path = "daemon.delegation"
-	l := &d.Delegation
-	for i, s := range l.Destinations {
-		p, err := ParsePrefix(s)
-		switch at := fmt.Sprintf("%s.destinations[%d]", path, i); {
-		case err != nil:
-			k.errorf(at, "%v", err)
-		case p.Addr().Is4In6():
-			// Targets are compared as IPv4: such a prefix would match none.
-			k.errorf(at, "%q is an IPv4 address in IPv6 form; write the IPv4 prefix", s)
-		case p.Bits() == 0:
-			k.warnf(at, "%s allows delegated clients to send test packets to every address of its family", p)
-		}
-	}
-	k.between(path+".max_rate_pps", l.MaxRatePPS, 1, maxDelegatedRate)
-	k.between(path+".max_packets", l.MaxPackets, 1, maxDelegatedPackets)
-	k.positive(path+".max_duration", l.MaxDuration)
-	k.atMost(path+".max_duration", l.MaxDuration, maxTestDuration)
-	k.between(path+".max_padding", l.MaxPadding, 0, maxPadding)
-	k.between(path+".max_concurrent", l.MaxConcurrent, 1, maxConcurrency)
-	k.between(path+".budget_packets", l.BudgetPackets, 1, maxPacketBudget)
-	k.positive(path+".budget_period", l.BudgetPeriod)
-	k.atMost(path+".budget_period", l.BudgetPeriod, maxScheduleDuration)
-	if len(l.Destinations) == 0 {
-		if d.API.TCP.Listen != "" && len(d.API.TCP.DelegatedNames) > 0 {
-			k.warnf(path+".destinations", "is empty: the clients of daemon.api.tcp.delegated_names may only read")
-		}
-		return
-	}
-	if d.Log.Level == "warn" || d.Log.Level == "error" {
-		k.warnf("daemon.log.level", "%s leaves the audit records of delegated tests out of the log, but for refusals at warn; they need info", d.Log.Level)
-	}
 }
 
 // interfaceName checks the name of a network interface; empty means none.
@@ -547,15 +519,9 @@ func (k *checker) params(path string, p *TestParams, checkCount bool) {
 	if p.Padding != paddingUnset {
 		k.between(path+".padding", p.Padding, 0, maxPadding)
 	}
-	// The header before the padding (SPEC Appendix B). Symmetrical Size is
-	// left out: it applies only where the server offers it.
-	header := 14
-	switch {
-	case p.STAMP:
-		header = stampPacketSize(p)
-	case p.Security == "authenticated" || p.Security == "encrypted":
-		header = 48
-	}
+	// Symmetrical Size is left out: it applies only where the server offers
+	// it.
+	header := p.header()
 	size, sent := header+p.Padding, header+p.Padding
 	// With DSCP and ECN Monitoring the reply holds every octet to reflect
 	// after its 44-octet header, and can be longer than the test packet.

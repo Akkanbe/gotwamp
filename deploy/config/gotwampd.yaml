@@ -22,6 +22,10 @@ daemon:
   # key is in docs/ops/config.md:
   #delegation:
   #  destinations: [192.0.2.0/24]
+  #  control_ports: [862]           # TCP ports there, for TWAMP Full
+  #  light_ports: [862]             # UDP ports there, for TWAMP Light and STAMP
+  #  max_concurrent_per_client: 1   # of max_concurrent, 2 for all clients
+  #  budget_packets_per_client: 5000   # of budget_packets, 10000 per hour for all
 
 sender:
   enabled: true

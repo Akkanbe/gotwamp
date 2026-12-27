@@ -102,6 +102,9 @@ func parseSize(s string) (Size, error) {
 	return Size(v * mult), nil
 }
 
+// LightPort is the reflector port of a Light test that names none.
+const LightPort = 862
+
 // PortRange is an inclusive range of ports.
 type PortRange struct {
 	First, Last uint16
@@ -117,9 +120,66 @@ func ParsePortRange(s string) (PortRange, error) {
 	f, err1 := strconv.ParseUint(strings.TrimSpace(first), 10, 16)
 	l, err2 := strconv.ParseUint(strings.TrimSpace(last), 10, 16)
 	if err1 != nil || err2 != nil || f == 0 || f > l {
-		return PortRange{}, fmt.Errorf("port range %q is not first-last with 1 <= first <= last <= 65535", s)
+		return PortRange{}, fmt.Errorf("port range %q is not a port or first-last with 1 <= first <= last <= 65535", s)
 	}
 	return PortRange{First: uint16(f), Last: uint16(l)}, nil
+}
+
+// SinglePort returns the range that holds port only.
+func SinglePort(port int) PortRange {
+	p := uint16(port) //nolint:gosec // G115: a valid port
+	return PortRange{First: p, Last: p}
+}
+
+// String returns r as ParsePortRange reads it.
+func (r PortRange) String() string {
+	if r.First == r.Last {
+		return strconv.Itoa(int(r.First))
+	}
+	return fmt.Sprintf("%d-%d", r.First, r.Last)
+}
+
+// PortRanges is a set of ports.
+type PortRanges []PortRange
+
+// ParsePortRanges parses a list of ports and ranges (ParsePortRange).
+func ParsePortRanges(list []string) (PortRanges, error) {
+	var ports PortRanges
+	for _, s := range list {
+		r, err := ParsePortRange(s)
+		if err != nil {
+			return nil, err
+		}
+		ports = append(ports, r)
+	}
+	return ports, nil
+}
+
+// Contain reports whether every port of r is in p, in one of its ranges or
+// in several.
+func (p PortRanges) Contain(r PortRange) bool {
+	next := int(r.First)
+	for next <= int(r.Last) {
+		from := next
+		for _, q := range p {
+			if int(q.First) <= next && next <= int(q.Last) {
+				next = int(q.Last) + 1
+			}
+		}
+		if next == from {
+			return false
+		}
+	}
+	return true
+}
+
+// Strings returns the ranges as ParsePortRanges reads them.
+func (p PortRanges) Strings() []string {
+	var list []string
+	for _, r := range p {
+		list = append(list, r.String())
+	}
+	return list
 }
 
 // ParseAddrPort parses a listen address such as "0.0.0.0:862" or "[::]:862".
