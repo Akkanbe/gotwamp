@@ -1,10 +1,20 @@
 package testrun
 
 import (
+	"encoding/json"
+	"fmt"
+	"maps"
+	"math"
+	"os"
+	"path/filepath"
+	"slices"
 	"testing"
 	"time"
 
+	"google.golang.org/protobuf/encoding/protojson"
+
 	gotwampv1 "github.com/Akkanbe/gotwamp/internal/api/gen/gotwamp/v1"
+	"github.com/Akkanbe/gotwamp/internal/export/jsonl"
 	"github.com/Akkanbe/gotwamp/internal/sender"
 	"github.com/Akkanbe/gotwamp/internal/stats"
 	"github.com/Akkanbe/gotwamp/internal/store"
@@ -113,5 +123,80 @@ func TestPacketEventKinds(t *testing.T) {
 		if ev := PacketEvent(sender.PacketResult{Result: stats.Result{Kind: kind}}); ev != nil {
 			t.Errorf("%v: %v, want no event", kind, ev)
 		}
+	}
+}
+
+// TestJitterAgreesWithJSONLines: a jitter metric that the JSON Lines record of
+// a summary leaves null is absent from the JSON of the API, and the others
+// have the same value, with no reply, one and two (SPEC §7.5).
+func TestJitterAgreesWithJSONLines(t *testing.T) {
+	for replies, defined := range [][]string{
+		0: nil,
+		1: {"jitter_p95_p50", "pdv_rtt_p95", "pdv_rtt_p99", "pdv_rtt_p999"},
+		2: {
+			"ipdv_fwd_max", "ipdv_fwd_mean", "ipdv_fwd_p95", "ipdv_rev_max", "ipdv_rev_mean", "ipdv_rev_p95",
+			"ipdv_rtt_max", "ipdv_rtt_mean", "ipdv_rtt_p95", "jitter_p95_p50", "jitter_rfc3550", "pdv_rtt_p95", "pdv_rtt_p99", "pdv_rtt_p999",
+		},
+	} {
+		t.Run(fmt.Sprintf("%d replies", replies), func(t *testing.T) {
+			start := time.Unix(1_800_000_000, 0)
+			acc := stats.NewAccumulator(stats.Config{Timeout: time.Second})
+			for i := range replies {
+				seq, t1 := uint32(i), start.Add(time.Duration(i)*time.Second)
+				t2 := t1.Add(time.Duration(i+1) * 4 * time.Millisecond)
+				acc.Sent(seq, t1)
+				acc.Add(stats.PacketRecord{SenderSeq: seq, ReflectorSeq: seq, T1: t1, T2: t2, T3: t2, T4: t2.Add(4 * time.Millisecond)})
+			}
+			s := sender.Summary{Summary: acc.Summary()}
+
+			path := filepath.Join(t.TempDir(), "results.jsonl")
+			w, err := jsonl.Open(jsonl.Config{Path: path})
+			if err != nil {
+				t.Fatal(err)
+			}
+			w.Publish(store.Event{Kind: store.EventRunSummary, Session: &store.SessionInfo{Name: "a"}, Summary: &s})
+			if err := w.Close(); err != nil {
+				t.Fatal(err)
+			}
+			line, err := os.ReadFile(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var record struct{ Jitter map[string]*float64 }
+			if err := json.Unmarshal(line, &record); err != nil {
+				t.Fatalf("%v in %s", err, line)
+			}
+			lines := map[string]float64{}
+			for k, v := range record.Jitter {
+				if v != nil {
+					lines[k] = *v
+				}
+			}
+			if got := slices.Sorted(maps.Keys(lines)); !slices.Equal(got, defined) {
+				t.Errorf("JSON Lines has %v, want %v", got, defined)
+			}
+
+			b, err := protojson.MarshalOptions{UseProtoNames: true}.Marshal(SummaryProto(s, "a", "r", nil, nil, gotwampv1.SummaryKind_SUMMARY_KIND_RUN).GetJitter())
+			if err != nil {
+				t.Fatal(err)
+			}
+			var api map[string]string
+			if err := json.Unmarshal(b, &api); err != nil {
+				t.Fatalf("%v in %s", err, b)
+			}
+			delete(api, "rtt_stddev") // rtt.stddev in JSON Lines
+			if got := slices.Sorted(maps.Keys(api)); !slices.Equal(got, defined) {
+				t.Errorf("the API has %v, want %v", got, defined)
+			}
+			for k, v := range api {
+				d, err := time.ParseDuration(v)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if math.Abs(d.Seconds()-lines[k]) > 1e-12 {
+					t.Errorf("%s: %v in the API, %v in JSON Lines", k, d.Seconds(), lines[k])
+				}
+			}
+		})
 	}
 }

@@ -53,6 +53,14 @@ linters:
       - path: _test\.go
         linters:
           - gosec
+      # test/interop/interoptest is test support in files that are not
+      # _test.go files, because the interop suites import it: running the
+      # binaries under test (G204), world-readable captures (G306) and the
+      # conversion of packet indices (G115) are intended there.
+      - path: ^test/interop/interoptest/
+        linters:
+          - gosec
+        text: G(204|306|115)
       # internal/twamp is the wire encoding layer: narrowing conversions to
       # fixed-width fields (offsets, masks, NTP seconds/fraction, Error
       # Estimate scale/multiplier) are its substance and are bounds-checked by

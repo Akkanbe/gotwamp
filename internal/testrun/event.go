@@ -137,7 +137,7 @@ func SummaryProto(s sender.Summary, session, runID string, spec *gotwampv1.TestS
 			PdvRttP95:     optDuration(j.PDV.Count, j.PDV.P95),
 			PdvRttP99:     optDuration(j.PDV.Count, j.PDV.P99),
 			PdvRttP999:    optDuration(j.PDV.Count, j.PDV.P999),
-			JitterRfc3550: optDuration(s.RTT.Count, j.RFC3550),
+			JitterRfc3550: optDuration(max(s.RTT.Count, 1)-1, j.RFC3550), // n replies have n − 1 differences
 			RttStddev:     optDuration(s.RTT.Count, s.RTT.StdDev),
 			JitterP95P50:  optDuration(s.RTT.Count, j.P95P50),
 		},

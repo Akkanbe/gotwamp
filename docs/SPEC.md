@@ -1027,7 +1027,7 @@ Metrics that do not require synchronization are primary, and each name makes its
 | `ipdv_rtt` | Difference in rtt between 2 packets accepted consecutively in send order: D(i) = rtt(i) − rtt(i−1). Aggregated as mean(|D|), max(|D|), p95(|D|) | RFC 3393 / RFC 5481 §4.1 |
 | `ipdv_fwd` / `ipdv_rev` | The same procedure applied to fwd_delay / rev_delay. Clock offset cancels out in the difference, so no synchronization is needed (frequency error remains) | RFC 3393 §1.3 |
 | `pdv_rtt` | rtt − min(rtt). Aggregated as p95, p99, p99.9 | RFC 5481 §4.2 |
-| `jitter_rfc3550` | In arrival order, J = J + (|D| − J)/16 (D is the difference between the arrival interval and the send interval = the difference in rtt). J at the end of the run | RFC 3550 §6.4.1 (same as twampy) |
+| `jitter_rfc3550` | In arrival order, J = J + (|D| − J)/16 (D is the difference between the arrival interval and the send interval = the difference in rtt). J at the end of the run. Undefined with fewer than 2 samples (§7.5) | RFC 3550 §6.4.1 (same as twampy) |
 | `rtt_stddev` | Sample standard deviation of rtt | Same as common exporters |
 
 perfSONAR twping's "jitter = P95 − P50" is nearly synonymous with the p95 of `pdv_rtt`, so it is included in the summary under the alias `jitter_p95_p50`.
@@ -1046,7 +1046,7 @@ Values are output even when `valid=false`, but the CLI displays them with `(unsy
 
 - The aggregation unit is the run (periodic / ad hoc) or the window (continuous)
 - For each delay metric, min / mean / median / max / p95 / p99 / stddev are computed. Percentiles are obtained by sorting the samples (sample count limit `max_samples_per_run`, default 100,000; above that, samples are thinned at even intervals)
-- When there are no samples, percentiles and median are undefined (`null` in JSON, no observation in Prometheus)
+- When there are no samples, percentiles and median are undefined (`null` in JSON, no observation in Prometheus). `jitter_rfc3550` is also undefined with a single sample, and the `ipdv_*` without a pair of consecutive replies. Every output agrees on what is undefined: the JSON Lines records have `null`, the messages of the API leave the field unset, and Prometheus and OTLP have no value
 - The run summary includes start time, end time, configuration (TestSpec), actual source/destination addresses and ports, SID (Full), synchronization state of both ends, and the timestamping mode
 
 ### 7.6 Interpreting the Error Estimate
@@ -1868,7 +1868,7 @@ One record per line. Common fields: `type`, `time` (RFC 3339 with nanoseconds), 
 
 - `log/slog`. JSON (default) or text. Levels debug/info/warn/error
 - Run start, end, and failure, control connection accept/reject (with reason), configuration reload differences, and clock synchronization state changes are logged at info. Per-packet events are at debug
-- A run or window of a monitoring session that breaches its thresholds, or on which they could not be evaluated, is logged at warn (`thresholds breached`, `thresholds not evaluated`), with the values in `breached` and the reasons in `not_evaluated`, by condition. Aborted and invalid runs are not: they have records of their own
+- The outcome of the thresholds of a monitoring session (§7.7) is logged when it changes, and with the first run or window that completes after the session starts, is created or is redefined: `thresholds breached` and `thresholds not evaluated` at warn, with the values in `breached` and the reasons in `not_evaluated`, by condition, and `thresholds passed` at info. While a session stays breached or not evaluated, the record is repeated at most once per hour (fixed), with the values of the latest result. `results` is the number of results with that outcome since the record before, this one included. Every result is in the metrics, the events and the JSON Lines records. Aborted and invalid runs do not count: they have records of their own
 - Peer address, port, and SID are output as structured fields. Packet content dumps are debug only
 - Monitoring session logs carry session, run_id, and target (plus SID for Full); ad hoc measurement logs carry run_id, target, and mode. The startup log includes the actual timestamping mode
 - Time values are output as strings of the form `43.5ms` in both JSON and text (not as nanosecond integers)

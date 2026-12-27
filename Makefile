@@ -174,8 +174,9 @@ lint-vet: ## Run go vet, also on the files behind the test build tags
 	$(GO) vet -tags $(TEST_TAGS) ./...
 
 .PHONY: lint-golangci
-lint-golangci: ## Run golangci-lint
+lint-golangci: ## Run golangci-lint, also on the files behind the test build tags
 	golangci-lint run ./...
+	golangci-lint run --build-tags $(TEST_TAGS) ./...
 
 .PHONY: lint-declscope
 lint-declscope: ## Run declscope shrink, then the declscope analyzer

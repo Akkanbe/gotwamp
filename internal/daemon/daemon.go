@@ -150,7 +150,8 @@ func Start(ctx context.Context, cfg *config.Config, opts Options) (_ *Daemon, er
 	if d.results, err = openStore(cfg, d.log.With("component", "store")); err != nil {
 		return nil, fmt.Errorf("%w: %w", ErrStartup, err)
 	}
-	sinks := store.Fanout{d.results, thresholdLog{d.log}}
+	thresholds := newThresholdLog(d.log)
+	sinks := store.Fanout{d.results, thresholds}
 	if j := cfg.Export.JSONL; jsonlExporter.enabled(cfg) {
 		records, err := jsonl.ParseRecords(j.Records)
 		if err != nil {
@@ -184,6 +185,7 @@ func Start(ctx context.Context, cfg *config.Config, opts Options) (_ *Daemon, er
 	// the API or a reload deleted it.
 	drop := func(name string) {
 		runs.forget(name)
+		thresholds.forget(name)
 		d.results.Delete(name)
 		if collector != nil {
 			collector.Forget(name)

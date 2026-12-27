@@ -293,7 +293,7 @@ sender:
 Every run or window that completes is compared with the thresholds of its session. The outcome is `breached` when one condition is met, else `not_evaluated` when one has no usable value (too few samples, a one-way delay without synchronized clocks), else `passed`. It shows in:
 
 - the metrics `gotwamp_sender_last_run_thresholds` and `gotwamp_sender_threshold_results_total`, with an example alert in [metrics.md](metrics.md#example-alerts)
-- the log, at Warn: `thresholds breached` and `thresholds not evaluated`, once per run or window
+- the log, when the outcome changes: `thresholds breached` and `thresholds not evaluated` at Warn, `thresholds passed` at Info. While a session stays breached or not evaluated, the record comes again once per hour, and `results` in it says how many runs or windows had that outcome since the record before
 - `thresholds` in the summaries of `gotwamp watch`, `gotwamp stats` and the JSON Lines files
 
 #### Peer Profiles

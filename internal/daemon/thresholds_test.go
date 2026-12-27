@@ -9,8 +9,11 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
+	"testing/synctest"
+	"time"
 
 	gotwampv1 "github.com/Akkanbe/gotwamp/internal/api/gen/gotwamp/v1"
 	"github.com/Akkanbe/gotwamp/internal/sender"
@@ -131,30 +134,103 @@ func TestThresholdLog(t *testing.T) {
 	}
 	info := &store.SessionInfo{Name: "a", Target: "192.0.2.1", Criteria: stats.Criteria{Thresholds: thresholds}}
 	var out bytes.Buffer
-	l := thresholdLog{slog.New(slog.NewJSONHandler(&out, nil))}
 	publish := func(edit func(*sender.Summary)) string {
 		out.Reset()
+		l := newThresholdLog(slog.New(slog.NewJSONHandler(&out, nil)))
 		s := &sender.Summary{Summary: stats.Summary{Sent: 4, Lost: 4}, Window: 7}
 		edit(s)
 		l.Publish(store.Event{Kind: store.EventWindowSummary, Session: info, RunID: "r", Summary: s})
 		return out.String()
 	}
 	if got, want := publish(func(*sender.Summary) {}),
-		`"level":"WARN","msg":"thresholds breached","session":"a","run_id":"r","target":"192.0.2.1","window":7,"breached":{"loss>1%":1},"not_evaluated":{"rtt.max>1s":["no_replies"]}}`; !strings.Contains(got, want) {
+		`"level":"WARN","msg":"thresholds breached","session":"a","run_id":"r","target":"192.0.2.1","window":7,"results":1,"breached":{"loss>1%":1},"not_evaluated":{"rtt.max>1s":["no_replies"]}}`; !strings.Contains(got, want) {
 		t.Errorf("logged %s\nwant %s", got, want)
 	}
 	for name, edit := range map[string]func(*sender.Summary){
 		"aborted": func(s *sender.Summary) { s.Aborted = true },
 		"invalid": func(s *sender.Summary) { s.Invalid = true },
-		"passed":  func(s *sender.Summary) { s.Lost, s.Received, s.RTT.Count = 0, 4, 4 },
 	} {
 		if got := publish(edit); got != "" {
 			t.Errorf("%s: logged %s", name, got)
 		}
 	}
-	out.Reset()
-	l.Publish(store.Event{Kind: store.EventRunSkipped, Session: info})
-	if out.Len() > 0 {
-		t.Errorf("skipped run: logged %s", out.String())
+	if got, want := publish(func(s *sender.Summary) { s.Lost, s.Received, s.RTT.Count = 0, 4, 4 }),
+		`"level":"INFO","msg":"thresholds passed","session":"a","run_id":"r","target":"192.0.2.1","window":7,"results":1}`; !strings.Contains(got, want) {
+		t.Errorf("logged %s\nwant %s", got, want)
 	}
+	out.Reset()
+	l := newThresholdLog(slog.New(slog.NewJSONHandler(&out, nil)))
+	l.Publish(store.Event{Kind: store.EventRunSkipped, Session: info})
+	plain := &store.SessionInfo{Name: "plain"}
+	l.Publish(store.Event{Kind: store.EventRunSummary, Session: plain, Summary: &sender.Summary{Summary: stats.Summary{Sent: 4, Lost: 4}}})
+	if out.Len() > 0 {
+		t.Errorf("skipped run, or session without thresholds: logged %s", out.String())
+	}
+}
+
+// TestThresholdLogRepeats: a session logs its first outcome and every change,
+// and an outcome that stays, unless it is passed, once per interval with the
+// number of results since the record before.
+func TestThresholdLogRepeats(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		thresholds, err := stats.ParseThresholds("loss>1%")
+		if err != nil {
+			t.Fatal(err)
+		}
+		session := func(name string) *store.SessionInfo {
+			return &store.SessionInfo{Name: name, Criteria: stats.Criteria{Thresholds: thresholds}}
+		}
+		const window = 10 * time.Second
+		perInterval := int(thresholdLogInterval / window)
+		breached, passed := stats.Summary{Sent: 4, Lost: 4}, stats.Summary{Sent: 4, Received: 4}
+		pending := stats.Summary{Sent: 4, Pending: 4} // not evaluated
+		var out bytes.Buffer
+		l := newThresholdLog(slog.New(slog.NewTextHandler(&out, nil)))
+		// publish publishes n windows of info and compares what they logged
+		// with want, a "msg results" for each record.
+		publish := func(step string, info *store.SessionInfo, s stats.Summary, n int, want ...string) {
+			t.Helper()
+			out.Reset()
+			for range n {
+				l.Publish(store.Event{Kind: store.EventWindowSummary, Session: info, Summary: &sender.Summary{Summary: s}})
+				time.Sleep(window)
+			}
+			var got []string
+			for line := range strings.Lines(out.String()) {
+				_, line, _ = strings.Cut(line, `msg="thresholds `)
+				msg, rest, _ := strings.Cut(line, `"`)
+				_, rest, _ = strings.Cut(rest, " results=")
+				results, _, _ := strings.Cut(strings.TrimSpace(rest), " ")
+				got = append(got, msg+" "+results)
+			}
+			if !slices.Equal(got, want) {
+				t.Errorf("%s: logged %q, want %q", step, got, want)
+			}
+		}
+
+		a, b := session("a"), session("b")
+		hour := strconv.Itoa(perInterval)
+		publish("first result", a, passed, 1, "passed 1")
+		publish("still passed", a, passed, 3*perInterval)
+		publish("breach", a, breached, 1, "breached 1")
+		publish("still breached", a, breached, 2*perInterval+5, "breached "+hour, "breached "+hour)
+		publish("another session", b, breached, 1, "breached 1")
+		publish("not evaluated", a, pending, perInterval+1, "not evaluated 1", "not evaluated "+hour)
+		publish("breach again", a, breached, 3, "breached 1")
+		publish("back to passed", a, passed, 2, "passed 1")
+		// A run that takes longer than the interval has a record each time.
+		publish("breach before a pause", a, breached, 1, "breached 1")
+		time.Sleep(thresholdLogInterval)
+		publish("breach after a pause", a, breached, 1, "breached 1")
+		// The state of a session ends with its definition.
+		a = session("a")
+		publish("redefined", a, breached, 2, "breached 1")
+		l.forget("a")
+		publish("deleted and created again", a, breached, 2, "breached 1")
+		l.forget("a")
+		l.forget("b")
+		if n := len(l.sessions); n != 0 {
+			t.Errorf("%d sessions kept after their deletion", n)
+		}
+	})
 }

@@ -257,4 +257,6 @@ groups:
 
 `gotwamp_sender_last_run_thresholds` keeps the outcome of the latest run that completed. A session whose runs fail has no new one, which is what `TwampRunFailing` is for.
 
+Alert on the metrics and not on the log: these count every run and window, while the log has a record (`thresholds breached`, `thresholds not evaluated`, `thresholds passed`) only when the outcome of a session changes, and then one per hour until it passes ([SPEC §9.8](../SPEC.md#98-logging)).
+
 For an example dashboard, see [`grafana-dashboard.json`](grafana-dashboard.json) (import it into Grafana and select a Prometheus data source).

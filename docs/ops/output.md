@@ -1545,7 +1545,8 @@ In the messages of the API that the commands print. Fields that are not in the t
 | `StampFollowUp` | `sent_at` | gotwamp cannot convert the timestamp |
 | `ErrorEstimate` | `error` | The Multiplier is 0, so the error is unknown |
 | `DelayStats` | `min`, `mean`, `median`, `max`, `p95`, `p99`, `stddev` | There are no samples |
-| `JitterStats` | `pdv_rtt_p95`, `pdv_rtt_p99`, `pdv_rtt_p999`, `jitter_rfc3550`, `rtt_stddev`, `jitter_p95_p50` | No reply could be used |
+| `JitterStats` | `pdv_rtt_p95`, `pdv_rtt_p99`, `pdv_rtt_p999`, `rtt_stddev`, `jitter_p95_p50` | No reply could be used |
+| `JitterStats` | `jitter_rfc3550` | Fewer than two replies could be used, as in `ping -c 1`: one has no variation |
 | `JitterStats` | `ipdv_rtt_mean`, `ipdv_rtt_max`, `ipdv_rtt_p95`, `ipdv_fwd_mean`, `ipdv_fwd_max`, `ipdv_fwd_p95`, `ipdv_rev_mean`, `ipdv_rev_max`, `ipdv_rev_p95` | No two packets in a row were answered |
 | `RunSummary` | `dscp_reflected` | No reply carried DSCP and ECN (RFC 7750, or the STAMP Class of Service TLV) |
 | `RunSummary` | `stamp` | The test sent no STAMP packets, or not known: the result was stored by a version that did not record it, or comes from an older gotwampd |

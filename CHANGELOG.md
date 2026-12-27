@@ -139,6 +139,8 @@ Work in progress toward the first release (v0.1.0).
 
 ### Changed
 
+- The log tells changes of the thresholds of a monitoring session instead of repeating them for every run or window: `thresholds breached`, `thresholds not evaluated` and the new `thresholds passed` (Info) come with the first result and when the outcome changes. While a session stays breached or not evaluated, the record comes again once per hour, and `results` says for how many results it stands. The metrics, the events and the JSON Lines records still have every result.
+- `jitter_rfc3550` is absent from the JSON output and the API when only one reply could be used, as it already was in the JSON Lines files, Prometheus and OTLP. It was 0 (`"0s"`), which a single sample cannot measure.
 - The Light reflector in STAMP mode (`reflector.light.stamp`) tells the sessions of one address and port apart by their SSID (RFC 8972 §3); each is numbered from 0. They shared one sequence before.
 - The Light reflector in STAMP mode returns the Extra Padding TLV with the U flag cleared, as a TLV it understands. With `dscp_policy: copy`, a Class of Service TLV decides the DSCP of its reply.
 - The mode of `gotwamp ping` and of `session add` / `update` with flags comes from the peer profile that applies, else from `sender.defaults.mode`, else it is Full, when neither `--light` nor `--full` is given. It was always Full without `--light`: where `sender.defaults` has `mode: light` or a profile for Light, a plain `gotwamp ping TARGET` is now a TWAMP Light test. Use `--full` (with `--profile ""` to drop an inherited profile) for the old behavior.
