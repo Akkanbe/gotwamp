@@ -733,9 +733,12 @@ func (p *TestParams) Resolve(defaults TestParams) {
 		// The integrity protection of STAMP needs the key, not the mode.
 		if p.Security == defaults.Security && (p.KeyID == defaults.KeyID || p.STAMPProtected()) {
 			p.Security = "unauthenticated"
-			if !p.STAMPProtected() {
-				p.KeyID = ""
-			}
+		}
+		// A key that the test inherits and that nothing uses is not its
+		// own, whatever it says of the security mode. One it names itself
+		// stays, and the validation refuses it.
+		if p.KeyID == defaults.KeyID && !p.STAMPProtected() {
+			p.KeyID = ""
 		}
 		if slices.Equal(p.Extensions, defaults.Extensions) {
 			p.Extensions = nil

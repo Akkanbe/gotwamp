@@ -84,6 +84,15 @@ func (k *checker) stamp(path string, p *TestParams) {
 	}
 }
 
+// lightKey refuses the key of a resolved Light test that nothing uses. The
+// test would run without protection and name a key all the same. Resolve has
+// cleared a key that the test only inherits.
+func (k *checker) lightKey(path string, p *TestParams) {
+	if p.Mode == "light" && p.KeyID != "" && !p.STAMPProtected() {
+		k.errorf(path+".key_id", "a TWAMP Light test uses a key only with stamp_authenticated or stamp_hmac_tlv")
+	}
+}
+
 // stampKeyUser names the parameter that needs the key.
 func (p *TestParams) stampKeyUser() string {
 	if p.STAMPAuthenticated {

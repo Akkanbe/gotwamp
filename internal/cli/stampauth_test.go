@@ -86,7 +86,7 @@ func TestSTAMPProtectionUsage(t *testing.T) {
 		args []string
 		want string
 	}{
-		{[]string{"--light", "--stamp", "--key-id", "a"}, "with --light it needs --stamp-authenticated or --stamp-hmac-tlv"},
+		{[]string{"--light", "--stamp", "--key-id", "a"}, "test.key_id: a TWAMP Light test uses a key only with stamp_authenticated or stamp_hmac_tlv"},
 		{[]string{"--full", "--stamp-hmac-tlv"}, "--stamp-hmac-tlv applies to TWAMP Light"},
 		{[]string{"--light", "--stamp", "--stamp-zero-ssid", "wait"}, `--stamp-zero-ssid: "wait" is not continue or stop`},
 		{[]string{"--light", "--stamp", "--stamp-authenticated", "--key-id", "a"}, "--stamp-authenticated with --direct needs --keys-file"},

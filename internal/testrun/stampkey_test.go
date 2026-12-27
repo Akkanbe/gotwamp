@@ -62,8 +62,19 @@ func TestSTAMPKey(t *testing.T) {
 	if _, _, err := checkRequest(cfg, keys, &gotwampv1.TestSpec{Target: "h", KeyId: "alice"}); err != nil {
 		t.Error(err)
 	}
+	// So does a request that names the mode too: the protection it
+	// inherits uses the key.
+	if _, p, err := checkRequest(cfg, keys, &gotwampv1.TestSpec{Target: "h", Mode: gotwampv1.Mode_MODE_LIGHT, KeyId: "alice"}); err != nil || p.KeyID != "alice" {
+		t.Errorf("a Light request with a key under protected defaults: key_id %q, %v", p.KeyID, err)
+	}
 	if err := CheckSecurity(cfg.Sender.Defaults, keys); err == nil {
 		t.Error("sender.defaults without a key are accepted")
+	}
+	// Without a protection to use it, the key of a Light request is refused:
+	// the test would run unprotected and name a key.
+	_, _, err := checkRequest(config.Default(), keys, &gotwampv1.TestSpec{Target: "h", Mode: gotwampv1.Mode_MODE_LIGHT, KeyId: "alice"})
+	if want := "test.key_id: a TWAMP Light test uses a key only with stamp_authenticated or stamp_hmac_tlv"; err == nil || !strings.Contains(err.Error(), want) {
+		t.Errorf("a Light request with a key and no protection: %v, want %q", err, want)
 	}
 }
 

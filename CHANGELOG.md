@@ -144,6 +144,7 @@ Work in progress toward the first release (v0.1.0).
 
 ### Changed
 
+- A Light test that sets a `key_id` and has no `stamp_authenticated` or `stamp_hmac_tlv` to use it is refused (`key_id: a TWAMP Light test uses a key only with …`), in `sender.sessions` and in requests. It was accepted and ran unprotected; only `gotwamp ping --light --key-id` was refused, on the command line, also where `sender.defaults` protected the test.
 - The messages for refused API clients and RPCs name all three lists of `daemon.api.tcp`.
 - The log tells changes of the thresholds of a monitoring session instead of repeating them for every run or window: `thresholds breached`, `thresholds not evaluated` and the new `thresholds passed` (Info) come with the first result and when the outcome changes. While a session stays breached or not evaluated, the record comes again once per hour, and `results` says for how many results it stands. The metrics, the events and the JSON Lines records still have every result.
 - `jitter_rfc3550` is absent from the JSON output and the API when only one reply could be used, as it already was in the JSON Lines files, Prometheus and OTLP. It was 0 (`"0s"`), which a single sample cannot measure.

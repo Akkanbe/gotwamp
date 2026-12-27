@@ -330,9 +330,8 @@ func (pf *pingFlags) spec(fs *pflag.FlagSet, target string) (*gotwampv1.TestSpec
 		}
 	}
 	if set("key-id") {
-		if light && !pf.stampAuth && !pf.stampHMACTLV {
-			return nil, exitf(ExitUsage, "--key-id applies to TWAMP-Control (Full); with --light it needs --stamp-authenticated or --stamp-hmac-tlv")
-		}
+		// Whether a Light test uses the key is known once the test is
+		// resolved: the protection of STAMP can come from sender.defaults.
 		s.KeyId = pf.keyID
 	}
 	if set("control-timeout") {

@@ -106,6 +106,32 @@ reflector: {light: {stamp_authenticated: true}}
 	}
 }
 
+// TestLightKey: a Light test that names a key of its own and has no STAMP
+// protection to use it is refused; a key it only inherits is dropped, also
+// when the session names its security mode.
+func TestLightKey(t *testing.T) {
+	const sessions = `
+  sessions:
+    - {name: inherits, target: x, mode: light, schedule: {frequency: 1m}}
+    - {name: says-mode, target: x, mode: light, security: unauthenticated, schedule: {frequency: 1m}}
+    - {name: protected, target: x, mode: light, stamp: true, stamp_hmac_tlv: true, key_id: other, schedule: {frequency: 1m}}
+`
+	head := "sender:\n  enabled: true\n  keys_file: /etc/gotwamp/keys\n  defaults: {security: authenticated, key_id: k}"
+	c, err := Parse([]byte(head + sessions))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i, want := range []string{"", "", "other"} {
+		if s := c.Sender.Sessions[i]; s.KeyID != want || s.Security != "unauthenticated" {
+			t.Errorf("%s: key_id %q, security %s; want %q, unauthenticated", s.Name, s.KeyID, s.Security, want)
+		}
+	}
+	_, err = Parse([]byte(head + sessions + "    - {name: unused, target: x, mode: light, key_id: other, schedule: {frequency: 1m}}\n"))
+	if want := "sender.sessions[3].key_id: a TWAMP Light test uses a key only with stamp_authenticated or stamp_hmac_tlv"; err == nil || !strings.Contains(err.Error(), want) {
+		t.Errorf("%v, want %q", err, want)
+	}
+}
+
 // TestSTAMPSSIDWarning: "An implementation MUST NOT assign the same
 // identifier to different STAMP test sessions" (RFC 8972 §3).
 func TestSTAMPSSIDWarning(t *testing.T) {

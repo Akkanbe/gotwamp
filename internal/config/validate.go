@@ -439,6 +439,7 @@ func (k *checker) session(path string, ss *Session) {
 	k.endpoints(path, ss.Target, ss.IPV, ss.Source)
 	k.schedule(path, ss)
 	k.params(path, &ss.TestParams, ss.Schedule.Type != "continuous")
+	k.lightKey(path, &ss.TestParams)
 	k.profile(path, &ss.TestParams)
 	k.labels(path+".labels", ss.Labels)
 }
@@ -477,6 +478,7 @@ func ValidateTest(target, ipv, source string, p *TestParams) error {
 	var k checker
 	k.endpoints("test", target, ipv, source)
 	k.params("test", p, true)
+	k.lightKey("test", p)
 	k.evaluable("test", p, int64(p.Count))
 	k.profile("test", p)
 	return k.err()
