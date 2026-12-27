@@ -388,7 +388,7 @@ func TestUpdate(t *testing.T) {
 				t.Errorf("bad update %d succeeded", i)
 			}
 		}
-		if len(s.List()) != 2 {
+		if len(s.List()) != 2 || s.Len() != 2 {
 			t.Error("a failed update changed the sessions")
 		}
 		s.Close()
@@ -434,7 +434,7 @@ func TestLifecycle(t *testing.T) {
 		if _, err := s.Get("nope"); !errors.Is(err, ErrNotFound) {
 			t.Errorf("Get unknown: %v", err)
 		}
-		if err := s.Remove("a"); err != nil || len(s.List()) != 0 {
+		if err := s.Remove("a"); err != nil || len(s.List()) != 0 || s.Len() != 0 {
 			t.Errorf("Remove: %v, %d left", err, len(s.List()))
 		}
 		s.Close()
@@ -561,7 +561,7 @@ func TestUpdateClashChangesNothing(t *testing.T) {
 		if _, err := s.Update([]SessionSpec{periodic("api", time.Second)}); err == nil {
 			t.Fatal("clashing update succeeded")
 		}
-		if n := len(s.List()); n != 21 {
+		if n := len(s.List()); n != 21 || s.Len() != n {
 			t.Errorf("%d sessions left, want 21", n)
 		}
 		s.Close()

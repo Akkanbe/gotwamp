@@ -511,6 +511,13 @@ func (s *Scheduler) Get(name string) (Status, error) {
 	return e.s.status(e.state), nil
 }
 
+// Len returns the number of sessions, without the cost of List.
+func (s *Scheduler) Len() int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return len(s.sessions)
+}
+
 // List returns the status of every session, sorted by name.
 func (s *Scheduler) List() []Status {
 	s.mu.Lock()

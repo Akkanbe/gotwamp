@@ -219,7 +219,7 @@ func (s *daemonService) GetStatus(ctx context.Context, _ *gotwampv1.GetStatusReq
 	}
 	var sessions int
 	if s.sched != nil {
-		sessions = len(s.sched.List())
+		sessions = s.sched.Len()
 	}
 	return &gotwampv1.GetStatusResponse{
 		Version:          s.opts.Version,
