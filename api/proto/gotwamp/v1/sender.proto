@@ -100,7 +100,9 @@ message SessionSpec {
   TestSpec spec = 2;
   // When the session runs.
   Schedule schedule = 3;
-  // Extra Prometheus labels, at most 8. session, target and mode are reserved.
+  // Extra Prometheus labels, at most 8. The label names of the metrics
+  // themselves are reserved: session, target, mode, direction, stat, kind,
+  // result, stage, reason and le.
   map<string, string> labels = 4;
   // Sessions with the same group share one TWAMP-Control connection, if they
   // agree on its settings and the server offers Individual Session Control

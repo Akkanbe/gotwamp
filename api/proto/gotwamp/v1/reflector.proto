@@ -118,7 +118,8 @@ message GetReflectorStatusResponse {
   uint32 full_sessions_active = 6;
   // Light flows with per-flow state.
   uint32 light_flows_active = 7;
-  // New Light flows handled statelessly because max_flows was reached.
+  // New Light flows handled statelessly because max_flows, or
+  // max_flows_per_source for their source, was reached.
   uint64 light_flows_overflow = 8;
   // Packet counters, one entry per kind.
   repeated ReflectorCounters counters = 9;

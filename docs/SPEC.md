@@ -2,9 +2,9 @@
 
 | Item | Value |
 |------|------|
-| Version | 0.19 (draft) |
+| Version | 0.20 (draft) |
 | Created | 2026-10-03 |
-| Updated | 2026-12-27 (0.19) |
+| Updated | 2026-12-27 (0.20) |
 | Subject | gotwamp (a TWAMP Sender / Reflector implementation in Go) |
 | Related documents | [docs/PLAN.md](PLAN.md) implementation plan, [docs/research/](research/) research notes |
 
@@ -41,6 +41,7 @@ Version history:
 | 0.17 | 2026-12-27 | Fourth update of the day. No change of behaviour: what the requirement files of RFC 8186 and RFC 8545, a new peer for RFC 6038 and RFC 7750, and runs on Linux 5.4 to 7.0 showed. Details in "Changes in 0.17" |
 | 0.18 | 2026-12-27 | Fifth update of the day. Delegated measurements are bounded per client and by port (ADR 0030), and a comparison in TWAMP Full uses one control connection (ADR 0031). Details in "Changes in 0.18" |
 | 0.19 | 2026-12-27 | Sixth update of the day. An audit of the whole implementation: no new key, flag or API field. Where the implementation did not do what this document says it is fixed, and this document says what it left open (clock steps, a full send buffer, broadcast addresses, what counts as a corrupt database, the buffer of a subscription, two exit codes). Details in "Changes in 0.19" |
+| 0.20 | 2026-12-27 | Seventh update of the day. What the audit of 0.19 left for a decision (docs/PLAN.md §11 #42–#49), and the document against the implementation. New: limits per source of the reflector and IPv6 sources counted by prefix, `GetSessionStats` in pages, time limits of the metrics server. Refused now: flags that had no effect, fractions for integer keys, control characters in free text, secret files that are not regular files. Clock steps no longer reach the sender's timeouts, the times of its windows and the Light flows. Sentences that the implementation did not match are corrected. Details in "Changes in 0.20" |
 
 Changes in 0.2:
 
@@ -184,6 +185,21 @@ Changes in 0.11 (2026-12-26, the sixth update of the day. Reflects the first ite
 | §5.4 / §6.4 / §6.6 / §7.6 / §8.3 / §8.4 / §8.7 (new) / §9 / §10 / §11.2 / §13 / Appendix A | PTPv2 timestamps (RFC 8186): Modes bit 9, `timestamp_format`, reply in kind (CMP-24), the TAI offset (`daemon.clock.tai_offset`), the format reported for each end | PLAN P4 |
 | §11.2 / §11.3 | Each compatibility knob names the peers it was verified against, or "from documentation". The perfSONAR items of §11.3 are closed, and the RFC 5938 / 6038 / 7750 / STAMP, IPv4-mapped and SR Linux items are narrowed | PLAN P2, docs/conformance |
 
+
+Changes in 0.20 (2026-12-27, the seventh update of the day. The open decisions of the audit, and this document against the implementation):
+
+| Section | Summary of changes | Source |
+|----|----------|------|
+| §5.5 / §5.10 / §6.6 / §9.2 / §9.9 / §12.3 / Appendix A | `reflector.control.max_sessions_per_source` and `reflector.light.max_flows_per_source` (both 0 = no limit by default), and `reflector.ipv6_source_prefix` (64): every limit per source, `max_connections_per_source` and the Light `rate_limit_pps` too, counts an IPv6 source by its prefix. All of them need a restart | PLAN §11 #42 |
+| §6.5 / §8.6 | The sender gives up packets by the monotonic clock; whether a reply is late stays a matter of its timestamps. `started_at` and `ended_at` are told by the wall clock as it reads when the run or window is summarized, where it differs by 100ms or more from the monotonic clock | PLAN §11 #49 |
+| §6.6 | The idle time of a Light flow is measured on the monotonic clock, which is read only when the arrival times are `flow_timeout` apart or go back | PLAN §11 #49 |
+| §7.7.1 | The limits of a comparison, each with its reason; a refusal names the values of the request | PLAN §11 #47 |
+| §9.2 / §9.7 / §12.3 / Appendix A | An integer key takes a YAML integer (no fraction, no exponent). Free text has no control characters, in the file and in API requests. A label name that begins with `__` and an empty `export.jsonl.records` give warnings. `export.jsonl.rotate.max_files: 0` keeps no rotated file; the zeros that mean a default are named. Secret files are regular files of at most 1MiB, checked on the descriptor that is read, with a warning for another owner; `--keys-file` of the CLI may be a pipe | PLAN §11 #44, #46 |
+| §9.4 / §9.5 / §10.2 / §10.8 / §12.3 / Appendix A | `GetSessionStats` answers in pages (`page_size`, `page_token`, `next_page_token`), and in one message only up to 4 MiB. `gotwamp stats` follows the pages; the `get_session_stats` tool returns at most 100 summaries | PLAN §11 #45 |
+| §9.6 / §12.3 / Appendix A | Time limits of the HTTP server of `/metrics` and `/healthz`: 5s, 10s, 5 minutes, 2 minutes | PLAN §11 #45 |
+| §10.1 / §10.2 / §10.3 | Where gotwampd is: a flag on the command line goes before the environment, and only commands that connect check the connection settings. Refused with exit code 2: `-f` with flags that describe a session, `--continuous` with `--frequency`, `--jitter` or `--count`, `--window` without `--continuous`, `--port` with `--receiver-port`, `--key-id` with `--full --security unauthenticated`, `--json` with another `--output`, `--socket` with `--server`, a negative `--rpc-timeout`. The table output escapes control characters in text the CLI did not write | PLAN §11 #43, #44 |
+| §1.2 / §3 / §4.3 / §4.4 / §5.5 / §5.7 / §5.8 / §6.1 / §6.5 / §6.6 / §7.4 / §7.5 / §11.2 | Corrected against the implementation, with no change of behaviour: the flow key, the goroutines and buffers of §4.4, what a closed control connection releases, two causes of Accept 3, Receiver Ports below 1024, the IPv6 fragmentation limit, the order of the send steps, `pending` on abort, the amplification with `dscp_ecn_monitoring`, the conditions of a valid one-way delay, the percentile method, the evidence of CMP-03 and CMP-17 | Document audit, protocol side |
+| §9.1 / §9.2 / §9.5 / §9.7 / §9.8 / §10.2 / §10.3 / §10.4 / Appendix A | Corrected against the implementation, with no change of behaviour: `--log-format`, the padding warning, the proto listing (optional fields, `TestEvent`), a `count` of 0 (refused, not the default), fields of the JSON Lines records, the levels of the log records, `session start` / `stop` (they were the wrong way round), the flags of `session add`, exit code 130 for SIGTERM, the upper limit of `interval`, defaults missing from Appendix A | Document audit, daemon and CLI side |
 
 Changes in 0.19 (2026-12-27, the sixth update of the day. An audit of the implementation; no new key, flag or API field):
 
@@ -2312,7 +2328,7 @@ With `export.otlp.enabled`, the results of the monitoring sessions are sent as O
 | `gotwamp ping TARGET [flags]` | Ad hoc measurement. Streams per-packet lines and prints a summary at the end. `--direct` needs no daemon (§10.5) |
 | `gotwamp session list` | List monitoring sessions (name, target, mode, schedule, state, source (`config` or `api`), last result), all of them, by name. The CLI follows the pages of `ListSessions` (§9.5); JSON output is one document |
 | `gotwamp session show NAME` | Details (spec, the control connection of a session with a `control_group`, and the most recent summary) |
-| `gotwamp session add -f FILE.yaml` / `gotwamp session add NAME --target ... [same flags as ping] --frequency 60s [--control-group GROUP]` | Add (API-originated). A gotwampd that does not know `control_group` leaves it out, of which the CLI warns. With `-f` the file describes the whole session: every flag of the command that describes one is refused (exit code 2), and only the global flags go with it. `--continuous` excludes `--frequency`, `--jitter` and `--count`, and `--window` needs `--continuous` (exit code 2) |
+| `gotwamp session add -f FILE.yaml` / `gotwamp session add NAME --target ... [same flags as ping] [--frequency 60s] [--jitter DURATION] [--continuous [--window 60s]] [--label KEY=VALUE]... [--control-group GROUP]` | Add (API-originated). `--frequency` is the time between periodic runs (default 60s) and `--jitter` a random delay before the first one; `--continuous` makes the session continuous, with a summary every `--window` (default 60s); `--label` adds a label and can be repeated (§9.2). A gotwampd that does not know `control_group` leaves it out, of which the CLI warns. With `-f` the file describes the whole session: every flag of the command that describes one is refused (exit code 2), and only the global flags go with it. `--continuous` excludes `--frequency`, `--jitter` and `--count`, and `--window` needs `--continuous` (exit code 2) |
 | `gotwamp session update NAME -f FILE.yaml` | Update (recreate). Takes the flags of `session add` instead of `-f` too, with the same rules. FILE.yaml accepts the same keys as `sender.sessions[]` (including `profile`, `dont_fragment`, `reflector_sequence`, `dscp_ecn_monitoring`, `security`, `key_id`, `extensions`, `require_extensions`, `octets_to_reflect`, `padding_to_reflect`, `stamp`, `ssid`, `stamp_zero_ssid`, `stamp_tlvs`, `stamp_reply_dscp`, `stamp_authenticated`, `stamp_hmac_tlv`, `timestamp_format`, `thresholds`, `min_samples`, `accuracy_budget`). `tx_timestamp_wait` cannot be specified for API sessions (taken from sender.defaults) |
 | `gotwamp session remove NAME` | Delete |
 | `gotwamp session start NAME` / `stop NAME` | Resume / pause |

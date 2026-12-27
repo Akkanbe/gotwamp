@@ -449,7 +449,9 @@ type SessionSpec struct {
 	Spec *TestSpec `protobuf:"bytes,2,opt,name=spec,proto3" json:"spec,omitempty"`
 	// When the session runs.
 	Schedule *Schedule `protobuf:"bytes,3,opt,name=schedule,proto3" json:"schedule,omitempty"`
-	// Extra Prometheus labels, at most 8. session, target and mode are reserved.
+	// Extra Prometheus labels, at most 8. The label names of the metrics
+	// themselves are reserved: session, target, mode, direction, stat, kind,
+	// result, stage, reason and le.
 	Labels map[string]string `protobuf:"bytes,4,rep,name=labels,proto3" json:"labels,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
 	// Sessions with the same group share one TWAMP-Control connection, if they
 	// agree on its settings and the server offers Individual Session Control

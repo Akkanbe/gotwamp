@@ -479,7 +479,8 @@ type GetReflectorStatusResponse struct {
 	FullSessionsActive uint32 `protobuf:"varint,6,opt,name=full_sessions_active,json=fullSessionsActive,proto3" json:"full_sessions_active,omitempty"`
 	// Light flows with per-flow state.
 	LightFlowsActive uint32 `protobuf:"varint,7,opt,name=light_flows_active,json=lightFlowsActive,proto3" json:"light_flows_active,omitempty"`
-	// New Light flows handled statelessly because max_flows was reached.
+	// New Light flows handled statelessly because max_flows, or
+	// max_flows_per_source for their source, was reached.
 	LightFlowsOverflow uint64 `protobuf:"varint,8,opt,name=light_flows_overflow,json=lightFlowsOverflow,proto3" json:"light_flows_overflow,omitempty"`
 	// Packet counters, one entry per kind.
 	Counters      []*ReflectorCounters `protobuf:"bytes,9,rep,name=counters,proto3" json:"counters,omitempty"`
