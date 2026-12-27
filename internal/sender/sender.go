@@ -95,7 +95,8 @@ type Config struct {
 	// PaddingFill selects the padding content.
 	PaddingFill PaddingFill
 	// DSCP is the DSCP of the test packets, 0–63. ECN is always Not-ECT.
-	// It is not used with WithConn.
+	// With WithConn it must match the socket, since the summary compares the
+	// DSCP that the reflector reports with it.
 	DSCP int
 	// TTL is the IP TTL / Hop Limit of the test packets, 1–255. Zero means
 	// 255. With WithConn it must match the socket, since hop counts derive
@@ -125,8 +126,7 @@ type Config struct {
 	UserspaceError time.Duration
 	KernelError    time.Duration
 	HardwareError  time.Duration
-	// MethodError, when non-zero, overrides UserspaceError and KernelError
-	// whatever the mode.
+	// MethodError, when non-zero, overrides the three, whatever the mode.
 	MethodError time.Duration
 	// StatelessReflector is set when the reflector copies the Sender
 	// Sequence Number (SPEC §6.6 copy_sender). It is ignored by RunFull.

@@ -2,6 +2,9 @@
 
 // Package reflector implements the Session-Reflector of gotwampd.
 //
+// The Full reflector (full.go, SPEC §6.4) answers in the sessions that the
+// TWAMP-Control server opens.
+//
 // The Light reflector (SPEC §6.6) answers TWAMP-Test packets on preconfigured
 // UDP listeners without TWAMP-Control. Reflecting one packet (SPEC §6.4) is
 // split into the part every reflector shares, in core.go, and what is
@@ -31,7 +34,7 @@ const (
 	maxSweep = time.Minute
 )
 
-// Deps are the collaborators of the Light reflector.
+// Deps are the collaborators of the Light and the Full reflector.
 type Deps struct {
 	// Listen opens a UDP socket; nil means tstamp.Listen.
 	Listen func(network string, local netip.AddrPort, opts tstamp.Options) (tstamp.Conn, error)

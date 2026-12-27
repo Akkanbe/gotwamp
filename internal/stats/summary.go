@@ -32,14 +32,17 @@ type Summary struct {
 	// Number, isolating the reverse path. It is zero for a stateless
 	// reflector and for one whose sequence rewound during the run.
 	ReorderedReverse uint64
-	// LostForward is Sent − (R_max + 1) (RFC 8762 §4). Zero unless
-	// LossSplitValid.
+	// LostForward is Sent less the number of packets reflected, which is
+	// R_max − B + 1 less the forward duplicates, with B the first Reflector
+	// Sequence Number of the run or window (SPEC §7.2, RFC 8762 §4). Zero
+	// unless LossSplitValid.
 	LostForward uint64
-	// LostReverse is (R_max + 1) − Received. Zero unless LossSplitValid.
+	// LostReverse is the number of packets reflected less Received. Zero
+	// unless LossSplitValid.
 	LostReverse uint64
 	// LossSplitValid reports whether LostForward and LostReverse are
-	// meaningful: the reflector is stateful, its sequence did not rewind,
-	// nothing is pending, and neither estimate is negative. It is also false
+	// meaningful: the reflector is stateful, B is known, its sequence did not
+	// rewind, nothing is pending, and neither estimate is negative. It is also false
 	// when the reflector echoed every Sender Sequence Number unchanged and
 	// packets were lost, since a stateless (copy_sender) reflector cannot be
 	// told from a stateful one then.

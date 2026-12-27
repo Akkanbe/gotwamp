@@ -28,7 +28,8 @@ type Hook interface {
 // HookPacket is a received packet as a Hook sees it. The reply overwrites
 // the packet, so Head keeps a copy of its start.
 type HookPacket struct {
-	// From is the Session-Sender; To is the listener it arrived on.
+	// From is the Session-Sender; To is the address it arrived at: the
+	// listener's, or on a wildcard listener the destination of the packet.
 	From, To netip.AddrPort
 	// Len is the length of the received UDP payload.
 	Len int

@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"path/filepath"
 	"regexp"
 	"runtime"
 	"slices"
@@ -723,7 +724,7 @@ gotwamp_delegated_tests_total{result="failed"} 0
 }
 
 // TestDocumentedMetrics: docs/ops/metrics.md lists exactly the metrics the
-// Collector has.
+// Collector has, and the other operations documents name no metric beside them.
 func TestDocumentedMetrics(t *testing.T) {
 	names := func(path, pattern string) []string {
 		b, err := os.ReadFile(path)
@@ -749,6 +750,17 @@ func TestDocumentedMetrics(t *testing.T) {
 	for _, n := range doc {
 		if !slices.Contains(code, n) {
 			t.Errorf("docs/ops/metrics.md has %s, which does not exist", n)
+		}
+	}
+	others, err := filepath.Glob("../../../docs/ops/*.md")
+	if err != nil || len(others) < 5 {
+		t.Fatalf("documents: %v, %v", others, err)
+	}
+	for _, path := range others {
+		for _, n := range names(path, "`(gotwamp_[a-z0-9_]+[a-z0-9])[`{ ]") {
+			if !slices.Contains(code, n) {
+				t.Errorf("%s has %s, which does not exist", filepath.Base(path), n)
+			}
 		}
 	}
 }

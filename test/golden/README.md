@@ -44,7 +44,8 @@ python3 test/golden/twping.py   # rewrites both files (the inputs are fixed)
 
 ## M7 extensions (RFC 6038 / RFC 5938 / STAMP)
 
-The following files, transcribed by hand from the RFC figures, are checked by `internal/twamp/wire/golden_ext_test.go`.
+The following files, transcribed by hand from the RFC figures, are checked by `internal/twamp/wire/golden_ext_test.go`,
+unless another test is named.
 
 - `start-n-sessions.hex` / `start-n-ack.hex` / `stop-n-sessions.hex` / `stop-n-ack.hex`: the Individual Session Control
   messages of RFC 5938 §3.2 to §3.5
@@ -52,7 +53,7 @@ The following files, transcribed by hand from the RFC figures, are checked by `i
   (the sender's 27-octet MBZ and the padding returned unchanged)
 - `reflector-packet-auth-dscpecn.hex`: the authenticated / encrypted reply with the S-DSCP-ECN octet, RFC 7750 §2.2.1
   Figure 3, in plaintext (`reflector-packet-dscpecn.hex` is the unauthenticated one, Figure 2; the sealed packets are
-  `reflector_dscpecn_auth` / `reflector_dscpecn_enc` in `auth-vectors.txt`)
+  `reflector_dscpecn_auth` / `reflector_dscpecn_enc` in `auth-vectors.txt`); both in `golden_test.go`
 - `sender-packet-symmetrical-dscpecn.hex` / `reflector-packet-symmetrical-dscpecn.hex`: Symmetrical Size combined with
   DSCP and ECN Monitoring, RFC 7750 §2.2.2 Figure 4 (28 MBZ octets) and the reply
 - `sender-packet-reflect-octets.hex` / `reflector-packet-reflect-octets.hex` /

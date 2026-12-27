@@ -247,7 +247,7 @@ Steps for testing against your own perfSONAR node. Both sides can use the same k
 
 ### CI
 
-`.github/workflows/interop.yml` runs `make interop` nightly (18:47 UTC) and on manual dispatch (`workflow_dispatch`), each time with the CLI script (`cli` on manual dispatch turns it off). `GOTWAMP_INTEROP_STRICT=1` is set for every suite: a peer that does not run, or a port that the tests may not bind, fails them instead of skipping. On failure, the twampd log is printed. The twamp-light suite is a separate job of the same workflow, and so are the twampy and emirica suites.
+`.github/workflows/interop.yml` runs `make interop` nightly (18:47 UTC) and on manual dispatch (`workflow_dispatch`), each time with the CLI script (`cli` on manual dispatch turns it off). `GOTWAMP_INTEROP_STRICT=1` is set for every suite: a peer that does not run, or a port that the tests may not bind, fails them instead of skipping. On failure, the twampd log is printed. The twamp-light suite is a separate job of the same workflow, and so are the twampy, emirica and STAMP suites.
 
 ## getCUJO/twamp-light interoperability tests
 

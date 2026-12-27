@@ -27,8 +27,9 @@ import (
 	"time"
 )
 
-// ErrUnsupported is returned when the requested timestamping mode, or the
-// package itself, is not available. It matches errors.ErrUnsupported.
+// ErrUnsupported is returned by the package on other systems than Linux, and
+// by the methods of TxTimestamper on a socket without transmit timestamps. It
+// matches errors.ErrUnsupported.
 //
 //declscope:ignore overexported // callers match errors.ErrUnsupported, which it wraps; conn_other.go returns it
 var ErrUnsupported = fmt.Errorf("tstamp: %w", errors.ErrUnsupported)
@@ -135,7 +136,7 @@ type RxMeta struct {
 	// because it differed from the kernel's software timestamp by more than
 	// a millisecond (or lay that far in the future): a sign that the card's
 	// clock is not synchronized to CLOCK_REALTIME. At is the software
-	// timestamp then.
+	// timestamp then, or the user-space time if there is none.
 	HardwareRejected bool
 	// Dst is the destination address of the datagram (IP_PKTINFO /
 	// IPV6_PKTINFO), which tells a socket bound to the wildcard address the
