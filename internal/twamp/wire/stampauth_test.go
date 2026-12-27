@@ -321,3 +321,26 @@ func FuzzSTAMPAuth(f *testing.F) {
 		})
 	})
 }
+
+// BenchmarkReflectTLVs answers a STAMP request that asks for everything, with
+// and without the HMAC TLV.
+func BenchmarkReflectTLVs(b *testing.B) {
+	auth := wire.NewSTAMPAuth(stampAuthKey)
+	for name, hmac := range map[string]bool{"plain": false, "hmac": true} {
+		r := wire.TLVRequest{Types: wire.RequestTLVs, HMAC: hmac}
+		request := make([]byte, r.Size())
+		if err := r.Put(request); err != nil {
+			b.Fatal(err)
+		}
+		auth.SealTLVs(request, 7)
+		facts := wire.TLVFacts{TOS: 0xb8, OnlyDSCP: -1, Counted: true, ReportLocation: true, Auth: auth, RequestSeq: 7}
+		buf := make([]byte, len(request))
+		b.Run(name, func(b *testing.B) {
+			b.ReportAllocs()
+			for b.Loop() {
+				copy(buf, request)
+				facts.ReflectTLVs(buf)
+			}
+		})
+	}
+}

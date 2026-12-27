@@ -38,8 +38,8 @@ type Config struct {
 	SendTTL uint8
 	// StatelessReflector is set when the reflector copies the Sender Sequence
 	// Number instead of counting its own (RFC 5357 Appendix I). The
-	// direction of loss and of reordering is then not estimated, and every
-	// duplicate is classified as reverse.
+	// direction of loss and of reordering is then not estimated. Every
+	// duplicate repeats both numbers then, and so is classified as reverse.
 	StatelessReflector bool
 	// SendDSCP is the DSCP the sender packets carry, against which the DSCP
 	// the reflector saw is compared (RFC 7750).
@@ -56,7 +56,8 @@ const (
 	KindDupForward
 	// KindDupReverse is an extra reply repeating both sequence numbers.
 	KindDupReverse
-	// KindLate arrived after T1 + timeout. Its packet is counted as lost.
+	// KindLate arrived after T1 + timeout. Its packet is counted as lost
+	// unless another reply was in time.
 	KindLate
 	// KindStray matched no outstanding packet.
 	KindStray

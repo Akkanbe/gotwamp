@@ -2,6 +2,7 @@ package stats
 
 import (
 	"math"
+	"math/rand/v2"
 	"slices"
 	"testing"
 	"time"
@@ -1053,5 +1054,50 @@ func TestRollingExpiry(t *testing.T) {
 	lost = rolling.Expire(end, lost)
 	if !slices.Equal(lost, batch.Expire(end, nil)) || rolling.Summary() != batch.Summary() {
 		t.Error("rolling expiry changed the lost packets or final summary")
+	}
+}
+
+// TestCopiesThatDoNotAddUp: forward duplicates whose numbers leave a gap, or
+// are fewer than the duplicates, tell neither the next reflector number nor
+// the direction of loss.
+func TestCopiesThatDoNotAddUp(t *testing.T) {
+	// Packet 0 was reflected as 0, 1 and 2, and the reply 1 was lost.
+	gap := NewAccumulator(Config{})
+	gap.SetReflectorBase(0)
+	gap.Sent(0, t0)
+	gap.Add(reply(0, 0, 0, 5, 1, 5))
+	gap.Add(reply(0, 2, 0, 5, 1, 6))
+	if base, ok := gap.NextReflectorBase(); ok {
+		t.Errorf("next reflector number %d, known in spite of a gap", base)
+	}
+
+	// The reflector gives the numbers 0 and 1 to every packet.
+	repeated := NewAccumulator(Config{})
+	repeated.SetReflectorBase(0)
+	for seq, numbers := range [][]uint32{{2, 0, 1}, {0, 1}, {0, 1}} {
+		repeated.Sent(uint32(seq), t0)
+		for _, n := range numbers {
+			repeated.Add(reply(uint32(seq), n, 0, 5, 1, 5))
+		}
+	}
+	if s := repeated.Summary(); s.DupForward != 4 || s.LossSplitValid {
+		t.Errorf("%d forward duplicates, direction of loss known: %v", s.DupForward, s.LossSplitValid)
+	}
+}
+
+// BenchmarkSummaryFull summarizes a window with as many samples as the
+// default keeps, in no order.
+func BenchmarkSummaryFull(b *testing.B) {
+	a := NewAccumulator(Config{})
+	rnd := rand.New(rand.NewPCG(1, 2))
+	for i := range uint32(defaultMaxSamples) {
+		send := float64(i)
+		a.Sent(i, t0.Add(ms(send)))
+		a.Add(reply(i, i, send, 5+rnd.ExpFloat64(), 0.1+rnd.Float64()/10, 5+rnd.ExpFloat64()))
+	}
+	a.Expire(t0.Add(time.Hour), nil)
+	b.ReportAllocs()
+	for b.Loop() {
+		_ = a.Summary()
 	}
 }

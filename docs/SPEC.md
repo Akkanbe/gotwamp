@@ -1043,7 +1043,7 @@ STAMP is a switch on TWAMP Light (ADR 0012), with the TLVs of RFC 8972 and its s
 The TLVs are processed in their order. One that is processed comes back with its answer and the U flag cleared, one that is not with the U flag set and its value unchanged. A malformed one gets the M flag as well, on a malformed sub-TLV too, and what follows it comes back as received. A TLV is malformed when
 
 - its Length runs past the packet, or one to three octets are left where a TLV should start. Only an extension that has no more than these octets in all is no TLV, and comes back unchanged
-- its Length is wrong for the type, those that are not processed included: Access Report (4 octets), HMAC (16) and Private Use, types 252–254, whose "length MUST be at least 4" (RFC 8972 §4)
+- its Length is wrong for the type, those that are not processed included: Access Report (4 octets), HMAC (16) and Private Use, types 252–254 of TLVs and of sub-TLVs, whose "length MUST be at least 4" (RFC 8972 §4)
 - it arrived with the M flag, wherever it stands: a system that finds the flag set "MUST stop processing the remainder of the extended STAMP packet"
 
 The I flag of a request is ignored: it is the reflector that sets it.
@@ -1206,7 +1206,7 @@ Values are output even when `valid=false`, but the CLI displays them with `(unsy
 ### 7.5 Aggregation Units and Statistics
 
 - The aggregation unit is the run (periodic / ad hoc) or the window (continuous)
-- For each delay metric, min / mean / median / max / p95 / p99 / stddev are computed. Percentiles are obtained by sorting the samples (sample count limit `max_samples_per_run`, default 100,000; above that, samples are thinned at even intervals)
+- For each delay metric, min / mean / median / max / p95 / p99 / stddev are computed. Percentiles are those of the samples in ascending order (sample count limit `max_samples_per_run`, default 100,000; above that, samples are thinned at even intervals)
 - When there are no samples, percentiles and median are undefined (`null` in JSON, no observation in Prometheus). `jitter_rfc3550` is also undefined with a single sample, and the `ipdv_*` without a pair of consecutive replies. Every output agrees on what is undefined: the JSON Lines records have `null`, the messages of the API leave the field unset, and Prometheus and OTLP have no value
 - The run summary includes start time, end time, configuration (TestSpec), actual source/destination addresses and ports, SID (Full), synchronization state of both ends, and the timestamping mode
 
