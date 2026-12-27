@@ -10,7 +10,7 @@ import (
 
 	"github.com/Akkanbe/gotwamp/internal/sender"
 	"github.com/Akkanbe/gotwamp/internal/stats"
-	"github.com/Akkanbe/gotwamp/internal/tstamp"
+	"github.com/Akkanbe/gotwamp/test/interop/interoptest"
 )
 
 // reflectorHeaderLen is the RFC 5357 §4.2.1 Session-Reflector header, the
@@ -19,43 +19,20 @@ const reflectorHeaderLen = 41
 
 // senderConfig is a run of count packets from the fixed port to server.
 func senderConfig(server netip.AddrPort, count uint32) sender.Config {
-	cfg := sender.DefaultConfig(server)
-	cfg.Source = netip.AddrPortFrom(server.Addr(), senderPort)
-	cfg.Count = count
-	cfg.Interval = 10 * time.Millisecond
-	cfg.Timeout = time.Second
-	return cfg
+	return interoptest.SenderConfig(server, senderPort, count)
 }
 
 // measure runs gotwamp's Session-Sender with cfg on a tapped socket that marks
 // the packets with tos, which stands for the DSCP the network delivers them
 // with. It returns the summary and the accepted replies along with the tap.
-func measure(t *testing.T, cfg sender.Config, tos int, lose func(datagram) bool) (sender.Summary, []sender.PacketResult, *tap) {
+func measure(t *testing.T, cfg sender.Config, tos int, lose func(interoptest.Datagram) bool) (sender.Summary, []sender.PacketResult, *interoptest.Tap) {
 	t.Helper()
-	network := "udp4"
-	if cfg.Target.Addr().Is6() {
-		network = "udp6"
-	}
-	conn, err := listenTap(network, cfg.Source, tstamp.Options{TTL: cfg.TTL, TOS: tos})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer conn.Close()
-	conn.lose = lose
-	var results []sender.PacketResult
-	s, err := sender.New(cfg, sender.WithConn(conn), sender.WithHooks(sender.Hooks{
-		Packet: func(r sender.PacketResult) { results = append(results, r) },
-	}))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer s.Close()
-	sum, err := s.Run(t.Context())
-	if err != nil {
-		t.Fatal(err)
-	}
+	conn := interoptest.ListenSender(t, cfg, tos)
+	defer conn.Close() // the next run needs the port
+	conn.LoseSent = lose
+	sum, results := interoptest.Measure(t, cfg, conn)
 	if lose == nil { // the tap records a lost packet like any other
-		conn.save(t, "twamp-light-server")
+		save(t, conn, "twamp-light-server")
 	}
 	return sum, results, conn
 }
@@ -79,9 +56,9 @@ func checkMeasured(t *testing.T, sum sender.Summary) {
 // against its request, sent with ttl and tos. The offsets are those of RFC
 // 5357 §4.2.1; at 41, where the padding starts there, the peer puts the TOS
 // octet it received (sender_tos in its packets.h).
-func checkServerReply(t *testing.T, req, rep datagram, ttl, tos int) {
+func checkServerReply(t *testing.T, req, rep interoptest.Datagram, ttl, tos int) {
 	t.Helper()
-	q, p := req.data, rep.data
+	q, p := req.Data, rep.Data
 	if len(p) != len(q) || len(p) < reflectorHeaderLen {
 		t.Fatalf("reply of %d octets to a request of %d", len(p), len(q))
 	}
@@ -146,16 +123,16 @@ func TestGotwampToServer(t *testing.T) {
 				if !sum.ReflectorSynced {
 					t.Error("the peer's Error Estimate has S clear")
 				}
-				requests, replies := conn.capture()
-				for _, p := range matchReplies(t, requests, replies, count) {
-					if n := len(p[0].data); n != 14+c.padding {
+				requests, replies := conn.Capture()
+				for _, p := range interoptest.MatchReplies(t, requests, replies, count) {
+					if n := len(p[0].Data); n != 14+c.padding {
 						t.Fatalf("request of %d octets with padding %d", n, c.padding)
 					}
 					checkServerReply(t, p[0], p[1], c.ttl, tos)
 					// The peer does not copy the DSCP to its replies: they
 					// carry its own -T, 0 by default, and TTL 255.
-					if p[1].ttl != 255 || p[1].tos != c.replyTOS {
-						t.Errorf("reply with TTL %d TOS %d, want 255 and %d", p[1].ttl, p[1].tos, c.replyTOS)
+					if p[1].TTL != 255 || p[1].TOS != c.replyTOS {
+						t.Errorf("reply with TTL %d TOS %d, want 255 and %d", p[1].TTL, p[1].TOS, c.replyTOS)
 					}
 				}
 				for _, r := range results {
@@ -191,16 +168,16 @@ func TestServerCutsShortReplies(t *testing.T) {
 				if sum.Received != 0 || sum.Lost != count || sum.Malformed != count || len(results) != 0 {
 					t.Errorf("received %d lost %d malformed %d, want every reply malformed", sum.Received, sum.Lost, sum.Malformed)
 				}
-				requests, replies := conn.capture()
+				requests, replies := conn.Capture()
 				if len(requests) != count || len(replies) != count {
 					t.Fatalf("captured %d requests and %d replies", len(requests), len(replies))
 				}
 				for i, rep := range replies {
-					if len(rep.data) != 14+c.padding {
-						t.Fatalf("reply %d has %d octets, the request %d", i, len(rep.data), 14+c.padding)
+					if len(rep.Data) != 14+c.padding {
+						t.Fatalf("reply %d has %d octets, the request %d", i, len(rep.Data), 14+c.padding)
 					}
 				}
-				t.Logf("reply to padding %d: % x", c.padding, replies[0].data)
+				t.Logf("reply to padding %d: % x", c.padding, replies[0].Data)
 			})
 		}
 	})
@@ -250,12 +227,12 @@ func TestServerSenderTOS(t *testing.T) {
 						t.Fatalf("gotwamp read %+v", r.Record)
 					}
 				}
-				requests, replies := conn.capture()
-				pairs := matchReplies(t, requests, replies, count)
+				requests, replies := conn.Capture()
+				pairs := interoptest.MatchReplies(t, requests, replies, count)
 				for _, p := range pairs {
 					checkServerReply(t, p[0], p[1], cfg.TTL, c.tos)
 				}
-				t.Logf("octets 38 to 43 of a reply: % x", pairs[0][1].data[38:44])
+				t.Logf("octets 38 to 43 of a reply: % x", pairs[0][1].Data[38:44])
 			})
 		}
 		// RFC 7750 §2.2.1 needs 44 octets, so the default padding of 27 and
@@ -263,7 +240,7 @@ func TestServerSenderTOS(t *testing.T) {
 		for _, padding := range []int{27, 29} {
 			cfg.Padding = padding
 			sum, _, conn := measure(t, cfg, ef, nil)
-			if _, replies := conn.capture(); len(replies) != count || len(replies[0].data) != 14+padding {
+			if _, replies := conn.Capture(); len(replies) != count || len(replies[0].Data) != 14+padding {
 				t.Fatalf("padding %d: %d replies captured", padding, len(replies))
 			}
 			if sum.Received != 0 || sum.Malformed != count {
@@ -283,8 +260,8 @@ func TestServerLossHasNoDirection(t *testing.T) {
 		for name, stateless := range map[string]bool{"stateful": false, "copy_sender": true} {
 			t.Run(name, func(t *testing.T) {
 				cfg.StatelessReflector = stateless
-				sum, _, _ := measure(t, cfg, 0, func(d datagram) bool {
-					seq := d.senderSeq(0)
+				sum, _, _ := measure(t, cfg, 0, func(d interoptest.Datagram) bool {
+					seq := d.SenderSeq(0)
 					return seq == 3 || seq == 7
 				})
 				if sum.Received != count-2 || sum.Lost != 2 || sum.LossSplitValid || sum.LostForward+sum.LostReverse != 0 {

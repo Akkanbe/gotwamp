@@ -217,7 +217,7 @@ gotwamp/
 │   ├── load/                # reflector load test, Light and Full (make load, LOAD_RUN=TestLoadFull)
 │   ├── conformance/         # checks and generates the RFC inventory of docs/conformance
 │   ├── mcp/                 # the MCP server against a daemon, with read-only access
-│   └── interop/             # perfsonar, twamplight, twampy, stamp (stamp-suite, teaparty); fixtures (captures)
+│   └── interop/             # perfsonar, twamplight, twampy, stamp (stamp-suite, teaparty); interoptest (shared helpers); fixtures (captures)
 ├── docs/
 │   ├── README.md            # documentation index and glossary
 │   ├── SPEC.md              # implementation specification

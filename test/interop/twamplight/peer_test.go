@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/Akkanbe/gotwamp/internal/twamp/wire"
+	"github.com/Akkanbe/gotwamp/test/interop/interoptest"
 )
 
 // The peer runs natively from the directory TWAMPLIGHT_BIN, or in containers
@@ -140,37 +141,10 @@ func startServer(t *testing.T, f family, args ...string) netip.AddrPort {
 			t.Error("twamp-light-server did not stop on SIGTERM")
 		}
 	})
-	awaitReply(t, addr, exited)
-	return addr
-}
-
-// awaitReply sends one test packet after another to addr from a socket of its
-// own until one is answered: the server prints nothing when it is ready.
-func awaitReply(t *testing.T, addr netip.AddrPort, exited <-chan struct{}) {
-	t.Helper()
-	conn, err := net.DialUDP("udp", nil, net.UDPAddrFromAddrPort(addr))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer conn.Close()
+	// The server prints nothing when it is ready.
 	probe := (&wire.SenderPacket{Padding: make([]byte, wire.DefaultPaddingLength)}).Append(nil)
-	buf := make([]byte, 1500)
-	for deadline := time.Now().Add(30 * time.Second); time.Now().Before(deadline); time.Sleep(50 * time.Millisecond) {
-		select {
-		case <-exited:
-			return // the cleanup of startServer reports it
-		default:
-		}
-		// Until the server is bound, the port answers with ICMP errors.
-		if _, err := conn.Write(probe); err != nil {
-			continue
-		}
-		_ = conn.SetReadDeadline(time.Now().Add(200 * time.Millisecond))
-		if _, err := conn.Read(buf); err == nil {
-			return
-		}
-	}
-	t.Fatalf("twamp-light-server does not answer on %v", addr)
+	interoptest.AwaitReply(t, "twamp-light-server", addr, probe, exited)
+	return addr
 }
 
 // runClient runs twamp-light-client from its fixed port against addr and
