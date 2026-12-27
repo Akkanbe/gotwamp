@@ -360,7 +360,7 @@ func TestDirectInterruptedEarly(t *testing.T) {
 		time.AfterFunc(200*time.Millisecond, func() { interrupts <- struct{}{} })
 		got = append(got, gotwamp(t.Context(), interrupts, nil, append([]string{"ping", "-p", server, "127.0.0.1"}, mode...)...))
 	}
-	if got[0] != got[1] || got[0].code != ExitInterrupted || !strings.Contains(got[0].stdout, "(interrupted) ---\n0 replies, 0 lost so far") {
+	if got[0] != got[1] || got[0].code != ExitInterrupted || !strings.Contains(got[0].stdout, "--- 127.0.0.1 TWAMP statistics (interrupted) ---\n0 replies, 0 lost so far") {
 		t.Errorf("--direct: %+v\nthrough gotwampd: %+v", got[0], got[1])
 	}
 

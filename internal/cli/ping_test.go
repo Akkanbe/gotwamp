@@ -321,7 +321,11 @@ func TestPingInterrupted(t *testing.T) {
 }
 
 func TestSecondsFlag(t *testing.T) {
-	for in, want := range map[string]time.Duration{"0.1": 100 * time.Millisecond, "2": 2 * time.Second, "250ms": 250 * time.Millisecond, "1s": time.Second} {
+	for in, want := range map[string]time.Duration{
+		"0.1": 100 * time.Millisecond, "2": 2 * time.Second, "250ms": 250 * time.Millisecond, "1s": time.Second,
+		// Not doubles: a truncated product lacks a nanosecond.
+		"1.001": 1001 * time.Millisecond, "0.0157": 15700 * time.Microsecond, "-1.001": -1001 * time.Millisecond, "0.0000000004": 0,
+	} {
 		var s seconds
 		if err := s.Set(in); err != nil || time.Duration(s) != want {
 			t.Errorf("Set(%q) = %v, %v", in, time.Duration(s), err)

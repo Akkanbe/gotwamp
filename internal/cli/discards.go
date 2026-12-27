@@ -114,12 +114,7 @@ func malformedCause(s *gotwampv1.RunSummary) string {
 //declscope:shared // the line on packets not sent has their size
 func packetSizes(s *gotwampv1.RunSummary) (request, reply int) {
 	n, spec := s.GetNegotiation(), s.GetSpec()
-	mode := wire.SecurityUnauthenticated
-	// The enum numbers the modes in the order of their bits, from 1. A newer
-	// gotwampd may know more of them.
-	if m := n.GetSecurity(); m > gotwampv1.SecurityMode_SECURITY_MODE_UNAUTHENTICATED && wire.SecurityMode(1<<(m-1)).Valid() {
-		mode = wire.SecurityMode(1 << (m - 1))
-	}
+	mode := wireSecurity(n.GetSecurity())
 	l := wire.PaddingLayout{
 		SymmetricalSize: slices.Contains(n.GetExtensions(), gotwampv1.Extension_EXTENSION_SYMMETRICAL_SIZE),
 		DSCPECN: slices.Contains(n.GetExtensions(), gotwampv1.Extension_EXTENSION_DSCP_ECN_MONITORING) ||
@@ -130,4 +125,21 @@ func packetSizes(s *gotwampv1.RunSummary) (request, reply int) {
 		request = testrun.STAMPHeaderSize(spec)
 	}
 	return request, l.ReplySize(mode, 0)
+}
+
+// wireSecurity is the mode whose packets a test in security mode m has. One
+// that is not set, or that only a newer gotwampd knows, counts as
+// unauthenticated.
+//
+//declscope:shared // ping warns of long test packets by their size
+func wireSecurity(m gotwampv1.SecurityMode) wire.SecurityMode {
+	switch m {
+	case gotwampv1.SecurityMode_SECURITY_MODE_AUTHENTICATED:
+		return wire.SecurityAuthenticated
+	case gotwampv1.SecurityMode_SECURITY_MODE_ENCRYPTED:
+		return wire.SecurityEncrypted
+	case gotwampv1.SecurityMode_SECURITY_MODE_MIXED:
+		return wire.SecurityMixed
+	}
+	return wire.SecurityUnauthenticated
 }

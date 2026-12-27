@@ -273,6 +273,39 @@ func TestServeEnds(t *testing.T) {
 	})
 }
 
+// TestClientStopsReading: a client that no longer reads cannot keep Serve from
+// ending, neither with its context nor with the end of the input.
+func TestClientStopsReading(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		serve := func(ctx context.Context) (in *io.PipeWriter, end chan error) {
+			inR, in := io.Pipe()
+			outR, outW := io.Pipe()
+			t.Cleanup(func() { _, _ = in.Close(), outR.Close() })
+			end = make(chan error, 1)
+			go func() { end <- testServer().Serve(ctx, inR, outW) }()
+			return in, end
+		}
+		ctx, cancel := context.WithCancel(t.Context())
+		in, end := serve(ctx)
+		_, _ = fmt.Fprintln(in, `{"jsonrpc":"2.0","id":"p","method":"ping"}`)
+		synctest.Wait()
+		start := time.Now()
+		cancel()
+		if err := <-end; !errors.Is(err, context.Canceled) || time.Since(start) != drainTime {
+			t.Errorf("canceled: Serve ended with %v after %v", err, time.Since(start))
+		}
+
+		in, end = serve(t.Context())
+		_, _ = fmt.Fprintf(in, waitCall+"\n", 1)
+		synctest.Wait()
+		start = time.Now()
+		_ = in.Close()
+		if err := <-end; err != nil || time.Since(start) != 2*drainTime {
+			t.Errorf("end of input: Serve ended with %v after %v", err, time.Since(start))
+		}
+	})
+}
+
 // FuzzServe: whatever the client sends, the server neither panics nor writes
 // anything but responses, at most one for each line.
 func FuzzServe(f *testing.F) {

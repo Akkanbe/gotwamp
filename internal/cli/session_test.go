@@ -174,6 +174,8 @@ func TestParseSessionFile(t *testing.T) {
 		"format":        "timestamp_format: mixed\n",
 		"required":      "require_extensions: [stamp]\n",
 		"pbkdf2 count":  "max_pbkdf2_count: 0\n",
+		"control port":  "control_port: 0\n",
+		"ttl":           "ttl: 0\n",
 		"stamp tlv":     "stamp_tlvs: [hmac]\n",
 		"padding tlv":   "stamp_tlvs: [extra_padding]\n",
 		"reply dscp":    "stamp_reply_dscp: 64\n",
@@ -244,6 +246,10 @@ func TestStatsAndWatch(t *testing.T) {
 	}
 	if _, _, _ = h.run(t.Context(), "stats", "tokyo"); h.fake.last("GetSessionStats").(*gotwampv1.GetSessionStatsRequest).GetLast() != 10 {
 		t.Errorf("no --since: %v", h.fake.last("GetSessionStats"))
+	}
+
+	if code, out, errs := h.run(t.Context(), "stats", "tokyo", "--since=-1h"); code != ExitUsage || out != "" || !strings.Contains(errs, "--since -1h0m0s is negative") {
+		t.Errorf("negative --since: %d %q %q", code, out, errs)
 	}
 
 	h.fake.watch = []*gotwampv1.TestEvent{

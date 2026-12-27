@@ -6,8 +6,6 @@ import (
 	"io"
 	"strings"
 
-	"google.golang.org/protobuf/proto"
-
 	gotwampv1 "github.com/Akkanbe/gotwamp/internal/api/gen/gotwamp/v1"
 )
 
@@ -22,6 +20,8 @@ type pingPrinter struct {
 	// then neither of the others.
 	twping func(*gotwampv1.TestEvent) error
 
+	// asked is the target of the request, until the run has started.
+	asked string
 	// compare is set for a comparison: rows are then its rows that have
 	// started, and comparison takes the place of summary.
 	compare    *gotwampv1.TestComparison
@@ -38,15 +38,15 @@ type pingPrinter struct {
 	doc []json.RawMessage
 }
 
-// newPingPrinter returns the printer of one ping, a comparison if compare is
-// not nil. twping, if not nil, takes the place of output.
+// newPingPrinter returns the printer of one ping, which asked for spec.
+// twping, if not nil, takes the place of output.
 //
 //declscope:shared // runPing renders the stream through it
-func newPingPrinter(w io.Writer, output string, quiet bool, compare *gotwampv1.TestComparison, twping func(*gotwampv1.TestEvent) error) *pingPrinter {
+func newPingPrinter(w io.Writer, output string, quiet bool, spec *gotwampv1.TestSpec, twping func(*gotwampv1.TestEvent) error) *pingPrinter {
 	if twping != nil {
 		output = "twping"
 	}
-	return &pingPrinter{w: w, output: output, quiet: quiet, compare: compare, twping: twping}
+	return &pingPrinter{w: w, output: output, quiet: quiet, asked: spec.GetTarget(), compare: spec.GetCompare(), twping: twping}
 }
 
 // event renders one event.
@@ -81,7 +81,7 @@ func (p *pingPrinter) event(ev *gotwampv1.TestEvent) error {
 		if p.quiet && perPacket {
 			return nil
 		}
-		return p.printJSON(ev)
+		return printJSONLine(p.w, ev)
 	case "json":
 		if p.quiet && perPacket {
 			return nil
@@ -227,14 +227,6 @@ func runStatus(s *gotwampv1.RunSummary, e *gotwampv1.RunError) error {
 	return (&pingPrinter{output: "table", summary: s, runErr: e}).exitStatus(nil)
 }
 
-func (p *pingPrinter) printJSON(m proto.Message) error {
-	b, err := jsonl.Marshal(m)
-	if err != nil {
-		return err
-	}
-	return p.printf("%s\n", b)
-}
-
 func (p *pingPrinter) printf(format string, args ...any) error {
 	_, err := fmt.Fprintf(p.w, format, args...)
 	return err
@@ -247,14 +239,14 @@ func (p *pingPrinter) target() string {
 		}
 		return p.started.GetRemote().GetAddress()
 	}
-	return "target"
+	return p.asked
 }
 
 // startLine is the first line of a ping (SPEC §10.3): for Full the
 // TWAMP-Control server, for Light the local socket, then the reflector.
 func startLine(s *gotwampv1.RunStarted) string {
 	spec := s.GetSpec()
-	mode := strings.ToLower(strings.TrimPrefix(spec.GetMode().String(), "MODE_"))
+	mode := enumName(spec.GetMode(), "MODE_")
 	from := endpoint(s.GetLocal())
 	if spec.GetMode() == gotwampv1.Mode_MODE_FULL {
 		from = controlEndpoint(spec)

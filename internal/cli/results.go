@@ -27,6 +27,9 @@ func newStatsCommand(g *globals) *cobra.Command {
 		Short: "Show the latest run or window summaries of a session",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
+			if since < 0 {
+				return exitf(ExitUsage, "--since %v is negative", since)
+			}
 			req := &gotwampv1.GetSessionStatsRequest{Name: args[0], Last: last}
 			if since > 0 {
 				req.Since = timestamppb.New(time.Now().Add(-since))

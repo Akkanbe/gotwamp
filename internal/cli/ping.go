@@ -80,7 +80,7 @@ func (s *seconds) Set(v string) error {
 		if !(math.Abs(f) < math.MaxInt64) { // nor a NaN
 			return fmt.Errorf("%q is out of range", v)
 		}
-		*s = seconds(f)
+		*s = seconds(math.Round(f)) // 1.001 is not a double: 1000999999.99…
 		return nil
 	}
 	d, err := time.ParseDuration(v)
@@ -522,20 +522,11 @@ func senderHeaderSize(spec *gotwampv1.TestSpec) (size int, exact bool) {
 	if spec.GetStamp() {
 		return testrun.STAMPHeaderSize(spec), true
 	}
-	mode := wire.SecurityUnauthenticated
-	switch spec.GetSecurity() {
-	case gotwampv1.SecurityMode_SECURITY_MODE_AUTHENTICATED:
-		mode = wire.SecurityAuthenticated
-	case gotwampv1.SecurityMode_SECURITY_MODE_ENCRYPTED:
-		mode = wire.SecurityEncrypted
-	case gotwampv1.SecurityMode_SECURITY_MODE_MIXED:
-		mode = wire.SecurityMixed
-	}
 	l := wire.PaddingLayout{
 		SymmetricalSize: slices.Contains(spec.GetExtensions(), gotwampv1.Extension_EXTENSION_SYMMETRICAL_SIZE),
 		DSCPECN:         spec.GetDscpEcnMonitoring(),
 	}
-	return l.SenderHeaderSize(mode), !l.SymmetricalSize
+	return l.SenderHeaderSize(wireSecurity(spec.GetSecurity())), !l.SymmetricalSize
 }
 
 // runPing carries out one run and prints its events in the chosen output
@@ -556,7 +547,7 @@ func runPing(ctx context.Context, g *globals, w io.Writer, open openRun, spec *g
 	})
 	defer g.onInterrupt(nil)
 
-	out := newPingPrinter(w, g.output, quiet, spec.GetCompare(), twping)
+	out := newPingPrinter(w, g.output, quiet, spec, twping)
 	warned := map[string]bool{"": true} // the rows of a comparison have the same
 	for {
 		ev, err := src.recv()

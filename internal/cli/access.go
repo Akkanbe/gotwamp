@@ -15,7 +15,7 @@ func accessRows(a *gotwampv1.ClientAccess) [][2]string {
 	if a == nil {
 		return nil
 	}
-	level := strings.ReplaceAll(strings.ToLower(strings.TrimPrefix(a.GetLevel().String(), "ACCESS_LEVEL_")), "_", "-")
+	level := strings.ReplaceAll(enumName(a.GetLevel(), "ACCESS_LEVEL_"), "_", "-")
 	d := a.GetDelegation()
 	if d == nil {
 		if a.GetLevel() == gotwampv1.AccessLevel_ACCESS_LEVEL_DELEGATED {

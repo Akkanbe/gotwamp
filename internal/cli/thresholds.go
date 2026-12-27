@@ -162,7 +162,7 @@ func demandsText(s *gotwampv1.TestSpec) string {
 }
 
 func thresholdOutcome(o gotwampv1.ThresholdOutcome) string {
-	return strings.ToLower(strings.ReplaceAll(strings.TrimPrefix(o.String(), "THRESHOLD_OUTCOME_"), "_", " "))
+	return strings.ReplaceAll(enumName(o, "THRESHOLD_OUTCOME_"), "_", " ")
 }
 
 // thresholdDetail is the value of a condition, or why there is none.
@@ -198,7 +198,7 @@ func thresholdValue(unit gotwampv1.ThresholdUnit, v float64) string {
 func reasonsText(reasons []gotwampv1.QualityReason) string {
 	var list []string
 	for _, q := range reasons {
-		list = append(list, strings.ToLower(strings.ReplaceAll(strings.TrimPrefix(q.String(), "QUALITY_REASON_"), "_", " ")))
+		list = append(list, strings.ReplaceAll(enumName(q, "QUALITY_REASON_"), "_", " "))
 	}
 	return strings.Join(list, ", ")
 }

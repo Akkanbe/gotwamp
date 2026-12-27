@@ -28,7 +28,7 @@ func controlText(c *gotwampv1.ControlConnection) string {
 	case gotwampv1.ControlSharing_CONTROL_SHARING_SEPARATE:
 		why := c.GetDetail()
 		if why == "" {
-			why = strings.ToLower(strings.TrimPrefix(c.GetReason().String(), "CONTROL_SEPARATE_REASON_"))
+			why = enumName(c.GetReason(), "CONTROL_SEPARATE_REASON_")
 		}
 		return group + "not shared: " + why
 	default:

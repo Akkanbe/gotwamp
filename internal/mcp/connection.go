@@ -30,7 +30,8 @@ const (
 )
 
 // drainTime is how long the calls in progress may go on after the end of the
-// input, so that a script can pipe its requests in.
+// input, so that a script can pipe its requests in. It is also how long a
+// message may wait, once the connection ends, for a client that does not read.
 //
 //declscope:shared(test) // server_test.go waits for it
 const drainTime = 2 * time.Second
@@ -61,6 +62,11 @@ type connection struct {
 	mu sync.Mutex
 	//declscope:private
 	out io.Writer
+	// stuck is set once a message was given up: the output is still busy
+	// with it.
+	//
+	//declscope:private
+	stuck bool
 	// calls are the calls in progress, by request id.
 	calls map[string]*call
 }
@@ -353,8 +359,34 @@ func (c *connection) send(id json.RawMessage, message any) {
 		c.log.Error("cannot encode a result", "err", err)
 		b, _ = encodeLine(response{Version: "2.0", ID: id, Error: errorf(codeInternal, "cannot encode the result: %v", err)})
 	}
-	if _, err := c.out.Write(b); err != nil {
+	if err := c.writeLine(b); err != nil {
 		c.cancel(fmt.Errorf("write to the client: %w", err))
+	}
+}
+
+// writeLine writes b to the output. A client that does not read blocks it, but
+// not past the end of the connection, or Serve would never return. The caller
+// holds mu.
+func (c *connection) writeLine(b []byte) error {
+	if c.stuck {
+		return nil
+	}
+	written := make(chan error, 1)
+	go func() {
+		_, err := c.out.Write(b)
+		written <- err
+	}()
+	select {
+	case err := <-written:
+		return err
+	case <-c.ctx.Done():
+	}
+	select {
+	case err := <-written:
+		return err
+	case <-time.After(drainTime):
+		c.stuck = true
+		return nil
 	}
 }
 

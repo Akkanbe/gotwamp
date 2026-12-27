@@ -352,14 +352,7 @@ func (h *localHost) apiCheck(ctx context.Context) check {
 	defer cancel()
 	st, err := h.status(ctx)
 	if err == nil {
-		var roles []string
-		if st.GetSenderEnabled() {
-			roles = append(roles, "sender")
-		}
-		if st.GetReflectorEnabled() {
-			roles = append(roles, "reflector")
-		}
-		c.Detail = fmt.Sprintf("gotwampd %s answers at %s, roles: %s", orDash(st.GetVersion()), h.socket, orDash(strings.Join(roles, ", ")))
+		c.Detail = fmt.Sprintf("gotwampd %s answers at %s, roles: %s", orDash(st.GetVersion()), h.socket, rolesText(st))
 		return c
 	}
 	c.Result = checkWarning

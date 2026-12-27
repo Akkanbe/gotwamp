@@ -120,6 +120,9 @@ func parseSessionFile(b []byte) (*gotwampv1.SessionSpec, error) {
 		t.Mode = gotwampv1.Mode(m)
 	}
 	if f.ControlPort != nil {
+		if *f.ControlPort == 0 { // the API would take it for the default
+			return nil, errors.New("control_port 0 is not in 1-65535")
+		}
 		t.ControlPort = *f.ControlPort
 	}
 	t.Interval, t.Timeout, t.ControlTimeout = optDuration(f.Interval), optDuration(f.Timeout), optDuration(f.ControlTimeout)
@@ -148,6 +151,9 @@ func parseSessionFile(b []byte) (*gotwampv1.SessionSpec, error) {
 		t.Dscp = &v
 	}
 	if f.TTL != nil {
+		if *f.TTL == 0 { // the API would take it for the default
+			return nil, errors.New("ttl 0 is not in 1-255")
+		}
 		t.Ttl = *f.TTL
 	}
 	t.DontFragment = f.DontFragment
