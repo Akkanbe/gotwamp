@@ -92,15 +92,28 @@ func Open(cfg Config) (*Store, error) {
 		return nil, errors.New("sqlite store: no path")
 	}
 	cfg.withDefaults()
-	db, err := openDB(cfg.Path)
+	s, err := newStore(cfg)
 	if errors.Is(err, ErrCorrupt) && cfg.ResetCorrupt {
 		aside, merr := moveAside(cfg.Path, cfg.Now())
 		if merr != nil {
 			return nil, errors.Join(err, merr)
 		}
 		cfg.Logger.Warn("sqlite store: corrupt result database moved aside; starting empty", "path", cfg.Path, "moved_to", aside, "err", err)
-		db, err = openDB(cfg.Path)
+		s, err = newStore(cfg)
 	}
+	if err != nil {
+		return nil, err
+	}
+	go s.run()
+	return s, nil
+}
+
+// newStore is Open for a complete cfg, without the writer goroutine. An
+// index that does not match its table passes the integrity check of openDB
+// and is first noticed by the sweep or the load, so their errors may wrap
+// ErrCorrupt as well.
+func newStore(cfg Config) (*Store, error) {
+	db, err := openDB(cfg.Path)
 	if err != nil {
 		return nil, err
 	}
@@ -119,15 +132,18 @@ func Open(cfg Config) (*Store, error) {
 	if s.history <= 0 {
 		s.history = defaultHistory
 	}
+	// Only the sweep is slower without it: not a reason to refuse to start.
+	if _, err := db.Exec(resultsByInfo); err != nil {
+		cfg.Logger.Warn("sqlite store: index not created", "path", cfg.Path, "err", err)
+	}
 	if err := s.sweep(); err != nil {
 		_ = db.Close()
-		return nil, err
+		return nil, corrupt(err)
 	}
 	if err := s.load(); err != nil {
 		_ = db.Close()
-		return nil, err
+		return nil, corrupt(err)
 	}
-	go s.run()
 	return s, nil
 }
 
@@ -543,6 +559,9 @@ func (s *Store) cached(id int64) *store.SessionInfo {
 	return s.infos[id].Value()
 }
 
+// deleteUnusedInfos deletes the descriptions no result uses.
+const deleteUnusedInfos = `DELETE FROM infos WHERE id NOT IN (SELECT info_id FROM results)`
+
 // sweep deletes the results older than the retention and the descriptions
 // no result uses, and warns when the files outgrow Config.MaxSize.
 func (s *Store) sweep() error {
@@ -553,7 +572,7 @@ func (s *Store) sweep() error {
 			errs = append(errs, err)
 		}
 	}
-	if _, err := s.db.Exec(`DELETE FROM infos WHERE id NOT IN (SELECT info_id FROM results)`); err != nil {
+	if _, err := s.db.Exec(deleteUnusedInfos); err != nil {
 		errs = append(errs, err)
 	}
 	// The writer's cache may name deleted descriptions; ids are never reused.

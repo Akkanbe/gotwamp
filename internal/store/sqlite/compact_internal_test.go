@@ -50,6 +50,12 @@ func fill(v reflect.Value, n int64) {
 		v.SetBool(true)
 	case reflect.String:
 		v.SetString("stage-" + strings.Repeat("x", int(n%5)))
+	case reflect.Pointer:
+		v.Set(reflect.New(v.Type().Elem()))
+		fill(v.Elem(), n)
+	case reflect.Slice:
+		v.Set(reflect.MakeSlice(v.Type(), 2, 2))
+		fill(v.Index(1), n)
 	case reflect.Array:
 		for i := range v.Len() {
 			fill(v.Index(i), n+int64(i))
@@ -69,7 +75,8 @@ func TestCompactRoundTrip(t *testing.T) {
 	c := newCompactPayload()
 	for name, v := range map[string]any{
 		"full": &full, "zero": &sender.Summary{}, "partial": &partial,
-		"error": &store.RunError{Stage: "request", Message: "accept-session accept=3", Accept: 3}, "zero error": &store.RunError{},
+		"zero STAMP": &sender.Summary{STAMP: &sender.STAMPSummary{}},
+		"error":      &store.RunError{Stage: "request", Message: "accept-session accept=3", Accept: 3}, "zero error": &store.RunError{},
 	} {
 		data, err := c.encode(v)
 		if err != nil {
@@ -160,6 +167,18 @@ func TestPayloadSize(t *testing.T) {
 	t.Logf("payload %d octets on average, JSON %d", total/100, raw/100)
 	if total/100 > 512 {
 		t.Errorf("payload %d octets on average, want at most 512", total/100)
+	}
+}
+
+// BenchmarkEncodePayload is what the writer pays to encode one summary, most
+// of its time per result.
+func BenchmarkEncodePayload(b *testing.B) {
+	c, v := newCompactPayload(), realistic(3)
+	b.ReportAllocs()
+	for b.Loop() {
+		if _, err := c.encode(v); err != nil {
+			b.Fatal(err)
+		}
 	}
 }
 

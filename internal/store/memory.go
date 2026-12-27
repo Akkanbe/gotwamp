@@ -74,7 +74,8 @@ type sessionResults struct {
 	next int
 	full bool
 	// latest is the latest summary in ring, nil when it has none, and
-	// records are the per-packet records of its run or window.
+	// records are the per-packet records of its run or window, which do not
+	// change any more.
 	latest  *sender.Summary
 	records packetRing
 	// open holds the records of the windows of openRun that have no summary
@@ -128,6 +129,8 @@ func (m *Memory) Publish(e Event) {
 			m.results(name).record(e.RunID, sampleOf(e.Packet), m.maxPackets)
 		case EventLost:
 			m.results(name).record(e.RunID, lostSampleOf(e.Lost), m.maxPackets)
+		case EventRunSkipped:
+			// No result: for the watchers only.
 		}
 	}
 	for w := range m.watchers {
@@ -230,7 +233,7 @@ func (r *packetRing) add(p PacketSample, limit int) {
 
 // ordered returns a copy of the records, oldest first.
 func (r *packetRing) ordered() []PacketSample {
-	return append(slices.Clone(r.samples[r.next:]), r.samples[:r.next]...)
+	return slices.Concat(r.samples[r.next:], r.samples[:r.next])
 }
 
 // last returns the last n results of the ring, all of them when n is 0 or
@@ -388,13 +391,19 @@ func (m *Memory) Range(session string, from, to time.Time) []Event {
 
 // Packets implements Store.
 func (m *Memory) Packets(session string) []PacketSample {
+	// Copy the records, up to 6 MB of them, without blocking publishers.
+	records := m.settled(session)
+	return records.ordered()
+}
+
+// settled returns the records of the latest summary of session.
+func (m *Memory) settled(session string) packetRing {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	r := m.sessions[session]
-	if r == nil {
-		return nil
+	if r := m.sessions[session]; r != nil {
+		return r.records
 	}
-	return r.records.ordered()
+	return packetRing{}
 }
 
 // Sessions implements Store.

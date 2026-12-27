@@ -6,10 +6,10 @@ import (
 	"bytes"
 	"compress/flate"
 	"encoding/json"
+	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
 	"io"
-	"reflect"
 
 	"github.com/Akkanbe/gotwamp/internal/sender"
 	"github.com/Akkanbe/gotwamp/internal/store"
@@ -21,7 +21,7 @@ import (
 //   - '{': the JSON itself (schema version 1).
 //   - payloadDeflate: the compact JSON, without the fields whose value is
 //     their type's zero value, compressed with DEFLATE and dictionary 1.
-//     It takes about 350 octets for a summary where the JSON takes 2 KiB.
+//     It takes about 500 octets for a summary where the JSON takes over 2 KiB.
 //
 // Leaving out zero values loses nothing: decoding into a zero value leaves
 // the missing fields zero. The dictionary is part of the format and never
@@ -37,8 +37,9 @@ type compactPayload struct {
 
 func newCompactPayload() *compactPayload {
 	c := &compactPayload{}
-	// flate.NewWriterDict fails only for an invalid level.
-	c.fw, _ = flate.NewWriterDict(&c.buf, flate.DefaultCompression, []byte(dictionary1))
+	// Level 7 saves 2% over the default level, 6. flate.NewWriterDict fails
+	// only for an invalid level.
+	c.fw, _ = flate.NewWriterDict(&c.buf, 7, []byte(dictionary1))
 	return c
 }
 
@@ -61,72 +62,16 @@ func (c *compactPayload) encode(v any) ([]byte, error) {
 	return bytes.Clone(c.buf.Bytes()), nil
 }
 
-// zeroTrees are the decoded JSON of the zero values of the payload types:
-// what compactJSON leaves out.
-var zeroTrees = map[reflect.Type]any{
-	reflect.TypeFor[*sender.Summary](): mustTree(&sender.Summary{}),
-	reflect.TypeFor[*store.RunError](): mustTree(&store.RunError{}),
-}
-
-// compactJSON returns the JSON of v without the fields equal to those of
-// v's zero value.
+// compactJSON returns the JSON of v without the fields holding the zero
+// value of their type.
 func compactJSON(v any) ([]byte, error) {
-	zero, ok := zeroTrees[reflect.TypeOf(v)]
-	if !ok {
+	switch v.(type) {
+	case *sender.Summary, *store.RunError:
+		// The options of encoding/json: the form its Unmarshal reads.
+		return jsonv2.Marshal(v, json.DefaultOptionsV1(), jsonv2.OmitZeroStructFields(true))
+	default:
 		return nil, fmt.Errorf("no compact form for %T", v)
 	}
-	b, err := json.Marshal(v)
-	if err != nil {
-		return nil, err
-	}
-	tree, err := decodeTree(b)
-	if err != nil {
-		return nil, err
-	}
-	tree, _ = prune(tree, zero)
-	return json.Marshal(tree)
-}
-
-// prune drops from v what equals zero, recursively in objects, and reports
-// whether anything is left.
-func prune(v, zero any) (any, bool) {
-	vm, vok := v.(map[string]any)
-	zm, zok := zero.(map[string]any)
-	if vok && zok {
-		for k, x := range vm {
-			if kept, keep := prune(x, zm[k]); keep {
-				vm[k] = kept
-			} else {
-				delete(vm, k)
-			}
-		}
-		return vm, len(vm) > 0
-	}
-	return v, !reflect.DeepEqual(v, zero)
-}
-
-// decodeTree decodes JSON with its numbers as written, so that re-encoding
-// keeps every digit.
-func decodeTree(b []byte) (any, error) {
-	d := json.NewDecoder(bytes.NewReader(b))
-	d.UseNumber()
-	var tree any
-	if err := d.Decode(&tree); err != nil {
-		return nil, err
-	}
-	return tree, nil
-}
-
-func mustTree(v any) any {
-	b, err := json.Marshal(v)
-	if err != nil {
-		panic(err)
-	}
-	tree, err := decodeTree(b)
-	if err != nil {
-		panic(err)
-	}
-	return tree
 }
 
 // payloadJSON returns the JSON of a payload in either format.
@@ -146,8 +91,8 @@ func payloadJSON(data []byte) ([]byte, error) {
 }
 
 // dictionary1 is the DEFLATE dictionary of format payloadDeflate: the
-// compact JSON of a summary and of a run error with every field set, which
-// holds the field names in the order compactJSON writes them. Never change
+// compact JSON of a summary and of a run error with every field set, with
+// the fields of each object in alphabetical order. Never change
 // it: rows written with it would no longer decode.
 const dictionary1 = `{"Aborted":true,"DSCPReflected":{"CE":51,"Count":51,"Mode":51,"Remarked":51},"DupForward":51,"DupRev` +
 	`erse":51,"EndedAt":"2026-10-05T01:26:14.870342795Z","ForeignSource":51,"Forward":{"Count":51,"Max":1` +

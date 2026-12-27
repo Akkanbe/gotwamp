@@ -376,6 +376,30 @@ func TestDecodeErrors(t *testing.T) {
 	}
 }
 
+// TestFurtherDocument: what follows the first YAML document is not read, and
+// Parse says so.
+func TestFurtherDocument(t *testing.T) {
+	for doc, want := range map[string]int{
+		"":                                       0,
+		"version: 1\n":                           0,
+		"---\nversion: 1\n":                      0,
+		"version: 1\n---\n":                      0,
+		"version: 1\n...\n":                      0,
+		"version: 1\n---\n# x":                   0,
+		"version: 1\n---\nreflector: {ttl: 7}\n": 1,
+		"version: 1\n---\nnonsense: [\n":         1,
+	} {
+		c, err := Parse([]byte(doc))
+		if err != nil {
+			t.Errorf("%q: %v", doc, err)
+			continue
+		}
+		if len(c.Warnings()) != want {
+			t.Errorf("%q: warnings %v, want %d", doc, c.Warnings(), want)
+		}
+	}
+}
+
 func TestWarnings(t *testing.T) {
 	c, err := Parse([]byte(`
 sender:

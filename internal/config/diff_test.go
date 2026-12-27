@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"reflect"
 	"slices"
+	"strings"
 	"testing"
 )
 
@@ -205,5 +206,76 @@ func TestDiffDelegation(t *testing.T) {
 	}
 	if got, want := Diff(Default(), next), (Changes{Restart: []string{"daemon.delegation"}}); !reflect.DeepEqual(got, want) {
 		t.Errorf("Diff = %+v, want %+v", got, want)
+	}
+}
+
+// TestDiffEveryKey changes each key of the configuration in turn: Diff has
+// to report it, or a reload would ignore it in silence.
+func TestDiffEveryKey(t *testing.T) {
+	base := func() *Config {
+		c := Default()
+		c.Sender.Sessions = []Session{{Name: "a", Target: "192.0.2.1"}}
+		return c
+	}
+	keys := 0
+	var visit func(path string, index []int, typ reflect.Type)
+	visit = func(path string, index []int, typ reflect.Type) {
+		nested := false
+		for i := range typ.NumField() {
+			f := typ.Field(i)
+			name, _, _ := strings.Cut(f.Tag.Get("yaml"), ",")
+			if !f.IsExported() || f.Tag.Get("yaml") == "" || name == "-" {
+				continue
+			}
+			nested = true
+			if name == "version" {
+				continue // 1 is its only value
+			}
+			at := append(slices.Clone(index), i)
+			if f.Type.Kind() == reflect.Struct && f.Type.NumField() > 0 && f.Type.Field(0).IsExported() {
+				visit(path+"."+name, at, f.Type)
+				continue
+			}
+			keys++
+			next := base()
+			change(t, path+"."+name, reflect.ValueOf(next).Elem().FieldByIndex(at))
+			ch := Diff(base(), next)
+			if len(ch.Applied)+len(ch.Restart)+len(ch.SessionsAdded)+len(ch.SessionsRemoved)+len(ch.SessionsChanged) == 0 {
+				t.Errorf("%s changed, and Diff reports nothing", path+"."+name)
+			}
+		}
+		if !nested {
+			t.Errorf("%s: no keys in %v", path, typ)
+		}
+	}
+	visit("", nil, reflect.TypeFor[Config]())
+	if keys < 100 {
+		t.Errorf("only %d keys visited", keys)
+	}
+}
+
+// change sets v to another value.
+func change(t *testing.T, path string, v reflect.Value) {
+	t.Helper()
+	switch v.Kind() {
+	case reflect.Bool:
+		v.SetBool(!v.Bool())
+	case reflect.String:
+		v.SetString(v.String() + "x")
+	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
+		v.SetInt(v.Int() + 1)
+	case reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64:
+		v.SetUint(v.Uint() + 1)
+	case reflect.Float32, reflect.Float64:
+		v.SetFloat(v.Float() + 1)
+	case reflect.Slice:
+		v.Set(reflect.Append(v, reflect.Zero(v.Type().Elem())))
+	case reflect.Map:
+		v.Set(reflect.MakeMap(v.Type()))
+		v.SetMapIndex(reflect.New(v.Type().Key()).Elem(), reflect.New(v.Type().Elem()).Elem())
+	case reflect.Pointer:
+		v.Set(reflect.New(v.Type().Elem()))
+	default:
+		t.Errorf("%s: cannot change a %v", path, v.Type())
 	}
 }

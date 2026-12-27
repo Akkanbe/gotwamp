@@ -3,6 +3,7 @@ package config
 import (
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"regexp"
 	"slices"
@@ -38,12 +39,14 @@ func checkOTLPHeader(name, value string) error {
 	return nil
 }
 
-// AllHeaders returns Headers with those of HeadersFile, which win. The
-// errors name the line of the file and never show a value.
+// AllHeaders returns Headers with those of HeadersFile, which win. Header
+// names have no case: of two in Headers that differ in it only, the last in
+// byte order wins, the one in lower case. The errors name the line of the
+// file and never show a value.
 func (o OTLP) AllHeaders() (map[string]string, error) {
 	all := make(map[string]string, len(o.Headers))
-	for name, v := range o.Headers {
-		all[strings.ToLower(name)] = v
+	for _, name := range slices.Sorted(maps.Keys(o.Headers)) {
+		all[strings.ToLower(name)] = o.Headers[name]
 	}
 	if o.HeadersFile == "" {
 		return all, nil

@@ -2,6 +2,8 @@ package jsonl
 
 import (
 	"bufio"
+	"encoding/json"
+	"errors"
 	"log/slog"
 	"math"
 	"os"
@@ -247,6 +249,123 @@ func TestRotationError(t *testing.T) {
 	}
 	if !strings.Contains(w.Err().Error(), "rotate") {
 		t.Errorf("error %v", w.Err())
+	}
+}
+
+// TestDailyRotationAfterEmptyDay: a file opened on one day and first written
+// to on another belongs to the day of its first record.
+func TestDailyRotationAfterEmptyDay(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "results.jsonl")
+	clock := &fakeClock{t: time.Date(2026, 10, 4, 23, 59, 0, 0, time.UTC)}
+	w, err := Open(Config{Path: path, Daily: true, Location: time.UTC, Now: clock.now})
+	if err != nil {
+		t.Fatal(err)
+	}
+	clock.set(time.Date(2026, 10, 5, 0, 1, 0, 0, time.UTC))
+	for i := range 3 {
+		w.Publish(failure(i))
+	}
+	if err := w.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(path + ".1"); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("rotated within the day: %v", err)
+	}
+	if n := len(readLines(t, path)); n != 3 {
+		t.Errorf("%d records in the file, want 3", n)
+	}
+}
+
+// TestEndsPartialLine: a line that a crash or a full disk cut short does not
+// take the next record with it.
+func TestEndsPartialLine(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "results.jsonl")
+	const partial = `{"type":"run_summ`
+	if err := os.WriteFile(path, []byte(partial), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for i := range 2 { // the second Open finds a complete line
+		w, err := Open(Config{Path: path})
+		if err != nil {
+			t.Fatal(err)
+		}
+		w.Publish(failure(i))
+		if err := w.Close(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	b, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	lines := strings.Split(string(b), "\n")
+	if len(lines) != 4 || lines[0] != partial || !json.Valid([]byte(lines[1])) || !json.Valid([]byte(lines[2])) || lines[3] != "" {
+		t.Errorf("file %q", b)
+	}
+	if cutShort(filepath.Join(t.TempDir(), "missing"), 1) {
+		t.Error("an unreadable file counts as cut short")
+	}
+}
+
+// TestRotationFileRemoved: a file removed underneath loses no later record
+// and no rotated file, and is not a failing output.
+func TestRotationFileRemoved(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "results.jsonl")
+	if err := os.WriteFile(path+".1", []byte("{}\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	w, err := Open(Config{Path: path, MaxSize: 150, MaxFiles: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	w.Publish(failure(0))
+	waitWritten(t, w, 1)
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	w.Publish(failure(1))
+	if err := w.Close(); err != nil {
+		t.Errorf("Close: %v", err)
+	}
+	if a, b := len(readLines(t, path+".1")), len(readLines(t, path)); a != 1 || b != 1 {
+		t.Errorf("files hold %d and %d records, want 1 and 1", a, b)
+	}
+}
+
+// TestRotationRetryDelay: a rotation that fails is tried again after
+// reopenDelay, not for every record.
+func TestRotationRetryDelay(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "results.jsonl")
+	if err := os.MkdirAll(filepath.Join(path+".1", "keep"), 0o750); err != nil {
+		t.Fatal(err)
+	}
+	clock := &fakeClock{t: time.Date(2026, 10, 4, 12, 0, 0, 0, time.UTC)}
+	w, err := Open(Config{Path: path, MaxSize: 150, MaxFiles: 1, Now: clock.now})
+	if err != nil {
+		t.Fatal(err)
+	}
+	w.Publish(failure(0))
+	w.Publish(failure(1))
+	waitWritten(t, w, 2)
+	if w.Err() == nil {
+		t.Fatal("no error reported")
+	}
+	// The obstacle is gone, but the delay is not over.
+	if err := os.RemoveAll(path + ".1"); err != nil {
+		t.Fatal(err)
+	}
+	w.Publish(failure(2))
+	waitWritten(t, w, 3)
+	if _, err := os.Stat(path + ".1"); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("rotated before the delay was over: %v", err)
+	}
+	clock.set(clock.now().Add(reopenDelay))
+	w.Publish(failure(3))
+	if err := w.Close(); err != nil {
+		t.Errorf("Close: %v", err)
+	}
+	if a, b := len(readLines(t, path+".1")), len(readLines(t, path)); a != 3 || b != 1 {
+		t.Errorf("files hold %d and %d records, want 3 and 1", a, b)
 	}
 }
 

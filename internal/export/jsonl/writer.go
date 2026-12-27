@@ -75,7 +75,7 @@ func (r Records) has(k store.EventKind) bool {
 		return r&RunError != 0
 	case store.EventPacket:
 		return r&Packet != 0
-	default:
+	default: // EventLost, EventRunSkipped: no record type (SPEC §9.7)
 		return false
 	}
 }
@@ -126,7 +126,8 @@ type Writer struct {
 	lastErr atomic.Pointer[error]
 
 	// The fields below belong to the writer goroutine. f is nil while a
-	// reopen is pending.
+	// reopen is pending. After a failed open, write or rotation, the next
+	// attempt to open or rotate the file waits until retryAt.
 	retryAt time.Time
 	// failing is set from a write, open or rotation failure until the file
 	// is open again.
@@ -136,7 +137,7 @@ type Writer struct {
 	f       *os.File
 	buf     *bufio.Writer
 	size    int64
-	day     time.Time
+	day     time.Time // of the first record of the file; unset while it is empty
 }
 
 // Open opens or creates cfg.Path for appending and starts the writer
@@ -373,6 +374,9 @@ func (w *Writer) write(e store.Event) {
 	if w.f != nil && w.dueRotation(int64(len(line))) {
 		if err := w.rotate(); err != nil {
 			w.fail(err)
+			if w.f != nil {
+				w.retryAt = w.cfg.Now().Add(reopenDelay)
+			}
 		} else {
 			w.recovered()
 		}
@@ -382,6 +386,9 @@ func (w *Writer) write(e store.Event) {
 	if w.f == nil && !w.reopen() {
 		w.dropped.Add(1)
 		return
+	}
+	if w.size == 0 {
+		w.day = w.today()
 	}
 	n, err := w.buf.Write(line)
 	w.size += int64(n)
@@ -398,10 +405,11 @@ func (w *Writer) write(e store.Event) {
 }
 
 func (w *Writer) dueRotation(next int64) bool {
-	if w.cfg.MaxSize > 0 && w.size > 0 && w.size+next > w.cfg.MaxSize {
-		return true
+	if w.size == 0 {
+		return false
 	}
-	return w.cfg.Daily && w.size > 0 && !w.day.Equal(w.today())
+	due := w.cfg.MaxSize > 0 && w.size+next > w.cfg.MaxSize || w.cfg.Daily && !w.day.Equal(w.today())
+	return due && !w.cfg.Now().Before(w.retryAt)
 }
 
 func (w *Writer) today() time.Time {
@@ -410,7 +418,8 @@ func (w *Writer) today() time.Time {
 }
 
 // open opens the file for appending. An existing file keeps the day of its
-// last modification.
+// last modification. A line cut short by a full disk or a crash is ended
+// first, so that the next record does not become part of it.
 func (w *Writer) open() error {
 	f, err := openFile(w.cfg.Path, os.O_WRONLY|os.O_APPEND|os.O_CREATE, 0o640) //nolint:gosec // G302: log shippers in the daemon's group read the results
 	if err != nil {
@@ -421,7 +430,7 @@ func (w *Writer) open() error {
 		_ = f.Close()
 		return fmt.Errorf("jsonl: open: %w", err)
 	}
-	w.f, w.size, w.day = f, st.Size(), w.today()
+	w.f, w.size = f, st.Size()
 	w.cur.Store(f)
 	if w.size > 0 {
 		y, m, d := st.ModTime().In(w.cfg.Location).Date()
@@ -432,18 +441,47 @@ func (w *Writer) open() error {
 	} else {
 		w.buf.Reset(f)
 	}
+	if st.Mode().IsRegular() && w.size > 0 && cutShort(w.cfg.Path, w.size) {
+		_ = w.buf.WriteByte('\n') // into the empty buffer: cannot fail
+		w.size++
+	}
 	return nil
 }
 
-// rotate shifts Path.i to Path.i+1, drops the oldest, moves Path to Path.1
-// and opens a new Path. The file is reopened even when a rename fails, so
-// that writing goes on.
+// cutShort reports whether the file at path, of size octets, does not end
+// with a line feed. A file it may not read counts as complete.
+func cutShort(path string, size int64) bool {
+	f, err := os.Open(path) //nolint:gosec // G304: the configured output file
+	if err != nil {
+		return false
+	}
+	defer f.Close()
+	var last [1]byte
+	_, err = f.ReadAt(last[:], size-1)
+	return err == nil && last[0] != '\n'
+}
+
+// rotate moves the file out of the way and opens a new Path. The file is
+// reopened even when a rename fails, so that writing goes on. When Path was
+// removed or renamed by someone else, there is nothing to move.
 func (w *Writer) rotate() error {
-	err := w.flush()
-	err = errors.Join(err, w.f.Close())
+	err := errors.Join(w.flush(), w.f.Close())
 	w.f = nil
 	w.cur.Store(nil)
+	if _, serr := os.Lstat(w.cfg.Path); !errors.Is(serr, os.ErrNotExist) {
+		err = errors.Join(err, w.shift())
+	}
+	if err = errors.Join(err, w.open()); err != nil {
+		return fmt.Errorf("jsonl: rotate: %w", err)
+	}
+	return nil
+}
+
+// shift renames Path.i to Path.i+1, drops the oldest, and renames Path to
+// Path.1.
+func (w *Writer) shift() error {
 	name := func(i int) string { return w.cfg.Path + "." + strconv.Itoa(i) }
+	var err error
 	if rerr := os.Remove(name(w.cfg.MaxFiles)); !errors.Is(rerr, os.ErrNotExist) {
 		err = errors.Join(err, rerr)
 	}
@@ -452,9 +490,5 @@ func (w *Writer) rotate() error {
 			err = errors.Join(err, rerr)
 		}
 	}
-	err = errors.Join(err, os.Rename(w.cfg.Path, name(1)), w.open())
-	if err != nil {
-		return fmt.Errorf("jsonl: rotate: %w", err)
-	}
-	return nil
+	return errors.Join(err, os.Rename(w.cfg.Path, name(1)))
 }

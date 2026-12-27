@@ -163,3 +163,56 @@ func TestStoredResultSize(t *testing.T) {
 		t.Errorf("a history entry takes %d octets, want at most %d", got, limit)
 	}
 }
+
+// BenchmarkPublishDuringPackets is a publisher while another session's full
+// set of per-packet records is being read.
+func BenchmarkPublishDuringPackets(b *testing.B) {
+	const samples = 100_000
+	m := NewMemory(0, samples)
+	info := &SessionInfo{Name: "read"}
+	for i := range samples + samples/2 {
+		e := packetEvent("r", 0, uint32(i))
+		e.Session = info
+		m.Publish(e)
+	}
+	m.Publish(Event{Kind: EventRunSummary, Session: info, RunID: "r", Summary: &sender.Summary{}})
+	if n := len(m.Packets("read")); n != samples {
+		b.Fatalf("%d records, want %d", n, samples)
+	}
+	stop, done := make(chan struct{}), make(chan struct{})
+	go func() {
+		defer close(done)
+		for {
+			select {
+			case <-stop:
+				return
+			default:
+				m.Packets("read")
+			}
+		}
+	}()
+	e := summaryAt(&SessionInfo{Name: "published"}, 1)
+	b.ReportAllocs()
+	for b.Loop() {
+		m.Publish(e)
+	}
+	close(stop)
+	<-done
+}
+
+// BenchmarkPackets reads the full set of per-packet records of a session.
+func BenchmarkPackets(b *testing.B) {
+	const samples = 100_000
+	m := NewMemory(0, samples)
+	for i := range samples + samples/2 {
+		m.Publish(packetEvent("r", 0, uint32(i)))
+	}
+	e := packetEvent("r", 0, 0)
+	m.Publish(Event{Kind: EventRunSummary, Session: e.Session, RunID: "r", Summary: &sender.Summary{}})
+	b.ReportAllocs()
+	for b.Loop() {
+		if n := len(m.Packets(e.Session.Name)); n != samples {
+			b.Fatalf("%d records, want %d", n, samples)
+		}
+	}
+}

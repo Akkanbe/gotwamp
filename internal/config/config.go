@@ -664,6 +664,7 @@ func Parse(b []byte) (*Config, error) {
 	if err := dec.Decode(c); err != nil && !errors.Is(err, io.EOF) {
 		return nil, fmt.Errorf("yaml: %w", err)
 	}
+	more := furtherDocument(dec)
 	var raw struct {
 		Sender struct {
 			Defaults yaml.Node   `yaml:"defaults"`
@@ -701,7 +702,24 @@ func Parse(b []byte) (*Config, error) {
 		return nil, err
 	}
 	c.warnings = append(c.warnings, profileOverrides(c.Sender.Defaults.Profile, writtenKeys(&raw.Sender.Defaults))...)
+	if more {
+		c.warnings = append(c.warnings, Problem{Message: `only the first YAML document is read: what follows the "---" after it has no effect`})
+	}
 	return c, nil
+}
+
+// furtherDocument reports whether dec has anything after the document it
+// has read. A "---" with nothing behind it does not count.
+func furtherDocument(dec *yaml.Decoder) bool {
+	var n yaml.Node
+	switch err := dec.Decode(&n); {
+	case errors.Is(err, io.EOF):
+		return false
+	case err != nil:
+		return true // unreadable, and ignored as well
+	default:
+		return len(n.Content) != 1 || n.Content[0].ShortTag() != "!!null"
+	}
 }
 
 // paddingUnset is the padding of sender.defaults when the file sets none:
