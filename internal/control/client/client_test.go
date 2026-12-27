@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -595,6 +596,85 @@ func TestContextCancel(t *testing.T) {
 		if !errors.Is(err, context.Canceled) || stageOf(err) != client.StageGreeting {
 			t.Fatalf("err = %v", err)
 		}
+	})
+}
+
+// slowDeadlines is a connection on which one of the calls that set a read
+// deadline is held up, so that others overtake it if they can: the one that
+// ends the read because the context ended (in the past), or the one that
+// begins the read (in the future).
+type slowDeadlines struct {
+	net.Conn
+	past, future atomic.Bool // hold up the next one of the kind
+}
+
+func (c *slowDeadlines) SetReadDeadline(at time.Time) error {
+	held := &c.future
+	if at.Before(time.Now()) && !at.IsZero() {
+		held = &c.past
+	}
+	if held.CompareAndSwap(true, false) {
+		time.Sleep(time.Second)
+	}
+	return c.Conn.SetReadDeadline(at)
+}
+
+// TestContextEndsAtOnce: a context that ends while a read is being set up
+// ends the read, whichever comes first.
+func TestContextEndsAtOnce(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		cc, _ := pipe(clientAddr, serverAddr)
+		conn := &slowDeadlines{Conn: cc}
+		conn.future.Store(true)
+		ctx, cancel := context.WithCancel(t.Context())
+		time.AfterFunc(time.Second/2, cancel) // before the deadline of the read is set
+		start := time.Now()
+		_, err := client.Handshake(ctx, conn, client.Config{})
+		if !errors.Is(err, context.Canceled) {
+			t.Fatalf("err = %v", err)
+		}
+		if d := time.Since(start); d > time.Second {
+			t.Errorf("Handshake returned %v after its start, not when the context ended", d)
+		}
+	})
+}
+
+// TestContextOfOneExchange: a context that ends as its exchange does has no
+// influence on what follows on the connection: the monitor goes on to watch
+// it.
+func TestContextOfOneExchange(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		cc, sc := pipe(clientAddr, serverAddr)
+		conn := &slowDeadlines{Conn: cc}
+		ctx, cancel := context.WithCancel(t.Context())
+		wait := serve(t, sc, func(s script) {
+			s.handshake()
+			s.recv(wire.RequestTWSessionSize)
+			s.send(&wire.AcceptSession{Port: 1})
+			s.recv(wire.StartSessionsSize)
+			conn.past.Store(true)
+			cancel()
+			synctest.Wait() // the end of ctx is on its way to the connection
+			s.send(&wire.StartAck{})
+		})
+		c, err := client.Handshake(t.Context(), conn, client.Config{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := c.Request(t.Context(), client.Request{SenderPort: 1}); err != nil {
+			t.Fatal(err)
+		}
+		if err := c.Start(ctx); err != nil {
+			t.Fatalf("Start, whose answer had come: %v", err)
+		}
+		wait()
+		time.Sleep(2 * time.Second)
+		_ = sc.Close()
+		synctest.Wait()
+		if !errors.Is(c.Err(), client.ErrControlLost) {
+			t.Errorf("the loss of the connection went unnoticed: Err() = %v", c.Err())
+		}
+		_ = c.Close()
 	})
 }
 

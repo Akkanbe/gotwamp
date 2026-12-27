@@ -614,7 +614,8 @@ func (c *Client) monitor() {
 }
 
 // Lost returns a channel closed when the control connection fails while
-// ACTIVE; Err then tells why. It is nil outside ACTIVE.
+// ACTIVE; Err then tells why. It is nil before the first Start, and each Start
+// that enters ACTIVE makes a new one.
 func (c *Client) Lost() <-chan struct{} { return c.lost }
 
 // Err returns why Lost was closed, or nil.
@@ -699,9 +700,7 @@ func (c *Client) receive(ctx context.Context, stage Stage, msg []byte) error {
 
 // read fills b from the connection within the control timeout.
 func (c *Client) read(ctx context.Context, stage Stage, b []byte) error {
-	defer context.AfterFunc(ctx, func() { _ = c.conn.SetReadDeadline(time.Unix(1, 0)) })()
-	// A failure to set the deadline (a closed connection) shows in the read.
-	_ = c.conn.SetReadDeadline(time.Now().Add(c.cfg.Timeout)) // deadlines follow the real clock, not Config.Now
+	defer c.limit(ctx, c.conn.SetReadDeadline)()
 	if _, err := io.ReadFull(c.conn, b); err != nil {
 		return c.ioError(ctx, stage, err)
 	}
@@ -710,12 +709,29 @@ func (c *Client) read(ctx context.Context, stage Stage, b []byte) error {
 
 // write sends b within the control timeout.
 func (c *Client) write(ctx context.Context, stage Stage, b []byte) error {
-	defer context.AfterFunc(ctx, func() { _ = c.conn.SetWriteDeadline(time.Unix(1, 0)) })()
-	_ = c.conn.SetWriteDeadline(time.Now().Add(c.cfg.Timeout))
+	defer c.limit(ctx, c.conn.SetWriteDeadline)()
 	if _, err := c.conn.Write(b); err != nil {
 		return c.ioError(ctx, stage, err)
 	}
 	return nil
+}
+
+// limit ends the reads or writes, whose deadline set sets, after the control
+// timeout, or when ctx ends. After release ctx has no influence any more.
+func (c *Client) limit(ctx context.Context, set func(time.Time) error) (release func()) {
+	// Before ctx is watched, whose end would be undone otherwise. A failure
+	// (a closed connection) shows in the read or write.
+	_ = set(time.Now().Add(c.cfg.Timeout)) // deadlines follow the real clock, not Config.Now
+	ended := make(chan struct{})
+	stop := context.AfterFunc(ctx, func() {
+		defer close(ended)
+		_ = set(time.Unix(1, 0))
+	})
+	return func() {
+		if !stop() {
+			<-ended // else it could end the next exchange, or the monitor
+		}
+	}
 }
 
 func (c *Client) ioError(ctx context.Context, stage Stage, err error) error {

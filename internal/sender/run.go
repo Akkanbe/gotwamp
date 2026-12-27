@@ -457,22 +457,26 @@ func (r *run) estimate(w *window) errest.Estimate {
 
 // receive reads replies until every window is summarized, the context is
 // canceled, or the socket fails. Timed-out packets are retired every
-// min(interval, 100 ms).
+// min(interval, 100 ms), up to a time by which every reply that had arrived
+// has been handled: the receiver may be behind, after a slow hook or a stall of
+// the host, and what waits in the socket has the time it arrived.
 func (r *run) receive(ctx context.Context, t0 time.Time) error {
 	if r.cfg.LockOSThread {
 		runtime.LockOSThread()
 		defer runtime.UnlockOSThread()
 	}
 	period := min(r.cfg.Interval, maxExpirePeriod)
-	next := t0.Add(period)
+	next := t0.Add(period) // a reply from then on retires packets
+	until := next          // how long to wait for one
 	var armed time.Time
 	for ctx.Err() == nil && !r.finished() {
-		if !next.Equal(armed) {
-			if err := r.conn.SetReadDeadline(next); err != nil {
+		if !until.Equal(armed) {
+			if err := r.conn.SetReadDeadline(until); err != nil {
 				return fmt.Errorf("sender: set read deadline: %w", err)
 			}
-			armed = next
+			armed = until
 		}
+		asked := time.Now()
 		n, from, meta, err := r.conn.ReadFrom(r.rbuf)
 		if err != nil {
 			if !errors.Is(err, os.ErrDeadlineExceeded) {
@@ -481,9 +485,17 @@ func (r *run) receive(ctx context.Context, t0 time.Time) error {
 				}
 				return fmt.Errorf("sender: receive: %w", err)
 			}
-			now := time.Now()
-			r.expire(now)
-			next = now.Add(period)
+			if asked.Before(until) { // the socket was empty until then, or until ctx ended
+				now := time.Now()
+				if now.Before(until) {
+					until = now
+				}
+				r.expire(until)
+				until = now.Add(period)
+				next = until
+			} else { // the deadline had passed: the socket was not looked at
+				until = asked.Add(maxExpirePeriod)
+			}
 			continue
 		}
 		r.handle(n, from, meta)
@@ -492,7 +504,7 @@ func (r *run) receive(ctx context.Context, t0 time.Time) error {
 		}
 		if !meta.At.Before(next) {
 			r.expire(meta.At)
-			next = meta.At.Add(period)
+			next, until = meta.At.Add(period), time.Now().Add(period)
 		}
 	}
 	return nil
@@ -602,8 +614,11 @@ func (r *run) handle(n int, from netip.AddrPort, meta tstamp.RxMeta) {
 			STAMP:                  stamp,
 		})
 	}
-	if res.Kind == stats.KindAccepted || res.Kind == stats.KindLate {
+	switch res.Kind {
+	case stats.KindAccepted:
 		r.closeDecided(meta.At)
+	case stats.KindLate: // which may decide the window, but the loss is to be reported first
+		r.expire(meta.At)
 	}
 }
 

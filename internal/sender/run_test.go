@@ -9,6 +9,7 @@ import (
 	"net"
 	"net/netip"
 	"os"
+	"slices"
 	"strings"
 	"sync"
 	"syscall"
@@ -42,6 +43,7 @@ var normal = behavior{fwd: 5 * time.Millisecond, rev: 5 * time.Millisecond}
 type datagram struct {
 	b    []byte
 	from netip.AddrPort
+	at   time.Time // when it arrived, which the kernel notes however late it is read
 }
 
 type sentPacket struct {
@@ -179,7 +181,7 @@ func (l *link) reflect(b []byte, t2 time.Time, bh behavior) {
 
 // deliver makes b arrive from from at at.
 func (l *link) deliver(b []byte, from netip.AddrPort, at time.Time) {
-	time.AfterFunc(time.Until(at), func() { l.in <- datagram{b: b, from: from} })
+	time.AfterFunc(time.Until(at), func() { l.in <- datagram{b: b, from: from, at: time.Now()} })
 }
 
 func (l *link) ReadFrom(b []byte) (int, netip.AddrPort, tstamp.RxMeta, error) {
@@ -203,7 +205,7 @@ func (l *link) ReadFrom(b []byte) (int, netip.AddrPort, tstamp.RxMeta, error) {
 		select {
 		case dg := <-l.in:
 			n := copy(b, dg.b)
-			return n, dg.from, tstamp.RxMeta{At: time.Now(), TTL: 252, TOS: l.tos}, nil
+			return n, dg.from, tstamp.RxMeta{At: dg.at.Round(0), TTL: 252, TOS: l.tos}, nil
 		case <-expired:
 		case <-l.wake:
 		}
@@ -1220,6 +1222,91 @@ func TestBlockingHook(t *testing.T) {
 		}
 		if d := time.Since(start); d > 100*time.Millisecond {
 			t.Errorf("Run took %v to end after the hook returned", d)
+		}
+	})
+}
+
+// TestRepliesReadLate: a receiver that falls behind, here in a hook, and as
+// after a stall of the host, finds the replies in the socket with the time
+// they arrived. Those that came within the timeout are not lost, and those
+// that did not are late.
+func TestRepliesReadLate(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		l := newLink()
+		l.behave = func(seq uint32) behavior {
+			switch seq {
+			case 4:
+				return behavior{drop: true}
+			case 6:
+				return behavior{fwd: 5 * time.Millisecond, rev: 600 * time.Millisecond}
+			}
+			return normal
+		}
+		cfg := testConfig(10)
+		cfg.Timeout = 500 * time.Millisecond
+		var kinds [stats.KindStray + 1]int
+		var lost []uint32
+		snd, err := New(cfg, WithConn(l), WithHooks(Hooks{
+			Packet: func(p PacketResult) {
+				kinds[p.Result.Kind]++
+				if p.Record.SenderSeq == 0 {
+					time.Sleep(3 * time.Second)
+				}
+			},
+			Lost: func(p LostPacket) { lost = append(lost, p.Seq) },
+		}))
+		if err != nil {
+			t.Fatal(err)
+		}
+		sum, err := snd.Run(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if sum.Received != 8 || sum.Lost != 2 || !slices.Equal(lost, []uint32{4, 6}) {
+			t.Errorf("received %d, lost %d %v; want 8, and packets 4 and 6 lost", sum.Received, sum.Lost, lost)
+		}
+		if kinds[stats.KindAccepted] != 8 || kinds[stats.KindLate]+kinds[stats.KindStray] != 1 {
+			t.Errorf("replies by kind: %v", kinds)
+		}
+	})
+}
+
+// TestCanceledBeforeTimeout: a packet whose timeout has not passed when the run
+// is canceled is not lost, although it would be by the next look at the
+// timeouts.
+func TestCanceledBeforeTimeout(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		l := newLink()
+		l.behave = func(uint32) behavior { return behavior{drop: true} }
+		cfg := testConfig(5)
+		cfg.Timeout = 60 * time.Millisecond
+		ctx, cancel := context.WithCancel(t.Context())
+		t0 := time.Now()
+		time.AfterFunc(50*time.Millisecond, cancel)
+		sum, rec, err := startRun(ctx, t, cfg, l)
+		if !errors.Is(err, context.Canceled) {
+			t.Fatalf("Run: %v", err)
+		}
+		if sum.Sent != 1 || sum.Lost != 0 || len(rec.lost) != 0 || sum.EndedAt.Sub(t0) != 50*time.Millisecond {
+			t.Errorf("sent %d, lost %d %v, ended after %v", sum.Sent, sum.Lost, rec.lost, sum.EndedAt.Sub(t0))
+		}
+	})
+}
+
+// TestLastReplyLate: the late reply that decides the last packet of a run does
+// not keep the loss of that packet from being reported.
+func TestLastReplyLate(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		l := newLink()
+		l.behave = func(uint32) behavior { return behavior{fwd: 5 * time.Millisecond, rev: 570 * time.Millisecond} }
+		cfg := testConfig(1)
+		cfg.Timeout = 550 * time.Millisecond // the receiver looks for timeouts at 500 and 600 ms
+		sum, rec, err := startRun(t.Context(), t, cfg, l)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if sum.Lost != 1 || sum.Late != 1 || len(rec.lost) != 1 {
+			t.Errorf("lost %d, late %d, reported lost %v; want one of each", sum.Lost, sum.Late, rec.lost)
 		}
 	})
 }

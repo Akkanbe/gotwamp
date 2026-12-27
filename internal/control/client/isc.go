@@ -5,6 +5,7 @@ package client
 import (
 	"context"
 	"fmt"
+	"slices"
 
 	"github.com/Akkanbe/gotwamp/internal/twamp/wire"
 )
@@ -180,25 +181,10 @@ func (c *Client) receiveN(ctx context.Context, stage Stage, most int) (wire.Sess
 
 // contains reports whether every session of want is in have.
 func contains(have, want []*Session) bool {
-	for _, w := range want {
-		found := false
-		for _, h := range have {
-			found = found || h == w
-		}
-		if !found {
-			return false
-		}
-	}
-	return true
+	return !slices.ContainsFunc(want, func(s *Session) bool { return !slices.Contains(have, s) })
 }
 
 // without returns list minus the sessions of drop, in a new slice.
 func without(list, drop []*Session) []*Session {
-	var out []*Session
-	for _, s := range list {
-		if !contains(drop, []*Session{s}) {
-			out = append(out, s)
-		}
-	}
-	return out
+	return slices.DeleteFunc(slices.Clone(list), func(s *Session) bool { return slices.Contains(drop, s) })
 }
