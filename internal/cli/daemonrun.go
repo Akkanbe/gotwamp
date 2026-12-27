@@ -36,7 +36,7 @@ type daemonRun struct {
 //
 //declscope:shared // ping measures through it without --direct
 func (g *globals) runTest(ctx context.Context, spec *gotwampv1.TestSpec) (eventSource, error) {
-	if err := g.checkProfile(ctx, spec); err != nil {
+	if err := g.checkKnown(ctx, spec); err != nil {
 		return nil, err
 	}
 	conn, err := g.conn()
@@ -77,36 +77,51 @@ func (g *globals) resolveTest(ctx context.Context, spec *gotwampv1.TestSpec) (*g
 		if spec.GetProfile() != "" {
 			return nil, errProfileUnknown()
 		}
+		if asksForQuality(spec) {
+			return nil, errQualityUnknown()
+		}
 		return nil, exitf(ExitProtocol, "this gotwampd is too old for --dry-run")
 	}
 	if err != nil {
 		return nil, g.rpcError(err)
 	}
-	// One that knows the field always sets it.
+	// One that knows a field always sets it.
 	if spec.GetProfile() != "" && resp.GetSpec().Profile == nil {
 		return nil, errProfileUnknown()
+	}
+	if asksForQuality(spec) && resp.GetSpec().Thresholds == nil {
+		return nil, errQualityUnknown()
 	}
 	return resp, nil
 }
 
-// checkProfile makes sure that gotwampd applies the peer profile that spec
-// names, before a request that takes effect. A gotwampd that does not know
-// profiles would leave the field out, and measure with other settings.
+// checkKnown makes sure that gotwampd applies the peer profile and the
+// thresholds of spec, before a request that takes effect. A gotwampd that does
+// not know the fields would leave them out: it would measure with other
+// settings, and pass every result.
 //
-//declscope:shared // session add and update check their profile with it
-func (g *globals) checkProfile(ctx context.Context, spec *gotwampv1.TestSpec) error {
-	if spec.GetProfile() == "" {
+//declscope:shared // session add and update check their test with it
+func (g *globals) checkKnown(ctx context.Context, spec *gotwampv1.TestSpec) error {
+	if spec.GetProfile() == "" && !asksForQuality(spec) {
 		return nil
 	}
 	// A session may have a count that an ad hoc test may not.
 	probe := proto.CloneOf(spec)
 	probe.Count = proto.Uint32(1)
+	if asksForQuality(spec) {
+		probe.MinSamples = proto.Uint32(1) // more would never arrive
+	}
 	_, err := g.resolveTest(ctx, probe)
 	return err
 }
 
 func errProfileUnknown() error {
 	return exitf(ExitProtocol, "this gotwampd is too old for peer profiles (--profile)")
+}
+
+//declscope:shared // a ping without the outcome it asked for ends with it
+func errQualityUnknown() error {
+	return exitf(ExitProtocol, "this gotwampd is too old for thresholds (--fail-on, --min-samples, --accuracy-budget)")
 }
 
 func (r *daemonRun) recv() (*gotwampv1.TestEvent, error) {

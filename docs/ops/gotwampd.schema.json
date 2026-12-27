@@ -851,6 +851,10 @@
               "type": "boolean",
               "default": false
             },
+            "stamp_location": {
+              "type": "boolean",
+              "default": true
+            },
             "timestamp_format": {
               "type": "string",
               "enum": [
@@ -903,6 +907,12 @@
             "accept_alternate_port": {
               "type": "boolean",
               "default": true
+            },
+            "accuracy_budget": {
+              "description": "A duration such as 100ms, 2s or 15m. Must not be negative. At most 1h.",
+              "type": "string",
+              "default": "0s",
+              "pattern": "^\\+?(?:0|(?:(?:[0-9]+(?:\\.[0-9]*)?|\\.[0-9]+)(?:ns|us|µs|μs|ms|s|m|h))+)$"
             },
             "control_dscp": {
               "description": "A DSCP: 0-63, or a name (ef, va, csN, afXY, be).",
@@ -1070,6 +1080,12 @@
               "minimum": 1024,
               "maximum": 4194304
             },
+            "min_samples": {
+              "type": "integer",
+              "default": 1,
+              "minimum": 1,
+              "maximum": 1000000
+            },
             "mode": {
               "type": "string",
               "enum": [
@@ -1188,6 +1204,32 @@
               "type": "boolean",
               "default": false
             },
+            "stamp_reply_dscp": {
+              "description": "Must be 0-63 or a known name (ef, va, csN, afXY, be), or empty.",
+              "type": [
+                "string",
+                "number"
+              ],
+              "default": ""
+            },
+            "stamp_tlvs": {
+              "type": [
+                "array",
+                "null"
+              ],
+              "default": [],
+              "items": {
+                "type": "string",
+                "enum": [
+                  "location",
+                  "timestamp_information",
+                  "class_of_service",
+                  "direct_measurement",
+                  "follow_up_telemetry"
+                ]
+              },
+              "uniqueItems": true
+            },
             "start_time": {
               "type": "string",
               "enum": [
@@ -1195,6 +1237,11 @@
                 "now"
               ],
               "default": "zero"
+            },
+            "thresholds": {
+              "description": "Must be METRIC\u003eLIMIT or METRIC\u003e=LIMIT (several are separated by commas), such as loss\u003e1%,rtt.p95\u003e20ms, or empty.",
+              "type": "string",
+              "default": ""
             },
             "timeout": {
               "description": "A duration such as 100ms, 2s or 15m. Must be positive. At most 1h.",
@@ -1266,6 +1313,11 @@
               "accept_alternate_port": {
                 "description": "Inherited from sender.defaults when left out.",
                 "type": "boolean"
+              },
+              "accuracy_budget": {
+                "description": "A duration such as 100ms, 2s or 15m. Must not be negative. At most 1h. Inherited from sender.defaults when left out.",
+                "type": "string",
+                "pattern": "^\\+?(?:0|(?:(?:[0-9]+(?:\\.[0-9]*)?|\\.[0-9]+)(?:ns|us|µs|μs|ms|s|m|h))+)$"
               },
               "control_dscp": {
                 "description": "A DSCP: 0-63, or a name (ef, va, csN, afXY, be). Inherited from sender.defaults when left out.",
@@ -1459,6 +1511,12 @@
                 "minimum": 1024,
                 "maximum": 4194304
               },
+              "min_samples": {
+                "description": "Inherited from sender.defaults when left out.",
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 1000000
+              },
               "mode": {
                 "description": "Inherited from sender.defaults when left out.",
                 "type": "string",
@@ -1617,6 +1675,31 @@
                 "description": "Inherited from sender.defaults when left out.",
                 "type": "boolean"
               },
+              "stamp_reply_dscp": {
+                "description": "Must be 0-63 or a known name (ef, va, csN, afXY, be), or empty. Inherited from sender.defaults when left out.",
+                "type": [
+                  "string",
+                  "number"
+                ]
+              },
+              "stamp_tlvs": {
+                "description": "Inherited from sender.defaults when left out.",
+                "type": [
+                  "array",
+                  "null"
+                ],
+                "items": {
+                  "type": "string",
+                  "enum": [
+                    "location",
+                    "timestamp_information",
+                    "class_of_service",
+                    "direct_measurement",
+                    "follow_up_telemetry"
+                  ]
+                },
+                "uniqueItems": true
+              },
               "start_time": {
                 "description": "Inherited from sender.defaults when left out.",
                 "type": "string",
@@ -1632,6 +1715,10 @@
                   "number"
                 ],
                 "minLength": 1
+              },
+              "thresholds": {
+                "description": "Must be METRIC\u003eLIMIT or METRIC\u003e=LIMIT (several are separated by commas), such as loss\u003e1%,rtt.p95\u003e20ms, or empty. Inherited from sender.defaults when left out.",
+                "type": "string"
               },
               "timeout": {
                 "description": "A duration such as 100ms, 2s or 15m. Must be positive. At most 1h. Inherited from sender.defaults when left out.",

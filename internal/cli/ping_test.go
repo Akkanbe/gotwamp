@@ -25,6 +25,8 @@ func delays(lo, median, mean, hi time.Duration) *gotwampv1.DelayStats {
 
 // scriptedRun is a Light run of 3 packets: one reply, one forward duplicate,
 // one reordered reply, one lost packet.
+//
+//declscope:shared // a run of a gotwampd that does not report thresholds
 func scriptedRun() []*gotwampv1.TestEvent {
 	ev := func(e any) *gotwampv1.TestEvent {
 		t := &gotwampv1.TestEvent{RunId: "01RUN"}
@@ -188,6 +190,16 @@ func TestPingFlags(t *testing.T) {
 	}
 	if _, _, _ = h.run(t.Context(), "ping", "--light", "--stamp", "--ssid", "7", "x"); !h.fake.lastSpec().GetStamp() || h.fake.lastSpec().GetSsid() != 7 {
 		t.Errorf("STAMP: %v", h.fake.lastSpec())
+	}
+	if _, _, _ = h.run(t.Context(), "ping", "--light", "--stamp", "--stamp-tlv", "location,class_of_service", "--stamp-tlv", "direct_measurement", "--stamp-reply-dscp", "ef", "x"); !slices.Equal(h.fake.lastSpec().GetStampTlvs(),
+		[]gotwampv1.StampTlv{gotwampv1.StampTlv_STAMP_TLV_LOCATION, gotwampv1.StampTlv_STAMP_TLV_CLASS_OF_SERVICE, gotwampv1.StampTlv_STAMP_TLV_DIRECT_MEASUREMENT}) ||
+		h.fake.lastSpec().GetStampReplyDscp() != 46 {
+		t.Errorf("STAMP TLVs: %v", h.fake.lastSpec())
+	}
+	for _, args := range [][]string{{"--stamp-tlv", "hmac"}, {"--stamp-tlv", "extra_padding"}, {"--stamp-reply-dscp", "64"}, {"--full", "--stamp-tlv", "location"}} {
+		if code, _, errs := h.run(t.Context(), append([]string{"ping", "x"}, args...)...); code != ExitUsage || !strings.Contains(errs, "--stamp") {
+			t.Errorf("ping %q: exit %d: %s", args, code, errs)
+		}
 	}
 	for _, mode := range [][]string{{"ping", "x"}, {"ping", "--light", "--stamp", "x"}} {
 		if _, _, _ = h.run(t.Context(), append(mode, "--timestamp-format", "ptpv2")...); h.fake.lastSpec().GetTimestampFormat() != gotwampv1.TimestampFormat_TIMESTAMP_FORMAT_PTPV2 {

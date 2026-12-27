@@ -48,7 +48,7 @@ New records start from [0000-template.md](adr/0000-template.md).
 | [0009](adr/0009-adhoc-not-exported.md) | Ad hoc measurement results are not stored or exported |
 | [0010](adr/0010-remote-management.md) | The gRPC API is also served over TCP with mTLS |
 | [0011](adr/0011-auth-layer-and-keystore.md) | Authenticated modes as a separate crypto layer; keys in pfs-format files |
-| [0012](adr/0012-stamp-compatibility-scope.md) | STAMP as base-packet compatibility of TWAMP Light |
+| [0012](adr/0012-stamp-compatibility-scope.md) | STAMP as base-packet compatibility of TWAMP Light (superseded in part by 0024) |
 | [0013](adr/0013-sqlite-result-store.md) | Results persist in SQLite behind an in-memory front |
 | [0014](adr/0014-hardware-timestamping-phc.md) | Hardware timestamping only when asked for; the PHC must follow CLOCK_REALTIME |
 | [0015](adr/0015-auth-default-padding.md) | 64 octets of default padding in the authenticated and encrypted modes |
@@ -59,6 +59,8 @@ New records start from [0000-template.md](adr/0000-template.md).
 | [0020](adr/0020-mcp-server.md) | `gotwamp mcp` serves read-only tools to AI agents, on a protocol layer of our own |
 | [0021](adr/0021-peer-profiles.md) | Peer profiles are embedded data, applied to the sender on request, and never lower what is asked for |
 | [0022](adr/0022-json-output-stability.md) | The JSON output is additive between releases of v0.x; renames and removals are announced a minor version ahead |
+| [0023](adr/0023-thresholds.md) | Thresholds have exit statuses of their own; one that cannot be evaluated is neither a pass nor a breach |
+| [0024](adr/0024-stamp-tlvs-and-ssid-sessions.md) | STAMP: TLVs of RFC 8972 and sessions by SSID; authentication stays out |
 
 ### Operations ([ops/](ops/))
 

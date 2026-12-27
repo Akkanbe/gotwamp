@@ -23,7 +23,9 @@ unreviewed:
     note: "Not implemented."
   - rfc: 8972
     title: "Simple Two-Way Active Measurement Protocol Optional Extensions"
-    note: "STAMP. The SSID and the Extra Padding TLV are implemented."
+    note: >-
+      STAMP. The SSID, sessions by SSID and the TLVs of Sections 4.1 to 4.5 and 4.7 are implemented (SPEC section 6.7,
+      ADR 0024); the Access Report and HMAC TLVs are not. Its requirements are not extracted.
   - rfc: 9503
     title: "Simple Two-Way Active Measurement Protocol (STAMP) Extensions for Segment Routing Networks"
     note: "Not implemented."

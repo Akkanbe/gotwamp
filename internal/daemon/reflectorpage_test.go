@@ -167,6 +167,29 @@ func TestReflectorPageInterfaces(t *testing.T) {
 	}
 }
 
+// TestReflectorPageSSIDs: STAMP sessions of the same addresses are told apart
+// by the SSID, also across pages.
+func TestReflectorPageSSIDs(t *testing.T) {
+	var flows []reflector.Flow
+	for _, ssid := range []uint16{65535, 0, 7} {
+		flows = append(flows, reflector.Flow{Source: pageAddr(1), Destination: pageAddr(0), SSID: ssid, FirstReceived: pageEpoch})
+	}
+	req := &gotwampv1.ListReflectorSessionsRequest{Limit: 1}
+	for i, want := range []uint32{0, 7, 65535} {
+		resp, err := reflectorPage(req, nil, slices.Clone(flows))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if lf := resp.GetLightFlows(); len(lf) != 1 || lf[0].GetSsid() != want {
+			t.Fatalf("page %d = %v, want the flow with SSID %d", i, lf, want)
+		}
+		req.PageToken = resp.GetNextPageToken()
+	}
+	if req.PageToken != "" {
+		t.Error("a page follows the last flow")
+	}
+}
+
 // TestReflectorPageToken: a token that no response had is refused.
 func TestReflectorPageToken(t *testing.T) {
 	for _, token := range []string{
@@ -176,8 +199,10 @@ func TestReflectorPageToken(t *testing.T) {
 		encodePageToken("full", unixNano(pageEpoch), "not hexadecimal"),
 		encodePageToken("light", unixNano(pageEpoch), "192.0.2.1:1"),
 		encodePageToken("light", unixNano(pageEpoch), "192.0.2.1:1", "192.0.2.5:862"),
-		encodePageToken("light", unixNano(pageEpoch), "192.0.2.1", "192.0.2.5:862", ""),
-		encodePageToken("light", unixNano(pageEpoch), "192.0.2.1:1", "x", ""),
+		encodePageToken("light", unixNano(pageEpoch), "192.0.2.1:1", "192.0.2.5:862", ""), // without an SSID
+		encodePageToken("light", unixNano(pageEpoch), "192.0.2.1:1", "192.0.2.5:862", "", "65536"),
+		encodePageToken("light", unixNano(pageEpoch), "192.0.2.1", "192.0.2.5:862", "", "0"),
+		encodePageToken("light", unixNano(pageEpoch), "192.0.2.1:1", "x", "", "0"),
 		encodePageToken("other", unixNano(pageEpoch), "a", "b"),
 	} {
 		if _, err := reflectorPage(&gotwampv1.ListReflectorSessionsRequest{PageToken: token}, nil, nil); status.Code(err) != codes.InvalidArgument {

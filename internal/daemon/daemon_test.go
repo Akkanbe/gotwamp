@@ -22,12 +22,15 @@ import (
 
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
+	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/types/known/durationpb"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	gotwampv1 "github.com/Akkanbe/gotwamp/internal/api/gen/gotwamp/v1"
 	"github.com/Akkanbe/gotwamp/internal/config"
 	"github.com/Akkanbe/gotwamp/internal/schedule"
 	"github.com/Akkanbe/gotwamp/internal/sender"
+	"github.com/Akkanbe/gotwamp/internal/stats"
 	"github.com/Akkanbe/gotwamp/internal/store"
 	"github.com/Akkanbe/gotwamp/internal/testrun"
 	"github.com/Akkanbe/gotwamp/internal/tstamp"
@@ -572,6 +575,127 @@ func TestStatsSince(t *testing.T) {
 			r.d.results.Publish(store.Event{Kind: store.EventRunError, Time: now, Session: info, RunID: "failed", Error: &store.RunError{Stage: "connect", Message: "refused"}})
 			if got := sent(&gotwampv1.GetSessionStatsRequest{Name: "past", Last: 1}); !slices.Equal(got, []uint32{5}) {
 				t.Errorf("last summary after error: %v", got)
+			}
+		})
+	}
+}
+
+// latestSummary returns the latest summary the store of r holds for session,
+// or nil.
+func latestSummary(r *running, session string) *sender.Summary {
+	for _, e := range slices.Backward(r.d.results.Recent(session, 0)) {
+		if e.Summary != nil {
+			return e.Summary
+		}
+	}
+	return nil
+}
+
+// checkPacketRecords checks that the per-packet records of session are those
+// of its latest summary, which it returns.
+func checkPacketRecords(t *testing.T, r *running, session string) *sender.Summary {
+	t.Helper()
+	sum := latestSummary(r, session)
+	if sum == nil {
+		t.Fatalf("%s: no summary", session)
+	}
+	var received, lost uint64
+	for _, p := range r.d.results.Packets(session) {
+		if int(p.Window) != sum.Window {
+			t.Errorf("%s: a record of window %d, the summary is of window %d", session, p.Window, sum.Window)
+		}
+		if _, ok := p.Lost(); ok {
+			lost++
+		} else if stats.Kind(p.Kind) == stats.KindAccepted {
+			received++
+		}
+	}
+	if received != sum.Received || lost != sum.Lost {
+		t.Errorf("%s: records of %d replies and %d lost packets, the summary has %d and %d", session, received, lost, sum.Received, sum.Lost)
+	}
+	return sum
+}
+
+// TestPacketRecords: with either store, the per-packet records of a session
+// are those of the run or window of its latest summary (SPEC §9.4), when
+// every reply arrives, when none does, after a run that failed, and after a
+// continuous run was aborted.
+func TestPacketRecords(t *testing.T) {
+	silent, err := net.ListenPacket("udp4", "127.0.0.1:0") // takes the packets and never answers
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer silent.Close()
+	for _, backend := range []string{"memory", "sqlite"} {
+		t.Run(backend, func(t *testing.T) {
+			peer := start(t, testConfig(t), Options{})
+			c := testConfig(t)
+			c.Store.Backend, c.Store.SQLite.Path = backend, filepath.Join(t.TempDir(), "results.db")
+			r := start(t, c, Options{})
+			client := gotwampv1.NewSenderServiceClient(r.conn)
+			create := func(name string, mode gotwampv1.Mode, port int, sc *gotwampv1.Schedule) {
+				t.Helper()
+				spec := &gotwampv1.TestSpec{
+					Target: "127.0.0.1", Mode: mode,
+					Interval: durationpb.New(10 * time.Millisecond), Timeout: durationpb.New(200 * time.Millisecond),
+				}
+				if sc.GetWindow() == nil {
+					spec.Count = proto.Uint32(5)
+				}
+				if mode == gotwampv1.Mode_MODE_FULL {
+					spec.ControlPort = uint32(port) //nolint:gosec // G115: a port
+				} else {
+					spec.ReceiverPort = proto.Uint32(uint32(port)) //nolint:gosec // G115: a port
+				}
+				if _, err := client.CreateSession(t.Context(), &gotwampv1.CreateSessionRequest{Spec: &gotwampv1.SessionSpec{Name: name, Spec: spec, Schedule: sc}}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			once := &gotwampv1.Schedule{Frequency: durationpb.New(time.Hour)}
+			light := int(peer.d.LightAddrs()[0].Port())
+			create("answered", gotwampv1.Mode_MODE_LIGHT, light, once)
+			create("silent", gotwampv1.Mode_MODE_LIGHT, silent.LocalAddr().(*net.UDPAddr).Port, once)
+			create("fails-later", gotwampv1.Mode_MODE_FULL, int(peer.d.ControlAddrs()[0].Port()), &gotwampv1.Schedule{Frequency: durationpb.New(1500 * time.Millisecond)})
+			create("windows", gotwampv1.Mode_MODE_LIGHT, light, &gotwampv1.Schedule{
+				Type: gotwampv1.ScheduleType_SCHEDULE_TYPE_CONTINUOUS, Window: durationpb.New(300 * time.Millisecond),
+			})
+			for _, name := range []string{"answered", "silent", "fails-later", "windows"} {
+				waitFor(t, "a summary of "+name, func() bool { return latestSummary(r, name) != nil })
+			}
+
+			if sum := checkPacketRecords(t, r, "answered"); sum.Received != 5 {
+				t.Errorf("answered: %d received", sum.Received)
+			}
+			if sum := checkPacketRecords(t, r, "silent"); sum.Lost != 5 {
+				t.Errorf("silent: %d lost", sum.Lost)
+			}
+
+			if _, err := client.StopSession(t.Context(), &gotwampv1.StopSessionRequest{Name: "windows"}); err != nil {
+				t.Fatal(err)
+			}
+			if sum := checkPacketRecords(t, r, "windows"); !sum.Aborted {
+				t.Error("windows: the latest summary is not that of the aborted window")
+			}
+
+			peer.stop(t)
+			waitFor(t, "a run error of fails-later", func() bool {
+				e := r.d.results.Recent("fails-later", 1)
+				return e[0].Kind == store.EventRunError && e[0].Error.Stage == "connect"
+			})
+			checkPacketRecords(t, r, "fails-later")
+
+			r.stop(t)
+			if backend != "sqlite" {
+				return
+			}
+			// The summaries are read back, the records are not kept: none are
+			// there, rather than those of another run.
+			r = start(t, c, Options{})
+			defer r.stop(t)
+			for _, name := range []string{"answered", "silent", "fails-later", "windows"} {
+				if latestSummary(r, name) == nil || len(r.d.results.Packets(name)) != 0 {
+					t.Errorf("%s after a restart: summary %+v, %d records", name, latestSummary(r, name), len(r.d.results.Packets(name)))
+				}
 			}
 		})
 	}

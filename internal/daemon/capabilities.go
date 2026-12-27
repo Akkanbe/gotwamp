@@ -7,6 +7,7 @@ import (
 	"github.com/Akkanbe/gotwamp/internal/config"
 	"github.com/Akkanbe/gotwamp/internal/testrun"
 	"github.com/Akkanbe/gotwamp/internal/tstamp"
+	"github.com/Akkanbe/gotwamp/internal/twamp/wire"
 )
 
 // daemonCapabilities reports what gotwampd supports, and which of it cfg, the
@@ -29,6 +30,8 @@ func daemonCapabilities(cfg *config.Config, opts Options, ts tstamp.Mode) *gotwa
 			Role:  gotwampv1.TwampRole_TWAMP_ROLE_SESSION_REFLECTOR,
 			Modes: []gotwampv1.Mode{gotwampv1.Mode_MODE_FULL, gotwampv1.Mode_MODE_LIGHT}, Enabled: server || light,
 		})
+
+	c.GetStamp().ReflectorTlvs = testrun.STAMPTLVsProto(wire.ReflectedTLVs)
 
 	control := cfg.Reflector.Control
 	for _, m := range c.GetSecurityModes() {

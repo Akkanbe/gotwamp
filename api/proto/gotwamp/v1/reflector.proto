@@ -181,14 +181,17 @@ message LightFlow {
   // Network interface or VRF device the listener is bound to. Empty when it
   // is bound to none.
   string interface = 8;
+  // STAMP Session-Sender Identifier (RFC 8972), which tells this session from
+  // others of the same addresses; 0 for none.
+  uint32 ssid = 18;
 }
 
 // ListReflectorSessionsResponse is the response of ListReflectorSessions.
 message ListReflectorSessionsResponse {
   // Full test sessions, ordered by accepted_at, then sid.
   repeated FullReflectorSession full_sessions = 1;
-  // Light flows, ordered by first_received_at, then source, destination and
-  // interface. They follow the last Full session.
+  // Light flows, ordered by first_received_at, then source, destination,
+  // interface and ssid. They follow the last Full session.
   repeated LightFlow light_flows = 2;
   // Number of Full test sessions at the time of the request, on this page or
   // not. Zero when the request is for Light flows only.

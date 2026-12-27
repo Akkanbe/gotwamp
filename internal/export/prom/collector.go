@@ -112,6 +112,10 @@ type sessionMetrics struct {
 	lastTime                     time.Time
 	runsOK, runsFailed, runsSkip uint64
 	runErrors                    map[string]uint64
+	// thresholdResults counts the runs and windows by the outcome of their
+	// thresholds, in the order of stats.Outcomes; lastVerdict is that of last.
+	thresholdResults [len(stats.Outcomes)]uint64
+	lastVerdict      stats.Verdict
 }
 
 // discards counts the replies not used for measurement by the reason label of
@@ -224,6 +228,10 @@ func (c *Collector) Publish(e store.Event) {
 	if e.Session.Name == "" {
 		return
 	}
+	var verdict stats.Verdict
+	if s := e.Summary; s != nil {
+		_, verdict = e.Session.Criteria.Judge(&s.Summary, s.Aborted, s.Invalid)
+	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	m := c.session(e.Session)
@@ -252,6 +260,12 @@ func (c *Collector) Publish(e store.Event) {
 			m.last = s
 			m.lastSuccess, m.lastSuccessSet, m.lastTime = true, true, s.EndedAt
 			m.runsOK++
+			m.lastVerdict = verdict
+			for i, o := range stats.Outcomes {
+				if verdict.Outcome == o {
+					m.thresholdResults[i]++
+				}
+			}
 		}
 	case store.EventRunError:
 		m.lastSuccess, m.lastSuccessSet, m.lastTime = false, true, e.Time
@@ -362,6 +376,7 @@ type descs struct {
 	lastRTT, lastForward, lastReverse      *prometheus.Desc
 	lastJitter, lastLoss, lastTime, lastOK *prometheus.Desc
 	lastOWDValid, hops, runs, runErrors    *prometheus.Desc
+	lastThresholds, thresholdResults       *prometheus.Desc
 }
 
 func newDescs(e emitter) descs {
@@ -397,6 +412,8 @@ func newDescs(e emitter) descs {
 		hops:              e.desc("gotwamp_sender_path_hops", "Most frequent hop count of the latest run.", "direction"),
 		runs:              e.desc("gotwamp_sender_runs_total", "Runs and windows, by result.", "result"),
 		runErrors:         e.desc("gotwamp_sender_run_errors_total", "Failed runs, by the stage that failed.", "stage"),
+		lastThresholds:    e.desc("gotwamp_sender_last_run_thresholds", "Thresholds of the latest run or window, by outcome.", "result"),
+		thresholdResults:  e.desc("gotwamp_sender_threshold_results_total", "Runs and windows compared with thresholds, by outcome.", "result"),
 	}
 }
 
@@ -446,6 +463,7 @@ func (c *Collector) collectSession(e emitter, d descs, m *sessionMetrics, lv []s
 	for _, s := range stages {
 		e.value(d.runErrors, counter, float64(m.runErrors[s]), with(lv, s)...)
 	}
+	m.collectThresholds(e, d, lv)
 	if m.lastSuccessSet {
 		e.value(d.lastOK, gauge, boolValue(m.lastSuccess), lv...)
 		e.value(d.lastTime, gauge, float64(m.lastTime.UnixNano())/1e9, lv...)
@@ -488,6 +506,21 @@ func (c *Collector) collectSession(e emitter, d descs, m *sessionMetrics, lv []s
 	}
 	if s.ReverseHops.Count > 0 {
 		e.value(d.hops, gauge, float64(s.ReverseHops.Mode), with(lv, "reverse")...)
+	}
+}
+
+// collectThresholds exports the outcomes of the thresholds. A session that
+// never had any has no such metrics.
+func (m *sessionMetrics) collectThresholds(e emitter, d descs, lv []string) {
+	if len(m.info.Criteria.Thresholds) > 0 || m.thresholdResults != [len(stats.Outcomes)]uint64{} {
+		for i, o := range stats.Outcomes {
+			e.value(d.thresholdResults, prometheus.CounterValue, float64(m.thresholdResults[i]), with(lv, string(o))...)
+		}
+	}
+	if m.lastVerdict.Outcome != "" {
+		for _, o := range stats.Outcomes {
+			e.value(d.lastThresholds, prometheus.GaugeValue, float64(len(m.lastVerdict.Conditions(o))), with(lv, string(o))...)
+		}
 	}
 }
 

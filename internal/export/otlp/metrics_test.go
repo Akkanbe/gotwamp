@@ -132,6 +132,30 @@ func TestDeltaCounters(t *testing.T) {
 	intPoint(t, ps, "gotwamp.sender.runs{link=a,mode=light,result=error,session=alpha,site=tokyo,target=192.0.2.10}", 0, 1, at.Add(-1), at)
 }
 
+// TestThresholdMetrics: with delta temporality a result has a point for its
+// own outcome only, and one without a verdict none.
+func TestThresholdMetrics(t *testing.T) {
+	info := &store.SessionInfo{Name: "a", Target: "192.0.2.10", Mode: "light", Criteria: criteria(t, "loss>1%,rtt.max>1s", 98)}
+	e1, e2, e3 := t0.Add(10*time.Second), t0.Add(20*time.Second), t0.Add(30*time.Second)
+	aborted := summaryEvent(store.EventRunSummary, info, e2)
+	aborted.Summary.Aborted = true
+	few := summaryEvent(store.EventRunSummary, info, e3)
+	few.Summary.Lost = 0
+	ps := points(convert(true, summaryEvent(store.EventRunSummary, info, e1), aborted, few))
+	series := func(name, result string) string {
+		return "gotwamp.sender." + name + "{mode=light,result=" + result + ",session=a,target=192.0.2.10}"
+	}
+	for key, want := range map[string]int{
+		series("threshold_results", "breached"): 1, series("threshold_results", "not_evaluated"): 1, series("threshold_results", "passed"): 0,
+		series("last_run.thresholds", "breached"): 2, series("last_run.thresholds", "not_evaluated"): 2, series("last_run.thresholds", "passed"): 2,
+	} {
+		if len(ps[key]) != want {
+			t.Errorf("%s: %d points, want %d", key, len(ps[key]), want)
+		}
+	}
+	intPoint(t, ps, series("threshold_results", "breached"), 0, 1, t0, e1)
+}
+
 // TestDeltaRangesDoNotOverlap: a run that fails or is skipped during or
 // between the time ranges of others has points in its own series only.
 func TestDeltaRangesDoNotOverlap(t *testing.T) {

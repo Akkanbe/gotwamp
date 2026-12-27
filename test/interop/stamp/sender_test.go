@@ -228,6 +228,102 @@ func TestGotwampToReflector(t *testing.T) {
 	})
 }
 
+// I-13 with the TLVs of RFC 8972: gotwamp asks with each, and the peers answer
+// all they know. teaparty has no handler for Direct Measurement, and leaves
+// the ports of the Location TLV and its destination address zero.
+func TestGotwampTLVs(t *testing.T) {
+	const (
+		count     = 20
+		dscp      = 46
+		replyDSCP = 10
+	)
+	cases := []struct {
+		name    string
+		types   []wire.TLVType
+		padding int
+	}{
+		{"location", []wire.TLVType{wire.TLVLocation}, 0},
+		{"timestamp information", []wire.TLVType{wire.TLVTimestampInformation}, 0},
+		{"class of service", []wire.TLVType{wire.TLVClassOfService}, 0},
+		{"direct measurement", []wire.TLVType{wire.TLVDirectMeasurement}, 0},
+		{"follow-up telemetry", []wire.TLVType{wire.TLVFollowUpTelemetry}, 0},
+		{"all, extra padding 12", wire.RequestTLVs, 12},
+	}
+	eachFamily(t, func(t *testing.T, loopback netip.Addr) {
+		for _, r := range reflectorCases() {
+			t.Run(r.name, func(t *testing.T) {
+				for _, c := range cases {
+					t.Run(c.name, func(t *testing.T) {
+						cfg := senderConfig(r.start(t, loopback), count)
+						cfg.StatelessReflector, cfg.SSID, cfg.DSCP, cfg.Padding = !r.stateful, 0x1234, dscp, c.padding
+						cfg.STAMPTLVs = wire.TLVRequest{Types: c.types, ReplyDSCP: replyDSCP}
+						sum, results, conn := measure(t, cfg)
+						checkMeasured(t, r, sum)
+						if len(results) != count {
+							t.Fatalf("%d results", len(results))
+						}
+						s := sum.STAMP
+						for i, typ := range c.types {
+							want := sender.STAMPTLVCount{Type: typ, Answered: count}
+							if r.peer == teaparty && typ == wire.TLVDirectMeasurement {
+								want.Answered, want.NotUnderstood = 0, count
+							}
+							if s.TLVs[i] != want {
+								t.Errorf("%+v, want %+v", s.TLVs[i], want)
+							}
+							if want.Answered > 0 {
+								checkPeerTLV(t, r, typ, cfg, results)
+							}
+						}
+						if s.SSIDNotReturned+s.LocationChanges+s.ReplyDSCPRefused+s.ReplyDSCPRemarked != 0 {
+							t.Errorf("%+v", s)
+						}
+						if r.stateful {
+							conn.save(t, r.peer)
+						}
+					})
+				}
+			})
+		}
+	})
+}
+
+// checkPeerTLV checks what gotwamp read from the TLVs typ of r in a run with
+// cfg.
+func checkPeerTLV(t *testing.T, r reflectorCase, typ wire.TLVType, cfg sender.Config, results []sender.PacketResult) {
+	t.Helper()
+	for i, res := range results {
+		s := res.STAMP
+		switch typ {
+		case wire.TLVLocation:
+			want := wire.Location{Source: cfg.Source.Addr()}
+			if r.peer == stampSuite {
+				want.Destination, want.DestinationPort, want.SourcePort = cfg.Target.Addr(), cfg.Target.Port(), cfg.Source.Port()
+			}
+			if l := s.Location; l.Source != want.Source || l.SourcePort != want.SourcePort || l.Destination != want.Destination || l.DestinationPort != want.DestinationPort {
+				t.Errorf("reply %d: location %+v, want %+v", i, *l, want)
+			}
+		case wire.TLVTimestampInformation:
+			if s.Timestamps.MethodIn != wire.TimestampSWLocal || s.Timestamps.MethodOut != wire.TimestampSWLocal {
+				t.Errorf("reply %d: timestamp information %+v", i, s.Timestamps)
+			}
+		case wire.TLVClassOfService:
+			// Both peers send the reply with the DSCP asked for.
+			if s.ClassOfService.DSCP2 != uint8(cfg.DSCP) || !res.Record.HasDSCPECN || res.TOS != int(cfg.STAMPTLVs.ReplyDSCP)<<2 {
+				t.Errorf("reply %d: class of service %+v, reply with TOS %d", i, s.ClassOfService, res.TOS)
+			}
+		case wire.TLVDirectMeasurement:
+			if s.DirectMeasurement.SenderTx != res.Record.SenderSeq+1 {
+				t.Errorf("reply %d: counters %+v to packet %d", i, s.DirectMeasurement, res.Record.SenderSeq)
+			}
+		case wire.TLVFollowUpTelemetry:
+			if u := s.FollowUp; r.stateful && i > 0 && (u == nil || u.ReflectorSeq != results[i-1].Record.ReflectorSeq || u.SentAt.Sub(results[i-1].Record.T3).Abs() > time.Second) {
+				t.Errorf("reply %d: follow-up %+v after %+v", i, u, results[i-1].Record)
+			}
+		}
+	}
+}
+
 // An Extra Padding TLV without a value, gotwamp's padding 4, is answered by
 // stamp-suite. teaparty takes a Length of 0 for malformed, and drops the
 // packet instead of returning it with the M flag as RFC 8972 §4 asks for.

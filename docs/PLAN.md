@@ -2,10 +2,10 @@
 
 | Item | Value |
 |------|------|
-| Version | 0.11 |
+| Version | 0.12 |
 | Created | 2026-10-03 |
 | Updated | 2026-12-26 |
-| Target specification | [docs/SPEC.md](SPEC.md) v0.12 |
+| Target specification | [docs/SPEC.md](SPEC.md) v0.13 |
 | Research notes | [docs/research/](research/) (RFC review / OSS implementation survey / vendor implementation survey) |
 
 Version history:
@@ -23,6 +23,7 @@ Version history:
 | 0.9 | 2026-12-26 | §6 connects first use, measurement quality, peer profiles and agent access to P1–P5. §8 adds independent Light tests and tracks RFC requirements separately from evidence of interoperability. §11 adds open questions on result quality, delegated measurements, connection reuse and scale. |
 | 0.10 | 2026-12-26 | First pass over the value phase, by agents working in parallel on the items that no open question of §11 gates. §6: Status blocks of P1, P2 and P3 (README and project files; getCUJO/twamp-light interoperability and pinned peers; negotiated features in results, required extensions and reason codes; the JSON Schema of the configuration and gRPC reflection). §8.5: the RFC inventory exists, with its totals. A second pass on the same day: the corrections the inventory called for, discarded replies in summaries with `selftest` and `doctor`, the exponential send schedule and twping's output formats, `capabilities` with the dry run and docs/ops/output.md, interface and VRF binding (P3); the evidence records of getCUJO/twamp-light, the generated compatibility table and captures (P2); RFC 8186 (P4). §11: rows 34–38 new. Target specification v0.11 |
 | 0.11 | 2026-12-26 | Second pass over the value phase. §11: #34–#38 are decided (a rate limit for Full sessions, off by default; the passphrase and Reflect Octets checks stay; a key for the maximum Count; the JSON output is additive from v0.1.0 on, ADR 0022). §6: the read-only MCP server (P3 item 2, ADR 0020), peer profiles (P2, ADR 0021), and interoperability suites for nokia/twampy, stamp-suite and teaparty (P2: four independent peers). §8.5: new totals. The finished milestones M0–M7 and N1–N7 moved to [PLAN-history.md](PLAN-history.md). Target specification v0.12 |
+| 0.12 | 2026-12-26 | Third pass over the value phase. §11: #25, #28 and #30 are decided (the per-packet records follow the latest summary; STAMP TLVs and sessions by SSID now, the authenticated mode later; thresholds with exit statuses of their own). §6: P3 item 1 (thresholds, without the comparisons) and the quality per metric are done; in P4 the STAMP TLVs and the sessions by SSID are done. Also since 0.11: `ping` takes its mode from the profile or `sender.defaults` (`--full`), and a Light test reports `unauthenticated` where it inherits a security mode |
 
 Status as of 2026-12-26 in one paragraph: M0–M7 are implemented, OTLP export and `gotwamp ping --direct` included (they were the two
 open M7 items). On `main`, the scheduled `ci.yml` has passed 14 times in a row since 2026-12-12 and `interop.yml` every night since
@@ -36,13 +37,15 @@ artifact locally, with binaries that report the tag and the commit, and the stag
 reflector session list, capped the monitoring sessions (§11 #22, #23), and reviewed the fixes of the third pass: four low-severity
 defects, fixed (CHANGELOG). A fifth pass paged the session list, added a read-only level and certificate reload to the API over TCP,
 and signing to the release workflow (§11 #7, #17, #24; the signing is unverified until a tag is pushed). The result-store change
-merged as #13 was reviewed after the merge, with no medium or high finding (§11 #25 holds what it left open). v0.1.0 has not been
+merged as #13 was reviewed after the merge, with no medium or high finding (§11 #25 held what it left open; decided and fixed on 2026-12-26). v0.1.0 has not been
 released: the release workflow has not run on a tag. N3 (real devices), the real-NIC part of N6 and the 24-hour soak of N7 are not
 done. The Status block of each item in §6 "Next phase" says what is done, what is unverified and what remains. What comes after is
 planned in §6 "Value phase" (P1–P5). See [Delivery order](#delivery-order) for the next work and its dependencies. A first pass
 over the value phase on 2026-12-26 did the parts of P1, P2 and P3 that need no decision of §11 and no release: their Status blocks
 say what is done, and §8.5 has the totals of the new RFC inventory. A second pass on the same day did the items of P3 that
-need no decision, the first task of P4 (RFC 8186) and the evidence part of P2. Everything was verified in the development container
+need no decision, the first task of P4 (RFC 8186) and the evidence part of P2. A third pass did what §11 #25, #28 and #30 gated:
+thresholds and the quality per metric (P3), the STAMP TLVs and sessions by SSID (P4), and the per-packet records of the store.
+Everything was verified in the development container
 only: on loopback, IPv4, without Docker; what a nightly job, IPv6 or another implementation has to confirm is listed in the Status
 blocks.
 
@@ -81,6 +84,9 @@ and ad hoc measurement like ping / twping.
 Update (v0.2 of this plan): M7 has since implemented the authenticated modes (A / E / M), hardware timestamping, the STAMP base packet
 (with the RFC 8972 SSID) and a SQLite result store with retention (ADR 0011–0014). STAMP TLV processing, OWAMP, OSes other than Linux and a
 GUI remain out of scope.
+
+Update (v0.12 of this plan): the STAMP TLVs of RFC 8972 and sessions by SSID are implemented (ADR 0024, §11 #28). The STAMP
+authenticated mode stays out until it has an ADR of its own.
 
 Update (v0.8 of this plan): §6 "Value phase" proposes to revisit two of these: STAMP TLV processing and the STAMP authenticated mode (P4),
 and other OSes for `gotwamp ping --direct` only (P5). Both stay non-goals until §11 #28 and #29 are decided. OWAMP and a GUI stay out of
@@ -324,8 +330,8 @@ Facts:
 | 5357, 8545 | TWAMP, TWAMP Light, port 862 | Implemented; perfSONAR in both directions (Full) |
 | 4656 (the parts TWAMP uses), 5618 | Authenticated, Encrypted, Mixed | Implemented; perfSONAR in both directions. TWAMP Light is unauthenticated only |
 | 5938, 6038, 7750 | Individual Session Control, Reflect Octets and Symmetrical Size, DSCP and ECN monitoring | Implemented; untested against another implementation |
-| 8762 | STAMP | The unauthenticated base packet. No authenticated mode (HMAC-SHA-256) |
-| 8972 | STAMP optional extensions | The SSID and the Extra Padding TLV; other TLVs are returned with the U flag, not processed |
+| 8762 | STAMP | The unauthenticated base packet, with sessions by SSID. No authenticated mode (HMAC-SHA-256) |
+| 8972 | STAMP optional extensions | The SSID and the TLVs Extra Padding, Location, Timestamp Information, Class of Service, Direct Measurement and Follow-Up Telemetry, in the reflector and the sender (2026-12-26, ADR 0024). Access Report and HMAC are returned with the U flag. Not done: a setting for a zero SSID in the reply (RFC 8972 §3), and the fields a user-space reflector cannot fill (SPEC §6.7) |
 | 8186 | PTPv2 timestamp format | Not implemented: the Z bit is decoded, and that is all (CMP-24). SR OS and SONiC can use the format (SPEC §11.1, §11.2) |
 | 7717 | IKEv2-derived key | Not implemented. The vendor research names no implementation |
 | 8913, 9533; 9503, 9534 | The TWAMP YANG model, LAG micro-sessions; STAMP for segment routing and for LAG | Not implemented |
@@ -431,7 +437,8 @@ equipment, that table decides whether to try gotwamp.
     no packet of the TWAMP Light format except one with 30 zero octets of padding, refuses a reply in TWAMP mode when it sent an
     SSID, and both peers lose every packet in STAMP's authenticated mode, which gotwamp does not have (§11 #28). One deviation of
     gotwamp is recorded: a TLV that a sender sends without the U flag comes back without it (SPEC §6.7; RFC 8972 §4 has the
-    reflector set it), because gotwampd tells TLVs from TWAMP padding by that flag
+    reflector set it), because gotwampd tells TLVs from TWAMP padding by that flag. The maintainer confirmed it on 2026-12-26:
+    only a sender that breaks its own MUST is affected, and TWAMP Light senders with padding keep working on the same port
   - Done: peer profiles (ADR 0021, SPEC §11.4): `gotwamp ping --profile`, the key `profile`, `gotwamp profile list` / `show`.
     Eleven ship. `perfsonar` and `twamp-light` are backed by evidence records; those for SR Linux, Junos and Cisco come from
     documentation and say so. The twamp-light suite runs its cases through the profile; the perfSONAR script does too, and that run
@@ -518,8 +525,14 @@ inputs are available. New configuration keys, flags and API fields go to SPEC fi
     summary names the usual cause, so a reflector that answers too short no longer looks like plain loss. `gotwamp selftest`
     measures Full and Light against a reflector in its own process. `gotwamp doctor` checks clock, timestamp sources, ports,
     buffers, address families and the API socket without external traffic; with a target it makes one bounded probe per mode and
-    reports the last stage reached. Not started: the per-metric quality report and the accuracy budget (§11 #30)
-  - Item 1, thresholds: not started (§11 #30)
+    reports the last stage reached. Done on 2026-12-26: `quality` in every summary says for each metric whether it can be used and
+    why not, with the accuracy of the one-way delays against `accuracy_budget` (SPEC §7.7, ADR 0023)
+  - Item 1, thresholds: done except the comparisons (ADR 0023, SPEC §7.7). `gotwamp ping --fail-on` exits with 5 on a breach and 6
+    when a threshold could not be evaluated, the same with `--direct`; sessions take `thresholds`, `min_samples` and
+    `accuracy_budget`, and a breach shows as a metric, a log record and in the events and JSON Lines. Without thresholds the exit
+    statuses are unchanged. `ping` does not inherit `sender.defaults.thresholds`. Unverified: one-way delays between clocks that
+    really are synchronized, and the alert rules in a real Prometheus. Not started: the DSCP and payload-size comparisons, which
+    need a group of runs and conditions on differences
   - Item 2, entry points for AI agents: done are gRPC reflection (v1 and v1alpha, read-only, checked with `grpcurl`), the JSON
     Schema of the configuration (`gotwamp config schema`), `gotwamp capabilities` (RPC `GetCapabilities`), `gotwamp config resolve`
     and `gotwamp ping --dry-run` (RPC `ResolveTest`; no socket to the target and no DNS query, tested), docs/ops/output.md with
@@ -572,7 +585,14 @@ source separately in the P3 results. The STAMP work needs the peers of P2 and an
     Error Estimate
   - Two SIDs start and stop independently. Losing a shared connection invalidates the affected runs and releases all sockets
   - The DoD of N6 is met
-- **Status (2026-12-26)**: RFC 8186 is done; the rest is not started. The STAMP work awaits §11 #28 and connection reuse awaits #32
+- **Status (2026-12-26)**: RFC 8186, the STAMP TLVs and the sessions by SSID are done; connection reuse awaits §11 #32, and the
+  STAMP authenticated mode an ADR of its own
+  - STAMP (ADR 0024, SPEC §6.7): a TLV codec with golden sequences and fuzz tests; the reflector processes Extra Padding, Location,
+    Timestamp Information, Class of Service, Direct Measurement and Follow-Up Telemetry and tells sessions apart by SSID; the sender
+    asks with `stamp_tlvs` and reports the answers. Exchanged in both directions with stamp-suite (every TLV) and teaparty (all but
+    Direct Measurement, which it does not have), IPv4, with the peers built natively. Unverified: the Docker images, IPv6, the I
+    flag from a peer, any device. Not done: a setting for a zero SSID in the reply, and the fields a user-space reflector cannot
+    fill (source MAC, the synchronization source, the kernel transmit time in Follow-Up Telemetry)
   - RFC 8186: `internal/twamp/ptptime`; Modes bit 9 negotiated in Full and offered by gotwampd by default, with fallback to NTP
     and `ptpv2_timestamp` in `require_extensions`; `timestamp_format` for the sender; the Light and STAMP reflector answers in
     kind by default (CMP-24). The TAI offset comes from the kernel or from `daemon.clock.tai_offset` / `--tai-offset`; when it is
@@ -800,12 +820,12 @@ and rows 30–33 in v0.9.
 | 22 | Size of the `ListReflectorSessions` response | Paged: at most 10,000 entries a page (`limit`, `page_token`, totals), oldest first, so that a page stays under 3MiB; `gotwamp reflector sessions --limit N` (default 1000, 0: all). Before, a full Light flow table (65,536 flows) gave about 4.7MB, above gRPC's default limit of 4MiB. An older client gets the first 10,000 entries and no sign that there are more | Decided (2026-12-26) |
 | 23 | Number of sessions created through the API | `daemon.limits.max_sessions`, default 10,000 (1–100,000), counts configured and API-created sessions together: `CreateSession` beyond it gets ResourceExhausted, and a configuration or reload beyond it is refused. It was 5,000 for a few hours, until row 24 was decided. With 10,000 sessions the real binary started in 0.97s and the answer to a reload replacing them all is 2.5MB; above the default, that answer can pass gRPC's 4MiB, and more than 8,192 test sockets at once need a wider `sender_port_range` (read from the code, not tested). An API client that fills the limit blocks a reload that adds sessions | Decided (2026-12-26) |
 | 24 | Size of the `ListSessions` response | Paged, by name: at most 400 sessions a page (6,312 octets per session with every field at its longest), and a page ends before it exceeds 3MiB, because label names and error texts have no length limit; `sessions_total`. `gotwamp session list` follows the pages and shows every session. A gRPC client that does not follow the pages sees the first 400 | Decided (2026-12-26) |
-| 25 | The per-packet records when no reply arrives | The store keeps the records of "the latest run or window", but three cases disagree: a run that fails before sending keeps the records of the run before, a run that loses every packet leaves none, and a continuous run aborted just after a window opened discards the records of the window before. Nothing reads them through the API today (the store's `Packets` has no caller outside the tests and the SQLite store). Found by the review of #13 | Open; before the API exposes the records |
+| 25 | The per-packet records when no reply arrives | The store keeps the records of "the latest run or window", but three cases disagree: a run that fails before sending keeps the records of the run before, a run that loses every packet leaves none, and a continuous run aborted just after a window opened discards the records of the window before. Nothing reads them through the API today (the store's `Packets` has no caller outside the tests and the SQLite store). Found by the review of #13 | Decided and implemented 2026-12-26 (SPEC §9.4): the records are always those of the run or window of the latest summary in the history. A run that fails before it sends has a run_error and no summary, so it changes nothing. Records are not persisted: after a restart a session has none until its next summary, which an API that exposes them must tell apart from "nothing sent" |
 | 26 | When to push `v0.1.0-rc.1` | Proposed: now, before P2. The release workflow, the signing and the ghcr.io package can only be verified by running them on a tag, and a release candidate promises nothing about interoperability. The alternative is to wait for the compatibility table of P2, so that the first release carries it | Open; the maintainer (P1) |
 | 27 | The scope of a public Go library | Proposed: the protocol layer first (`wire`, `ntptime`, `errest`, `stats`), which uses the standard library only and does no I/O; the sender and the reflector stay internal until their interfaces have settled, because a public API of them has to be kept stable through every refactoring of the daemon | Open; before P3 item 3 |
-| 28 | STAMP beyond the base packet | ADR 0012 limits STAMP to the base packet and the SSID. P4 proposes TLV processing, the authenticated mode and sessions by SSID, which reverses that decision and needs a new ADR. The reason to reconsider: STAMP is what SR Linux and Junos OS Evolved implement beside TWAMP, and where most new extensions go | Open before the STAMP part of P4 |
+| 28 | STAMP beyond the base packet | ADR 0012 limits STAMP to the base packet and the SSID. P4 proposes TLV processing, the authenticated mode and sessions by SSID, which reverses that decision and needs a new ADR. The reason to reconsider: STAMP is what SR Linux and Junos OS Evolved implement beside TWAMP, and where most new extensions go | Decided 2026-12-26 (ADR 0024): TLV processing and sessions by SSID now; the authenticated mode and the HMAC TLV get an ADR of their own. The rule that tells TLVs from TWAMP padding by the U flag stays |
 | 29 | Other OSes | A non-goal since v0.1 (§1.3). For macOS and Windows, decide whether to start with remote access to Linux or also support local `ping --direct` with user-space timestamps | Open on demand (P5) |
-| 30 | Result quality and thresholds | Decide how callers specify an accuracy budget and minimum sample count. Define how unavailable observations, unknown clock bounds, partial runs and threshold breaches appear in the API and CLI. Preserve the current exit statuses for invocations without thresholds | Open before P3 thresholds |
+| 30 | Result quality and thresholds | Decide how callers specify an accuracy budget and minimum sample count. Define how unavailable observations, unknown clock bounds, partial runs and threshold breaches appear in the API and CLI. Preserve the current exit statuses for invocations without thresholds | Decided 2026-12-26 (ADR 0023): without thresholds nothing changes; a breach has exit status 5 and a threshold that cannot be evaluated 6, and neither passes. `min_samples` and `accuracy_budget` say which results count; a one-way delay with an unknown error bound is never usable |
 | 31 | Delegating measurements | ADR 0010 already separates read-only and full clients. Decide how to authorize bounded measurements without granting session writes or reloads. Enforce allowed destinations after resolution and limit rate, concurrency and duration at the daemon across clients | Open before active MCP tools |
 | 32 | Sharing Full connections | Define which peer, source, security identity and negotiated features must match. Specify cancellation, reconnect and failure handling per SID before sharing a connection across runs | Open before P4 reuse |
 | 33 | Multi-site monitoring | Before building a mesh controller, test a small site matrix over existing mTLS APIs. Budget aggregate packets per second, ports, history and exporter capacity. Distinguish the 10,000 configured sessions of #23 from sustained concurrent measurements. Record drops, timing error and memory over a 72-hour follow-up to N7 | On demand after P3 |

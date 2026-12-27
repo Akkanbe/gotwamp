@@ -19,6 +19,8 @@ import (
 	"time"
 
 	"gopkg.in/yaml.v3"
+
+	"github.com/Akkanbe/gotwamp/internal/twamp/wire"
 )
 
 // DefaultPath is where gotwampd looks for its configuration file.
@@ -223,10 +225,26 @@ type TestParams struct {
 	// with the Session-Sender Identifier SSID (RFC 8972; 0 sends none).
 	STAMP bool `yaml:"stamp"`
 	SSID  int  `yaml:"ssid"`
+	// STAMPTLVs are the TLVs that ask the reflector for something (RFC 8972
+	// §4): location, timestamp_information, class_of_service,
+	// direct_measurement, follow_up_telemetry. STAMPReplyDSCP is the DSCP
+	// that class_of_service asks the replies to have; empty is that of the
+	// test packets (ReplyDSCP).
+	STAMPTLVs      []string `yaml:"stamp_tlvs"`
+	STAMPReplyDSCP string   `yaml:"stamp_reply_dscp"`
 	// TimestampFormat is the format of the timestamps of the test packets
 	// (RFC 8186). ptpv2 in a Full test asks the server for it, and falls
 	// back to ntp both ways where it is not offered.
 	TimestampFormat string `yaml:"timestamp_format"` // ntp | ptpv2
+	// Thresholds are the conditions that the results must not meet, such as
+	// loss>1%,rtt.p95>20ms (SPEC §7.7); empty: none. An ad hoc test does not
+	// take those of sender.defaults.
+	Thresholds string `yaml:"thresholds"`
+	// MinSamples is the fewest samples a metric is usable with, and
+	// AccuracyBudget the largest clock error the one-way delays are usable
+	// with (0: any that is known).
+	MinSamples     int           `yaml:"min_samples"`
+	AccuracyBudget time.Duration `yaml:"accuracy_budget"`
 
 	// lightLoses has the inherited or requested values that the mode of a
 	// Light profile would silently make void, each as its key and its text.
@@ -318,9 +336,13 @@ type LightReflector struct {
 	// DSCPECNMonitoring answers in the RFC 7750 layout, reporting the DSCP
 	// and ECN each test packet arrived with; Senders must expect it.
 	DSCPECNMonitoring bool `yaml:"dscp_ecn_monitoring"`
-	// STAMP answers in the STAMP layout (RFC 8762, RFC 8972 SSID); TWAMP
-	// Light senders are answered as before, their padding untouched.
+	// STAMP answers in the STAMP layout (RFC 8762, and the SSID and TLVs of
+	// RFC 8972); TWAMP Light senders are answered as before, their padding
+	// untouched.
 	STAMP bool `yaml:"stamp"`
+	// STAMPLocation answers the Location TLV with the addresses and ports of
+	// the packet; false answers with zeros (RFC 8972 §4.2.2).
+	STAMPLocation bool `yaml:"stamp_location"`
 	// TimestampFormat is the format of the timestamps in the replies:
 	// match_sender answers each packet in the format of its own timestamp
 	// (CMP-24).
@@ -470,6 +492,7 @@ func Default() *Config {
 				ReflectorSequence:      "stateful",
 				Security:               "unauthenticated",
 				TimestampFormat:        "ntp",
+				MinSamples:             1,
 			},
 		},
 		Reflector: Reflector{
@@ -497,6 +520,7 @@ func Default() *Config {
 				FlowTimeout:     900 * time.Second,
 				MaxFlows:        65536,
 				DSCPPolicy:      "copy",
+				STAMPLocation:   true,
 				TimestampFormat: "match_sender",
 			},
 			TTL:           255,
@@ -627,7 +651,8 @@ const (
 //
 // It clears the values p inherited that do not apply to its mode: the
 // security mode, the key and the Full extensions of a Light test, and STAMP
-// of a Full one. So a Light session may inherit sender.defaults written for
+// of a Full one; and the STAMP TLVs of a Light test that turns STAMP off. So
+// a Light session may inherit sender.defaults written for
 // Full tests, and what it reports is what it runs with: unauthenticated. A
 // value the session sets itself stays, and Validate refuses it. It gives a test without a
 // padding the default of its security mode. And a Full test asks for the
@@ -664,9 +689,21 @@ func (p *TestParams) Resolve(defaults TestParams) {
 		if p.PaddingToReflect == defaults.PaddingToReflect {
 			p.PaddingToReflect = 0
 		}
+		// A test that turns STAMP off does without the TLVs it inherits: a
+		// request through the API has no way to name none.
+		if !p.STAMP && slices.Equal(p.STAMPTLVs, defaults.STAMPTLVs) {
+			p.STAMPTLVs = nil
+		}
+		// Other TLVs than the defaults ask for may leave their reply DSCP
+		// without the TLV that carries it.
+		if p.STAMPReplyDSCP == defaults.STAMPReplyDSCP && !slices.Equal(p.STAMPTLVs, defaults.STAMPTLVs) &&
+			!slices.Contains(p.STAMPTLVs, wire.TLVClassOfService.String()) {
+			p.STAMPReplyDSCP = ""
+		}
 	case "full":
-		if p.STAMP == defaults.STAMP && p.SSID == defaults.SSID {
-			p.STAMP, p.SSID = false, 0
+		if p.STAMP == defaults.STAMP && p.SSID == defaults.SSID &&
+			slices.Equal(p.STAMPTLVs, defaults.STAMPTLVs) && p.STAMPReplyDSCP == defaults.STAMPReplyDSCP {
+			p.STAMP, p.SSID, p.STAMPTLVs, p.STAMPReplyDSCP = false, 0, nil, ""
 		}
 		for _, name := range p.RequireExtensions {
 			switch {
@@ -680,6 +717,19 @@ func (p *TestParams) Resolve(defaults TestParams) {
 			}
 		}
 	}
+}
+
+// ReplyDSCP returns the DSCP that the Class of Service TLV of a STAMP test
+// asks the replies to have, and whether there is one.
+func (p *TestParams) ReplyDSCP() (DSCP, bool) {
+	if !p.STAMP || !slices.Contains(p.STAMPTLVs, wire.TLVClassOfService.String()) {
+		return 0, false
+	}
+	if p.STAMPReplyDSCP == "" {
+		return p.DSCP, true
+	}
+	d, err := ParseDSCP(p.STAMPReplyDSCP) // Validate reports the error
+	return d, err == nil
 }
 
 // Warnings returns the problems Validate found that do not stop the daemon.

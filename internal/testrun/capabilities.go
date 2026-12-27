@@ -6,6 +6,7 @@ import (
 
 	gotwampv1 "github.com/Akkanbe/gotwamp/internal/api/gen/gotwamp/v1"
 	"github.com/Akkanbe/gotwamp/internal/tstamp"
+	"github.com/Akkanbe/gotwamp/internal/twamp/wire"
 )
 
 // Capabilities reports what the calling program supports as the sender of
@@ -24,9 +25,11 @@ func Capabilities(version, commit string) *gotwampv1.Capabilities {
 			{Role: gotwampv1.TwampRole_TWAMP_ROLE_CONTROL_CLIENT, Modes: []gotwampv1.Mode{full}, Enabled: true},
 			{Role: gotwampv1.TwampRole_TWAMP_ROLE_SESSION_SENDER, Modes: []gotwampv1.Mode{full, light}, Enabled: true},
 		},
-		// SPEC §6.7 and ADR 0012 draw this line. The sender's only TLV is
-		// the padding, and the reflector processes none.
-		Stamp: &gotwampv1.StampCapability{Base: true, Ssid: true},
+		// SPEC §6.7 and ADR 0024 draw this line.
+		Stamp: &gotwampv1.StampCapability{
+			Base: true, Ssid: true, Tlvs: true,
+			SenderTlvs: STAMPTLVsProto(append([]wire.TLVType{wire.TLVExtraPadding}, wire.RequestTLVs...)),
+		},
 		Timestamping: []*gotwampv1.TimestampingCapability{
 			timestampingCapability(tstamp.ModeUserspace), timestampingCapability(tstamp.ModeKernel),
 			timestampingCapability(tstamp.ModeHardware),

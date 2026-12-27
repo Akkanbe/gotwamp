@@ -18,6 +18,7 @@ import (
 
 	gotwampv1 "github.com/Akkanbe/gotwamp/internal/api/gen/gotwamp/v1"
 	"github.com/Akkanbe/gotwamp/internal/config"
+	"github.com/Akkanbe/gotwamp/internal/testrun"
 	"github.com/Akkanbe/gotwamp/internal/twamp/wire"
 )
 
@@ -53,7 +54,10 @@ type pingFlags struct {
 	requireExtension []string
 	stamp            bool
 	ssid             uint32
+	stampTLVs        []string
+	stampReplyDSCP   string
 	timestampFormat  string
+	thresholds       thresholdFlags
 	quiet            bool
 }
 
@@ -190,8 +194,14 @@ func (pf *pingFlags) register(f *pflag.FlagSet) {
 			"individual_session_control, reflect_octets, symmetrical_size, dscp_ecn_monitoring or ptpv2_timestamp (repeatable, Full)")
 	f.BoolVar(&pf.stamp, "stamp", false, "send STAMP packets (RFC 8762, Light)")
 	f.Uint32Var(&pf.ssid, "ssid", 0, "STAMP Session-Sender Identifier, 1-65535 (RFC 8972, with --stamp)")
+	f.StringSliceVar(&pf.stampTLVs, "stamp-tlv", nil,
+		"ask the STAMP reflector with TLV NAME (RFC 8972, with --stamp): "+
+			"location, timestamp_information, class_of_service, direct_measurement or follow_up_telemetry (repeatable)")
+	f.StringVar(&pf.stampReplyDSCP, "stamp-reply-dscp", "",
+		"DSCP the replies should have, with --stamp-tlv class_of_service; without it that of the test packets")
 	f.StringVar(&pf.timestampFormat, "timestamp-format", "ntp",
 		"timestamps of the test packets: ntp, or ptpv2 (RFC 8186; Full: where the server offers it, for both directions)")
+	pf.thresholds.register(f)
 }
 
 // spec builds the request. Only the flags given on the command line are
@@ -290,6 +300,9 @@ func (pf *pingFlags) spec(fs *pflag.FlagSet, target string) (*gotwampv1.TestSpec
 			return nil, exitf(ExitUsage, "--timestamp-format: %w", err)
 		}
 	}
+	if err := pf.thresholds.apply(set, s); err != nil {
+		return nil, err
+	}
 	if set("security") {
 		if light && pf.security != "unauthenticated" && pf.security != "open" {
 			return nil, exitf(ExitUsage, "--security applies to TWAMP-Control (Full); TWAMP Light is unauthenticated only")
@@ -382,7 +395,7 @@ func (pf *pingFlags) extensions(set func(string) bool, s *gotwampv1.TestSpec) er
 			return exitf(ExitUsage, "--%s applies to TWAMP Full, not --light", name)
 		}
 	}
-	for _, name := range []string{"stamp", "ssid"} {
+	for _, name := range []string{"stamp", "ssid", "stamp-tlv", "stamp-reply-dscp"} {
 		if s.GetMode() == gotwampv1.Mode_MODE_FULL && set(name) {
 			return exitf(ExitUsage, "--%s applies to TWAMP Light, not --full", name)
 		}
@@ -420,6 +433,16 @@ func (pf *pingFlags) extensions(set func(string) bool, s *gotwampv1.TestSpec) er
 		}
 		s.Ssid = &pf.ssid
 	}
+	if s.StampTlvs, err = parseStampTLVs(pf.stampTLVs); err != nil {
+		return exitf(ExitUsage, "--stamp-tlv: %w", err)
+	}
+	if set("stamp-reply-dscp") {
+		d, err := config.ParseDSCP(pf.stampReplyDSCP)
+		if err != nil {
+			return exitf(ExitUsage, "--stamp-reply-dscp: %w", err)
+		}
+		s.StampReplyDscp = new(uint32(d))
+	}
 	return nil
 }
 
@@ -455,7 +478,7 @@ func fragmentWarning(s *gotwampv1.RunStarted) string {
 // Symmetrical Size, which is used only where the server offers it.
 func senderHeaderSize(spec *gotwampv1.TestSpec) (size int, exact bool) {
 	if spec.GetStamp() {
-		return wire.STAMPBaseSize, true
+		return testrun.STAMPHeaderSize(spec), true
 	}
 	mode := wire.SecurityUnauthenticated
 	switch spec.GetSecurity() {
@@ -524,5 +547,5 @@ func runPing(ctx context.Context, g *globals, w io.Writer, open openRun, spec *g
 	if stopped.Load() {
 		return exitf(ExitInterrupted, "")
 	}
-	return out.exitStatus()
+	return out.exitStatus(spec)
 }

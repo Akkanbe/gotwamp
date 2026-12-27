@@ -309,7 +309,7 @@ func (s *fullSession) serve() {
 		}
 		seq++
 		// The session socket is bound to one address: no source to set.
-		if err := sendReply(s.conn, buf[:m], from, netip.Addr{}, -1, clk, s.sealer); err != nil {
+		if _, err := sendReply(s.conn, buf[:m], from, netip.Addr{}, -1, clk, s.sealer); err != nil {
 			s.f.counters.sendErrors.Add(1)
 			s.f.log.Debug("full reflector: send failed", "sid", s.spec.SID, "to", from, "err", err)
 			continue

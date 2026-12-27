@@ -136,6 +136,14 @@ func (f *windowFormat) read(p *wire.ReflectorPacket, rec *stats.PacketRecord) {
 	rec.ReflectorClock.UnsupportedFormat = !ok2 || !ok3
 }
 
+// reflectorTime converts another timestamp of a reply with the Error Estimate
+// e, received at ref; false when it is not valid in its format.
+//
+//declscope:shared // stamp.go reads the Follow-Up Timestamp with it
+func (f *windowFormat) reflectorTime(e errest.Estimate, ts ntptime.Timestamp, ref time.Time) (time.Time, bool) {
+	return wire.TimeFormat{PTPv2: e.PTP(), TAIOffset: f.sent.TAIOffset}.Decode(ts, ref)
+}
+
 func (f *windowFormat) clockStatus(e errest.Estimate) stats.ClockStatus {
 	return stats.ClockStatus{
 		Synced:       e.Synchronized(),

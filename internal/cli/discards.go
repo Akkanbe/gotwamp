@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	gotwampv1 "github.com/Akkanbe/gotwamp/internal/api/gen/gotwamp/v1"
+	"github.com/Akkanbe/gotwamp/internal/testrun"
 	"github.com/Akkanbe/gotwamp/internal/twamp/wire"
 )
 
@@ -121,7 +122,7 @@ func packetSizes(s *gotwampv1.RunSummary) (request, reply int) {
 	}
 	request = l.SenderHeaderSize(mode)
 	if spec.GetStamp() {
-		request = wire.STAMPBaseSize
+		request = testrun.STAMPHeaderSize(spec)
 	}
 	return request, l.ReplySize(mode, 0)
 }

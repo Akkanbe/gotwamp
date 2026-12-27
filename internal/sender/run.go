@@ -64,6 +64,9 @@ func runSession(ctx context.Context, p runParams) (Summary, error) {
 	r := newRun(p.cfg, p.conn, p.packet, p.clock, p.hooks)
 	r.tai, r.fresh, r.reflected, r.negotiation = p.tai, p.fresh, p.reflected, p.negotiation
 	r.schedule = newSendSchedule(p.cfg.Interval, p.deviates)
+	if p.cfg.STAMP {
+		r.tlvs = newSTAMPTLVs(p.cfg.STAMPTLVs, p.packet[wire.STAMPBaseSize:wire.STAMPBaseSize+p.cfg.STAMPTLVs.Size()])
+	}
 	sec := p.sec
 	if sec.mode != 0 {
 		// The transmitter and the receiver run in two goroutines: one each.
@@ -125,6 +128,8 @@ type window struct {
 	authFailed           uint64
 	reflectedMismatch    uint64
 	txMissing, txInvalid uint64
+	// stamp is nil unless the packets are STAMP ones.
+	stamp *STAMPSummary
 }
 
 // run is the state of one Run. The transmitter and the receiver share the
@@ -159,6 +164,8 @@ type run struct {
 	// reflected are the octets each reply must return at the start of its
 	// padding (RFC 6038 Reflect Octets); nil when none.
 	reflected []byte
+	// tlvs is nil unless the packets are STAMP ones with TLVs.
+	tlvs *stampTLVs
 	// negotiation goes into every Summary.
 	negotiation Negotiation
 
@@ -248,6 +255,7 @@ func (r *run) newWindow(index int, first uint32, started time.Time) *window {
 		first:   first,
 		started: started,
 		format:  newWindowFormat(r.cfg.PTPv2Timestamps, r.tai),
+		stamp:   newSTAMPSummary(r.cfg),
 		acc: stats.NewAccumulator(stats.Config{
 			Timeout:            r.cfg.Timeout,
 			MaxSamples:         r.cfg.MaxSamples,
@@ -347,6 +355,8 @@ func (r *run) send(w *window, seq uint32) {
 		r.mu.Lock()
 		w.acc.Unsent(seq)
 		r.mu.Unlock()
+	} else if r.tlvs != nil {
+		r.tlvs.transmitted++
 	}
 	if r.tx != nil {
 		// Collect T1' every iteration (SPEC §8.2), which also keeps the
@@ -362,6 +372,7 @@ func (r *run) stamp(b []byte, seq uint32, ee errest.Estimate, t1 ntptime.Timesta
 	if r.cfg.STAMP {
 		pkt := wire.STAMPSenderPacket{Seq: seq, Timestamp: t1, ErrorEstimate: ee, SSID: r.cfg.SSID}
 		_ = pkt.PutHeader(b)
+		r.tlvs.count()
 		return
 	}
 	if r.txCrypto == nil {
@@ -455,7 +466,8 @@ func (r *run) handle(n int, from netip.AddrPort, meta tstamp.RxMeta) {
 	}
 	// A STAMP reply carrying another session's SSID is not ours (RFC 8972
 	// §3); a TWAMP reflector returns zero there.
-	if ssid := wire.STAMPSSID(r.rbuf[:n]); r.cfg.SSID != 0 && ssid != 0 && ssid != r.cfg.SSID {
+	ssid := wire.STAMPSSID(r.rbuf[:n])
+	if r.cfg.SSID != 0 && ssid != 0 && ssid != r.cfg.SSID {
 		newest.foreign++
 		return
 	}
@@ -484,6 +496,13 @@ func (r *run) handle(n int, from netip.AddrPort, meta tstamp.RxMeta) {
 		HasDSCPECN:   p.HasDSCPECN,
 	}
 	w.format.read(&p, &rec)
+	var stamp *STAMPReply
+	if r.tlvs != nil {
+		stamp = r.tlvs.read(r.rbuf[:n], &p, &w.format, rec.T4)
+		if c := stamp.ClassOfService; c != nil {
+			rec.DSCPECN, rec.HasDSCPECN = c.DSCP2<<2|c.ECN, true
+		}
+	}
 	if meta.TTL > 0 && meta.TTL <= 255 {
 		rec.ReplyTTL = uint8(meta.TTL)
 	}
@@ -499,6 +518,12 @@ func (r *run) handle(n int, from netip.AddrPort, meta tstamp.RxMeta) {
 	r.mu.Unlock()
 	if res.Kind == stats.KindAccepted {
 		w.format.accepted(p.ErrorEstimate)
+		if w.stamp != nil {
+			w.stamp.add(stamp, r.cfg.STAMPTLVs.ReplyDSCP, meta.TOS)
+			if r.cfg.SSID != 0 && ssid == 0 {
+				w.stamp.SSIDNotReturned++
+			}
+		}
 	}
 	if paired && res.Kind == stats.KindAccepted {
 		switch outcome {
@@ -517,6 +542,7 @@ func (r *run) handle(n int, from netip.AddrPort, meta tstamp.RxMeta) {
 			ReflectorErrorEstimate: p.ErrorEstimate,
 			TOS:                    meta.TOS,
 			T1FromKernel:           outcome == txKernel,
+			STAMP:                  stamp,
 		})
 	}
 	if res.Kind == stats.KindAccepted || res.Kind == stats.KindLate {
@@ -638,6 +664,7 @@ func (r *run) emit(w *window, now time.Time, aborted bool) {
 		Remote:            r.cfg.Target,
 		Timestamping:      r.conn.Mode(),
 		Timestamps:        w.format.timestamps(),
+		STAMP:             w.stamp,
 		Negotiation:       r.negotiation,
 	}
 	if r.hooks.Summary != nil {

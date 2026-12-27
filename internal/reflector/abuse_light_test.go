@@ -119,7 +119,8 @@ func TestRateLimitSpoofedFlood(t *testing.T) {
 // FuzzLightSTAMPReply feeds arbitrary datagrams to a Light reflector in
 // STAMP mode: no panic, nothing below 14 or above max_packet_size answered,
 // otherwise one reply of max(n, 44) octets with the SSID copied, the Sender
-// fields echoed, and the octets after the base kept but for the TLV flags.
+// fields echoed, and the octets after the base kept: as padding, or as TLVs
+// of the same types and lengths.
 func FuzzLightSTAMPReply(f *testing.F) {
 	f.Add(stampPacket(1, 7, []byte{0x80, 1, 0, 2, 9, 9}))
 	f.Add(stampPacket(1, 0, []byte{0, 1, 0xff, 0xff}))
@@ -143,11 +144,25 @@ func FuzzLightSTAMPReply(f *testing.F) {
 			if wire.STAMPSSID(r) != wire.STAMPSSID(payload) || !bytes.Equal(r[24:38], append(append([]byte{}, payload[0:4]...), payload[4:14]...)) {
 				t.Fatalf("fields not echoed: %x for %x", r[:44], payload)
 			}
-			if n > wire.STAMPBaseSize {
-				for i := wire.STAMPBaseSize; i < n; i++ {
-					if r[i] != payload[i] && r[i]&^(wire.TLVUnrecognized|wire.TLVMalformed) != payload[i]&^(wire.TLVUnrecognized|wire.TLVMalformed) {
-						t.Fatalf("octet %d changed from %#x to %#x", i, payload[i], r[i])
-					}
+			if n <= wire.STAMPBaseSize {
+				return
+			}
+			tlvs, answer := payload[wire.STAMPBaseSize:], r[wire.STAMPBaseSize:]
+			if !wire.HasTLVs(tlvs) {
+				if !bytes.Equal(tlvs, answer) {
+					t.Fatalf("padding changed from %x to %x", tlvs, answer)
+				}
+				return
+			}
+			for {
+				var q, a wire.TLV
+				q, tlvs = wire.NextTLV(tlvs)
+				a, answer = wire.NextTLV(answer)
+				if (q == nil) != (a == nil) || q != nil && (q.Type() != a.Type() || len(q) != len(a)) {
+					t.Fatalf("tlv %x became %x", q, a)
+				}
+				if q == nil {
+					break
 				}
 			}
 		})

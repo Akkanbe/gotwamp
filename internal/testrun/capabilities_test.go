@@ -43,6 +43,10 @@ func TestCapabilitiesComplete(t *testing.T) {
 		}
 	}
 	check(gotwampv1.Extension(0))
+	for _, tlv := range c.GetStamp().GetSenderTlvs() {
+		listed[tlv.Number()] = true
+	}
+	check(gotwampv1.StampTlv(0))
 	for _, m := range c.GetTimestamping() {
 		listed[m.GetMode().Number()] = true
 	}

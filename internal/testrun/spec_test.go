@@ -55,7 +55,9 @@ func everyField(mode gotwampv1.Mode, security gotwampv1.SecurityMode, fill gotwa
 			gotwampv1.Extension_EXTENSION_SYMMETRICAL_SIZE, gotwampv1.Extension_EXTENSION_DSCP_ECN_MONITORING,
 		},
 		OctetsToReflect: proto.Uint32(11), PaddingToReflect: proto.Uint32(12), Stamp: proto.Bool(true), Ssid: proto.Uint32(13),
+		StampTlvs: []gotwampv1.StampTlv{gotwampv1.StampTlv_STAMP_TLV_FOLLOW_UP_TELEMETRY, gotwampv1.StampTlv_STAMP_TLV_CLASS_OF_SERVICE}, StampReplyDscp: proto.Uint32(14),
 		TimestampFormat: gotwampv1.TimestampFormat_TIMESTAMP_FORMAT_PTPV2,
+		Thresholds:      proto.String("loss>1%"), MinSamples: proto.Uint32(5), AccuracyBudget: durationpb.New(time.Millisecond),
 		Compat: &gotwampv1.CompatOptions{
 			ZeroAddresses: proto.Bool(true), StartTime: gotwampv1.StartTime_START_TIME_NOW,
 			AcceptAlternatePort: proto.Bool(false), TolerateZeroMultiplier: proto.Bool(false),
@@ -98,6 +100,9 @@ func TestOverlayErrors(t *testing.T) {
 		{&gotwampv1.TestSpec{Dscp: proto.Uint32(64)}, "dscp 64 is out of range"},
 		{&gotwampv1.TestSpec{Extensions: []gotwampv1.Extension{9}}, "unknown extension"},
 		{&gotwampv1.TestSpec{RequireExtensions: []gotwampv1.Extension{0}}, "unknown extension"},
+		{&gotwampv1.TestSpec{StampTlvs: []gotwampv1.StampTlv{gotwampv1.StampTlv_STAMP_TLV_EXTRA_PADDING}}, "set padding"},
+		{&gotwampv1.TestSpec{StampTlvs: []gotwampv1.StampTlv{6}}, "stamp_tlvs: unknown value 6"},
+		{&gotwampv1.TestSpec{StampReplyDscp: proto.Uint32(64)}, "stamp reply dscp 64 is out of range"},
 		{&gotwampv1.TestSpec{Compat: &gotwampv1.CompatOptions{ControlDscp: proto.Uint32(64)}}, "control dscp 64 is out of range"},
 		{&gotwampv1.TestSpec{Compat: &gotwampv1.CompatOptions{ReflectorSequence: 9}}, "unknown reflector sequence"},
 	} {

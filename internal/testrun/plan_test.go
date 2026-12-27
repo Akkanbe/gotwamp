@@ -1,6 +1,7 @@
 package testrun
 
 import (
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -49,7 +50,7 @@ func TestPlanDefaults(t *testing.T) {
 		MaxSamples:         100_000,
 		TxTimestampWait:    time.Millisecond,
 	}
-	if p.Test != want || p.Full || p.receiverPort != 862 || p.senderPort != 50000 || p.senderPorts != (config.PortRange{First: 49152, Last: 57343}) {
+	if !reflect.DeepEqual(p.Test, want) || p.Full || p.receiverPort != 862 || p.senderPort != 50000 || p.senderPorts != (config.PortRange{First: 49152, Last: 57343}) {
 		t.Errorf("plan = %+v\nwant test %+v", p, want)
 	}
 

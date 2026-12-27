@@ -62,6 +62,9 @@ type link struct {
 	dscpecn func(seq uint32) wire.DSCPECN
 	// replySSID, when set, is written into the replies as a STAMP SSID.
 	replySSID uint16
+	// stamp, when set, makes the reflector a STAMP one, which processes the
+	// TLVs of packet seq with it (RFC 8972 §4).
+	stamp func(seq uint32, tlvs []byte)
 	// replyFormat is the format the reflector writes T2 and T3 in. Its Error
 	// Estimate is reflectorEst, whose Z bit may contradict it.
 	replyFormat wire.TimeFormat
@@ -139,7 +142,17 @@ func (l *link) reflect(b []byte, t2 time.Time, bh behavior) {
 		_ = sp.Decode(b)
 		rp.HasDSCPECN, rp.DSCPECN = true, l.dscpecn(sp.Seq)
 	}
-	n, err := rp.Reflect(buf, len(b))
+	var (
+		n   int
+		err error
+	)
+	if l.stamp != nil {
+		if n, err = rp.ReflectSTAMP(buf, len(b)); err == nil {
+			l.stamp(rp.SenderSeq, rp.Padding)
+		}
+	} else {
+		n, err = rp.Reflect(buf, len(b))
+	}
 	if err != nil {
 		panic(err)
 	}

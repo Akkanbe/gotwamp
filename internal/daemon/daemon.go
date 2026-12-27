@@ -150,7 +150,7 @@ func Start(ctx context.Context, cfg *config.Config, opts Options) (_ *Daemon, er
 	if d.results, err = openStore(cfg, d.log.With("component", "store")); err != nil {
 		return nil, fmt.Errorf("%w: %w", ErrStartup, err)
 	}
-	sinks := store.Fanout{d.results}
+	sinks := store.Fanout{d.results, thresholdLog{d.log}}
 	if j := cfg.Export.JSONL; jsonlExporter.enabled(cfg) {
 		records, err := jsonl.ParseRecords(j.Records)
 		if err != nil {

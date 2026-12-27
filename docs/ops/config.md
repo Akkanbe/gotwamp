@@ -112,7 +112,7 @@ At least one of `sender.enabled` and `reflector.enabled` must be `true`.
 | `clock.hardware_error` | `1us` | 0 or greater | Method error of hardware timestamps. Added to the Error Estimate (SPEC §8.4). The reflector takes T3 in userspace, so even with `hardware` it uses the larger of this and `userspace_error` |
 | `clock.tai_offset` | `auto` | `auto`, or whole seconds in `0s`–`100s` | TAI − UTC, which PTPv2 timestamps (`timestamp_format`) need. `auto` takes the kernel's, which chrony, ntpd or ptp4l / phc2sys must have set (§3 of [troubleshooting](troubleshooting.md)); 0 there means unknown. While it is unknown, PTPv2 timestamps are sent as not synchronized and their one-way delays are not valid; RTT is. A value overrides the kernel's (`37s` since 2017). `0s` suits peers that put UTC in their PTPv2 timestamps (SPEC §8.7) |
 | `realtime.lock_os_thread` | `false` | — | Pin the send/receive goroutines to OS threads (SPEC §8.6) |
-| `limits.max_samples_per_run` | `100000` | 1–10,000,000 | Maximum number of values kept per run / window for percentile calculation. Also the number of per-packet records kept in memory for the latest run or window of a session |
+| `limits.max_samples_per_run` | `100000` | 1–10,000,000 | Maximum number of values kept per run / window for percentile calculation. Also the number of per-packet records kept in memory for a session: those of the run or window of its latest summary, and as many for each one under way |
 | `limits.result_history` | `1440` | 1–1,000,000 | Number of run / window summaries kept in memory per monitoring session. Memory grows with it: allow about 3KiB of RSS per entry, so 100 sessions with the default need up to 500MiB once their histories are full, and 190MiB with `360` (SPEC §12.1, [performance.md](performance.md)). With `store.backend: sqlite` the older results stay readable from the database |
 | `limits.max_concurrent_tests` | `16` | 1–1,024 | Number of ad hoc measurements (`RunTest`) that can run concurrently. Excess requests get `ResourceExhausted` |
 | `limits.max_watchers` | `32` | 1–1,024 | Number of `WatchResults` (`gotwamp watch`) streams that can be open concurrently. Excess requests get `ResourceExhausted` |
@@ -244,7 +244,7 @@ Files written by perfSONAR's `pfstore` use the same format.
 | `interval` | `100ms` | 1ms–1h | Send interval; the mean interval with `interval_distribution: exponential` | |
 | `interval_distribution` | `fixed` | `fixed` / `exponential` | Times between the packets. `fixed`: always `interval`. `exponential`: random with the mean `interval`, which makes the packets a Poisson stream (RFC 4656 §5, what twping does by default): it does not fall into step with periodic events on the path. Gaps of up to 22 times `interval` are possible | |
 | `timeout` | `2s` | Positive, at most 1h | Loss timeout. For Full, also used as the Timeout in Request-TW-Session | |
-| `padding` | `27`; `64` with `security: authenticated` / `encrypted` | 0–9000 (warning above 1458, above 1424 with `security: authenticated` / `encrypted`, above 1428 with `stamp`: fragmentation at IPv4 MTU 1500) | Number of Packet Padding octets. The default makes both directions the same length (41 octets, or 112 in the authenticated and encrypted modes). It applies when neither the session nor `defaults` sets the key; a value in `defaults` applies to every security mode | |
+| `padding` | `27`; `64` with `security: authenticated` / `encrypted` | 0–9000 (warning above 1458, above 1424 with `security: authenticated` / `encrypted`, above 1428 with `stamp`, less the octets of `stamp_tlvs`: fragmentation at IPv4 MTU 1500) | Number of Packet Padding octets. The default makes both directions the same length (41 octets, or 112 in the authenticated and encrypted modes). It applies when neither the session nor `defaults` sets the key; a value in `defaults` applies to every security mode | |
 | `padding_fill` | `auto` | `auto` / `random` / `zero` | Padding content. `auto` is random for Full and all zeros for Light | CMP-07 |
 | `dscp` | `0` | DSCP | DSCP of test packets. For Full, also conveyed to the reflector as Type-P | |
 | `ttl` | `255` | 1–255 | Send TTL / Hop Limit | CMP-06 |
@@ -266,9 +266,35 @@ Files written by perfSONAR's `pfstore` use the same format.
 | `octets_to_reflect` / `padding_to_reflect` | `0` / `0` | 0–65535. Full only | Request fields of Reflect Octets (RFC 6038 §4.2). `octets_to_reflect` is a 2-octet value the server returns unchanged in Accept-Session (Octets to be reflected; if it is not returned, the request fails). `padding_to_reflect` is the length of padding the reflector returns unchanged (Length of padding to reflect; replies that do not return it are counted in `reflected_mismatch`). If either is nonzero, `reflect_octets` is requested. `padding` must be longer than `padding_to_reflect`, and without `symmetrical_size` at least 27 octets longer (64 in authenticated and encrypted mode). With `dscp_ecn_monitoring` in unauthenticated and mixed mode, use at least 30 octets more for equal lengths both ways: with 27 to 29 the replies are up to 3 octets longer than the requests. With both `symmetrical_size` and `dscp_ecn_monitoring` in those modes it must be at least 2 octets longer | |
 | `stamp` | `false` | Light only. Cannot be combined with `dscp_ecn_monitoring`. Padding must be 0 or at least 4 | Send STAMP (RFC 8762) Session-Sender packets (44-octet base, padding as an Extra Padding TLV) | |
 | `ssid` | `0` | 0–65535. Requires `stamp` | STAMP Session-Sender Identifier (RFC 8972). 0 means none | |
+| `stamp_tlvs` | `[]` | `location` / `timestamp_information` / `class_of_service` / `direct_measurement` / `follow_up_telemetry`, no duplicates. Requires `stamp` | TLVs that ask the reflector for something (RFC 8972 §4), sent in this order before the Extra Padding TLV. They add 60, 8, 8, 16 and 20 octets to each packet. `location`: the addresses and ports the reflector sees, which shows a NAT on the way. `timestamp_information`: how it takes its timestamps. `class_of_service`: the DSCP and ECN it received, and the DSCP of its replies. `direct_measurement`: packet counters of both ends. `follow_up_telemetry`: when it sent the reply before. The results tell for each TLV how many replies answered it; a reflector that does not know one changes nothing in the measurement | |
+| `stamp_reply_dscp` | (empty) | DSCP. Requires `class_of_service` in `stamp_tlvs` | DSCP that the Class of Service TLV asks the reflector to send its replies with. Empty means the `dscp` of the test packets | |
 | `timestamp_format` | `ntp` | `ntp` / `ptpv2` | Format of the test packet timestamps (RFC 8186). Full: `ptpv2` is requested from the server for its replies too; if the server does not offer it, the measurement runs in NTP both ways and the results list `ptpv2_timestamp` as skipped. Light, with or without `stamp`: the format of the sender's own timestamps; the reflector answers as it is configured, and the reply says in which format. Needs a known `daemon.clock.tai_offset` for valid one-way delays | CMP-24 |
+| `thresholds` | (empty) | Conditions `METRIC>LIMIT` or `METRIC>=LIMIT`, separated by commas; at most 16 and 256 octets | Conditions that the results must not meet, such as `loss>1%,rtt.p95>20ms` ([SPEC §7.7](../SPEC.md#77-result-quality-and-thresholds) lists the metrics). A run or window that meets one is breached: see [Thresholds](#thresholds). `thresholds: ""` in a session drops those of `sender.defaults`. **`gotwamp ping` does not take those of `sender.defaults`**: it has `--fail-on` | |
+| `min_samples` | `1` | 1–1,000,000. With `thresholds`, at most the packets of a run or window | Fewest samples with which a metric counts as usable. A threshold on a metric with fewer is not evaluated, which is no pass | |
+| `accuracy_budget` | `0s` (none) | 0–1h | Largest error of the two clocks together with which the one-way delays count as usable. An error that is not known exceeds every budget. RTT needs none | |
 
-Full-only keys (`security`, `extensions`, `require_extensions`, `octets_to_reflect`, `padding_to_reflect`) and Light-only keys (`stamp`, `ssid`) are ignored in the other mode when inherited from `defaults`, and are an error when set on the session itself.
+Full-only keys (`security`, `extensions`, `require_extensions`, `octets_to_reflect`, `padding_to_reflect`) and Light-only keys (`stamp`, `ssid`, `stamp_tlvs`, `stamp_reply_dscp`) are ignored in the other mode when inherited from `defaults`, and are an error when set on the session itself. A Light session that sets `stamp: false` likewise drops the `stamp_tlvs` and the `stamp_reply_dscp` it inherits.
+
+#### Thresholds
+
+```yaml
+sender:
+  defaults:
+    thresholds: "loss>1%,rtt.p95>50ms"
+  sessions:
+    - name: tokyo
+      target: tokyo.example.net
+      thresholds: "loss>0.1%,rtt.p95>20ms,fwd_delay.p95>10ms"
+      min_samples: 50
+      accuracy_budget: 1ms
+      schedule: {type: periodic, frequency: 60s}
+```
+
+Every run or window that completes is compared with the thresholds of its session. The outcome is `breached` when one condition is met, else `not_evaluated` when one has no usable value (too few samples, a one-way delay without synchronized clocks), else `passed`. It shows in:
+
+- the metrics `gotwamp_sender_last_run_thresholds` and `gotwamp_sender_threshold_results_total`, with an example alert in [metrics.md](metrics.md#example-alerts)
+- the log, at Warn: `thresholds breached` and `thresholds not evaluated`, once per run or window
+- `thresholds` in the summaries of `gotwamp watch`, `gotwamp stats` and the JSON Lines files
 
 #### Peer Profiles
 
@@ -357,7 +383,8 @@ In addition to the test parameters, each session has the following keys. Test pa
 | `dscp_policy` | `copy` | `copy` / `fixed` | DSCP of reflected packets. `copy` uses the received value (ECN set to Not-ECT), `fixed` uses `dscp_fixed` | CMP-08 |
 | `dscp_fixed` | `0` | DSCP | DSCP when `dscp_policy: fixed` | |
 | `dscp_ecn_monitoring` | `false` | — | Reply in the RFC 7750 format (44-octet header) and write the received DSCP / ECN at offset 41. For Light this is determined by configuration (RFC 7750 §2.2.3), so configure the Sender side the same way | |
-| `stamp` | `false` | Cannot be combined with `dscp_ecn_monitoring` | Reply in the STAMP (RFC 8762) format: copy the SSID (RFC 8972), set offsets 41–43 to MBZ, and answer requests shorter than 44 octets with 44 octets. TLVs are returned with the U flag set for those not understood and the M flag set for those with an invalid length. Data is treated as TLVs only when the byte right after the base is `100xxxxx`, so TWAMP Light senders are still answered as before | |
+| `stamp` | `false` | Cannot be combined with `dscp_ecn_monitoring` | Reply in the STAMP (RFC 8762) format: copy the SSID (RFC 8972), set offsets 41–43 to MBZ, and answer requests shorter than 44 octets with 44 octets. The TLVs Extra Padding, Location, Timestamp Information, Class of Service, Direct Measurement and Follow-Up Telemetry are answered ([SPEC §6.7](../SPEC.md#67-stamp-rfc-8762--rfc-8972) says with what), those not understood are returned with the U flag set and malformed ones with the M flag. Sessions with different SSIDs count as different flows, also from one address and port. With `dscp_policy: copy`, a Class of Service TLV decides the DSCP of its reply; with `fixed` it is refused and `dscp_fixed` stays. Data is treated as TLVs only when the byte right after the base is `100xxxxx`, so TWAMP Light senders are still answered as before | |
+| `stamp_location` | `true` | — | Answer the STAMP Location TLV with the addresses and ports the packet arrived with. `false` answers with zeros (RFC 8972 §4.2.2), for a reflector that should not tell its address behind a NAT | |
 | `timestamp_format` | `match_sender` | `match_sender` / `ntp` / `ptpv2` | Timestamp format of the replies, STAMP ones too (RFC 8186). `match_sender` answers each packet in the format its Z bit names, so NTP and PTPv2 senders can share a listener. `ntp` / `ptpv2` fix it, for senders that expect one format whatever they send. For PTPv2 replies see `daemon.clock.tai_offset` | CMP-24 |
 
 ## `export.jsonl`

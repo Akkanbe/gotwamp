@@ -813,7 +813,10 @@ type LightFlow struct {
 	LastReceivedAt *timestamppb.Timestamp `protobuf:"bytes,7,opt,name=last_received_at,json=lastReceivedAt,proto3" json:"last_received_at,omitempty"`
 	// Network interface or VRF device the listener is bound to. Empty when it
 	// is bound to none.
-	Interface     string `protobuf:"bytes,8,opt,name=interface,proto3" json:"interface,omitempty"`
+	Interface string `protobuf:"bytes,8,opt,name=interface,proto3" json:"interface,omitempty"`
+	// STAMP Session-Sender Identifier (RFC 8972), which tells this session from
+	// others of the same addresses; 0 for none.
+	Ssid          uint32 `protobuf:"varint,18,opt,name=ssid,proto3" json:"ssid,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -904,13 +907,20 @@ func (x *LightFlow) GetInterface() string {
 	return ""
 }
 
+func (x *LightFlow) GetSsid() uint32 {
+	if x != nil {
+		return x.Ssid
+	}
+	return 0
+}
+
 // ListReflectorSessionsResponse is the response of ListReflectorSessions.
 type ListReflectorSessionsResponse struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// Full test sessions, ordered by accepted_at, then sid.
 	FullSessions []*FullReflectorSession `protobuf:"bytes,1,rep,name=full_sessions,json=fullSessions,proto3" json:"full_sessions,omitempty"`
-	// Light flows, ordered by first_received_at, then source, destination and
-	// interface. They follow the last Full session.
+	// Light flows, ordered by first_received_at, then source, destination,
+	// interface and ssid. They follow the last Full session.
 	LightFlows []*LightFlow `protobuf:"bytes,2,rep,name=light_flows,json=lightFlows,proto3" json:"light_flows,omitempty"`
 	// Number of Full test sessions at the time of the request, on this page or
 	// not. Zero when the request is for Light flows only.
@@ -1042,7 +1052,7 @@ const file_gotwamp_v1_reflector_proto_rawDesc = "" +
 	" \x01(\x04R\x0fpacketsReceived\x12+\n" +
 	"\x11packets_reflected\x18\v \x01(\x04R\x10packetsReflected\x12D\n" +
 	"\x10last_received_at\x18\f \x01(\v2\x1a.google.protobuf.TimestampR\x0elastReceivedAt\x124\n" +
-	"\bsecurity\x18\r \x01(\x0e2\x18.gotwamp.v1.SecurityModeR\bsecurity\"\x90\x03\n" +
+	"\bsecurity\x18\r \x01(\x0e2\x18.gotwamp.v1.SecurityModeR\bsecurity\"\xa4\x03\n" +
 	"\tLightFlow\x12,\n" +
 	"\x06source\x18\x01 \x01(\v2\x14.gotwamp.v1.EndpointR\x06source\x126\n" +
 	"\vdestination\x18\x02 \x01(\v2\x14.gotwamp.v1.EndpointR\vdestination\x12\x19\n" +
@@ -1051,7 +1061,8 @@ const file_gotwamp_v1_reflector_proto_rawDesc = "" +
 	"\x11packets_reflected\x18\x05 \x01(\x04R\x10packetsReflected\x12F\n" +
 	"\x11first_received_at\x18\x06 \x01(\v2\x1a.google.protobuf.TimestampR\x0ffirstReceivedAt\x12D\n" +
 	"\x10last_received_at\x18\a \x01(\v2\x1a.google.protobuf.TimestampR\x0elastReceivedAt\x12\x1c\n" +
-	"\tinterface\x18\b \x01(\tR\tinterface\"\xa2\x02\n" +
+	"\tinterface\x18\b \x01(\tR\tinterface\x12\x12\n" +
+	"\x04ssid\x18\x12 \x01(\rR\x04ssid\"\xa2\x02\n" +
 	"\x1dListReflectorSessionsResponse\x12E\n" +
 	"\rfull_sessions\x18\x01 \x03(\v2 .gotwamp.v1.FullReflectorSessionR\ffullSessions\x126\n" +
 	"\vlight_flows\x18\x02 \x03(\v2\x15.gotwamp.v1.LightFlowR\n" +

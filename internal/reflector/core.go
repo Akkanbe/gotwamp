@@ -128,6 +128,9 @@ func reflectorMethodError(userspace, kernel time.Duration) time.Duration {
 type replyClock struct {
 	estimate errest.Estimate
 	format   wire.TimeFormat
+	// source is what the clock is synchronized to, as far as the kernel
+	// tells: free running, or not known.
+	source wire.SyncSource
 }
 
 // replyClock returns the Error Estimate at now (SPEC §8.4) and the format of
@@ -161,6 +164,10 @@ func (e *estimator) refresh() {
 		synced, maxErr := e.clock()
 		e.ntp.estimate = errest.Compute(maxErr+e.methodError, synced)
 		e.ptpv2.estimate = errest.ComputePTPv2(maxErr+e.methodError, synced, taiKnown)
+		if !synced {
+			// The kernel says that the clock is synchronized, not to what.
+			e.ntp.source, e.ptpv2.source = wire.SyncFreeRunning, wire.SyncFreeRunning
+		}
 	}
 }
 
@@ -182,8 +189,8 @@ type replyFormat struct {
 	// one of these octets.
 	reflect uint16
 	// stamp answers in the STAMP format (RFC 8762 §4.3.1): the SSID copied,
-	// a 44-octet base, the octets after it copied back with any TLVs marked
-	// as not understood (RFC 8972 §4, wire.MarkSTAMPTLVs).
+	// a 44-octet base, the octets after it copied back. Light answers the
+	// TLVs among them afterwards (stamp.go).
 	stamp bool
 }
 
@@ -205,11 +212,7 @@ func buildReply(b []byte, n int, seq uint32, c replyClock, rx tstamp.RxMeta, f r
 		ReflectLength:    f.reflect,
 	}
 	if f.stamp {
-		m, err := p.ReflectSTAMP(b, n)
-		if err == nil {
-			wire.MarkSTAMPTLVs(p.Padding)
-		}
-		return m, err
+		return p.ReflectSTAMP(b, n)
 	}
 	if f.dscpecn && rx.TOS >= 0 && rx.TOS <= 255 {
 		p.DSCPECN = wire.DSCPECN(rx.TOS)
@@ -252,28 +255,32 @@ func senderTTL(rx tstamp.RxMeta) uint8 {
 // A valid from is the source address of the reply: the address a socket
 // bound to the wildcard was reached at, so that the Session-Sender sees the
 // reply come from where it sent (SPEC §6.1). It needs a tstamp.SourceWriter;
-// other sockets let the route choose.
+// other sockets let the route choose. It returns the time of T3.
 //
 //declscope:shared // shared by the Light and Full reflectors
-func sendReply(conn tstamp.Conn, reply []byte, to netip.AddrPort, from netip.Addr, tos int, c replyClock, sealer *replySealer) error {
+func sendReply(conn tstamp.Conn, reply []byte, to netip.AddrPort, from netip.Addr, tos int, c replyClock, sealer *replySealer) (time.Time, error) {
 	sw, fromOK := conn.(tstamp.SourceWriter)
 	fromOK = fromOK && from.IsValid()
 	if sealer != nil {
 		if len(reply) < wire.AuthReflectorHeaderSize {
-			return errShortReply
+			return time.Time{}, errShortReply
 		}
 		copy(sealer.plain[:], reply)
 	}
-	var err error
+	var (
+		sent time.Time
+		err  error
+	)
 	for range 2 {
-		t3 := c.format.Encode(time.Now())
+		sent = time.Now()
+		t3 := c.format.Encode(sent)
 		if sealer != nil {
 			err = sealer.stamp(reply, t3)
 		} else {
 			err = wire.PutTimestamp(reply, t3)
 		}
 		if err != nil {
-			return err
+			return sent, err
 		}
 		if fromOK {
 			_, err = sw.WriteToFrom(reply, to, from, tos)
@@ -281,10 +288,10 @@ func sendReply(conn tstamp.Conn, reply []byte, to netip.AddrPort, from netip.Add
 			_, err = conn.WriteTo(reply, to, tos)
 		}
 		if err == nil || !retryable(err) {
-			return err
+			return sent, err
 		}
 	}
-	return err
+	return sent, err
 }
 
 var errShortReply = errors.New("reply shorter than its header")

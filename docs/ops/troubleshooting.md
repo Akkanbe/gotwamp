@@ -295,6 +295,8 @@ When `gotwamp ping` exits with code 4 (or `gotwamp_sender_run_errors_total{stage
 - **`reflected_mismatch` increases**: the peer accepted Reflect Octets but the reflected padding does not match the request. This is a defect in the peer's implementation; the measurement still runs.
 - **STAMP replies counted as "foreign"**: when sending with `stamp` and `ssid`, the SSID in the reply is neither your own SSID nor 0. These are replies for another sender sharing the same reflector, so pick non-overlapping `ssid` values.
 - **Reply length of a reflector in STAMP mode**: with `reflector.light.stamp: true`, a 41-octet TWAMP request also gets a 44-octet reply (the STAMP base packet). For senders that compare reply lengths strictly, use a request padding of 30 or more.
+- **`stamp …: … not understood`** in the summary: the reflector does not know that TLV of `stamp_tlvs`, or gotwampd has no room in its flow table (Direct Measurement) or got a packet with an HMAC TLV. RTT and loss are not affected. `missing` means that the reply does not hold the TLV.
+- **`stamp location` differs from the sender's own address**: there is a NAT on the way. Changes during a run mean that its mapping changed.
 
 ### Total loss (control succeeds but no replies come back)
 

@@ -28,6 +28,8 @@ import (
 
 // sessionYAML is a periodic monitoring session against the daemon's own
 // reflector: 3 packets every 2 s, the first run at once.
+//
+//declscope:shared // the test of the thresholds of a session needs it
 func sessionYAML(name, mode string, port uint16, extra string) string {
 	key := "receiver_port"
 	if mode == "full" {
@@ -47,6 +49,8 @@ func sessionDaemon(t *testing.T, body string, lightPort, controlPort uint16) (*r
 
 // sessionDaemonMetrics is sessionDaemon with the metrics endpoint at
 // metrics (empty: off).
+//
+//declscope:shared // the test of the thresholds of a session needs it
 func sessionDaemonMetrics(t *testing.T, metrics, body string, lightPort, controlPort uint16) (*running, string) {
 	t.Helper()
 	c := testConfig(t)
@@ -68,6 +72,8 @@ reflector:
 }
 
 // freePorts returns a UDP and a TCP port free on the loopback right now.
+//
+//declscope:shared // the test of the thresholds of a session needs it
 func freePorts(t *testing.T) (light, control uint16) {
 	t.Helper()
 	r := start(t, testConfig(t), Options{})

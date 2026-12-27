@@ -12,6 +12,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -229,6 +230,79 @@ func TestRetention(t *testing.T) {
 	}
 	if got := s.Sessions(); !slices.Equal(got, []string{"alpha"}) {
 		t.Errorf("Sessions = %v", got)
+	}
+}
+
+// publishRun publishes a run of session alpha with one reply, numbered seq,
+// and its summary at the time when.
+func publishRun(s *sqlite.Store, run string, seq uint32, when time.Time) {
+	s.Publish(store.Event{
+		Kind: store.EventPacket, Session: storetest.Alpha, RunID: run, Time: when,
+		Packet: sender.PacketResult{Record: stats.PacketRecord{SenderSeq: seq, T4: when}},
+	})
+	s.Publish(store.Event{Kind: store.EventRunSummary, Session: storetest.Alpha, RunID: run, Time: when, Summary: &sender.Summary{Summary: stats.Summary{Sent: 1, Received: 1}}})
+}
+
+// TestPacketsRestart: the per-packet records are not in the database. After
+// a restart a session has its summaries and no records, until the next
+// summary brings its own (SPEC §9.4).
+func TestPacketsRestart(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "results.db")
+	s, err := sqlite.Open(sqlite.Config{Path: path, Retention: -1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	publishRun(s, "r1", 1, storetest.T0)
+	if got := s.Packets("alpha"); len(got) != 1 || got[0].Seq != 1 {
+		t.Errorf("before the restart: %+v", got)
+	}
+	if err := s.Close(); err != nil {
+		t.Fatal(err)
+	}
+	s = open(t, sqlite.Config{Path: path, Retention: -1})
+	if n := len(s.Recent("alpha", 0)); n != 1 || len(s.Packets("alpha")) != 0 {
+		t.Errorf("after the restart: %d results, records %+v", n, s.Packets("alpha"))
+	}
+	publishRun(s, "r2", 2, storetest.T0.Add(time.Minute))
+	if got := s.Packets("alpha"); len(got) != 1 || got[0].Seq != 2 {
+		t.Errorf("after the next run: %+v", got)
+	}
+}
+
+// TestPacketsRetention: the retention deletes from the database only. The
+// history in memory keeps an expired summary, and its records with it, until
+// a restart drops both.
+func TestPacketsRetention(t *testing.T) {
+	var now atomic.Int64
+	now.Store(storetest.T0.UnixNano())
+	cfg := sqlite.Config{
+		Path: filepath.Join(t.TempDir(), "results.db"), Retention: 24 * time.Hour, Sweep: 10 * time.Millisecond,
+		Now: func() time.Time { return time.Unix(0, now.Load()) },
+	}
+	s, err := sqlite.Open(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	publishRun(s, "r1", 1, storetest.T0)
+	stored := func() int { return len(s.Range("alpha", storetest.T0, storetest.T0.Add(time.Hour))) }
+	if n := stored(); n != 1 {
+		t.Fatalf("%d results in the database", n)
+	}
+	now.Store(storetest.T0.Add(48 * time.Hour).UnixNano())
+	for deadline := time.Now().Add(10 * time.Second); stored() != 0; time.Sleep(5 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("the result did not expire")
+		}
+	}
+	if n, got := len(s.Recent("alpha", 0)), s.Packets("alpha"); n != 1 || len(got) != 1 || got[0].Seq != 1 {
+		t.Errorf("after the sweep: %d results, records %+v", n, got)
+	}
+	if err := s.Close(); err != nil {
+		t.Fatal(err)
+	}
+	s = open(t, cfg)
+	if n := len(s.Recent("alpha", 0)); n != 0 || len(s.Packets("alpha")) != 0 {
+		t.Errorf("after the restart: %d results, records %+v", n, s.Packets("alpha"))
 	}
 }
 

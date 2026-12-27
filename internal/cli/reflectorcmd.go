@@ -155,9 +155,9 @@ func printReflectorSessions(w io.Writer, s *gotwampv1.ListReflectorSessionsRespo
 	if _, err := fmt.Fprintln(w); err != nil {
 		return err
 	}
-	tw = newTable(w, "LIGHT FLOW SOURCE", "DESTINATION", "INTERFACE", "NEXT SEQ", "RECEIVED", "REFLECTED", "LAST RECEIVED")
+	tw = newTable(w, "LIGHT FLOW SOURCE", "DESTINATION", "INTERFACE", "SSID", "NEXT SEQ", "RECEIVED", "REFLECTED", "LAST RECEIVED")
 	for _, f := range s.GetLightFlows() {
-		tw.row(endpoint(f.GetSource()), endpoint(f.GetDestination()), interfaceName(f.GetInterface()), fmt.Sprint(f.GetNextSeq()),
+		tw.row(endpoint(f.GetSource()), endpoint(f.GetDestination()), interfaceName(f.GetInterface()), ssidName(f.GetSsid()), fmt.Sprint(f.GetNextSeq()),
 			fmt.Sprint(f.GetPacketsReceived()), fmt.Sprint(f.GetPacketsReflected()), f.GetLastReceivedAt().AsTime().Local().Format("15:04:05"))
 	}
 	if err := tw.flush(); err != nil {
@@ -176,6 +176,14 @@ func interfaceName(name string) string {
 		return "-"
 	}
 	return name
+}
+
+// ssidName is the STAMP Session-Sender Identifier of a flow; "-" for none.
+func ssidName(ssid uint32) string {
+	if ssid == 0 {
+		return "-"
+	}
+	return fmt.Sprint(ssid)
 }
 
 // securityName names a security mode as the configuration does; "-" when

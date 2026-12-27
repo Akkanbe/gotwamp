@@ -155,11 +155,16 @@ type summaryRecord struct {
 	Jitter            jitterRecord `json:"jitter"`
 	Hops              hopsRecord   `json:"hops"`
 	DSCPReflected     *dscpRecord  `json:"dscp_reflected"`
-	Clock             clockRecord  `json:"clock"`
+	// STAMP is null without stamp, and when it is not known.
+	STAMP *stampRecord `json:"stamp"`
+	Clock clockRecord  `json:"clock"`
 	// Negotiation is null when it is not known.
 	Negotiation *negotiationRecord `json:"negotiation"`
 	// Timestamps is null when it is not known.
 	Timestamps *timestampsRecord `json:"timestamps"`
+	Quality    qualityRecord     `json:"quality"`
+	// Thresholds is null when the session has none.
+	Thresholds *thresholdsRecord `json:"thresholds"`
 }
 
 type packetRecord struct {
@@ -185,6 +190,8 @@ type packetRecord struct {
 	ReflectorTTL    *uint8   `json:"reflector_ttl"`
 	DSCPReflected   *uint8   `json:"dscp_reflected"`
 	ECNReflected    *uint8   `json:"ecn_reflected"`
+	// STAMP is null without stamp_tlvs.
+	STAMP *stampReplyRecord `json:"stamp"`
 	// The formats of T1, and of T2 and T3, by the Z bits of the reply.
 	SenderFormat    string `json:"sender_timestamp_format"`
 	ReflectorFormat string `json:"reflector_timestamp_format"`
@@ -228,12 +235,16 @@ func encode(e store.Event, loc *time.Location) ([]byte, error) {
 // timeLayout is RFC 3339 with all nine digits of nanoseconds (SPEC §9.7).
 const timeLayout = "2006-01-02T15:04:05.000000000Z07:00"
 
+// stamp formats a time.
+//
+//declscope:shared // the STAMP records (stamp.go) hold times too
 func stamp(t time.Time, loc *time.Location) string {
 	return t.In(loc).Format(timeLayout)
 }
 
 func seconds(d time.Duration) float64 { return d.Seconds() }
 
+//declscope:shared // the quality has optional durations too
 func optional(d time.Duration, defined bool) *float64 {
 	if !defined {
 		return nil
@@ -318,7 +329,8 @@ func summary(h header, e store.Event, loc *time.Location) summaryRecord {
 			JitterRFC3550: optional(j.RFC3550, s.RTT.Count > 1),
 			JitterP95P50:  optional(j.P95P50, s.RTT.Count > 0),
 		},
-		Hops: hopsRecord{Fwd: hops(s.ForwardHops), Rev: hops(s.ReverseHops)},
+		STAMP: stampSummary(s.STAMP, loc),
+		Hops:  hopsRecord{Fwd: hops(s.ForwardHops), Rev: hops(s.ReverseHops)},
 		Clock: clockRecord{
 			SenderSynced: s.SenderSynced, ReflectorSynced: s.ReflectorSynced,
 			MaxClockError: seconds(s.MaxClockError), MaxClockErrorUnknown: s.MaxClockErrorUnknown,
@@ -327,6 +339,8 @@ func summary(h header, e store.Event, loc *time.Location) summaryRecord {
 		Negotiation: negotiation(s.Negotiation),
 		Timestamps:  timestamps(s.Timestamps),
 	}
+	q, v := info.Criteria.Judge(&s.Summary, s.Aborted, s.Invalid)
+	r.Quality, r.Thresholds = quality(&q), thresholds(&v)
 	if s.LossSplitValid {
 		r.LostForward, r.LostReverse = &s.LostForward, &s.LostReverse
 	}
@@ -364,6 +378,7 @@ func packet(h header, p sender.PacketResult, loc *time.Location) packetRecord {
 		Kind:            p.Result.Kind.String(),
 		Dup:             p.Result.Kind == stats.KindDupForward || p.Result.Kind == stats.KindDupReverse,
 		Reordered:       p.Result.Reordered,
+		STAMP:           stampReply(p.STAMP, loc),
 	}
 	if p.Record.ReplyTTL != 0 {
 		ttl := p.Record.ReplyTTL

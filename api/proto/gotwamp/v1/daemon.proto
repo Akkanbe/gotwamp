@@ -229,8 +229,14 @@ message StampCapability {
   bool ssid = 2;
   // The authenticated mode (RFC 8762 §4.2.2, §4.3.2).
   bool authenticated = 3;
-  // The processing of TLVs (RFC 8972 §4).
+  // The processing of TLVs (RFC 8972 §4): some of them, which the following
+  // lists name.
   bool tlvs = 4;
+  // The TLVs that the Session-Sender can ask with.
+  repeated StampTlv sender_tlvs = 14;
+  // The TLVs that the Session-Reflector answers; it returns the others as not
+  // understood. Empty in local, which has no reflector.
+  repeated StampTlv reflector_tlvs = 15;
 }
 
 // Availability tells whether something works on this host.

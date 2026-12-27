@@ -9,6 +9,8 @@ import (
 	"strings"
 
 	"gopkg.in/yaml.v3"
+
+	"github.com/Akkanbe/gotwamp/internal/twamp/wire"
 )
 
 // DSCP is a Differentiated Services Code Point, 0-63. In YAML it is a number
@@ -163,6 +165,29 @@ var extensions = []string{"individual_session_control", "reflect_octets", "symme
 //
 //declscope:shared // Default offers them all and Validate checks against them
 var offeredExtensions = append(slices.Clone(extensions), "dscp_ecn_monitoring", "ptpv2_timestamp")
+
+// stampTLVs are the values of a test's stamp_tlvs.
+//
+//declscope:shared // Validate checks against them
+var stampTLVs = func() []string {
+	names := make([]string, len(wire.RequestTLVs))
+	for i, t := range wire.RequestTLVs {
+		names[i] = t.String()
+	}
+	return names
+}()
+
+// STAMPTLVs returns the types that the names of a test's stamp_tlvs stand
+// for. A name that Validate refuses is left out.
+func STAMPTLVs(names []string) []wire.TLVType {
+	var types []wire.TLVType
+	for _, name := range names {
+		if i := slices.Index(stampTLVs, name); i >= 0 {
+			types = append(types, wire.RequestTLVs[i])
+		}
+	}
+	return types
+}
 
 // StoreBackends are the values of store.backend.
 var StoreBackends = []string{"memory", "sqlite"}

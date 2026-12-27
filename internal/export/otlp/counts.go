@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/Akkanbe/gotwamp/internal/sender"
+	"github.com/Akkanbe/gotwamp/internal/stats"
 	"github.com/Akkanbe/gotwamp/internal/store"
 )
 
@@ -72,6 +73,9 @@ type tally struct {
 	// stages counts the failed runs by the stage that failed. The results in
 	// the queue share the map with the totals: it is replaced, never changed.
 	stages map[string]uint64
+	// thresholds counts the runs and windows by the outcome of their
+	// thresholds, in the order of stats.Outcomes.
+	thresholds [len(stats.Outcomes)]uint64
 }
 
 // result is an event as it waits in the queue, with the counter values that
@@ -89,6 +93,8 @@ type result struct {
 	// cumulative, or of the event.
 	since time.Time
 	tally tally
+	// verdict is the outcome of the thresholds of a good summary.
+	verdict stats.Verdict
 }
 
 // counts keeps the counters of the sessions. It is not safe for concurrent
@@ -162,6 +168,12 @@ func (c *counts) add(e store.Event) result {
 		}
 		if r.good {
 			r.tally.runs[runOK] = 1
+			_, r.verdict = e.Session.Criteria.Judge(&e.Summary.Summary, false, false)
+			for i, o := range stats.Outcomes {
+				if r.verdict.Outcome == o { // none without thresholds
+					r.tally.thresholds[i] = 1
+				}
+			}
 		}
 	}
 	for i, v := range r.tally.packets {
@@ -169,6 +181,9 @@ func (c *counts) add(e store.Event) result {
 	}
 	for i, v := range r.tally.runs {
 		t.total.runs[i] += v
+	}
+	for i, v := range r.tally.thresholds {
+		t.total.thresholds[i] += v
 	}
 
 	r.since = r.start

@@ -77,14 +77,6 @@ func packetEvent(run string, window int, seq uint32) Event {
 	}
 }
 
-func seqs(ps []PacketSample) []uint32 {
-	var out []uint32
-	for _, p := range ps {
-		out = append(out, p.Seq)
-	}
-	return out
-}
-
 func TestPacketSample(t *testing.T) {
 	if size := unsafe.Sizeof(PacketSample{}); size > 64 {
 		t.Errorf("PacketSample is %d octets, more than SPEC §9.4 plans", size)
@@ -118,31 +110,12 @@ func TestPacketSample(t *testing.T) {
 	if back != p {
 		t.Errorf("Result =\n %+v\nwant\n %+v", back, p)
 	}
-}
-
-func TestPackets(t *testing.T) {
-	m := NewMemory(0, 3)
-	for i := range 2 {
-		m.Publish(packetEvent("r1", 0, uint32(i)))
+	if l, ok := want.Lost(); ok {
+		t.Errorf("Lost of a reply = %+v", l)
 	}
-	if got := seqs(m.Packets("alpha")); !slices.Equal(got, []uint32{0, 1}) {
-		t.Errorf("Packets = %v", got)
-	}
-	// Beyond the limit the latest are kept, in arrival order.
-	for i := 2; i < 7; i++ {
-		m.Publish(packetEvent("r1", 0, uint32(i)))
-	}
-	if got := seqs(m.Packets("alpha")); !slices.Equal(got, []uint32{4, 5, 6}) {
-		t.Errorf("Packets = %v", got)
-	}
-	// A new window, and a new run, start afresh.
-	m.Publish(packetEvent("r1", 1, 10))
-	if got := seqs(m.Packets("alpha")); !slices.Equal(got, []uint32{10}) {
-		t.Errorf("new window: %v", got)
-	}
-	m.Publish(packetEvent("r2", 1, 0))
-	if got := seqs(m.Packets("alpha")); !slices.Equal(got, []uint32{0}) {
-		t.Errorf("new run: %v", got)
+	lost := sender.LostPacket{Window: 3, Seq: 9, T1: t0}
+	if l, ok := lostSampleOf(lost).Lost(); !ok || l != lost {
+		t.Errorf("Lost = %+v, %t, want %+v", l, ok, lost)
 	}
 }
 

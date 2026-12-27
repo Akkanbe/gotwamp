@@ -242,6 +242,46 @@ gotwamp_sender_run_errors_total{` + sortedLabels(a, `stage="connect"`) + `} 1
 	}
 }
 
+// TestThresholdMetrics: the gauge has the conditions of the latest run that
+// completed, and the counter every one of them; a session without thresholds
+// has neither.
+func TestThresholdMetrics(t *testing.T) {
+	list, err := stats.ParseThresholds("loss>10%,rtt.max>1s,dup>0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	info := &store.SessionInfo{Name: "a", Target: "192.0.2.10", Mode: "light", Criteria: stats.Criteria{Thresholds: list}}
+	c := New(Config{})
+	run := func(info *store.SessionInfo, lost uint64, aborted bool) {
+		s := &sender.Summary{Summary: stats.Summary{Sent: 10, Lost: lost, Received: 10 - lost}, Aborted: aborted, EndedAt: end}
+		s.RTT.Count = s.Received
+		c.Publish(store.Event{Kind: store.EventRunSummary, Time: end, Session: info, Summary: s})
+	}
+	run(alpha, 5, false)
+	run(info, 0, false)
+	run(info, 5, false)
+	run(info, 10, false)
+	run(info, 0, true) // does not count
+	const labels = `session="a",site="",target="192.0.2.10"`
+	if err := testutil.CollectAndCompare(c, strings.NewReader(`
+# HELP gotwamp_sender_last_run_thresholds Thresholds of the latest run or window, by outcome.
+# TYPE gotwamp_sender_last_run_thresholds gauge
+gotwamp_sender_last_run_thresholds{mode="light",result="breached",`+labels+`} 1
+gotwamp_sender_last_run_thresholds{mode="light",result="not_evaluated",`+labels+`} 2
+gotwamp_sender_last_run_thresholds{mode="light",result="passed",`+labels+`} 0
+# HELP gotwamp_sender_threshold_results_total Runs and windows compared with thresholds, by outcome.
+# TYPE gotwamp_sender_threshold_results_total counter
+gotwamp_sender_threshold_results_total{mode="light",result="breached",`+labels+`} 2
+gotwamp_sender_threshold_results_total{mode="light",result="not_evaluated",`+labels+`} 0
+gotwamp_sender_threshold_results_total{mode="light",result="passed",`+labels+`} 1
+`), "gotwamp_sender_last_run_thresholds", "gotwamp_sender_threshold_results_total"); err != nil {
+		t.Error(err)
+	}
+	if problems, err := testutil.CollectAndLint(c); err != nil || len(problems) > 0 {
+		t.Errorf("lint: %v, %v", problems, err)
+	}
+}
+
 func TestLint(t *testing.T) {
 	c := New(Config{
 		Clock:        clockFunc(func() (bool, time.Duration) { return true, time.Millisecond }),

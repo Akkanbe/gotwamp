@@ -113,10 +113,14 @@ type Config struct {
 	// SSID at offset 14 copied (RFC 8972 §3), a 44-octet base with offsets
 	// 41–43 MBZ, and the octets after the base copied back. When they start
 	// with the flags a sender sets on a TLV (100xxxxx), they are the TLVs of
-	// RFC 8972, marked as not understood; otherwise they are TWAMP padding,
-	// left alone. A TWAMP sender is answered too. It excludes
-	// DSCPECNMonitoring, whose octet STAMP keeps MBZ.
+	// RFC 8972, which it answers; otherwise they are TWAMP padding, left
+	// alone. A TWAMP sender is answered too. The SSID of a STAMP packet tells
+	// sessions of the same addresses apart. It excludes DSCPECNMonitoring,
+	// whose octet STAMP keeps MBZ.
 	STAMP bool
+	// STAMPHideLocation answers the Location TLV with zeros instead of the
+	// addresses and ports of the packet (RFC 8972 §4.2.2, "local policy").
+	STAMPHideLocation bool
 	// TimestampFormat selects the format of T2 and T3, in STAMP replies too.
 	TimestampFormat TimestampFormat
 	// TTL is the TTL or Hop Limit of replies (1–255).

@@ -388,6 +388,7 @@ func recordExamples(t *testing.T) map[string]recording {
 		synced(c)
 		c.Reflector.Control.Extensions = []string{}
 		c.Sender.Defaults.TTL = 64
+		c.Reflector.Light.STAMP = true
 	})
 	socket, control, light := []string{"--socket", p.socket}, fmt.Sprint(p.control.Port()), fmt.Sprint(p.light.Port())
 	short := []string{"-c", "2", "-i", "10ms", "-L", "1s", "127.0.0.1"}
@@ -413,10 +414,15 @@ func recordExamples(t *testing.T) map[string]recording {
 		})
 	record("ping-no-reply", message(&gotwampv1.DelayStats{}), command(ping, []string{"-q", "--light", "-r", fmt.Sprint(silent(t).Port()), "-L", "100ms"}),
 		at(t, "events.1.summary.rtt"))
+	record("ping-thresholds", message(&gotwampv1.ThresholdVerdict{}),
+		command(ping, []string{"-p", control, "--fail-on", "loss>1%,rtt.max>1ns,fwd_delay.p95>5ms", "--accuracy-budget", "1ns"}), at(t, "events.3.summary.thresholds"))
 	noExtensions := []string{"-p", fmt.Sprint(other.control.Port())}
 	record("ping-fallback", negotiation, command(ping, noExtensions, []string{"--isc", "--symmetrical"}), at(t, "events.0.started.negotiation"))
 	record("ping-required", eventList, command(ping, noExtensions, []string{"--require-extension", "symmetrical_size"}))
 	record("ping-light", negotiation, command(ping, []string{"--light", "-r", light, "--dscp-ecn"}), at(t, "events.0.started.negotiation"))
+	record("ping-stamp", message(&gotwampv1.StampSummary{}), command(ping, []string{"-q", "--light", "-r", fmt.Sprint(other.light.Port())}, []string{
+		"--stamp", "--ssid", "7", "--stamp-tlv", "location,timestamp_information,class_of_service,direct_measurement,follow_up_telemetry",
+	}), at(t, "events.1.summary.stamp"))
 	record("ping-refused", eventList, command(ping, []string{"-p", refused(t)}))
 	record("ping-dry-run", message(&gotwampv1.ResolveTestResponse{}),
 		[]string{"ping", "--json", "--socket", other.socket, "--dry-run", "--require-extension", "symmetrical_size", "-c", "5", "192.0.2.10"},
@@ -571,6 +577,9 @@ var alwaysPresent = []string{
 	"PacketLost.t1",
 	"RunSummary.spec", "RunSummary.local", "RunSummary.remote", "RunSummary.started_at", "RunSummary.ended_at",
 	"RunSummary.rtt", "RunSummary.fwd_delay", "RunSummary.rev_delay", "RunSummary.reflector_delay", "RunSummary.jitter", "RunSummary.hops", "RunSummary.clock",
+	"ResultQuality.loss", "ResultQuality.loss_split", "ResultQuality.dup", "ResultQuality.reordered",
+	"ResultQuality.rtt", "ResultQuality.fwd_delay", "ResultQuality.rev_delay", "ResultQuality.reflector_delay",
+	"ResultQuality.ipdv_rtt", "ResultQuality.ipdv_fwd", "ResultQuality.ipdv_rev", "ResultQuality.rtt_variation", "ResultQuality.one_way",
 	"ClockInfo.max_clock_error",
 	"Session.spec", "SessionSpec.spec", "SessionSpec.schedule",
 	"GetStatusResponse.started_at", "GetStatusResponse.uptime", "GetStatusResponse.clock", "GetStatusResponse.store", "ClockStatus.max_error",

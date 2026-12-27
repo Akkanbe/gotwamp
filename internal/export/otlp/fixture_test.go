@@ -47,6 +47,16 @@ func summaryEvent(kind store.EventKind, info *store.SessionInfo, end time.Time) 
 	}}
 }
 
+// criteria are the thresholds of a session, with the fewest samples.
+func criteria(t *testing.T, thresholds string, minSamples uint64) stats.Criteria {
+	t.Helper()
+	list, err := stats.ParseThresholds(thresholds)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return stats.Criteria{Thresholds: list, MinSamples: minSamples}
+}
+
 func errorEvent(info *store.SessionInfo, at time.Time, stage string) store.Event {
 	return store.Event{Kind: store.EventRunError, Time: at, Session: info, RunID: "01J", Error: &store.RunError{Stage: stage, Message: "refused"}}
 }

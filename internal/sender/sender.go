@@ -149,6 +149,12 @@ type Config struct {
 	// SSID is the STAMP Session-Sender Identifier (RFC 8972 §3); 0 sends
 	// none.
 	SSID uint16
+	// STAMPTLVs are the TLVs of a STAMP packet that ask the reflector for
+	// something (RFC 8972 §4), after the base and before the padding. What
+	// the replies say is in PacketResult.STAMP and Summary.STAMP; the DSCP
+	// and ECN of the Class of Service TLV are reported like those of
+	// DSCPECNMonitoring.
+	STAMPTLVs wire.TLVRequest
 	// PTPv2Timestamps writes T1 in the truncated PTPv2 format of RFC 8186
 	// instead of the NTP format. A Full run also asks the server for it
 	// (Modes bit 9), and both ends use NTP where it is not offered; a Light
@@ -418,16 +424,17 @@ func (s *Sender) seedSchedule() error {
 
 // header returns the length of the Session-Sender header: 14, or 48 in the
 // authenticated and encrypted modes, grown by the MBZ octets of Symmetrical
-// Size, or the 44-octet STAMP base.
+// Size, or the 44-octet STAMP base and the TLVs before the padding.
 func (s *Sender) header() int {
 	if s.cfg.STAMP {
-		return wire.STAMPBaseSize
+		return wire.STAMPBaseSize + s.cfg.STAMPTLVs.Size()
 	}
 	return s.opts.layout.layout.SenderHeaderSize(s.opts.security.testMode())
 }
 
 // finishPadding writes into the filled padding what goes at its start: the
-// server octets of RFC 6038, or the header of the STAMP Extra Padding TLV.
+// server octets of RFC 6038, or the header of the STAMP Extra Padding TLV. It
+// also writes the other STAMP TLVs, which are before the padding.
 func (s *Sender) finishPadding(hdr int) {
 	padding := s.packet[hdr:]
 	if o := s.opts.layout.serverOctets; o != 0 {
@@ -435,8 +442,12 @@ func (s *Sender) finishPadding(hdr int) {
 		// asked for them (RFC 6038 §4.3). The client checked the room.
 		binary.BigEndian.PutUint16(padding, o)
 	}
-	if s.cfg.STAMP && len(padding) > 0 {
-		_ = wire.PutExtraPadding(padding) // normalize checked the length
+	if !s.cfg.STAMP {
+		return
+	}
+	_ = s.cfg.STAMPTLVs.Put(s.packet[wire.STAMPBaseSize:]) // normalize checked them
+	if len(padding) > 0 {
+		_ = wire.PutExtraPadding(padding) // and the length
 	}
 }
 
@@ -479,6 +490,8 @@ func normalize(cfg *Config, full bool) error {
 		return fmt.Errorf("sender: stamp padding %d is shorter than the 4-octet Extra Padding TLV header", cfg.Padding)
 	case cfg.SSID != 0 && !cfg.STAMP:
 		return errors.New("sender: an SSID needs stamp")
+	case len(cfg.STAMPTLVs.Types) > 0 && !cfg.STAMP:
+		return errors.New("sender: stamp tlvs need stamp")
 	case cfg.Padding < 0 || cfg.Padding > maxPadding:
 		return fmt.Errorf("sender: padding %d out of range 0-%d", cfg.Padding, maxPadding)
 	case cfg.DSCP < 0 || cfg.DSCP > 63:
@@ -494,7 +507,7 @@ func normalize(cfg *Config, full bool) error {
 	case cfg.UserspaceError < 0 || cfg.KernelError < 0 || cfg.HardwareError < 0 || cfg.MethodError < 0:
 		return errors.New("sender: timestamping errors must not be negative")
 	}
-	return nil
+	return checkSTAMPTLVs(cfg.STAMPTLVs)
 }
 
 // Run sends the packets and collects their replies, until every packet of a

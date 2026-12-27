@@ -10,6 +10,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/Akkanbe/gotwamp/internal/twamp/wire"
 )
 
 func TestValidTarget(t *testing.T) {
@@ -532,15 +534,16 @@ sender:
   defaults: {extensions: [individual_session_control, symmetrical_size], octets_to_reflect: 2}
   sessions:
     - {name: full, target: x, schedule: {frequency: 1m}}
-    - {name: light, target: x, mode: light, stamp: true, ssid: 7, schedule: {frequency: 1m}}
-reflector: {light: {stamp: true}}
+    - {name: light, target: x, mode: light, stamp: true, ssid: 7, stamp_tlvs: [location, class_of_service], dscp: ef, schedule: {frequency: 1m}}
+reflector: {light: {stamp: true, stamp_location: false}}
 `))
 	if err != nil {
 		t.Fatal(err)
 	}
 	full, light := c.Sender.Sessions[0], c.Sender.Sessions[1]
 	if len(full.Extensions) != 2 || full.OctetsToReflect != 2 || len(light.Extensions) != 0 || light.OctetsToReflect != 0 ||
-		!light.STAMP || light.SSID != 7 || !c.Reflector.Light.STAMP {
+		!light.STAMP || light.SSID != 7 || !c.Reflector.Light.STAMP || c.Reflector.Light.STAMPLocation || !Default().Reflector.Light.STAMPLocation ||
+		!slices.Equal(STAMPTLVs(light.STAMPTLVs), []wire.TLVType{wire.TLVLocation, wire.TLVClassOfService}) {
 		t.Errorf("parsed: full %+v, light %+v", full.TestParams, light.TestParams)
 	}
 	// Required extensions are asked for too, in Full tests only, and leave
@@ -592,6 +595,75 @@ reflector: {control: {extensions: [stamp]}, light: {stamp: true, dscp_ecn_monito
 		if err == nil || !strings.Contains(err.Error(), w) {
 			t.Errorf("missing %q in: %v", w, err)
 		}
+	}
+}
+
+// TestSTAMPTLVs: the TLVs a STAMP test asks with (RFC 8972), and the DSCP of
+// the replies that one of them carries.
+func TestSTAMPTLVs(t *testing.T) {
+	c, err := Parse([]byte(`
+sender:
+  enabled: true
+  defaults: {mode: light, stamp: true, dscp: ef, stamp_tlvs: [class_of_service], stamp_reply_dscp: 10}
+  sessions:
+    - {name: inherits, target: x, schedule: {frequency: 1m}}
+    - {name: follows, target: x, stamp_reply_dscp: "", schedule: {frequency: 1m}}
+    - {name: named, target: x, stamp_reply_dscp: cs1, schedule: {frequency: 1m}}
+    - {name: other, target: x, stamp_tlvs: [location], schedule: {frequency: 1m}}
+    - {name: none, target: x, stamp_tlvs: [], schedule: {frequency: 1m}}
+    - {name: full, target: x, mode: full, schedule: {frequency: 1m}}
+    - {name: twamp, target: x, stamp: false, schedule: {frequency: 1m}}
+`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i, want := range []struct {
+		tlvs  int
+		dscp  DSCP
+		asked bool
+	}{{1, 10, true}, {1, 46, true}, {1, 8, true}, {1, 0, false}, {0, 0, false}, {0, 0, false}, {0, 0, false}} {
+		p := c.Sender.Sessions[i].TestParams
+		if d, ok := p.ReplyDSCP(); len(p.STAMPTLVs) != want.tlvs || d != want.dscp || ok != want.asked {
+			t.Errorf("session %d: tlvs %v, reply dscp %d (%v), want %+v", i, p.STAMPTLVs, d, ok, want)
+		}
+	}
+	// A test that turns STAMP off drops the TLVs and the reply DSCP it
+	// inherits, which a request through the API could not clear.
+	if p := c.Sender.Sessions[6].TestParams; p.STAMP || p.STAMPTLVs != nil || p.STAMPReplyDSCP != "" {
+		t.Errorf("without stamp: tlvs %v, reply dscp %q", p.STAMPTLVs, p.STAMPReplyDSCP)
+	}
+	_, err = Parse([]byte(`
+sender:
+  enabled: true
+  defaults: {mode: light}
+  sessions:
+    - {name: a, target: x, stamp_tlvs: [location], schedule: {frequency: 1m}}
+    - {name: b, target: x, stamp: true, stamp_tlvs: [hmac, location, location], schedule: {frequency: 1m}}
+    - {name: c, target: x, stamp: true, stamp_reply_dscp: 10, schedule: {frequency: 1m}}
+    - {name: d, target: x, stamp: true, stamp_tlvs: [class_of_service], stamp_reply_dscp: "64", schedule: {frequency: 1m}}
+    - {name: e, target: x, mode: full, stamp_tlvs: [location], schedule: {frequency: 1m}}
+`))
+	for _, w := range []string{
+		"sender.sessions[0].stamp_tlvs: needs stamp", `sender.sessions[1].stamp_tlvs[0]: "hmac" is not one of`,
+		`sender.sessions[1].stamp_tlvs[2]: "location" is listed twice`, "sender.sessions[2].stamp_tlvs: lacks class_of_service",
+		"sender.sessions[3].stamp_reply_dscp: dscp 64 is out of range", "sender.sessions[4].stamp_tlvs: needs stamp",
+	} {
+		if err == nil || !strings.Contains(err.Error(), w) {
+			t.Errorf("missing %q in: %v", w, err)
+		}
+	}
+	// The TLVs count for the size of the packets: 44 + 60 + 1368 = 1472.
+	size := func(padding int) []Problem {
+		c, err := Parse(fmt.Appendf(nil, `
+sender: {enabled: true, sessions: [{name: a, target: x, mode: light, stamp: true, stamp_tlvs: [location], padding: %d, schedule: {frequency: 1m}}]}
+`, padding))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return c.Warnings()
+	}
+	if fits, long := size(1368), size(1369); len(fits) != 0 || len(long) != 1 {
+		t.Errorf("warnings %v and %v, want one for the longer packet", fits, long)
 	}
 }
 

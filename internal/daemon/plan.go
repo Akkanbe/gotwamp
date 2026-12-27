@@ -32,6 +32,10 @@ func sessionSpec(s config.Session, d config.Daemon, keys keystore.Store) (schedu
 	if err != nil {
 		return schedule.SessionSpec{}, fmt.Errorf("session %s: %w", s.Name, err)
 	}
+	criteria, err := s.Criteria()
+	if err != nil {
+		return schedule.SessionSpec{}, fmt.Errorf("session %s: %w", s.Name, err)
+	}
 	spec := schedule.SessionSpec{
 		Name:     s.Name,
 		Schedule: schedule.Schedule{Type: schedule.Periodic, Frequency: s.Schedule.Frequency, Jitter: s.Schedule.Jitter},
@@ -45,6 +49,7 @@ func sessionSpec(s config.Session, d config.Daemon, keys keystore.Store) (schedu
 			IntervalDistribution: s.IntervalDistribution,
 			Padding:              s.Padding,
 			DSCP:                 int(s.DSCP),
+			Criteria:             criteria,
 			// The results take their TestSpec from it (eventSpec).
 			Definition: s,
 		},

@@ -153,6 +153,9 @@ func TestResolveOpenMode(t *testing.T) {
 		// Those equal to an inherited value would be dropped with it.
 		{"inherited extension", func(p *config.TestParams) { profiled(p); p.Extensions = []string{"symmetrical_size"} }, &gotwampv1.TestSpec{Extensions: sym}, 0, 0, "extensions: applies to TWAMP Full only"},
 		{"inherited STAMP", func(p *config.TestParams) { p.STAMP, p.SSID = true, 7 }, &gotwampv1.TestSpec{Stamp: proto.Bool(true), Ssid: proto.Uint32(7)}, 0, 0, "stamp, ssid: applies to TWAMP Light only"},
+		{"STAMP TLVs", func(*config.TestParams) {}, &gotwampv1.TestSpec{
+			StampTlvs: []gotwampv1.StampTlv{gotwampv1.StampTlv_STAMP_TLV_CLASS_OF_SERVICE}, StampReplyDscp: proto.Uint32(0),
+		}, 0, 0, "stamp_tlvs, stamp_reply_dscp: applies to TWAMP Light only"},
 		{"unknown profile", inLight, &gotwampv1.TestSpec{Profile: proto.String("nobody"), ControlPort: 862}, 0, 0, `"nobody" is not one of`},
 	} {
 		cfg := config.Default()

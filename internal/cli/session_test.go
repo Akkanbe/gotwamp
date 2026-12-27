@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -173,6 +174,9 @@ func TestParseSessionFile(t *testing.T) {
 		"format":        "timestamp_format: mixed\n",
 		"required":      "require_extensions: [stamp]\n",
 		"pbkdf2 count":  "max_pbkdf2_count: 0\n",
+		"stamp tlv":     "stamp_tlvs: [hmac]\n",
+		"padding tlv":   "stamp_tlvs: [extra_padding]\n",
+		"reply dscp":    "stamp_reply_dscp: 64\n",
 	}
 	for name, doc := range bad {
 		if _, err := parseSessionFile([]byte(doc)); err == nil {
@@ -192,7 +196,8 @@ func TestParseSessionFile(t *testing.T) {
 	// Every test key of sender.sessions[] that the API takes is read, so
 	// that a session copied from gotwampd.yaml is accepted.
 	s, err = parseSessionFile([]byte("name: a\ntarget: x\nmode: light\nreflector_sequence: copy_sender\ndscp_ecn_monitoring: true\ninterval_distribution: exponential\n" +
-		"security: authenticated\nkey_id: alice\nextensions: [reflect_octets]\nrequire_extensions: [dscp_ecn_monitoring]\noctets_to_reflect: 4\nstamp: true\nssid: 9\ntimestamp_format: ptpv2\n"))
+		"security: authenticated\nkey_id: alice\nextensions: [reflect_octets]\nrequire_extensions: [dscp_ecn_monitoring]\noctets_to_reflect: 4\nstamp: true\nssid: 9\nstamp_tlvs: [class_of_service, location]\nstamp_reply_dscp: af11\ntimestamp_format: ptpv2\n" +
+		"thresholds: loss>1%\nmin_samples: 5\naccuracy_budget: 1ms\n"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -201,7 +206,9 @@ func TestParseSessionFile(t *testing.T) {
 		len(ts.GetExtensions()) != 1 || ts.GetExtensions()[0] != gotwampv1.Extension_EXTENSION_REFLECT_OCTETS || ts.GetOctetsToReflect() != 4 ||
 		len(ts.GetRequireExtensions()) != 1 || ts.GetRequireExtensions()[0] != gotwampv1.Extension_EXTENSION_DSCP_ECN_MONITORING ||
 		!ts.GetStamp() || ts.GetSsid() != 9 || ts.GetIntervalDistribution() != gotwampv1.IntervalDistribution_INTERVAL_DISTRIBUTION_EXPONENTIAL ||
-		ts.GetTimestampFormat() != gotwampv1.TimestampFormat_TIMESTAMP_FORMAT_PTPV2 {
+		!slices.Equal(ts.GetStampTlvs(), []gotwampv1.StampTlv{gotwampv1.StampTlv_STAMP_TLV_CLASS_OF_SERVICE, gotwampv1.StampTlv_STAMP_TLV_LOCATION}) || ts.GetStampReplyDscp() != 10 ||
+		ts.GetTimestampFormat() != gotwampv1.TimestampFormat_TIMESTAMP_FORMAT_PTPV2 ||
+		ts.GetThresholds() != "loss>1%" || ts.GetMinSamples() != 5 || ts.GetAccuracyBudget().AsDuration() != time.Millisecond {
 		t.Errorf("parsed = %v", s)
 	}
 }

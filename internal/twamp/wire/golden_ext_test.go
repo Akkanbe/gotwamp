@@ -5,6 +5,7 @@ package wire_test
 import (
 	"bytes"
 	"errors"
+	"net/netip"
 	"reflect"
 	"testing"
 
@@ -181,8 +182,9 @@ func TestGoldenSTAMP(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := wire.MarkSTAMPTLVs(p.Padding); got != 2 {
-		t.Errorf("walked %d TLVs, want 2", got)
+	var facts wire.TLVFacts
+	if got := facts.ReflectTLVs(p.Padding); got != -1 {
+		t.Errorf("reply DSCP %d without a Class of Service TLV", got)
 	}
 	_ = wire.PutTimestamp(buf[:m], goldenT3)
 	if want := readGolden(t, "stamp-reflector.hex"); !bytes.Equal(buf[:m], want) {
@@ -198,7 +200,7 @@ func TestGoldenSTAMP(t *testing.T) {
 	}
 }
 
-func TestSTAMPShortAndTLVs(t *testing.T) {
+func TestSTAMPShort(t *testing.T) {
 	// A 14-octet TWAMP sender packet gets the 44-octet base, zero filled.
 	buf := bytes.Repeat([]byte{0xee}, 64)
 	n := copy(buf, readGolden(t, "sender-packet.hex")[:wire.SenderHeaderSize])
@@ -214,24 +216,103 @@ func TestSTAMPShortAndTLVs(t *testing.T) {
 		t.Error("ReflectSTAMP of a 13-octet packet")
 	}
 
-	tlvs := []byte{0x80, 1, 0, 1, 0xaa, 0x00, 2, 0, 9, 1, 2, 3}
-	if n := wire.MarkSTAMPTLVs(tlvs); n != 2 || tlvs[0] != wire.TLVUnrecognized || tlvs[5] != wire.TLVMalformed {
-		t.Errorf("MarkSTAMPTLVs = %d, %x", n, tlvs)
-	}
-	// Padding of a TWAMP Light sender is not taken for TLVs.
-	for _, first := range []byte{0x00, 0xa5, 0xc0, 0xff} {
-		padding := []byte{first, 1, 0, 0}
-		if n := wire.MarkSTAMPTLVs(padding); n != 0 || padding[0] != first {
-			t.Errorf("padding starting %#x walked as %d TLVs", first, n)
-		}
-	}
-	if n := wire.MarkSTAMPTLVs([]byte{1, 2, 3}); n != 0 {
-		t.Errorf("3 octets walked as %d TLVs", n)
-	}
 	if wire.PutExtraPadding(make([]byte, 3)) == nil || wire.PutExtraPadding(make([]byte, 4+0x10000)) == nil {
 		t.Error("PutExtraPadding accepted a size it cannot encode")
 	}
 	if (&wire.STAMPSenderPacket{}).PutHeader(make([]byte, 43)) == nil || wire.STAMPSSID(make([]byte, 15)) != 0 {
 		t.Error("short STAMP buffers")
+	}
+}
+
+// goldenTLVFacts are what the reflector of stamp-tlvs-reflector.hex knows.
+func goldenTLVFacts() wire.TLVFacts {
+	return wire.TLVFacts{
+		Location: wire.Location{
+			DestinationPort: 862, SourcePort: 50000,
+			Destination: netip.MustParseAddr("198.51.100.2"), Source: netip.MustParseAddr("192.0.2.1"),
+			SourceMAC: []byte{2, 0, 0x5e, 0x10, 0x20, 0x30},
+		},
+		ReportLocation: true,
+		Timestamps:     wire.TimestampInfo{SyncIn: wire.SyncNTP, MethodIn: wire.TimestampHWAssist, SyncOut: wire.SyncFreeRunning, MethodOut: wire.TimestampSWLocal},
+		TOS:            10<<2 | 1,
+		OnlyDSCP:       -1,
+		Counted:        true,
+		Received:       0x01020302,
+		Transmitted:    0x01020301,
+		FollowUp:       wire.FollowUp{Seq: 6, Timestamp: goldenT3, Method: wire.TimestampSWLocal},
+	}
+}
+
+// TestGoldenSTAMPTLVs: the request, the answer and the reading of the answer
+// for every TLV of RFC 8972 but HMAC.
+func TestGoldenSTAMPTLVs(t *testing.T) {
+	sender, reflector := readGolden(t, "stamp-tlvs-sender.hex"), readGolden(t, "stamp-tlvs-reflector.hex")
+	req := wire.TLVRequest{Types: wire.RequestTLVs, ReplyDSCP: 46}
+	b := bytes.Repeat([]byte{0xee}, len(sender))
+	if err := req.Put(b); err != nil {
+		t.Fatal(err)
+	}
+	for tlv, rest := wire.NextTLV(b[:req.Size()]); tlv != nil; tlv, rest = wire.NextTLV(rest) {
+		if tlv.Type() == wire.TLVDirectMeasurement {
+			tlv.PutDirectMeasurement(wire.DirectMeasurement{SenderTx: 0x01020304})
+		}
+	}
+	// gotwamp sends no Access Report: the last nine octets but one are the
+	// padding, which the test writes.
+	copy(b[req.Size():], []byte{0x80, 6, 0, 4, 0x10, 2, 0, 0})
+	copy(b[len(b)-5:], []byte{0xde, 0xad, 0xbe, 0xef, 0x55})
+	if err := wire.PutExtraPadding(b[req.Size()+8:]); err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(b, sender) {
+		t.Errorf("request\n got  %x\n want %x", b, sender)
+	}
+
+	facts := goldenTLVFacts()
+	got := bytes.Clone(sender)
+	if dscp := facts.ReflectTLVs(got); dscp != 46 {
+		t.Errorf("reply DSCP %d, want 46", dscp)
+	}
+	if !bytes.Equal(got, reflector) {
+		t.Errorf("answer\n got  %x\n want %x", got, reflector)
+	}
+
+	seen := map[wire.TLVType]wire.TLVStatus{}
+	wire.ReadTLVs(sender, reflector, func(typ wire.TLVType, status wire.TLVStatus, v wire.TLV) {
+		seen[typ] = status
+		switch typ {
+		case wire.TLVLocation:
+			if l := v.Location(); !reflect.DeepEqual(l, facts.Location) {
+				t.Errorf("location %+v", l)
+			}
+		case wire.TLVTimestampInformation:
+			if i := v.TimestampInfo(); i != facts.Timestamps {
+				t.Errorf("timestamp information %+v", i)
+			}
+		case wire.TLVClassOfService:
+			if c := v.ClassOfService(); c != (wire.ClassOfService{DSCP1: 46, DSCP2: 10, ECN: 1}) {
+				t.Errorf("class of service %+v", c)
+			}
+		case wire.TLVDirectMeasurement:
+			if d := v.DirectMeasurement(); d != (wire.DirectMeasurement{SenderTx: 0x01020304, ReflectorRx: 0x01020302, ReflectorTx: 0x01020301}) {
+				t.Errorf("direct measurement %+v", d)
+			}
+		case wire.TLVFollowUpTelemetry:
+			if u := v.FollowUp(); u != facts.FollowUp {
+				t.Errorf("follow-up %+v", u)
+			}
+		}
+	})
+	want := map[wire.TLVType]wire.TLVStatus{wire.TLVAccessReport: wire.TLVNotUnderstood, wire.TLVExtraPadding: wire.TLVAnswered}
+	for _, typ := range req.Types {
+		want[typ] = wire.TLVAnswered
+	}
+	if !reflect.DeepEqual(seen, want) {
+		t.Errorf("statuses %v, want %v", seen, want)
+	}
+	for v, rest := wire.NextTLV(sender); v != nil; v, rest = wire.NextTLV(rest) {
+		if v.Type() == wire.TLVAccessReport && v.AccessReport() != (wire.AccessReport{ID: 1, ReturnCode: 2}) {
+			t.Errorf("access report %+v", v.AccessReport())
+		}
 	}
 }

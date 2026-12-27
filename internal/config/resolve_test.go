@@ -40,7 +40,7 @@ sender:
   sessions:
     - {name: full, target: 192.0.2.1, schedule: {type: periodic, frequency: 60s}, require_extensions: [dscp_ecn_monitoring, reflect_octets]}
     - {name: profile, target: 192.0.2.3, profile: perfsonar, schedule: {type: periodic, frequency: 60s}, start_time: now}
-    - {name: light, target: 192.0.2.2, mode: light, stamp: true, ssid: 9, padding: 0, schedule: {type: continuous, window: 60s}, labels: {site: "010"}}
+    - {name: light, target: 192.0.2.2, mode: light, stamp: true, ssid: 9, stamp_tlvs: [class_of_service, location], stamp_reply_dscp: 10, padding: 0, schedule: {type: continuous, window: 60s}, labels: {site: "010"}}
 `}
 	for _, f := range files {
 		b, err := os.ReadFile(f)

@@ -214,7 +214,7 @@ Why a section is not reviewed, or only in part:
 - RFC 8545: Sections 4 to 7 were read for the errata of RFC 5357. The use of UDP port 862 is implemented; its requirements are not extracted.
 - RFC 8762: STAMP. The unauthenticated base packet is implemented as a switch of TWAMP Light.
 - RFC 8913: Not implemented.
-- RFC 8972: STAMP. The SSID and the Extra Padding TLV are implemented.
+- RFC 8972: STAMP. The SSID, sessions by SSID and the TLVs of Sections 4.1 to 4.5 and 4.7 are implemented (SPEC section 6.7, ADR 0024); the Access Report and HMAC TLVs are not. Its requirements are not extracted.
 - RFC 9503: Not implemented.
 - RFC 9533: Not implemented.
 - RFC 9534: Not implemented.
@@ -256,20 +256,25 @@ Why a section is not reviewed, or only in part:
 | twampy-controlclient-family | independent-software | nokia twampy controlclient with sender 1.3.2 | peer-to-gotwamp | full | unauthenticated | – | ipv4 | 2026-12-26 | pass | 0 |
 | srlinux-start | virtual-nos | Nokia SR Linux 26.7.2-519 | gotwamp-to-peer | full | unauthenticated | – | ipv4 | 2026-12-26 | no-peer | 0 |
 | stampsuite-sender | independent-software | stamp-suite reflector 1.1.0 | gotwamp-to-peer | light | unauthenticated | – | ipv4 | 2026-12-26 | pass | 0 |
+| stampsuite-sender-tlvs | independent-software | stamp-suite reflector 1.1.0 | gotwamp-to-peer | light | unauthenticated | – | ipv4 | 2026-12-26 | pass | 0 |
 | stampsuite-sender-loss | independent-software | stamp-suite reflector 1.1.0 | gotwamp-to-peer | light | unauthenticated | – | ipv4 | 2026-12-26 | pass | 0 |
 | stampsuite-sender-light | independent-software | stamp-suite reflector 1.1.0 | gotwamp-to-peer | light | unauthenticated | – | ipv4 | 2026-12-26 | pass | 6 |
 | stampsuite-sender-routed | independent-software | stamp-suite reflector 1.1.0 | gotwamp-to-peer | light | unauthenticated | – | ipv4 | 2026-12-26 | pass | 0 |
 | stampsuite-reflector | independent-software | stamp-suite sender 1.1.0 | peer-to-gotwamp | light | unauthenticated | – | ipv4 | 2026-12-26 | pass | 0 |
+| stampsuite-reflector-tlvs | independent-software | stamp-suite sender 1.1.0 | peer-to-gotwamp | light | unauthenticated | – | ipv4 | 2026-12-26 | pass | 0 |
+| stampsuite-reflector-ssids | independent-software | stamp-suite sender 1.1.0 | peer-to-gotwamp | light | unauthenticated | – | ipv4 | 2026-12-26 | pass | 0 |
 | stampsuite-reflector-tlv-malformed | independent-software | stamp-suite sender 1.1.0 | peer-to-gotwamp | light | unauthenticated | – | ipv4 | 2026-12-26 | pass | 0 |
 | stampsuite-reflector-light | independent-software | stamp-suite sender 1.1.0 | peer-to-gotwamp | light | unauthenticated | – | ipv4 | 2026-12-26 | pass | 9 |
 | stampsuite-reflector-authenticated | independent-software | stamp-suite sender 1.1.0 | peer-to-gotwamp | light | authenticated | – | ipv4 | 2026-12-26 | fail | 0 |
 | stampsuite-reflector-routed | independent-software | stamp-suite sender 1.1.0 | peer-to-gotwamp | light | unauthenticated | – | ipv4 | 2026-12-26 | pass | 0 |
 | teaparty-sender | independent-software | teaparty reflector 0.1.0 | gotwamp-to-peer | light | unauthenticated | – | ipv4 | 2026-12-26 | pass | 0 |
+| teaparty-sender-tlvs | independent-software | teaparty reflector 0.1.0 | gotwamp-to-peer | light | unauthenticated | – | ipv4 | 2026-12-26 | pass | 0 |
 | teaparty-sender-loss | independent-software | teaparty reflector 0.1.0 | gotwamp-to-peer | light | unauthenticated | – | ipv4 | 2026-12-26 | pass | 0 |
 | teaparty-sender-light | independent-software | teaparty reflector 0.1.0 | gotwamp-to-peer | light | unauthenticated | – | ipv4 | 2026-12-26 | pass | 6 |
 | teaparty-sender-refused | independent-software | teaparty reflector 0.1.0 | gotwamp-to-peer | light | unauthenticated | – | ipv4 | 2026-12-26 | fail | 0 |
 | teaparty-sender-routed | independent-software | teaparty reflector 0.1.0 | gotwamp-to-peer | light | unauthenticated | – | ipv4 | 2026-12-26 | pass | 0 |
 | teaparty-reflector | independent-software | teaparty sender 0.1.0 | peer-to-gotwamp | light | unauthenticated | – | ipv4 | 2026-12-26 | pass | 0 |
+| teaparty-reflector-tlvs | independent-software | teaparty sender 0.1.0 | peer-to-gotwamp | light | unauthenticated | – | ipv4 | 2026-12-26 | pass | 0 |
 | teaparty-reflector-light | independent-software | teaparty sender 0.1.0 | peer-to-gotwamp | light | unauthenticated | – | ipv4 | 2026-12-26 | pass | 10 |
 | teaparty-reflector-light-ssid | independent-software | teaparty sender 0.1.0 | peer-to-gotwamp | light | unauthenticated | – | ipv4 | 2026-12-26 | fail | 0 |
 | teaparty-reflector-tlv-no-u-flag | independent-software | teaparty sender 0.1.0 | peer-to-gotwamp | light | unauthenticated | – | ipv4 | 2026-12-26 | fail | 0 |

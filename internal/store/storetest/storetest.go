@@ -15,7 +15,7 @@ import (
 )
 
 // Factory returns an empty store keeping history summaries per session and
-// maxPackets records of the latest run, which the test may use until it
+// maxPackets records of a run or window, which the test may use until it
 // ends: a store that needs closing closes itself with t.Cleanup.
 type Factory func(t *testing.T, history, maxPackets int) store.Store
 
@@ -58,12 +58,22 @@ func packetEvent(run string, window int, seq uint32) store.Event {
 	}
 }
 
-func seqs(ps []store.PacketSample) []uint32 {
-	var out []uint32
-	for _, p := range ps {
-		out = append(out, p.Seq)
+func lostEvent(run string, window int, seq uint32) store.Event {
+	return store.Event{
+		Kind: store.EventLost, Session: Alpha, RunID: run, Time: T0,
+		Lost: sender.LostPacket{Window: window, Seq: seq, T1: T0},
 	}
-	return out
+}
+
+func summaryOf(run string, window int) store.Event {
+	return store.Event{
+		Kind: store.EventWindowSummary, Session: Alpha, RunID: run, Time: T0,
+		Summary: &sender.Summary{Window: window},
+	}
+}
+
+func runError(run string) store.Event {
+	return store.Event{Kind: store.EventRunError, Session: Alpha, RunID: run, Time: T0, Error: &store.RunError{Stage: "test"}}
 }
 
 // Run runs every case of the contract on stores from newStore.
@@ -72,6 +82,10 @@ func Run(t *testing.T, newStore Factory) {
 	t.Run("range", func(t *testing.T) { timeRange(t, newStore) })
 	t.Run("range bounds", func(t *testing.T) { timeRangeBounds(t, newStore) })
 	t.Run("packets", func(t *testing.T) { packets(t, newStore) })
+	t.Run("packets lost", func(t *testing.T) { packetsLost(t, newStore) })
+	t.Run("packets after a run error", func(t *testing.T) { packetsRunError(t, newStore) })
+	t.Run("packets of windows", func(t *testing.T) { packetsWindows(t, newStore) })
+	t.Run("packets evicted", func(t *testing.T) { packetsEvicted(t, newStore) })
 	t.Run("watch", func(t *testing.T) { watch(t, newStore) })
 	t.Run("delete", func(t *testing.T) { deleteSession(t, newStore) })
 }
@@ -171,47 +185,142 @@ func timeRangeBounds(t *testing.T, newStore Factory) {
 	}
 }
 
-// packets: the records of the latest run or window, the latest maxPackets.
+// checkRecords compares the records of session alpha: the sequence numbers of
+// the replies, and of the lost packets as negative numbers, −1 for 0.
+func checkRecords(t *testing.T, s store.Store, when string, want ...int) {
+	t.Helper()
+	var got []int
+	for _, p := range s.Packets("alpha") {
+		if _, ok := p.Lost(); ok {
+			got = append(got, -1-int(p.Seq))
+			continue
+		}
+		got = append(got, int(p.Seq))
+	}
+	if !slices.Equal(got, want) {
+		t.Errorf("%s: records %v, want %v", when, got, want)
+	}
+}
+
+// packets: the records are those of the run or window of the latest summary
+// (SPEC §9.4), its latest maxPackets.
 func packets(t *testing.T, newStore Factory) {
 	s := newStore(t, 0, 3)
-	for i := range 2 {
-		s.Publish(packetEvent("r1", 0, uint32(i))) //nolint:gosec // G115: small test values
+	s.Publish(packetEvent("r1", 0, 0))
+	s.Publish(packetEvent("r1", 0, 1))
+	checkRecords(t, s, "before the first summary")
+	s.Publish(summaryOf("r1", 0))
+	checkRecords(t, s, "after the summary", 0, 1)
+	for i := range 7 {
+		s.Publish(packetEvent("r2", 0, uint32(i))) //nolint:gosec // G115: small test values
 	}
-	if got := seqs(s.Packets("alpha")); !slices.Equal(got, []uint32{0, 1}) {
-		t.Errorf("Packets = %v", got)
+	checkRecords(t, s, "next run under way", 0, 1)
+	s.Publish(summaryOf("r2", 0))
+	checkRecords(t, s, "more than maxPackets", 4, 5, 6)
+	s.Publish(summaryOf("r3", 0))
+	checkRecords(t, s, "a run stopped before its first packet")
+}
+
+// packetsLost: a run that loses every packet has a record of each.
+func packetsLost(t *testing.T, newStore Factory) {
+	s := newStore(t, 0, 3)
+	s.Publish(packetEvent("r1", 0, 7))
+	s.Publish(summaryOf("r1", 0))
+	s.Publish(lostEvent("r2", 0, 0))
+	s.Publish(lostEvent("r2", 0, 1))
+	checkRecords(t, s, "before the summary", 7)
+	s.Publish(summaryOf("r2", 0))
+	checkRecords(t, s, "every packet lost", -1, -2)
+
+	// Lost packets and replies share maxPackets.
+	s.Publish(lostEvent("r3", 0, 0))
+	s.Publish(packetEvent("r3", 0, 1))
+	s.Publish(lostEvent("r3", 0, 2))
+	s.Publish(packetEvent("r3", 0, 3))
+	s.Publish(summaryOf("r3", 0))
+	checkRecords(t, s, "some packets lost", 1, -3, 3)
+	if l, ok := s.Packets("alpha")[1].Lost(); !ok || l.Seq != 2 || l.Window != 0 || !l.T1.Equal(T0) {
+		t.Errorf("lost packet %+v, %t", l, ok)
 	}
-	for i := 2; i < 7; i++ {
-		s.Publish(packetEvent("r1", 0, uint32(i))) //nolint:gosec // G115: small test values
-	}
-	if got := seqs(s.Packets("alpha")); !slices.Equal(got, []uint32{4, 5, 6}) {
-		t.Errorf("Packets = %v", got)
-	}
+}
+
+// packetsRunError: a run without a summary leaves the records with the
+// summary before it, whether it failed before it sent anything or after; one
+// that fails after its summary keeps its own.
+func packetsRunError(t *testing.T, newStore Factory) {
+	s := newStore(t, 0, 0)
+	s.Publish(runError("r0"))
+	checkRecords(t, s, "no summary yet")
+	s.Publish(packetEvent("r1", 0, 1))
+	s.Publish(summaryOf("r1", 0))
+	s.Publish(runError("r2"))
+	checkRecords(t, s, "failed before sending", 1)
+	s.Publish(packetEvent("r3", 0, 2))
+	s.Publish(runError("r3"))
+	checkRecords(t, s, "failed without a summary", 1)
+	s.Publish(packetEvent("r4", 0, 3))
+	s.Publish(summaryOf("r4", 0))
+	s.Publish(runError("r4"))
+	checkRecords(t, s, "failed after the summary", 3)
+}
+
+// packetsWindows: the records of a continuous run change with its window
+// summaries, not with the packets of a window just opened.
+func packetsWindows(t *testing.T, newStore Factory) {
+	s := newStore(t, 0, 0)
+	s.Publish(packetEvent("r1", 0, 0))
 	s.Publish(packetEvent("r1", 1, 10))
-	if got := seqs(s.Packets("alpha")); !slices.Equal(got, []uint32{10}) {
-		t.Errorf("new window: %v", got)
-	}
 	w := s.Watch(store.WatchOptions{Packets: true})
 	defer w.Close()
-	s.Publish(packetEvent("r1", 0, 9))
-	if len(w.C()) != 1 || (<-w.C()).Packet.Record.SenderSeq != 9 {
+	s.Publish(packetEvent("r1", 0, 1)) // a delayed reply of the window before
+	if len(w.C()) != 1 || (<-w.C()).Packet.Record.SenderSeq != 1 {
 		t.Error("watch missed the delayed reply")
 	}
+	s.Publish(summaryOf("r1", 0))
+	checkRecords(t, s, "window 0", 0, 1)
 	s.Publish(packetEvent("r1", 1, 11))
-	if got := seqs(s.Packets("alpha")); !slices.Equal(got, []uint32{10, 11}) {
-		t.Errorf("after a delayed reply from the previous window: %v", got)
+	checkRecords(t, s, "window 1 open", 0, 1)
+	s.Publish(summaryOf("r1", 1))
+	checkRecords(t, s, "window 1", 10, 11)
+	s.Publish(summaryOf("r1", 2))
+	checkRecords(t, s, "window 2 without a record")
+
+	// A short window can be decided before a longer wait in the one before.
+	s.Publish(packetEvent("r1", 3, 30))
+	s.Publish(packetEvent("r1", 4, 40))
+	s.Publish(summaryOf("r1", 4))
+	checkRecords(t, s, "window 4 first", 40)
+	s.Publish(lostEvent("r1", 3, 31))
+	s.Publish(summaryOf("r1", 3))
+	checkRecords(t, s, "window 3 last", 30, -32)
+
+	// The run breaks off with window 5 open; the next one starts at 0.
+	s.Publish(packetEvent("r1", 5, 50))
+	s.Publish(runError("r1"))
+	checkRecords(t, s, "ended without a summary of window 5", 30, -32)
+	s.Publish(packetEvent("r2", 0, 0))
+	s.Publish(summaryOf("r2", 0))
+	checkRecords(t, s, "new run at a lower window index", 0)
+}
+
+// packetsEvicted: the records go with their summary when run errors push it
+// out of the history.
+func packetsEvicted(t *testing.T, newStore Factory) {
+	s := newStore(t, 2, 0)
+	s.Publish(packetEvent("r1", 0, 1))
+	s.Publish(summaryOf("r1", 0))
+	s.Publish(packetEvent("r2", 0, 2))
+	s.Publish(summaryOf("r2", 0))
+	s.Publish(runError("r3"))
+	checkRecords(t, s, "summary still in the history", 2)
+	s.Publish(runError("r4"))
+	if got := Sents(s.Recent("alpha", 0)); !slices.Equal(got, []int{-1, -1}) {
+		t.Fatalf("history = %v, want run errors only", got)
 	}
-	s.Publish(packetEvent("r2", 1, 0))
-	if got := seqs(s.Packets("alpha")); !slices.Equal(got, []uint32{0}) {
-		t.Errorf("new run: %v", got)
-	}
-	s.Publish(store.Event{Kind: store.EventWindowSummary, Session: Alpha, Time: T0, RunID: "r2", Summary: &sender.Summary{Window: 2}})
-	if got := s.Packets("alpha"); len(got) != 0 {
-		t.Errorf("window without replies: %v", got)
-	}
-	s.Publish(packetEvent("r3", 0, 0))
-	if got := seqs(s.Packets("alpha")); !slices.Equal(got, []uint32{0}) {
-		t.Errorf("new run at a lower window index: %v", got)
-	}
+	checkRecords(t, s, "summary gone from the history")
+	s.Publish(packetEvent("r5", 0, 5))
+	s.Publish(summaryOf("r5", 0))
+	checkRecords(t, s, "next summary", 5)
 }
 
 // watch: watchers see new events by their filters, and drop what does not

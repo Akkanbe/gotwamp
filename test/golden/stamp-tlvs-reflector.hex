@@ -1,0 +1,50 @@
+# The answer of a stateful STAMP Session-Reflector to stamp-tlvs-sender.hex (RFC 8972 §4): the same figures, the U
+# flag cleared on each TLV it processed. gotwampd does not process Access Report, so that one keeps U.
+# The request went from 192.0.2.1:50000 to 198.51.100.2:862 with DSCP 10 and ECN 1, and the reflector knows the
+# source MAC address 02:00:5e:10:20:30.
+
+#  0  Location: Flags 0, Type 2, Length 56 ("a length equal to the Location TLV length in the received packet")
+00 02 00 38
+#  4  Destination Port = 862, Source Port = 50000
+03 5e c3 50
+#  8  Source EUI-48 Address sub-TLV (Figure 9): Type 2, Length 8, EUI-48 address, 2 octets MBZ
+00 02 00 08
+02 00 5e 10 20 30 00 00
+# 20  Destination IPv4 Address sub-TLV (Figure 10): Type 5, Length 16, 198.51.100.2, 12 octets MBZ
+00 05 00 10
+c6 33 64 02 00 00 00 00 00 00 00 00 00 00 00 00
+# 40  Source IPv4 Address sub-TLV (Figure 10): Type 8, Length 16, 192.0.2.1, 12 octets MBZ
+00 08 00 10
+c0 00 02 01 00 00 00 00 00 00 00 00 00 00 00 00
+
+# 60  Timestamp Information: Flags 0, Type 3, Length 4
+00 03 00 04
+# 64  Sync Src In = 1 (NTP), Timestamp In = 1 (HW Assist), Sync Src Out = 5 (free running), Timestamp Out = 2 (SW Local)
+01 01 05 02
+
+# 68  Class of Service: Flags 0, Type 4, Length 4
+00 04 00 04
+# 72  DSCP1 = 46 (101110), DSCP2 = 10 (001010), ECN = 1 (01), RP = 0 (00); Reserved
+b8 a4 00 00
+
+# 76  Direct Measurement: Flags 0, Type 5, Length 12
+00 05 00 0c
+# 80  S_TxC copied, R_RxC = 0x01020302, R_TxC = 0x01020301
+01 02 03 04
+01 02 03 02
+01 02 03 01
+
+# 92  Follow-Up Telemetry: Flags 0, Type 7, Length 16
+00 07 00 10
+# 96  Sequence Number = 6, Follow-Up Timestamp (NTP format), Timestamp M = 2 (SW Local), Reserved
+00 00 00 06
+ee 6c 15 80 80 01 00 00
+02 00 00 00
+
+# 112 Access Report: Flags U, unchanged
+80 06 00 04
+10 02 00 00
+
+# 120 Extra Padding: Flags 0, value copied
+00 01 00 05
+de ad be ef 55

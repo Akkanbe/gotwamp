@@ -99,6 +99,7 @@ func NewPlan(target, ipv, source string, p config.TestParams, d config.Daemon, k
 			DSCPECNMonitoring:  p.DSCPECNMonitoring,
 			STAMP:              p.STAMP,
 			SSID:               uint16(min(max(p.SSID, 0), 65535)), //nolint:gosec // G115: clamped
+			STAMPTLVs:          stampRequest(&p),
 			PTPv2Timestamps:    p.TimestampFormat == "ptpv2",
 			DropZeroMultiplier: !p.TolerateZeroMultiplier,
 			MaxSamples:         d.Limits.MaxSamplesPerRun,

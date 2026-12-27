@@ -19,6 +19,9 @@ type Flow struct {
 	// Interface is the network interface or VRF the listener is bound to, or
 	// empty.
 	Interface string
+	// SSID is the STAMP Session-Sender Identifier that tells the session from
+	// others of the same addresses (RFC 8972 §3), 0 for none.
+	SSID uint16
 	// NextSeq is the Reflector Sequence Number of the next reply.
 	NextSeq uint32
 	// Received counts packets accepted into the flow.
@@ -30,11 +33,40 @@ type Flow struct {
 	LastReceived  time.Time
 }
 
-// flowKey identifies a flow by its 4-tuple, and by the interface its listener
-// is bound to: two VRFs may use the same addresses.
+// flowKey identifies a flow by its 4-tuple, by the interface its listener is
+// bound to, since two VRFs may use the same addresses, and by the SSID of a
+// STAMP packet (RFC 8972 §3).
 type flowKey struct {
 	src, dst netip.AddrPort
 	ifname   string
+	ssid     uint16
+}
+
+// flow is the state of one flow.
+type flow struct {
+	Flow
+	// last is the reply sent last.
+	last sentReply
+}
+
+// sentReply is what a flow remembers of a reply: its Reflector Sequence
+// Number and T3, the zero value when there was none.
+type sentReply struct {
+	seq uint32
+	at  time.Time
+}
+
+// flowPacket is what the flow table knows about a packet it recorded.
+type flowPacket struct {
+	// seq is the Reflector Sequence Number to use.
+	seq uint32
+	// stateful is false when the table was full: the rest is then zero.
+	stateful bool
+	// received counts the packets of the flow, this one included, and
+	// reflected the replies before it.
+	received, reflected uint64
+	// last is the reply before this one.
+	last sentReply
 }
 
 // flowTable holds the per-flow state of the Light reflector. A flow idle for
@@ -42,7 +74,7 @@ type flowKey struct {
 // sequence 0. Once max flows exist, packets of new flows get no state.
 type flowTable struct {
 	mu       sync.Mutex
-	flows    map[flowKey]*Flow
+	flows    map[flowKey]*flow
 	timeout  time.Duration
 	max      int
 	overflow uint64
@@ -50,14 +82,14 @@ type flowTable struct {
 
 // newFlowTable returns an empty table.
 func newFlowTable(timeout time.Duration, maxFlows int) *flowTable {
-	return &flowTable{flows: make(map[flowKey]*Flow), timeout: timeout, max: maxFlows}
+	return &flowTable{flows: make(map[flowKey]*flow), timeout: timeout, max: maxFlows}
 }
 
-// receive records a packet of the flow k arriving at now and returns
-// the Reflector Sequence Number to use and whether the flow has state. A
-// stateless packet (the table is full) returns senderSeq. With copySender the
-// sequence number is always senderSeq, but the flow is still counted.
-func (t *flowTable) receive(k flowKey, now time.Time, senderSeq uint32, copySender bool) (uint32, bool) {
+// receive records a packet of the flow k arriving at now and returns the
+// Reflector Sequence Number to use and the state of the flow. A stateless
+// packet (the table is full) gets senderSeq. With copySender the sequence
+// number is always senderSeq, but the flow is still counted.
+func (t *flowTable) receive(k flowKey, now time.Time, senderSeq uint32, copySender bool) flowPacket {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	f, ok := t.flows[k]
@@ -68,28 +100,28 @@ func (t *flowTable) receive(k flowKey, now time.Time, senderSeq uint32, copySend
 	if !ok {
 		if len(t.flows) >= t.max {
 			t.overflow++
-			return senderSeq, false
+			return flowPacket{seq: senderSeq}
 		}
-		f = &Flow{Source: k.src, Destination: k.dst, Interface: k.ifname, FirstReceived: now}
+		f = &flow{Flow: Flow{Source: k.src, Destination: k.dst, Interface: k.ifname, SSID: k.ssid, FirstReceived: now}}
 		t.flows[k] = f
 	}
 	f.LastReceived = now
 	f.Received++
 	if copySender {
-		f.NextSeq = senderSeq + 1
-		return senderSeq, true
+		f.NextSeq = senderSeq
 	}
-	seq := f.NextSeq
+	p := flowPacket{seq: f.NextSeq, stateful: true, received: f.Received, reflected: f.Reflected, last: f.last}
 	f.NextSeq++
-	return seq, true
+	return p
 }
 
-// reflected counts a reply sent for the flow k.
-func (t *flowTable) reflected(k flowKey) {
+// reflected counts and remembers a reply sent for the flow k.
+func (t *flowTable) reflected(k flowKey, r sentReply) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	if f, ok := t.flows[k]; ok {
 		f.Reflected++
+		f.last = r
 	}
 }
 
@@ -111,7 +143,7 @@ func (t *flowTable) list(now time.Time) []Flow {
 	out := make([]Flow, 0, len(t.flows))
 	for _, f := range t.flows {
 		if now.Sub(f.LastReceived) <= t.timeout {
-			out = append(out, *f)
+			out = append(out, f.Flow)
 		}
 	}
 	return out

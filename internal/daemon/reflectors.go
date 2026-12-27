@@ -193,6 +193,7 @@ func lightConfig(cfg *config.Config) (reflector.Config, error) {
 		// Light takes RFC 7750 from configuration (RFC 7750 §2.2.3).
 		DSCPECNMonitoring: r.Light.DSCPECNMonitoring,
 		STAMP:             r.Light.STAMP,
+		STAMPHideLocation: !r.Light.STAMPLocation,
 	}
 	switch r.Light.TimestampFormat {
 	case "ntp":

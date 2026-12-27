@@ -96,6 +96,7 @@ Bucket boundaries are set by `daemon.metrics.rtt_buckets`.
 | `gotwamp_sender_last_run_jitter_seconds` | `kind` = `ipdv_mean` / `ipdv_max` / `pdv_p95` / `pdv_p99` / `rfc3550` / `p95_p50` | Delay variation. IPDV is the RTT difference between two consecutive packets (RFC 3393), PDV is the difference from the minimum RTT (RFC 5481), `rfc3550` is the smoothed jitter, and `p95_p50` has the same definition as twping's PDV |
 | `gotwamp_sender_last_run_loss_ratio` | | Loss ratio (0–1) |
 | `gotwamp_sender_last_run_owd_valid` | | 1 if one-way delay is valid (S bit set at both ends and Error Estimate valid) |
+| `gotwamp_sender_last_run_thresholds` | `result` | Number of thresholds of the latest run or window that were `passed`, `breached` or `not_evaluated` ([SPEC §7.7](../SPEC.md#77-result-quality-and-thresholds)). Only for sessions with `thresholds` |
 | `gotwamp_sender_last_run_success` | | 1 if control and send/receive completed, 0 on failure |
 | `gotwamp_sender_last_run_timestamp_seconds` | | End time of the latest run or window (Unix time) |
 | `gotwamp_sender_path_hops` | `direction` = `forward` / `reverse` | Most frequent hop count in the latest run. Forward is sent TTL − Sender TTL; reverse is 255 − received TTL |
@@ -106,6 +107,7 @@ Bucket boundaries are set by `daemon.metrics.rtt_buckets`.
 |------|----|-----------|------|
 | `gotwamp_sender_runs_total` | counter | `result` = `success` / `error` / `skipped` | Number of runs or windows. `skipped` counts runs not started because the previous run had not finished |
 | `gotwamp_sender_run_errors_total` | counter | `stage` | The stage at which a failed run failed (`connect` / `greeting` / `setup` / `request` / `start` / `test` / `stop` / `internal`) |
+| `gotwamp_sender_threshold_results_total` | counter | `result` | Runs and windows by the outcome of their thresholds: `breached` if one was, else `not_evaluated` if one could not be evaluated, else `passed`. Only for sessions with `thresholds`. Aborted and invalid runs do not count |
 
 ## reflector
 
@@ -168,16 +170,18 @@ work.
 | `gotwamp.sender.invalid_rtt`, `.negative_owd`, `.tx_timestamp_missing`, `.tx_timestamp_invalid`, `.unsupported_timestamp_format`, `.reflected_mismatch`, `.dscp_remarked`, `.ecn_ce` | `{packet}` | | `gotwamp_sender_invalid_rtt_total` etc. |
 | `gotwamp.sender.runs` | `{run}` | `result` | `gotwamp_sender_runs_total` |
 | `gotwamp.sender.run_errors` | `{run}` | `stage` | `gotwamp_sender_run_errors_total` |
+| `gotwamp.sender.threshold_results` | `{run}` | `result` | `gotwamp_sender_threshold_results_total` |
 | `gotwamp.sender.last_run.rtt` / `.forward_delay` / `.reverse_delay` | `s` | `stat` | `gotwamp_sender_last_run_rtt_seconds` etc. |
 | `gotwamp.sender.last_run.jitter` | `s` | `kind` | `gotwamp_sender_last_run_jitter_seconds` |
 | `gotwamp.sender.last_run.loss` | `1` | | `gotwamp_sender_last_run_loss_ratio` |
+| `gotwamp.sender.last_run.thresholds` | `{condition}` | `result` | `gotwamp_sender_last_run_thresholds` |
 | `gotwamp.sender.last_run.timestamp` | `s` | | `gotwamp_sender_last_run_timestamp_seconds` |
 | `gotwamp.sender.last_run.success` / `.owd_valid` / `.dscp_reflected` | | | `gotwamp_sender_last_run_success` etc. |
 | `gotwamp.sender.path.hops` | `{hop}` | `direction` | `gotwamp_sender_path_hops` |
 
 - Every data point has the attributes `session`, `target` and `mode`, and the session's `labels`. A label the session does
   not have is left out, not empty.
-- The first six rows are monotonic sums, the others gauges. With `temporality: cumulative` (default) a sum is the total since
+- The first seven rows are monotonic sums, the others gauges. With `temporality: cumulative` (default) a sum is the total since
   gotwampd started; a result that was dropped is still in the totals of the next one. With `delta` it is the count of that
   run or window alone, only the counters that it advanced are sent, and dropped results are missing from it.
 - Resource attributes: `service.name` = `gotwampd`, `service.version`, `host.name`, and `service.instance.id` = the host name.
@@ -207,6 +211,18 @@ groups:
         expr: gotwamp_sender_last_run_rtt_seconds{stat="p95"} > 0.05
         for: 10m
         labels: { severity: warning }
+      - alert: TwampThresholdBreached
+        # The thresholds of the session itself (sender.sessions[].thresholds)
+        expr: gotwamp_sender_last_run_thresholds{result="breached"} > 0
+        for: 5m
+        labels: { severity: warning }
+        annotations:
+          summary: "{{ $labels.session }}: {{ $value }} threshold(s) breached"
+      - alert: TwampThresholdNotEvaluated
+        # Nobody knows whether the session keeps its thresholds: too few samples, or clocks that are not synchronized
+        expr: gotwamp_sender_last_run_thresholds{result="not_evaluated"} > 0
+        for: 30m
+        labels: { severity: info }
       - alert: TwampClockUnsynchronized
         expr: gotwamp_clock_synchronized == 0
         for: 15m
@@ -238,5 +254,7 @@ groups:
         expr: increase(gotwamp_sender_reflected_mismatch_total[1h]) > 0
         labels: { severity: info }
 ```
+
+`gotwamp_sender_last_run_thresholds` keeps the outcome of the latest run that completed. A session whose runs fail has no new one, which is what `TwampRunFailing` is for.
 
 For an example dashboard, see [`grafana-dashboard.json`](grafana-dashboard.json) (import it into Grafana and select a Prometheus data source).

@@ -79,22 +79,22 @@ func compareSessions(a, b server.SessionInfo) int {
 	return cmp.Or(cmp.Compare(a.AcceptedAt.UnixNano(), b.AcceptedAt.UnixNano()), bytes.Compare(a.SID[:], b.SID[:]))
 }
 
-// compareFlows orders flows by FirstReceived, their addresses and their
-// interface, none of which changes.
+// compareFlows orders flows by FirstReceived, their addresses, their interface
+// and their SSID, none of which changes.
 func compareFlows(a, b reflector.Flow) int {
 	return cmp.Or(cmp.Compare(a.FirstReceived.UnixNano(), b.FirstReceived.UnixNano()),
-		a.Source.Compare(b.Source), a.Destination.Compare(b.Destination), cmp.Compare(a.Interface, b.Interface))
+		a.Source.Compare(b.Source), a.Destination.Compare(b.Destination), cmp.Compare(a.Interface, b.Interface), cmp.Compare(a.SSID, b.SSID))
 }
 
-// The page tokens: full/TIME/SID or light/TIME/SOURCE/DESTINATION/INTERFACE,
-// with TIME in Unix nanoseconds.
+// The page tokens: full/TIME/SID or
+// light/TIME/SOURCE/DESTINATION/INTERFACE/SSID, with TIME in Unix nanoseconds.
 
 func sessionPageToken(s server.SessionInfo) string {
 	return encodePageToken("full", unixNano(s.AcceptedAt), hex.EncodeToString(s.SID[:]))
 }
 
 func flowPageToken(f reflector.Flow) string {
-	return encodePageToken("light", unixNano(f.FirstReceived), f.Source.String(), f.Destination.String(), f.Interface)
+	return encodePageToken("light", unixNano(f.FirstReceived), f.Source.String(), f.Destination.String(), f.Interface, strconv.Itoa(int(f.SSID)))
 }
 
 func unixNano(t time.Time) string { return strconv.FormatInt(t.UnixNano(), 10) }
@@ -123,7 +123,7 @@ func parsePageToken(token string) (*server.SessionInfo, *reflector.Flow, error) 
 		}
 		copy(s.SID[:], sid)
 		return s, nil, nil
-	case fields[0] == "light" && len(fields) == 5:
+	case fields[0] == "light" && len(fields) == 6:
 		src, err := netip.ParseAddrPort(fields[2])
 		if err != nil {
 			return nil, nil, err
@@ -132,7 +132,11 @@ func parsePageToken(token string) (*server.SessionInfo, *reflector.Flow, error) 
 		if err != nil {
 			return nil, nil, err
 		}
-		return nil, &reflector.Flow{FirstReceived: at, Source: src, Destination: dst, Interface: fields[4]}, nil
+		ssid, err := strconv.ParseUint(fields[5], 10, 16)
+		if err != nil {
+			return nil, nil, err
+		}
+		return nil, &reflector.Flow{FirstReceived: at, Source: src, Destination: dst, Interface: fields[4], SSID: uint16(ssid)}, nil
 	}
 	return nil, nil, errors.New("unknown form")
 }
@@ -160,6 +164,7 @@ func lightFlowProto(f reflector.Flow) *gotwampv1.LightFlow {
 		Source:           testrun.Endpoint(f.Source),
 		Destination:      testrun.Endpoint(f.Destination),
 		Interface:        f.Interface,
+		Ssid:             uint32(f.SSID),
 		NextSeq:          f.NextSeq,
 		PacketsReceived:  f.Received,
 		PacketsReflected: f.Reflected,

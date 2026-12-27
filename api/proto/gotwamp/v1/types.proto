@@ -306,6 +306,13 @@ message TestSpec {
   optional bool stamp = 23;
   // STAMP Session-Sender Identifier (RFC 8972), 0-65535; 0 sends none.
   optional uint32 ssid = 24;
+  // STAMP TLVs a test with stamp asks the reflector to answer (RFC 8972 §4),
+  // each at most once. The Extra Padding TLV is not one of them: padding asks
+  // for it. Empty keeps sender.defaults.
+  repeated StampTlv stamp_tlvs = 38;
+  // DSCP, 0-63, that the Class of Service TLV asks the reflector to send its
+  // replies with (STAMP_TLV_CLASS_OF_SERVICE).
+  optional uint32 stamp_reply_dscp = 39;
   // TWAMP extensions a Full test cannot do without: it asks for them as if
   // extensions (or dscp_ecn_monitoring) named them, and fails with
   // RUN_ERROR_REASON_EXTENSION_NOT_OFFERED, before any test packet, when the
@@ -315,6 +322,18 @@ message TestSpec {
   // server for it (Modes bit 9) and goes on in NTP, both ways, where it is
   // not offered; a Light or STAMP reflector answers as it is configured.
   TimestampFormat timestamp_format = 26;
+  // Conditions that the results must not meet, separated by commas, such as
+  // "loss>1%,rtt.p95>=20ms" (SPEC §7.7). RunSummary.thresholds has their
+  // outcome. Unset has none in RunTest and ResolveTest, and takes those of
+  // sender.defaults in a monitoring session. Empty is none.
+  optional string thresholds = 35;
+  // Fewest samples with which a metric is usable, 1-1000000: a threshold on a
+  // metric with fewer is not evaluated.
+  optional uint32 min_samples = 36;
+  // Largest error of the clocks of both ends with which the one-way delays
+  // are usable, at most 1h. Zero sets no limit. A bound that is not known
+  // exceeds every limit.
+  google.protobuf.Duration accuracy_budget = 37;
 }
 
 // Extension is a TWAMP extension negotiated in the Modes field.
@@ -333,6 +352,75 @@ enum Extension {
   // PTPv2 Timestamp (RFC 8186, Modes bit 9). Not a value of
   // TestSpec.extensions, which has timestamp_format for it.
   EXTENSION_PTPV2_TIMESTAMP = 5;
+}
+
+// StampTlv is a TLV of a STAMP packet (RFC 8972 §4) that gotwamp processes.
+// The values are the types on the wire.
+enum StampTlv {
+  // Not set.
+  STAMP_TLV_UNSPECIFIED = 0;
+  // Extra Padding (§4.1): makes the packet longer.
+  STAMP_TLV_EXTRA_PADDING = 1;
+  // Location (§4.2): the addresses and ports the packet arrived with.
+  STAMP_TLV_LOCATION = 2;
+  // Timestamp Information (§4.3): how the timestamps of the reflector are
+  // made.
+  STAMP_TLV_TIMESTAMP_INFORMATION = 3;
+  // Class of Service (§4.4): the DSCP and ECN the packet arrived with, and
+  // the DSCP of the reply.
+  STAMP_TLV_CLASS_OF_SERVICE = 4;
+  // Direct Measurement (§4.5): packet counters of both ends.
+  STAMP_TLV_DIRECT_MEASUREMENT = 5;
+  // Follow-Up Telemetry (§4.7): the send time of the previous reply.
+  STAMP_TLV_FOLLOW_UP_TELEMETRY = 7;
+}
+
+// StampTlvStatus is what became of a STAMP TLV that a test packet asked with
+// (RFC 8972 §4).
+enum StampTlvStatus {
+  // Not set.
+  STAMP_TLV_STATUS_UNSPECIFIED = 0;
+  // The reflector processed it.
+  STAMP_TLV_STATUS_ANSWERED = 1;
+  // The reflector did not understand it (the U flag).
+  STAMP_TLV_STATUS_NOT_UNDERSTOOD = 2;
+  // The reflector found it, or one before it, malformed (the M flag), or the
+  // reply is malformed there.
+  STAMP_TLV_STATUS_MALFORMED = 3;
+  // The reflector could not verify the integrity of the TLVs (the I flag).
+  STAMP_TLV_STATUS_NOT_VERIFIED = 4;
+  // The reply does not hold it: the reflector knows nothing of TLVs.
+  STAMP_TLV_STATUS_MISSING = 5;
+}
+
+// StampSyncSource is what a clock is synchronized to (RFC 8972 Table 7). The
+// values are those on the wire.
+enum StampSyncSource {
+  // Not reported.
+  STAMP_SYNC_SOURCE_UNSPECIFIED = 0;
+  // NTP.
+  STAMP_SYNC_SOURCE_NTP = 1;
+  // PTP.
+  STAMP_SYNC_SOURCE_PTP = 2;
+  // SSU / BITS.
+  STAMP_SYNC_SOURCE_SSU_BITS = 3;
+  // A satellite system: GPS, GLONASS, LORAN-C, BDS or Galileo.
+  STAMP_SYNC_SOURCE_GNSS = 4;
+  // None: the local clock runs free.
+  STAMP_SYNC_SOURCE_FREE_RUNNING = 5;
+}
+
+// StampTimestampMethod is how a timestamp was taken (RFC 8972 Table 9). The
+// values are those on the wire.
+enum StampTimestampMethod {
+  // Not reported.
+  STAMP_TIMESTAMP_METHOD_UNSPECIFIED = 0;
+  // With the assistance of hardware.
+  STAMP_TIMESTAMP_METHOD_HW_ASSIST = 1;
+  // In software, from the local clock.
+  STAMP_TIMESTAMP_METHOD_SW_LOCAL = 2;
+  // From a remote clock.
+  STAMP_TIMESTAMP_METHOD_CONTROL_PLANE = 3;
 }
 
 // NegotiationState tells where the features of a run come from.
@@ -405,6 +493,85 @@ message Endpoint {
   uint32 control_port = 3;
 }
 
+// StampLocation is what a reflector reports in the Location TLV (RFC 8972
+// §4.2). A field the reflector left zero is unset.
+message StampLocation {
+  // Address and port the test packet arrived at. The address is empty when
+  // it was not reported.
+  Endpoint destination = 1;
+  // Address and port the test packet came from, as the reflector saw them:
+  // those of a NAT router on the path rather than the sender's own.
+  Endpoint source = 2;
+  // Source MAC address of the last hop, 6 or 8 octets.
+  bytes source_mac = 3;
+}
+
+// StampTimestampInformation is what a reflector reports in the Timestamp
+// Information TLV (RFC 8972 §4.3).
+message StampTimestampInformation {
+  // Clock of T2.
+  StampSyncSource sync_source_in = 1;
+  // How T2 was taken.
+  StampTimestampMethod timestamp_in = 2;
+  // Clock of T3.
+  StampSyncSource sync_source_out = 3;
+  // How T3 was taken.
+  StampTimestampMethod timestamp_out = 4;
+}
+
+// StampDirectMeasurement are the packet counters of the Direct Measurement
+// TLV (RFC 8972 §4.5). What they count is up to each end. They wrap at 32
+// bits.
+message StampDirectMeasurement {
+  // Packets the sender had transmitted, this one included. gotwamp counts
+  // the test packets of the run.
+  uint32 sender_tx = 1;
+  // Packets the reflector had received. gotwampd counts the test packets of
+  // the session, this one included.
+  uint32 reflector_rx = 2;
+  // Packets the reflector had transmitted. gotwampd counts the replies of the
+  // session, this one included.
+  uint32 reflector_tx = 3;
+}
+
+// StampFollowUp is what a reflector reports in the Follow-Up Telemetry TLV
+// (RFC 8972 §4.7).
+message StampFollowUp {
+  // Reflector Sequence Number of the last reply before this one.
+  uint32 reflector_seq = 1;
+  // When that reply was sent. Unset when it could not be converted.
+  google.protobuf.Timestamp sent_at = 2;
+  // How sent_at was taken.
+  StampTimestampMethod method = 3;
+}
+
+// StampReply is what a reply says about the TLVs of its test packet. The DSCP
+// and ECN of the Class of Service TLV are in dscp_reflected and
+// ecn_reflected of the packet.
+message StampReply {
+  // One TLV of the test packet and its fate.
+  message Tlv {
+    // The TLV.
+    StampTlv tlv = 1;
+    // What became of it.
+    StampTlvStatus status = 2;
+  }
+  // The TLVs of stamp_tlvs, in the order of the packet.
+  repeated Tlv tlvs = 1;
+  // Unless answered, each of the following is unset.
+  StampLocation location = 2;
+  // How the timestamps were made.
+  StampTimestampInformation timestamp_information = 3;
+  // Whether the reflector did not use the DSCP asked for (the RP field of
+  // the Class of Service TLV).
+  optional bool reply_dscp_refused = 4;
+  // The packet counters.
+  StampDirectMeasurement direct_measurement = 5;
+  // Unset also when the reflector had nothing to report: it is stateless, or
+  // this is its first reply.
+  StampFollowUp follow_up_telemetry = 6;
+}
+
 // PacketResult is the outcome of one reflected packet.
 message PacketResult {
   // Sender Sequence Number.
@@ -452,10 +619,13 @@ message PacketResult {
   // ((T2 - T1) - (T4 - T3)) / 2: the clock offset plus half the path
   // asymmetry. A hint only.
   google.protobuf.Duration clock_offset_hint = 22;
-  // DSCP of the test packet as the reflector received it (RFC 7750).
+  // DSCP of the test packet as the reflector received it (RFC 7750, or the
+  // Class of Service TLV of RFC 8972).
   optional uint32 dscp_reflected = 23;
   // ECN of the test packet as the reflector received it (RFC 7750).
   optional uint32 ecn_reflected = 24;
+  // What the reply says about the STAMP TLVs. Unset without stamp_tlvs.
+  StampReply stamp = 34;
 }
 
 // PacketLost reports a packet not reflected within the timeout.
@@ -602,6 +772,187 @@ message TimestampInfo {
   google.protobuf.Duration tai_offset = 3;
 }
 
+// QualityReason says why a metric cannot be used, or why a threshold on it was
+// not evaluated.
+enum QualityReason {
+  // Not known.
+  QUALITY_REASON_UNSPECIFIED = 0;
+  // No packet was received or lost yet.
+  QUALITY_REASON_NO_PACKETS = 1;
+  // No reply arrived.
+  QUALITY_REASON_NO_REPLIES = 2;
+  // Replies arrived, but none with timestamps to compute a delay from.
+  QUALITY_REASON_UNUSABLE_TIMESTAMPS = 3;
+  // Fewer samples than TestSpec.min_samples, or than the statistic needs.
+  QUALITY_REASON_TOO_FEW_SAMPLES = 4;
+  // A packet left the sender without the S bit in its Error Estimate.
+  QUALITY_REASON_SENDER_NOT_SYNCHRONIZED = 5;
+  // A reply came without the S bit in its Error Estimate.
+  QUALITY_REASON_REFLECTOR_NOT_SYNCHRONIZED = 6;
+  // An end did not tell the error of its clock (a Multiplier of 0).
+  QUALITY_REASON_ERROR_BOUND_UNKNOWN = 7;
+  // A one-way delay was negative: the clocks disagree by more than the delay.
+  QUALITY_REASON_NEGATIVE_DELAY = 8;
+  // PTPv2 timestamps without a known TAI offset.
+  QUALITY_REASON_TIME_SCALE_UNKNOWN = 9;
+  // The error of the clocks is larger than TestSpec.accuracy_budget.
+  QUALITY_REASON_ACCURACY_BUDGET_EXCEEDED = 10;
+  // The Reflector Sequence Numbers do not tell the directions apart
+  // (loss_split_valid).
+  QUALITY_REASON_REFLECTOR_SEQUENCE_UNUSABLE = 11;
+  // The run was stopped before its end. For thresholds only.
+  QUALITY_REASON_ABORTED_RUN = 12;
+  // The run failed, and its results are invalid.
+  QUALITY_REASON_INVALID_RUN = 13;
+}
+
+// MetricQuality says whether a metric of a RunSummary can be used.
+message MetricQuality {
+  // Whether it can.
+  bool usable = 1;
+  // Why it cannot. Empty when usable.
+  repeated QualityReason reasons = 2;
+  // Number of values behind the metric.
+  uint32 samples = 3;
+}
+
+// OneWayAccuracy is what is known of the accuracy of the one-way delays.
+message OneWayAccuracy {
+  // Every packet that was answered carried the sender's S bit.
+  bool sender_synced = 1;
+  // Every reply carried the reflector's S bit.
+  bool reflector_synced = 2;
+  // Largest sum of the errors that the two ends told of their clocks. Unset
+  // when it is not known.
+  google.protobuf.Duration error_bound = 3;
+  // TestSpec.accuracy_budget. Unset for none.
+  google.protobuf.Duration budget = 4;
+  // Whether the bound is known and within the budget. Unset without a budget.
+  optional bool within_budget = 5;
+}
+
+// ResultQuality says for each metric of a RunSummary whether it can be used.
+message ResultQuality {
+  // lost and loss_ratio.
+  MetricQuality loss = 1;
+  // lost_forward_est and lost_reverse_est.
+  MetricQuality loss_split = 2;
+  // dup_forward + dup_reverse.
+  MetricQuality dup = 3;
+  // reordered.
+  MetricQuality reordered = 4;
+  // rtt.
+  MetricQuality rtt = 5;
+  // fwd_delay.
+  MetricQuality fwd_delay = 6;
+  // rev_delay.
+  MetricQuality rev_delay = 7;
+  // reflector_delay.
+  MetricQuality reflector_delay = 8;
+  // jitter.ipdv_rtt_*.
+  MetricQuality ipdv_rtt = 9;
+  // jitter.ipdv_fwd_*. It needs no synchronized clocks.
+  MetricQuality ipdv_fwd = 10;
+  // jitter.ipdv_rev_*. It needs no synchronized clocks.
+  MetricQuality ipdv_rev = 11;
+  // The other values of jitter, and rtt.stddev.
+  MetricQuality rtt_variation = 12;
+  // Accuracy of fwd_delay and rev_delay.
+  OneWayAccuracy one_way = 13;
+}
+
+// ThresholdOutcome is what became of a threshold.
+enum ThresholdOutcome {
+  // Not known.
+  THRESHOLD_OUTCOME_UNSPECIFIED = 0;
+  // The value is usable and does not meet the condition.
+  THRESHOLD_OUTCOME_PASSED = 1;
+  // The value meets the condition.
+  THRESHOLD_OUTCOME_BREACHED = 2;
+  // There is no usable value. It is no pass.
+  THRESHOLD_OUTCOME_NOT_EVALUATED = 3;
+}
+
+// ThresholdUnit is the unit of a value and its limit.
+enum ThresholdUnit {
+  // Not known.
+  THRESHOLD_UNIT_UNSPECIFIED = 0;
+  // Share of the packets, 0 to 1.
+  THRESHOLD_UNIT_RATIO = 1;
+  // Number of packets.
+  THRESHOLD_UNIT_PACKETS = 2;
+  // Seconds.
+  THRESHOLD_UNIT_SECONDS = 3;
+}
+
+// ThresholdResult is the outcome of one condition of TestSpec.thresholds.
+message ThresholdResult {
+  // The condition, without white space.
+  string condition = 1;
+  // Its metric, such as rtt.p95.
+  string metric = 2;
+  // What became of it.
+  ThresholdOutcome outcome = 3;
+  // Value of the metric. Unset when the condition was not evaluated.
+  optional double value = 4;
+  // Limit of the condition.
+  double limit = 5;
+  // Unit of value and limit.
+  ThresholdUnit unit = 6;
+  // Why the condition was not evaluated. Empty otherwise.
+  repeated QualityReason reasons = 7;
+}
+
+// ThresholdVerdict is the outcome of TestSpec.thresholds.
+message ThresholdVerdict {
+  // Breached if any condition is, else not evaluated if any is not, else
+  // passed.
+  ThresholdOutcome outcome = 1;
+  // The conditions, in their order.
+  repeated ThresholdResult conditions = 2;
+}
+
+// StampSummary is what the accepted replies of a run or window said about
+// STAMP (RFC 8972).
+message StampSummary {
+  // How the replies treated one TLV.
+  message Tlv {
+    // The TLV.
+    StampTlv tlv = 1;
+    // Accepted replies by StampTlvStatus.
+    uint64 answered = 2;
+    // The reflector did not understand it.
+    uint64 not_understood = 3;
+    // It, or one before it, was malformed.
+    uint64 malformed = 4;
+    // The integrity of the TLVs could not be verified.
+    uint64 not_verified = 5;
+    // The reply did not hold it.
+    uint64 missing = 6;
+  }
+  // The TLVs of stamp_tlvs, in the order of the packet.
+  repeated Tlv tlvs = 1;
+  // Replies with SSID 0 to test packets with another: the reflector does not
+  // support the SSID (RFC 8972 §3).
+  uint64 ssid_not_returned = 2;
+  // The location in the last reply that had one.
+  StampLocation location = 3;
+  // How many times the location differed from the one before: a NAT mapping or
+  // the last hop changed.
+  uint64 location_changes = 4;
+  // How the timestamps of the last reply that said so were made.
+  StampTimestampInformation timestamp_information = 5;
+  // Replies whose reflector did not use the DSCP asked for.
+  uint64 reply_dscp_refused = 6;
+  // Replies whose reflector used the DSCP asked for and that arrived with
+  // another: it was changed on the way back.
+  uint64 reply_dscp_remarked = 7;
+  // The counters in the last reply that had them.
+  StampDirectMeasurement direct_measurement = 8;
+  // The follow-up in the last reply that had one.
+  StampFollowUp follow_up_telemetry = 9;
+}
+
 // RunSummary aggregates one run or one window.
 message RunSummary {
   // Monitoring session name. Empty for an ad-hoc test.
@@ -678,8 +1029,12 @@ message RunSummary {
   // user-space T1 or after T4 (user-space T1 used instead).
   uint64 tx_timestamp_invalid = 34;
   // DSCP and ECN at the reflector, as the replies reported them; unset when
-  // none did (RFC 7750). Whether they should is in negotiation.
+  // none did (RFC 7750, or the Class of Service TLV of RFC 8972). Whether they
+  // should is in negotiation, and for the TLV in stamp.
   DscpReflected dscp_reflected = 35;
+  // What the accepted replies said about STAMP. Unset without stamp, or in a
+  // result stored before gotwamp recorded it.
+  StampSummary stamp = 53;
   // Replies whose timestamps could not be converted, because their format
   // indicator (the Z bit) is inconsistent; their delays are not used.
   uint64 unsupported_timestamp_format = 36;
@@ -692,6 +1047,11 @@ message RunSummary {
   // Timestamp formats on the wire. Unset when it is not known: a result
   // stored before gotwamp recorded it.
   TimestampInfo timestamps = 43;
+  // Which of the metrics can be used, and why the others cannot. Unset when it
+  // is not known: a gotwampd that does not report it.
+  ResultQuality quality = 44;
+  // Outcome of spec.thresholds. Unset when the test has none.
+  ThresholdVerdict thresholds = 45;
 }
 
 // RunStarted announces the start of a run.

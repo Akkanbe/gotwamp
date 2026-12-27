@@ -31,11 +31,15 @@ import (
 // Exit statuses (SPEC §10.4).
 const (
 	ExitOK          = 0
-	ExitFailure     = 1   // all packets lost, or a general error
-	ExitUsage       = 2   // bad arguments or configuration
-	ExitUnavailable = 3   // gotwampd cannot be reached
-	ExitProtocol    = 4   // protocol or control error
-	ExitInterrupted = 130 // SIGINT
+	ExitFailure     = 1 // all packets lost, or a general error
+	ExitUsage       = 2 // bad arguments or configuration
+	ExitUnavailable = 3 // gotwampd cannot be reached
+	ExitProtocol    = 4 // protocol or control error
+	// ExitBreached and ExitNotEvaluated end a ping whose results do not meet
+	// its thresholds (--fail-on, SPEC §7.7).
+	ExitBreached     = 5
+	ExitNotEvaluated = 6
+	ExitInterrupted  = 130 // SIGINT
 )
 
 // exitStatuses explains the exit statuses for "gotwamp capabilities".
@@ -51,6 +55,8 @@ var exitStatuses = []struct {
 	{ExitUsage, "usage", "invalid arguments or configuration"},
 	{ExitUnavailable, "unavailable", "gotwampd cannot be reached"},
 	{ExitProtocol, "protocol", "protocol or control error: refused, timed out, no common mode, a required extension not offered"},
+	{ExitBreached, "threshold_breached", "a threshold of a ping (--fail-on) was breached"},
+	{ExitNotEvaluated, "threshold_not_evaluated", "no threshold of a ping (--fail-on) was breached, and at least one could not be evaluated"},
 	{ExitInterrupted, "interrupted", "interrupted (SIGINT)"},
 }
 
