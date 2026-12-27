@@ -37,6 +37,8 @@ make test-component   # network namespaces and netem; needs sudo
 make interop          # perfSONAR; needs Docker (docs/ops/interop.md)
 ```
 
+CI fails when the race detector does not start on its runner. On a platform without it, use `make test RACE=`.
+
 A test that needs IPv6 skips on a host without it. `GOTWAMP_REQUIRE_IPV6=1` makes it fail instead, as in the `test` job
 of CI, whose log and summary list every test that was skipped. For the component tests `-component.strict` does the
 same (`make test-component-ci`), since `sudo` drops the variable. After a change of a socket option or of the
@@ -48,7 +50,8 @@ What is expected of the tests:
 - `go test -race ./...` passes. Coverage is 90% or more in `internal/twamp` and `internal/stats`, and 70% or more
   overall; `make cover` and CI check it.
 - Logic that depends on time is tested with `testing/synctest`, not with sleeps.
-- Decoders of anything that comes from outside have a fuzz test.
+- Decoders of anything that comes from outside, files and the command line included, have a fuzz test. `make fuzz` and
+  the nightly workflow find every `Fuzz*` function by themselves (`.github/scripts/fuzz.sh list`).
 - A packet format has a byte sequence in `test/golden/`, transcribed from the figure of the RFC and not produced by
   the encoder ([test/golden/README.md](test/golden/README.md)).
 
@@ -56,9 +59,13 @@ What is expected of the tests:
 
 ```sh
 make fmt     # gofumpt and buf format
-make lint    # gofumpt, go vet, golangci-lint, declscope, buf lint: what CI runs
+make lint    # gofumpt, go vet, golangci-lint, declscope, buf lint, pinned Actions: what CI runs
 make vuln    # govulncheck
 ```
+
+A workflow names an action by the full SHA of a commit, with the version in a comment
+(`uses: OWNER/REPO@<SHA> # v1.2.3`), because a tag can be moved to other code. `make lint` checks it, and Dependabot
+updates both. After a change in `.github/scripts/`, run `make test-scripts`, which needs `jq`.
 
 [declscope](https://github.com/mpyw/declscope) may be new to you. It treats one file as one namespace: a package-level
 declaration is private to its file unless it is marked `//declscope:shared // <reason>`. Run `declscope shrink ./...`,

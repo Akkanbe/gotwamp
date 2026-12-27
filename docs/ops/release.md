@@ -9,6 +9,7 @@ Pushing a `v*` tag runs `.github/workflows/release.yml`:
 
 | Job | Result |
 |-----|--------|
+| `ci-passed` | Fails unless `ci.yml` has passed on the tagged commit. The other jobs start only after it |
 | `artifacts` | goreleaser (`.goreleaser.yaml`) builds the files below and uploads them to a **draft** GitHub release. The job then fails unless the amd64 binaries report the tag and the commit, signs `checksums.txt` and adds the signature to the draft |
 | `image` | Builds the image from `deploy/docker/Dockerfile`, checks its version and that `gotwamp status` answers in it, pushes `ghcr.io/akkanbe/gotwamp` for amd64 and arm64, and signs it |
 | `publish` | Publishes the draft |
@@ -26,8 +27,8 @@ A tag with a pre-release part (`-rc.1`) becomes a GitHub pre-release and does no
 
 Start with a release candidate, then tag the release itself.
 
-1. Check that `ci.yml` passed on the commit of `main` to release. Its `package` job installs the deb under systemd, so it covers the packages too. The release workflow does not run the tests.
-2. For a release (not for a release candidate), move the "Unreleased" entries of `CHANGELOG.md` to `[0.1.0]` with the date, and merge that first.
+1. For a release (not for a release candidate), move the "Unreleased" entries of `CHANGELOG.md` to `[0.1.0]` with the date, and merge that first.
+2. Wait until `ci.yml` has passed on the commit of `main` to release. Its `package` job installs the deb under systemd, so it covers the packages too. The release workflow does not run the tests; it [refuses a commit](#when-ci-has-not-passed) on which CI has not passed.
 3. Tag and push:
 
    ```sh
@@ -41,6 +42,14 @@ Start with a release candidate, then tag the release itself.
 6. Verify the release (next section).
 
 If a run fails, nothing is announced: the release is still a draft. For a transient failure, rerun the failed jobs; the draft is replaced. For a fault in the code, fix it and tag the next release candidate. Do not move a tag that was published: the Go module proxy keeps the first commit it saw for a version.
+
+### When CI has not passed
+
+The job `ci-passed` asks the GitHub API for the runs of `ci.yml` on the tagged commit (`.github/scripts/ci-passed.sh`). The latest run that has ended must have succeeded. Nothing is built or published otherwise, and the error says which case it is:
+
+- **CI never ran there**: the commit was not the last one of a push to `main`, or is not on `main`. Tag a commit that CI ran on. Runs of a pull request do not count, because they test the merge with `main` and not the commit. For a commit of another branch, first run CI on that branch by hand: `gh workflow run ci.yml --ref BRANCH`.
+- **CI is still running**: wait until it has passed, then rerun the failed job of the release (`gh run rerun RUN_ID --failed`). The tag stays.
+- **CI failed**, also in a nightly run after the one of the push, for example on a newly published vulnerability: rerun CI if the failure was transient, and then the release. Otherwise fix it on `main` and tag the next release candidate.
 
 ## Verifying a release
 

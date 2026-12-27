@@ -243,3 +243,40 @@ func TestComparisonPending(t *testing.T) {
 		t.Errorf("loss excluding pending packets: %v\n%s", err, got)
 	}
 }
+
+// FuzzParseComparison: no value of --compare makes the parser panic, and what
+// it accepts has a value for each one typed and reads back the same as a dry
+// run prints it.
+func FuzzParseComparison(f *testing.F) {
+	for _, s := range []string{
+		"dscp=be,ef", "dscp=0,46", "dscp=be,af41,ef", "DSCP = cs1 , 0x2e", "padding=0,1500,100", "padding=0,4294967295", "padding=0,4294967296",
+		"dscp=64", "dscp=", "padding=,", "padding=-1", "ttl=1,2", "dscp", "=", "",
+	} {
+		f.Add(s)
+	}
+	f.Fuzz(func(t *testing.T, s string) {
+		c, err := parseComparison(s)
+		if err != nil {
+			if c != nil {
+				t.Errorf("%q: %v with the error %v", s, c, err)
+			}
+			return
+		}
+		if n := strings.Count(s, ",") + 1; len(c.GetValues()) != n {
+			t.Errorf("%q: %d values, want %d", s, len(c.GetValues()), n)
+		}
+		switch c.GetDimension() {
+		case gotwampv1.ComparisonDimension_COMPARISON_DIMENSION_DSCP:
+			if slices.Max(c.GetValues()) > 63 {
+				t.Errorf("%q: DSCPs %v", s, c.GetValues())
+			}
+		case gotwampv1.ComparisonDimension_COMPARISON_DIMENSION_PADDING:
+		default:
+			t.Errorf("%q: dimension %v", s, c.GetDimension())
+		}
+		text := comparisonText(c)
+		if again, err := parseComparison(text); err != nil || !proto.Equal(again, c) {
+			t.Errorf("%q reads back from %q as %v, %v", s, text, again, err)
+		}
+	})
+}
