@@ -149,7 +149,9 @@ func TestDelegatedClient(t *testing.T) {
 		t.Errorf("run_test: %+v", r)
 	}
 	local.call("run_test", s.lightTest("127.0.0.1", 20), &r)
-	admin.call("run_test", s.lightTest("localhost", 15), &r)
+	// A name counts by the address it resolves to. On a host with IPv6,
+	// localhost is ::1 first, which the destinations do not have.
+	admin.call("run_test", strings.Replace(s.lightTest("localhost", 15), "{", `{"ipv":"ADDRESS_FAMILY_IPV4",`, 1), &r)
 	if n := c.lightPackets(); n != "55" {
 		t.Errorf("the reflector got %s packets, want 55", n)
 	}
