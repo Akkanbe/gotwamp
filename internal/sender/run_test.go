@@ -36,6 +36,9 @@ type behavior struct {
 	fwd, rev   time.Duration // one-way delays
 	forwardDup bool          // the reflector receives it twice, 1 ms apart
 	reverseDup bool          // every reply arrives twice, 1 ms apart
+	// step is how far the wall clock was set forward between the send and the
+	// arrival of the reply.
+	step time.Duration
 }
 
 var normal = behavior{fwd: 5 * time.Millisecond, rev: 5 * time.Millisecond}
@@ -173,15 +176,20 @@ func (l *link) reflect(b []byte, t2 time.Time, bh behavior) {
 	if l.tamper != nil {
 		l.tamper(buf[:n])
 	}
-	l.deliver(buf[:n], reflectorAddr, t3.Add(bh.rev))
+	l.deliverStepped(buf[:n], reflectorAddr, t3.Add(bh.rev), bh.step)
 	if bh.reverseDup {
-		l.deliver(buf[:n], reflectorAddr, t3.Add(bh.rev+time.Millisecond))
+		l.deliverStepped(buf[:n], reflectorAddr, t3.Add(bh.rev+time.Millisecond), bh.step)
 	}
 }
 
 // deliver makes b arrive from from at at.
 func (l *link) deliver(b []byte, from netip.AddrPort, at time.Time) {
-	time.AfterFunc(time.Until(at), func() { l.in <- datagram{b: b, from: from, at: time.Now()} })
+	l.deliverStepped(b, from, at, 0)
+}
+
+// deliverStepped is deliver with the arrival stamped step later.
+func (l *link) deliverStepped(b []byte, from netip.AddrPort, at time.Time, step time.Duration) {
+	time.AfterFunc(time.Until(at), func() { l.in <- datagram{b: b, from: from, at: time.Now().Add(step)} })
 }
 
 func (l *link) ReadFrom(b []byte) (int, netip.AddrPort, tstamp.RxMeta, error) {
@@ -1312,6 +1320,117 @@ func TestLastReplyLate(t *testing.T) {
 }
 
 // TestDSCPECNMonitoring: the DSCP and ECN the reflector saw (RFC 7750).
+// TestClockStep: a step of the wall clock with packets in flight does not
+// decide when they are given up. The clock of the bubble cannot be stepped, so
+// the arrival times are: those of the replies to packets that were sent before
+// the step and come back after it. A reply across a step forward by more than
+// the timeout is late by its timestamps.
+func TestClockStep(t *testing.T) {
+	const step = 10 * time.Second
+	for _, tc := range []struct {
+		name  string
+		steps map[uint32]time.Duration // by packet
+		count uint32
+
+		received, late, invalid uint64
+		lost                    []uint32
+	}{
+		{"none", nil, 10, 9, 0, 0, []uint32{1}},
+		{"forward", map[uint32]time.Duration{2: step, 3: step, 4: step}, 10, 6, 3, 0, []uint32{1, 2, 3, 4}},
+		{"forward, the last packets", map[uint32]time.Duration{2: step, 3: step, 4: step}, 5, 1, 3, 0, []uint32{1, 2, 3, 4}},
+		{"forward and back", map[uint32]time.Duration{2: step}, 10, 8, 1, 0, []uint32{1, 2}},
+		{"forward by less than the timeout", map[uint32]time.Duration{2: 200 * time.Millisecond}, 10, 9, 0, 0, []uint32{1}},
+		{"back", map[uint32]time.Duration{2: -step, 3: -step, 4: -step}, 10, 9, 0, 3, []uint32{1}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				l := newLink()
+				l.behave = func(seq uint32) behavior { // packets 1 to 4 are in flight at 450 ms
+					return behavior{drop: seq == 1, fwd: 5 * time.Millisecond, rev: 250 * time.Millisecond, step: tc.steps[seq]}
+				}
+				cfg := testConfig(tc.count)
+				cfg.Timeout = 500 * time.Millisecond
+				t0 := time.Now()
+				rec := &recorder{}
+				hooks := rec.hooks()
+				var given time.Duration // when packet 1 was given up
+				hooks.Lost = func(p LostPacket) {
+					rec.lost = append(rec.lost, p)
+					if p.Seq == 1 {
+						given = time.Since(t0)
+					}
+				}
+				sum, _, err := startRun(t.Context(), t, cfg, l, WithHooks(hooks))
+				if err != nil {
+					t.Fatal(err)
+				}
+				var lost []uint32
+				for _, p := range rec.lost {
+					lost = append(lost, p.Seq)
+				}
+				if sum.Received != tc.received || sum.Late != tc.late || sum.Stray != 0 || sum.InvalidRTT != tc.invalid || sum.Lost != uint64(len(tc.lost)) || !slices.Equal(lost, tc.lost) {
+					t.Errorf("received %d, late %d, stray %d, invalid RTT %d, lost %d, reported lost %v; want %+v",
+						sum.Received, sum.Late, sum.Stray, sum.InvalidRTT, sum.Lost, lost, tc)
+				}
+				// Sent at 100 ms, looked for at least every 100 ms.
+				if given < 600*time.Millisecond || given > 700*time.Millisecond {
+					t.Errorf("the packet without a reply was given up after %v", given)
+				}
+			})
+		})
+	}
+}
+
+// TestClockStepWindows: the windows of a continuous session hold what they
+// held without a step, but for the packets in flight, and none ends before it
+// started.
+func TestClockStepWindows(t *testing.T) {
+	for _, tc := range []struct {
+		name                          string
+		step                          time.Duration
+		received, late, invalid, lost uint64 // in the window of the step
+	}{
+		{"forward", 10 * time.Second, 7, 3, 0, 3},
+		{"back", -10 * time.Second, 10, 0, 3, 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				l := newLink()
+				l.behave = func(seq uint32) behavior {
+					bh := behavior{fwd: 5 * time.Millisecond, rev: 250 * time.Millisecond}
+					if seq >= 7 && seq <= 9 { // in flight at 950 ms
+						bh.step = tc.step
+					}
+					return bh
+				}
+				cfg := testConfig(0)
+				cfg.Window, cfg.Timeout = time.Second, 500*time.Millisecond
+				ctx, cancel := context.WithCancel(t.Context())
+				time.AfterFunc(3550*time.Millisecond, cancel)
+				_, rec, err := startRun(ctx, t, cfg, l)
+				if !errors.Is(err, context.Canceled) || len(rec.summaries) != 4 {
+					t.Fatalf("Run: %v, %d windows", err, len(rec.summaries))
+				}
+				for i, s := range rec.summaries[:3] {
+					received, late, invalid, lost := uint64(10), uint64(0), uint64(0), uint64(0)
+					if i == 0 {
+						received, late, invalid, lost = tc.received, tc.late, tc.invalid, tc.lost
+					}
+					if s.Sent != 10 || s.Received != received || s.Late != late || s.Stray != 0 || s.InvalidRTT != invalid || s.Lost != lost {
+						t.Errorf("window %d: %+v", i, s.Summary)
+					}
+					if s.EndedAt.Round(0).Before(s.StartedAt.Round(0)) {
+						t.Errorf("window %d ended at %v, before its start at %v", i, s.EndedAt, s.StartedAt)
+					}
+				}
+				if len(rec.lost) != int(tc.lost) { //nolint:gosec // G115: a few packets
+					t.Errorf("reported lost: %v", rec.lost)
+				}
+			})
+		})
+	}
+}
+
 func TestDSCPECNMonitoring(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		l := newLink()

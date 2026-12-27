@@ -1001,7 +1001,7 @@ Send schedule (`interval_distribution`, §9.2):
 - `count` and `timeout` do not depend on the schedule: a run sends `count` packets, and each is lost if not answered by its own T1 + `timeout`. The sending takes `count × interval` on average, with a standard deviation of `√count × interval`. The `frequency` of a periodic session has to leave room for that (§9.2); a run that takes still longer makes the next one be skipped and counted, as with any overrun (§9.3)
 - A `window` of a continuous session holds `window / interval` packets with either schedule, so that the loss ratios of windows compare. With `exponential` it therefore lasts `window` on average, not exactly
 
-Timeout decision: each sent packet is considered lost if it has not been accepted by `T1 + timeout`. The receive goroutine makes this decision periodically (the shorter of `interval` or 100ms) and finalizes packets in order.
+Timeout decision: each sent packet is considered lost if it has not been accepted by `T1 + timeout`. The receive goroutine makes this decision periodically (the shorter of `interval` or 100ms) and finalizes packets in order. It measures the time since T1 on the monotonic clock, so a step of the wall clock neither gives up the packets in flight nor keeps them longer. Whether a reply came in time is decided by its timestamps, T4 − T1 (step 3): of the packets in flight when the clock is set forward, those whose replies seem to have taken longer than `timeout` are `late`, and lost.
 
 Run end condition: all sends complete and (all packets finalized, or final send + timeout elapsed). On abort, unfinalized packets are not counted as lost: they are the `pending` of the summary (§7.2), which has `aborted` set.
 
@@ -1302,6 +1302,19 @@ An ad hoc test can compare 2 to 8 values of one parameter, DSCP or padding: whet
 
 **What is refused**: fewer than 2 or more than 8 values; a value twice; a DSCP outside 0–63; a padding that the test does not accept (§9.2), as in a test of its own; `dscp` in a comparison of DSCP values, or `padding` in one of padding; fewer packets than rows; and `min_samples` greater than the packets of a row, when there are thresholds.
 
+**Limits.** They hold for the comparison as it is asked for or for its rows, and a refusal names the values of the request that lead to it (InvalidArgument, exit code 2):
+
+| Limit | Applies to | Reason |
+|------|------|------|
+| 2–8 values | The comparison | One value has nothing to be compared with. Each row takes a socket, and in Full a test session and a port of the server |
+| `interval` ≥ 1ms | The comparison | The rate of one test (§9.2) |
+| N × `interval` ≤ 1h | A row | N rows make a cycle of N × `interval`, which is the interval of a row, and no test has one above 1h, so that a request cannot hold its sockets for days. With 2 rows `interval` is at most 30m, with 8 at most 7m30s |
+| `count` ≤ 100,000 | The comparison | It sends what one ad hoc test sends (§9.5) |
+| `count` ≥ N | The comparison | Every row sends at least one packet |
+| `count div N` ≥ `min_samples` | The row with the fewest packets, when there are thresholds | No threshold of that row could be evaluated otherwise |
+
+A delegated test also has the bounds of `daemon.delegation` (§9.5), which count the comparison as one test.
+
 **Results.** Each row has a summary like that of a test of its own, with the `quality` above, and the DSCP that its replies arrived with. A row with too few samples has the reason in its `quality`; its metrics are not compared.
 
 **Path MTU.** A comparison of paddings with `dont_fragment` (§6.1.2) tells the sizes that pass from those that do not. Without it large packets are fragmented, and a row shows a problem only where fragments are dropped. A row whose packets the sending host refuses is a row with loss and `not_sent_too_large`; the others are not affected, and the thresholds decide as for any loss.
@@ -1370,6 +1383,7 @@ An ad hoc test can compare 2 to 8 values of one parameter, DSCP or padding: whet
 ### 8.6 Send Timing Accuracy
 
 - Absolute schedule + `time.Sleep` + a short spin (§6.5). `time.Ticker` is not used because it drops ticks under load and drifts
+- The send schedule and the timeouts run on the monotonic clock (§6.5). T1 to T4 are wall-clock times (§8.1), so the delays of packets that were in flight during a clock step are wrong by the step
 - `realtime.lock_os_thread: true` (default false) pins the send and receive goroutines to OS threads
 - Operational recommendations (documented): `GOMAXPROCS ≥ 2`, a higher `GOGC` (e.g. 400) or setting `GOMEMLIMIT`, optionally systemd `CPUSchedulingPolicy=fifo` / `CPUSchedulingPriority`, raising `net.core.rmem_max`, and the receive socket buffers (`reflector.read_buffer`, `sender.read_buffer`, default 1MiB. §6.1)
 

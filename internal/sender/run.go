@@ -135,6 +135,9 @@ type window struct {
 	// sendDone is set once the last packet of the window is sent. Until
 	// then the transmitter calls acc too, under run.mu.
 	sendDone bool
+	// late is set once a reply was late. The loss of its packet is counted
+	// then, but may not be reported yet: see closeDecided.
+	late bool
 	// notSentTooLarge and notSentMTU are Summary.NotSentTooLarge and
 	// NotSentMTU. The transmitter writes them until sendDone is set, and
 	// they are read after that or after the transmitter has ended.
@@ -459,7 +462,9 @@ func (r *run) estimate(w *window) errest.Estimate {
 // canceled, or the socket fails. Timed-out packets are retired every
 // min(interval, 100 ms), up to a time by which every reply that had arrived
 // has been handled: the receiver may be behind, after a slow hook or a stall of
-// the host, and what waits in the socket has the time it arrived.
+// the host, and what waits in the socket has the time it arrived. That time gets
+// a monotonic reading like all others here, by which the packets are retired: a
+// step of the wall clock does not decide it (SPEC §6.5).
 func (r *run) receive(ctx context.Context, t0 time.Time) error {
 	if r.cfg.LockOSThread {
 		runtime.LockOSThread()
@@ -498,16 +503,37 @@ func (r *run) receive(ctx context.Context, t0 time.Time) error {
 			}
 			continue
 		}
-		r.handle(n, from, meta)
+		late := r.handle(n, from, meta)
 		if r.failure != nil {
 			return r.failure
 		}
-		if !meta.At.Before(next) {
-			r.expire(meta.At)
-			next, until = meta.At.Add(period), time.Now().Add(period)
+		due := !meta.At.Before(next)
+		if late || due { // a late one may decide its window, but the loss is to be reported first
+			arrived := arrival(meta.At, asked, until)
+			r.expire(arrived)
+			if due {
+				next, until = arrived.Add(period), time.Now().Add(period)
+			}
 		}
 	}
 	return nil
+}
+
+// arrival gives at, the wall-clock time a reply arrived, a monotonic reading,
+// from the clock as it was read at asked, right before the read that returned
+// the reply and that would have ended at until. Without a step of the wall
+// clock in between the result is at. A step back makes it earlier, which only
+// retires packets later. A step forward makes it later, but by no more than
+// what was left until until.
+func arrival(at, asked, until time.Time) time.Time {
+	arrived := asked.Add(at.Sub(asked))
+	if !arrived.After(until) {
+		return arrived
+	}
+	if now := time.Now(); now.Before(until) {
+		return now
+	}
+	return until
 }
 
 func (r *run) finished() bool {
@@ -517,34 +543,35 @@ func (r *run) finished() bool {
 }
 
 // handle validates one datagram and passes it to the window of its Sender
-// Sequence Number (SPEC §6.5 receive steps 2–5).
-func (r *run) handle(n int, from netip.AddrPort, meta tstamp.RxMeta) {
+// Sequence Number (SPEC §6.5 receive steps 2–5). It reports whether the reply
+// was late.
+func (r *run) handle(n int, from netip.AddrPort, meta tstamp.RxMeta) bool {
 	r.mu.Lock()
 	if len(r.windows) == 0 {
 		r.mu.Unlock()
-		return
+		return false
 	}
 	newest := r.windows[len(r.windows)-1]
 	r.mu.Unlock()
 	if netip.AddrPortFrom(from.Addr().Unmap(), from.Port()) != r.cfg.Target {
 		newest.foreign++
-		return
+		return false
 	}
 	// A STAMP reply carrying another session's SSID is not ours (RFC 8972
 	// §3); a TWAMP reflector returns zero there.
 	ssid := replySSID(r.cfg, r.rbuf[:n])
 	if r.cfg.SSID != 0 && ssid != 0 && ssid != r.cfg.SSID {
 		newest.foreign++
-		return
+		return false
 	}
 	p, err := r.decodeReply(r.rbuf[:n])
 	if errors.Is(err, wire.ErrIntegrity) {
 		newest.authFailed++
-		return
+		return false
 	}
 	if err != nil || r.cfg.DropZeroMultiplier && !p.ErrorEstimate.Valid() {
 		newest.malformed++
-		return
+		return false
 	}
 	// Only this goroutine closes windows: w stays open meanwhile.
 	r.mu.Lock()
@@ -617,9 +644,10 @@ func (r *run) handle(n int, from netip.AddrPort, meta tstamp.RxMeta) {
 	switch res.Kind {
 	case stats.KindAccepted:
 		r.closeDecided(meta.At)
-	case stats.KindLate: // which may decide the window, but the loss is to be reported first
-		r.expire(meta.At)
+	case stats.KindLate:
+		w.late = true
 	}
+	return res.Kind == stats.KindLate
 }
 
 // decodeReply decodes a reply, which in the authenticated and encrypted
@@ -713,6 +741,17 @@ func (r *run) closeDecided(now time.Time) {
 	// The transmitter no longer touches a window once sendDone is set, so
 	// the summaries can be built without holding the lock.
 	for _, w := range r.done {
+		if w.late {
+			// After a step of the wall clock a reply can be late before its
+			// packet is retired, which reports the loss. Every packet of w
+			// is decided: retire them all.
+			r.lost = w.acc.Expire(time.Now().Add(r.cfg.Timeout), r.lost[:0])
+			for _, l := range r.lost {
+				if r.hooks.Lost != nil {
+					r.hooks.Lost(LostPacket{Window: w.index, Seq: l.Seq, T1: l.T1})
+				}
+			}
+		}
 		r.emit(w, now, false)
 	}
 	// A later batch may be smaller. Release all completed windows now.
@@ -721,9 +760,10 @@ func (r *run) closeDecided(now time.Time) {
 
 func (r *run) emit(w *window, now time.Time, aborted bool) {
 	// A run may be canceled ahead of the first packet, whose time an
-	// exponential schedule puts after the start.
+	// exponential schedule puts after the start. The two are compared as the
+	// wall-clock times they are reported as.
 	started := w.started
-	if started.After(now) {
+	if started.After(now.Round(0)) {
 		started = now
 	}
 	r.last = Summary{

@@ -56,6 +56,9 @@ func (e *Error) Error() string {
 	return fmt.Sprintf("invalid configuration (%d %s):\n%s", len(e.Problems), noun, strings.Join(lines, "\n"))
 }
 
+// MaxInterval is the longest interval of a test, and of a row of a comparison.
+const MaxInterval = maxTestDuration
+
 // Validation limits (SPEC §9.2).
 const (
 	maxCount = 1_000_000

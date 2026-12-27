@@ -76,6 +76,7 @@ func TestPingComparison(t *testing.T) {
 		{"the flag as well", light(good, "--compare", "dscp=0,46", "-D", "ef"), ExitUsage, []string{"--dscp (-D) excludes it"}},
 		{"the other flag as well", light(good, "--compare", "padding=0,46", "-s", "0"), ExitUsage, []string{"--padding (-s) excludes it"}},
 		{"sender port", light(good, "--compare", "dscp=0,46", "--sender-port", "50000"), ExitUsage, []string{"sender_port must be 0"}},
+		{"interval of a row", light(good, "--compare", "dscp=0,46", "-i", "40m"), ExitUsage, []string{"compare: 2 rows with an interval of 40m0s make a cycle of 1h20m0s, above the limit of 1h0m0s"}},
 		{"thresholds", light(good, "--compare", "dscp=0,46", "--fail-on", "loss>baseline"), ExitUsage, []string{"--fail-on: "}},
 		{"a baseline without a comparison", light(good, "--fail-on", "loss>baseline+1%"), ExitUsage, []string{"--fail-on: ", "only a comparison has a baseline"}},
 	} {

@@ -252,6 +252,8 @@ CPUSchedulingPriority=10
 
 If a clock step (ntpdate, chrony makestep, a leap second) happens during a run, RTT can become negative. Negative values are excluded from delay statistics and only counted as invalid RTTs. If this happens often, configure the clock to slew instead of step.
 
+A step forward has the opposite effect: the packets that were in flight have an RTT that is too long by the step. If that makes it longer than the timeout, their replies are counted as `late` and the packets as lost, once, at the time of the step. Packets sent after the step are not affected.
+
 ## 4. Cannot connect / measurement fails (sender side)
 
 Start with `gotwamp selftest`, which measures on loopback and shows whether gotwamp works on this host, and `gotwamp doctor TARGET`, which shows how far a measurement of the target comes and what to look at next.
@@ -339,6 +341,7 @@ Exit status 5 means that a value is worse than allowed, 6 that none is but one c
 
 - **Fragments**: unless told otherwise, gotwamp lets its test packets be fragmented, and all sizes pass where fragments do. `--dont-fragment` forbids it. `gotwamp ping` warns when a packet exceeds 1500 octets with its headers
 - **Enough packets**: each value gets `-c` divided by the number of values. Set `--min-samples` so that a p95 over a handful of packets does not decide
+- **`N rows with an interval of … make a cycle of …`**: each value is measured once per cycle of all of them, and a cycle takes at most 1 hour. Use a shorter `-i` or fewer values ([the limits](../SPEC.md#771-comparisons))
 - **One replies, the others do not, in Light**: a peer that accepts one source port only cannot be compared against, since each value has a source port of its own
 - **`N control connections, one for each value` in Full**: the values normally share one control connection. This server took a first session and then refused another one or closed the connection, so each value got its own; the results are as good. If the message of a failed comparison has `before, on one control connection`, the server allows neither: raise its limit of sessions by connection or of connections by client, or compare fewer values
 - **One value loses everything in Full, and alone it does not**: a server may accept several sessions on one control connection and answer only one. Run the values as separate tests to tell
