@@ -127,6 +127,8 @@ type summaryRecord struct {
 	Received         uint64       `json:"received"`
 	Lost             uint64       `json:"lost"`
 	Pending          uint64       `json:"pending"`
+	NotSentTooLarge  uint64       `json:"not_sent_too_large"`
+	NotSentMTU       *int         `json:"not_sent_mtu"`
 	SendErrors       uint64       `json:"send_errors"`
 	LossRatio        float64      `json:"loss_ratio"`
 	RepliesDiscarded discards     `json:"replies_discarded"`
@@ -295,6 +297,7 @@ func summary(h header, e store.Event, loc *time.Location) summaryRecord {
 		Received:          s.Received,
 		Lost:              s.Lost,
 		Pending:           s.Pending,
+		NotSentTooLarge:   s.NotSentTooLarge,
 		SendErrors:        s.SendErrors,
 		LossRatio:         s.LossRatio,
 		RepliesDiscarded:  newDiscards(s),
@@ -344,6 +347,9 @@ func summary(h header, e store.Event, loc *time.Location) summaryRecord {
 	}
 	q, v := info.Criteria.Judge(&s.Summary, s.Aborted, s.Invalid)
 	r.Quality, r.Thresholds = quality(&q), thresholds(&v)
+	if s.NotSentMTU != 0 { // it stays null when the MTU is not known
+		r.NotSentMTU = &s.NotSentMTU
+	}
 	if s.LossSplitValid {
 		r.LostForward, r.LostReverse = &s.LostForward, &s.LostReverse
 	}

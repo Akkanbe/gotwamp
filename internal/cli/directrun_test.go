@@ -267,6 +267,10 @@ func TestDirectMatchesDaemon(t *testing.T) {
 			ExitOK, "4 sent, 0 lost",
 		},
 		{"oversized", with(light, "-s", "2000"), ExitOK, "4 sent, 0 lost"},
+		// The loopback interface takes it whole.
+		{"oversized, whole", with(light, "-s", "2000", "--dont-fragment"), ExitOK, "4 sent, 0 lost"},
+		{"full, whole", with(full, "--dont-fragment", "-q"), ExitOK, "4 sent, 0 lost"},
+		{"whole json", with(full, "--dont-fragment", "--json", "-q"), ExitOK, `"not_sent_too_large"`},
 		{
 			"all lost",
 			[]string{"--light", "-r", port(silent(t)), "-c", "3", "-i", "10ms", "-L", "100ms", "127.0.0.1"},

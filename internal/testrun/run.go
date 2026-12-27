@@ -265,7 +265,7 @@ func (r *Runner) openLight(p *Plan, target netip.AddrPort, cfg sender.Config) (t
 		src = p.source
 	}
 	opts := tstamp.Options{
-		TTL: cfg.TTL, TOS: cfg.DSCP << 2, Mode: cfg.Timestamping, ReadBuffer: cfg.ReadBuffer,
+		TTL: cfg.TTL, TOS: cfg.DSCP << 2, DontFragment: cfg.DontFragment, Mode: cfg.Timestamping, ReadBuffer: cfg.ReadBuffer,
 		TxTimestamps: cfg.Timestamping != tstamp.ModeUserspace, // T1' (SPEC §8.2)
 
 		BindInterface: cfg.Interface,

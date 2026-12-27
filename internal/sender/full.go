@@ -411,7 +411,7 @@ func (fc FullConfig) bindSender(local netip.Addr, cfg Config) (tstamp.Conn, erro
 		network = "udp4"
 	}
 	opts := tstamp.Options{
-		TTL: cfg.TTL, TOS: cfg.DSCP << 2, Mode: cfg.Timestamping, ReadBuffer: cfg.ReadBuffer,
+		TTL: cfg.TTL, TOS: cfg.DSCP << 2, DontFragment: cfg.DontFragment, Mode: cfg.Timestamping, ReadBuffer: cfg.ReadBuffer,
 		TxTimestamps: cfg.Timestamping != tstamp.ModeUserspace, // T1' (SPEC §8.2)
 
 		BindInterface: cfg.Interface,

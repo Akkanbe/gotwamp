@@ -784,6 +784,10 @@
           },
           "additionalProperties": false
         },
+        "dont_fragment": {
+          "type": "boolean",
+          "default": false
+        },
         "enabled": {
           "type": "boolean",
           "default": true
@@ -1061,6 +1065,10 @@
               "default": 100,
               "minimum": 1,
               "maximum": 1000000
+            },
+            "dont_fragment": {
+              "type": "boolean",
+              "default": false
             },
             "dscp": {
               "description": "A DSCP: 0-63, or a name (ef, va, csN, afXY, be).",
@@ -1487,6 +1495,10 @@
                 "type": "integer",
                 "minimum": 1,
                 "maximum": 1000000
+              },
+              "dont_fragment": {
+                "description": "Inherited from sender.defaults when left out.",
+                "type": "boolean"
               },
               "dscp": {
                 "description": "A DSCP: 0-63, or a name (ef, va, csN, afXY, be). Inherited from sender.defaults when left out.",

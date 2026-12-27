@@ -112,6 +112,8 @@ func SummaryProto(s sender.Summary, session, runID string, spec *gotwampv1.TestS
 		Received:         clamp32(s.Received),
 		Lost:             clamp32(s.Lost),
 		LossRatio:        s.LossRatio,
+		NotSentTooLarge:  clamp32(s.NotSentTooLarge),
+		NotSentMtu:       u32(s.NotSentMTU),
 		RepliesDiscarded: discardsProto(s),
 		DupForward:       clamp32(s.DupForward),
 		DupReverse:       clamp32(s.DupReverse),

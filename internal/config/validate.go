@@ -556,13 +556,16 @@ func (k *checker) params(path string, p *TestParams, checkCount bool) {
 	case p.Security == "authenticated" || p.Security == "encrypted":
 		header = 48
 	}
-	size := header + p.Padding
+	size, sent := header+p.Padding, header+p.Padding
 	// With DSCP and ECN Monitoring the reply holds every octet to reflect
 	// after its 44-octet header, and can be longer than the test packet.
 	if p.Mode == "full" && p.DSCPECNMonitoring && !p.STAMP && header == 14 && !slices.Contains(p.Extensions, "symmetrical_size") {
 		size = max(size, 44+p.PaddingToReflect)
 	}
-	if size > unfragmentedLimit {
+	switch {
+	case p.DontFragment && sent > unfragmentedLimit:
+		k.warnf(path+".padding", "%d makes the packet larger than %d octets, which with dont_fragment is lost on a 1500-octet IPv4 path, or not sent", p.Padding, unfragmentedLimit)
+	case size > unfragmentedLimit:
 		k.warnf(path+".padding", "%d makes the packet larger than %d octets, which fragments on a 1500-octet IPv4 path", p.Padding, unfragmentedLimit)
 	}
 	k.oneOf(path+".padding_fill", p.PaddingFill, "auto", "random", "zero")

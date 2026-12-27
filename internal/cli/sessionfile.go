@@ -39,6 +39,7 @@ type sessionFile struct {
 	PaddingFill            *string        `yaml:"padding_fill"`
 	DSCP                   *config.DSCP   `yaml:"dscp"`
 	TTL                    *uint32        `yaml:"ttl"`
+	DontFragment           *bool          `yaml:"dont_fragment"`
 	ControlTimeout         *time.Duration `yaml:"control_timeout"`
 	MaxPBKDF2Count         *uint32        `yaml:"max_pbkdf2_count"`
 	ControlDSCP            *config.DSCP   `yaml:"control_dscp"`
@@ -149,6 +150,7 @@ func parseSessionFile(b []byte) (*gotwampv1.SessionSpec, error) {
 	if f.TTL != nil {
 		t.Ttl = *f.TTL
 	}
+	t.DontFragment = f.DontFragment
 	t.DscpEcnMonitoring = f.DSCPECNMonitoring
 	if f.Security != nil {
 		v, ok := enumValue(gotwampv1.SecurityMode_value, "SECURITY_MODE_", *f.Security)

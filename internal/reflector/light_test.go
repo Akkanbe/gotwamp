@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"log/slog"
 	"net"
 	"net/netip"
 	"os"
@@ -99,6 +100,9 @@ func (c *fakeConn) WriteToFrom(b []byte, to netip.AddrPort, from netip.Addr, tos
 	c.out = append(c.out, txPacket{b: bytes.Clone(b), to: to, tos: tos, src: from, at: now})
 	return now, nil
 }
+
+// RefusingMTU implements tstamp.MTUReporter.
+func (c *fakeConn) RefusingMTU(netip.AddrPort, int) (int, error) { return 1500, nil }
 
 func (c *fakeConn) LocalAddr() netip.AddrPort       { return c.local }
 func (c *fakeConn) SetReadDeadline(time.Time) error { return nil }
@@ -908,12 +912,28 @@ func TestConfigValidation(t *testing.T) {
 	}
 }
 
+// TestLightRepliesTooLarge: with DontFragment, a reply that the kernel refuses for
+// its size is dropped with a reason of its own and logged at most once a
+// minute, and the reflector goes on.
+func TestLightRepliesTooLarge(t *testing.T) {
+	for _, dontFragment := range []bool{false, true} {
+		synctest.Test(t, func(t *testing.T) {
+			var logs bytes.Buffer
+			h := start(t, reflector.Config{DontFragment: dontFragment}, reflector.Deps{Logger: slog.New(slog.NewTextHandler(&logs, nil))})
+			// Only a reply that was sent uses up a number (RFC 8762 §4.3.1).
+			repliesTooLarge(t, dontFragment, 0, h.conns[0], &logs, func() reflector.Counters { return h.light.Status().Counters }, func(seq uint32) []txPacket {
+				return h.send(0, senderPacket(seq, 1473), senderA, tstamp.RxMeta{TTL: 64, TOS: -1})
+			})
+		})
+	}
+}
+
 func TestDropReasonNames(t *testing.T) {
 	var names []string
 	for _, r := range reflector.DropReasons() {
 		names = append(names, r.String())
 	}
-	if !slices.Equal(names, []string{"acl", "malformed", "unknown_session", "rate_limit", "not_started", "drained", "auth"}) {
+	if !slices.Equal(names, []string{"acl", "malformed", "unknown_session", "rate_limit", "not_started", "drained", "auth", "reply_too_large"}) {
 		t.Errorf("names = %v", names)
 	}
 	if reflector.DropReason(200).String() != "unknown" {

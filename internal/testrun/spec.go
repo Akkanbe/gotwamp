@@ -90,6 +90,9 @@ func overlay(p *config.TestParams, s *gotwampv1.TestSpec) error {
 	if v := s.GetTtl(); v != 0 {
 		p.TTL = int(v)
 	}
+	if s.DontFragment != nil {
+		p.DontFragment = s.GetDontFragment()
+	}
 	if s.ControlTimeout != nil {
 		p.ControlTimeout = s.GetControlTimeout().AsDuration()
 	}
@@ -280,6 +283,7 @@ func SpecProto(target, ipv, source string, p config.TestParams) *gotwampv1.TestS
 		PaddingFill:        fill,
 		Dscp:               ptr(uint32(p.DSCP)),
 		Ttl:                u32(p.TTL),
+		DontFragment:       ptr(p.DontFragment),
 		Security:           protoSecurity(p.Security),
 		KeyId:              p.KeyID,
 		ControlTimeout:     durationpb.New(p.ControlTimeout),

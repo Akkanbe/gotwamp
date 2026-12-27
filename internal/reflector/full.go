@@ -37,6 +37,9 @@ type FullConfig struct {
 	VerifySender VerifySender
 	// TTL is the TTL or Hop Limit of replies (1–255).
 	TTL int
+	// DontFragment sends the replies without fragmentation (SPEC §6.1.2). One
+	// that exceeds the MTU is dropped, counted as DropReplyTooLarge and logged.
+	DontFragment bool
 	// MaxPacketSize drops longer UDP payloads.
 	MaxPacketSize int
 	// RateLimitPPS is the most packets per second each session reflects, with
@@ -116,6 +119,7 @@ type Full struct {
 	tai      func() (time.Duration, bool)
 	log      *slog.Logger
 	counters counters
+	tooLarge tooLargeReplies
 }
 
 var _ server.SessionHandler = (*Full)(nil)
@@ -134,6 +138,7 @@ func NewFull(cfg FullConfig, deps Deps) (*Full, error) {
 	if f.log == nil {
 		f.log = slog.New(slog.DiscardHandler)
 	}
+	f.tooLarge.log, f.tooLarge.enabled = f.log, cfg.DontFragment
 	return f, nil
 }
 
@@ -184,6 +189,7 @@ func (f *Full) Open(spec server.SessionSpec) (server.Session, error) {
 		Mode:       f.cfg.Timestamping,
 		ReadBuffer: f.cfg.ReadBuffer,
 
+		DontFragment:  f.cfg.DontFragment,
 		BindInterface: f.cfg.Interface,
 	}
 	conn, err := f.listen(network, local, opts)
@@ -310,6 +316,10 @@ func (s *fullSession) serve() {
 		seq++
 		// The session socket is bound to one address: no source to set.
 		if _, err := sendReply(s.conn, buf[:m], from, netip.Addr{}, -1, clk, s.sealer); err != nil {
+			if s.f.tooLarge.refused(s.conn, err, m, from) {
+				s.f.counters.dropped[DropReplyTooLarge].Add(1)
+				continue
+			}
 			s.f.counters.sendErrors.Add(1)
 			s.f.log.Debug("full reflector: send failed", "sid", s.spec.SID, "to", from, "err", err)
 			continue

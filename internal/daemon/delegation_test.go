@@ -149,7 +149,7 @@ func TestDelegatedTest(t *testing.T) {
 	}
 	// An IPv4 address in IPv6 form is that IPv4 address.
 	mapped := lightSpec(s.light, 1)
-	mapped.Target = "::ffff:127.0.0.1"
+	mapped.Target, mapped.DontFragment = "::ffff:127.0.0.1", proto.Bool(true)
 	if _, err := tryTest(t, s.agent, mapped); err != nil {
 		t.Errorf("IPv4-mapped address of an allowed destination: %v", err)
 	}
@@ -158,8 +158,8 @@ func TestDelegatedTest(t *testing.T) {
 	}
 	logs := s.logs.String()
 	for _, w := range []string{
-		`msg="delegated test started" component=audit client=agent client_id=sha256:`, "remote=127.0.0.1:", " target=127.0.0.1 ", " address=127.0.0.1 ",
-		"packets=5 interval=10ms", `msg="delegated test ended"`, "outcome=completed", "sent=5 received=5 lost=0", "run_id=" + evs[0].GetRunId(),
+		`msg="delegated test started" component=audit client=agent client_id=sha256:`, "remote=127.0.0.1:", " target=127.0.0.1 ", " address=127.0.0.1 ", " dont_fragment=false ",
+		"packets=5 interval=10ms", `msg="delegated test ended"`, "outcome=completed", "sent=5 received=5 lost=0", "run_id=" + evs[0].GetRunId(), " dont_fragment=true ",
 	} {
 		if !strings.Contains(logs, w) {
 			t.Errorf("the log lacks %q", w)

@@ -16,6 +16,7 @@ const (
 	DropNotStarted                       // Full session not started yet
 	DropDrained                          // after Stop-Sessions plus Timeout (Full)
 	DropAuth                             // failed its HMAC: another key, or changed on the way (Full, STAMP)
+	DropReplyTooLarge                    // the reply exceeds the MTU, with DontFragment
 	numDropReasons
 )
 
@@ -27,6 +28,7 @@ var dropReasonNames = [numDropReasons]string{
 	DropNotStarted:     "not_started",
 	DropDrained:        "drained",
 	DropAuth:           "auth",
+	DropReplyTooLarge:  "reply_too_large",
 }
 
 // String returns the metric label of r.
@@ -39,7 +41,7 @@ func (r DropReason) String() string {
 
 // DropReasons lists every reason, in label order for metrics.
 func DropReasons() []DropReason {
-	return []DropReason{DropACL, DropMalformed, DropUnknownSession, DropRateLimit, DropNotStarted, DropDrained, DropAuth}
+	return []DropReason{DropACL, DropMalformed, DropUnknownSession, DropRateLimit, DropNotStarted, DropDrained, DropAuth, DropReplyTooLarge}
 }
 
 // Counters is a snapshot of packet counters.
@@ -48,7 +50,8 @@ type Counters struct {
 	Received uint64
 	// Reflected counts replies sent.
 	Reflected uint64
-	// SendErrors counts replies that could not be sent, after the one retry.
+	// SendErrors counts replies that could not be sent, after the one retry,
+	// other than those of DropReplyTooLarge.
 	SendErrors uint64
 	// Dropped counts discarded packets, indexed by DropReason.
 	Dropped [numDropReasons]uint64

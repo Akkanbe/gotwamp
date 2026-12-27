@@ -6,12 +6,14 @@ import (
 	"bytes"
 	"encoding/binary"
 	"errors"
+	"fmt"
 	"net"
 	"net/netip"
 	"os"
 	"slices"
 	"strconv"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -540,26 +542,110 @@ func TestSourceAddress(t *testing.T) {
 	}
 }
 
-// TestDFCleared: path MTU discovery is off, so IPv4 packets go without DF
-// (SPEC §6.1).
-func TestDFCleared(t *testing.T) {
+// TestMTUDiscovery: by default path MTU discovery is off, so that IPv4 packets
+// go without DF (SPEC §6.1). DontFragment sets PROBE, with which the kernel
+// sets DF and looks at the MTU of the interface only (SPEC §6.1.2).
+func TestMTUDiscovery(t *testing.T) {
 	for _, f := range families {
-		c := listenLoopback(t, f, Options{}).(*udpConn)
-		rc, err := c.c.SyscallConn()
-		if err != nil {
-			t.Fatal(err)
-		}
-		level, opt, want := unix.IPPROTO_IP, unix.IP_MTU_DISCOVER, unix.IP_PMTUDISC_DONT
-		if f.network == "udp6" {
-			level, opt, want = unix.IPPROTO_IPV6, unix.IPV6_MTU_DISCOVER, unix.IPV6_PMTUDISC_DONT
-		}
-		var got int
-		var gerr error
-		_ = rc.Control(func(fd uintptr) { got, gerr = unix.GetsockoptInt(int(fd), level, opt) })
-		if gerr != nil || got != want {
-			t.Errorf("%s: MTU discover = %d, %v; want %d", f.network, got, gerr, want)
+		for _, dont := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s/DontFragment=%v", f.network, dont), func(t *testing.T) {
+				c := listenLoopback(t, f, Options{DontFragment: dont}).(*udpConn)
+				rc, err := c.c.SyscallConn()
+				if err != nil {
+					t.Fatal(err)
+				}
+				level, opt, want := unix.IPPROTO_IP, unix.IP_MTU_DISCOVER, unix.IP_PMTUDISC_DONT
+				if dont {
+					want = unix.IP_PMTUDISC_PROBE
+				}
+				if f.network == "udp6" {
+					level, opt, want = unix.IPPROTO_IPV6, unix.IPV6_MTU_DISCOVER, unix.IPV6_PMTUDISC_DONT
+					if dont {
+						want = unix.IPV6_PMTUDISC_PROBE
+					}
+				}
+				var got int
+				var gerr error
+				_ = rc.Control(func(fd uintptr) { got, gerr = unix.GetsockoptInt(int(fd), level, opt) })
+				if gerr != nil || got != want {
+					t.Errorf("MTU discover = %d, %v; want %d", got, gerr, want)
+				}
+			})
 		}
 	}
+}
+
+// TestRefusedForSize: with DontFragment a packet above the MTU is refused with
+// EMSGSIZE and the socket goes on. Its transmit timestamps stay paired with
+// the packets: the kernel takes the number of a refused one back.
+func TestRefusedForSize(t *testing.T) {
+	lo, err := net.InterfaceByName("lo")
+	if err != nil {
+		t.Skip(err)
+	}
+	for _, f := range families {
+		t.Run(f.network, func(t *testing.T) {
+			header := 28
+			if f.network == "udp6" {
+				header = 48
+			}
+			size := lo.MTU - header + 1
+			if size > 65535 {
+				t.Skipf("no UDP payload exceeds the MTU of lo, %d", lo.MTU)
+			}
+			if f.network == "udp4" && lo.MTU >= 65535 {
+				size++ // 65508 octets of payload fit in this MTU, not in an IPv4 packet
+			}
+			rx := listenLoopback(t, f, Options{})
+			tx := listenLoopback(t, f, Options{DontFragment: true, TxTimestamps: true})
+			for range 3 {
+				if _, err := tx.WriteTo(make([]byte, size), rx.LocalAddr(), -1); !errors.Is(err, syscall.EMSGSIZE) {
+					t.Fatalf("WriteTo of %d octets: %v, want EMSGSIZE", size, err)
+				}
+			}
+			if mtu, err := tx.(MTUReporter).RefusingMTU(rx.LocalAddr(), size); err != nil || mtu != lo.MTU {
+				t.Errorf("RefusingMTU = %d, %v; want %d", mtu, err, lo.MTU)
+			}
+			if mtu, err := tx.(MTUReporter).RefusingMTU(rx.LocalAddr(), 100); err == nil {
+				t.Errorf("RefusingMTU of a small packet = %d, want an error", mtu)
+			}
+			if _, _, _, err := readUntil(tx, 10*time.Millisecond); !errors.Is(err, os.ErrDeadlineExceeded) {
+				t.Errorf("read after the refusals: %v", err)
+			}
+			tt := tx.(TxTimestamper)
+			if !tt.TxTimestamps() {
+				t.Skip("no transmit timestamps")
+			}
+			_, id, err := tt.WriteToID([]byte{1}, rx.LocalAddr(), -1)
+			if err != nil || id != 0 {
+				t.Fatalf("WriteToID = %d, %v; want identifier 0", id, err)
+			}
+			for deadline := time.Now().Add(2 * time.Second); ; time.Sleep(time.Millisecond) {
+				got := uint32(1 << 31)
+				n, err := tt.ReadTxTimestamps(func(id uint32, _ time.Time) { got = id })
+				if err != nil {
+					t.Fatal(err)
+				}
+				if n > 0 {
+					if got != id {
+						t.Errorf("transmit timestamp of packet %d, want %d", got, id)
+					}
+					return
+				}
+				if time.Now().After(deadline) {
+					t.Fatal("no transmit timestamp")
+				}
+			}
+		})
+	}
+}
+
+// readUntil reads one datagram and gives up after d.
+func readUntil(c Conn, d time.Duration) (int, netip.AddrPort, RxMeta, error) {
+	if err := c.SetReadDeadline(time.Now().Add(d)); err != nil {
+		return 0, netip.AddrPort{}, RxMeta{}, err
+	}
+	return c.ReadFrom(make([]byte, 64))
 }
 
 func TestWriteToFromDoesNotAllocate(t *testing.T) {

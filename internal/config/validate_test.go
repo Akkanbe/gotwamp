@@ -846,6 +846,7 @@ func TestFragmentationWarning(t *testing.T) {
 	}{
 		{"padding: 1458", false},
 		{"padding: 1459", true},
+		{"padding: 1458, dont_fragment: true", false},
 		{"padding: 1424, security: encrypted, key_id: k", false},
 		{"padding: 1425, security: encrypted, key_id: k", true},
 		{"padding: 1425, security: authenticated, key_id: k", true},
@@ -864,6 +865,24 @@ func TestFragmentationWarning(t *testing.T) {
 		}
 		if warned != tc.warns {
 			t.Errorf("%s: warned = %v, want %v (%v)", tc.params, warned, tc.warns, c.Warnings())
+		}
+	}
+}
+
+// TestFragmentationWarningDontFragment checks that the warning does not speak
+// of fragments of a test packet that dont_fragment keeps whole, but still of
+// those of a longer reply.
+func TestFragmentationWarningDontFragment(t *testing.T) {
+	for _, tc := range []struct{ params, want string }{
+		{"padding: 1459, dont_fragment: true", "sessions[0].padding: 1459 makes the packet larger than 1472 octets, which with dont_fragment is lost on a 1500-octet IPv4 path, or not sent"},
+		{"padding: 1458, padding_to_reflect: 1431, dscp_ecn_monitoring: true, extensions: [reflect_octets], dont_fragment: true", "fragments on a 1500-octet"},
+	} {
+		c, err := Parse([]byte("version: 1\nsender:\n  enabled: true\n  sessions:\n    - {name: s, target: 192.0.2.1, schedule: {type: continuous, window: 10s}, " + tc.params + "}\n"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := fmt.Sprint(c.Warnings()); !strings.Contains(got, tc.want) {
+			t.Errorf("%s: %s", tc.params, got)
 		}
 	}
 }

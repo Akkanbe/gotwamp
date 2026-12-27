@@ -269,8 +269,8 @@ func (g *globals) printSession(w io.Writer, s *gotwampv1.Session) error {
 		row("profile", "%s", p)
 	}
 	row("schedule", "%s", scheduleText(spec.GetSchedule()))
-	row("test", "%d packets, %s, timeout %v, padding %d, dscp %d, ttl %d",
-		t.GetCount(), intervalText(t), t.GetTimeout().AsDuration(), t.GetPadding(), t.GetDscp(), t.GetTtl())
+	row("test", "%d packets, %s, timeout %v, padding %d, dscp %d, ttl %d%s",
+		t.GetCount(), intervalText(t), t.GetTimeout().AsDuration(), t.GetPadding(), t.GetDscp(), t.GetTtl(), dontFragmentText(t))
 	if demands := demandsText(t); demands != "" {
 		row("thresholds", "%s", demands)
 	}

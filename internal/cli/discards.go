@@ -110,6 +110,8 @@ func malformedCause(s *gotwampv1.RunSummary) string {
 
 // packetSizes returns the octets of a test packet of s before its padding,
 // and the fewest of a reply that can be read, with the features in use.
+//
+//declscope:shared // the line on packets not sent has their size
 func packetSizes(s *gotwampv1.RunSummary) (request, reply int) {
 	n, spec := s.GetNegotiation(), s.GetSpec()
 	mode := wire.SecurityUnauthenticated

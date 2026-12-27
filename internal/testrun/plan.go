@@ -99,6 +99,7 @@ func NewPlan(target, ipv, source string, p config.TestParams, d config.Daemon, k
 			PaddingFill:        fill,
 			DSCP:               int(p.DSCP),
 			TTL:                p.TTL,
+			DontFragment:       p.DontFragment,
 			Timestamping:       TimestampingMode(d.Timestamping),
 			UserspaceError:     d.Clock.UserspaceError,
 			KernelError:        d.Clock.KernelError,

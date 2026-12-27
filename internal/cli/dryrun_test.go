@@ -115,7 +115,7 @@ func TestDryRunIsTheRun(t *testing.T) {
 	for _, way := range [][]string{{"--direct", "--keys-file", p.keysFile}, {"--socket", p.socket}} {
 		args := append([]string{
 			"ping", "--output", "jsonl", "-p", fmt.Sprint(p.control.Port()), "-L", "500ms", "-c", "3", "-i", "10ms", "-D", "ef",
-			"--security", "auth", "--key-id", "alice", "--require-extension", "symmetrical_size", "127.0.0.1",
+			"--security", "auth", "--key-id", "alice", "--require-extension", "symmetrical_size", "--dont-fragment", "127.0.0.1",
 		}, way...)
 		dry := &gotwampv1.ResolveTestResponse{}
 		o := gotwamp(t.Context(), nil, nil, append(args, "--dry-run")...)
@@ -132,10 +132,10 @@ func TestDryRunIsTheRun(t *testing.T) {
 			t.Errorf("%v: dry run\n%s\nthe run\n%s", way, got, want)
 		}
 	}
-	o := gotwamp(t.Context(), nil, nil, "ping", "--dry-run", "--socket", p.socket, "-i", "10ms", "--security", "auth", "--key-id", "alice", "-s", "1450", "h")
+	o := gotwamp(t.Context(), nil, nil, "ping", "--dry-run", "--socket", p.socket, "-i", "10ms", "--security", "auth", "--key-id", "alice", "-s", "1450", "--dont-fragment", "h")
 	for _, want := range []string{
 		"dry run: nothing was sent",
-		"ttl 77 sender.defaults of gotwampd", "padding 1450 command line", "interval 10ms command line",
+		"ttl 77 sender.defaults of gotwampd", "padding 1450 command line", "dont_fragment true command line", "interval 10ms command line",
 		"dscp 0 default", "compat.sender_port_range 49152-57343 default", "What the peer supports is not known",
 	} {
 		if !strings.Contains(strings.Join(strings.Fields(o.stdout), " "), want) {

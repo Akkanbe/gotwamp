@@ -345,6 +345,7 @@ gotwamp ping --light --stamp --stamp-authenticated --key-id lab 192.0.2.10      
 gotwamp ping --fail-on 'loss>1%,rtt.p95>20ms' 192.0.2.10       # exit status 5 when a threshold is breached
 gotwamp ping --compare dscp=be,af41,ef 192.0.2.10              # are the classes treated alike? One row per value
 gotwamp ping --compare padding=0,500,1400 192.0.2.10           # are large packets lost?
+gotwamp ping --dont-fragment --compare padding=0,1358,1430,1458 192.0.2.10   # find the path MTU: DF set, never fragmented
 gotwamp ping --timestamp-format ptpv2 192.0.2.10               # PTPv2 timestamps (RFC 8186), NTP when not offered
 gotwamp ping -B vrf-blue 192.0.2.10                            # through an interface or a VRF
 gotwamp ping -i 0.1e -c 100 192.0.2.10                         # exponential send schedule (RFC 4656 §5), mean 0.1 s

@@ -46,7 +46,7 @@ func everyField(mode gotwampv1.Mode, security gotwampv1.SecurityMode, fill gotwa
 		ControlPort: 8620, ReceiverPort: proto.Uint32(20001), SenderPort: proto.Uint32(50001),
 		Count: proto.Uint32(7), Interval: durationpb.New(20 * time.Millisecond),
 		IntervalDistribution: gotwampv1.IntervalDistribution_INTERVAL_DISTRIBUTION_EXPONENTIAL, Timeout: durationpb.New(3 * time.Second),
-		Padding: proto.Uint32(128), PaddingFill: fill, Dscp: proto.Uint32(46), Ttl: 64,
+		Padding: proto.Uint32(128), PaddingFill: fill, Dscp: proto.Uint32(46), Ttl: 64, DontFragment: proto.Bool(true),
 		Security: security, KeyId: "alice", ControlTimeout: durationpb.New(4 * time.Second), MaxPbkdf2Count: 65536, DscpEcnMonitoring: proto.Bool(true),
 		Extensions: []gotwampv1.Extension{
 			gotwampv1.Extension_EXTENSION_INDIVIDUAL_SESSION_CONTROL, gotwampv1.Extension_EXTENSION_REFLECT_OCTETS, gotwampv1.Extension_EXTENSION_SYMMETRICAL_SIZE,

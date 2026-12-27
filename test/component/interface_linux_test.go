@@ -125,7 +125,10 @@ func mapsEqual(a, b map[string]string) bool {
 }
 
 // daemonProcess is a gotwampd in a namespace.
+//
+//declscope:shared // dontfragment_linux_test.go runs one too
 type daemonProcess struct {
+	//declscope:private
 	ns, socket string
 }
 
@@ -144,6 +147,8 @@ func writeConfig(t *testing.T, yaml string) string {
 
 // startDaemon runs gotwampd in namespace ns until the test ends, and returns
 // once it answers.
+//
+//declscope:shared // dontfragment_linux_test.go runs one too
 func startDaemon(t *testing.T, ns, yaml string) *daemonProcess {
 	t.Helper()
 	path := writeConfig(t, yaml)
@@ -199,6 +204,8 @@ func (d *daemonProcess) light(t *testing.T) map[string]string {
 }
 
 // json decodes the --json output of a gotwamp command.
+//
+//declscope:shared // dontfragment_linux_test.go reads the counters with it
 func (d *daemonProcess) json(t *testing.T, v any, args ...string) {
 	t.Helper()
 	out, code := runProcess(t, d.ns, "gotwamp", append(slices.Clone(args), "--json", "--socket", d.socket)...)

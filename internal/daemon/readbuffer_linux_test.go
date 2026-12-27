@@ -22,6 +22,16 @@ import (
 // socket bound to port, without the kernel's doubling, or 0.
 func socketReadBuffer(t *testing.T, port uint32) int {
 	t.Helper()
+	n, _ := socketOption(t, port, unix.SOL_SOCKET, unix.SO_RCVBUF)
+	return n / 2
+}
+
+// socketOption returns an option of this process's IPv4 UDP socket bound to
+// port, and whether there is one.
+//
+//declscope:shared // the test of dont_fragment reads one too
+func socketOption(t *testing.T, port uint32, level, option int) (int, bool) {
+	t.Helper()
 	ents, err := os.ReadDir("/proc/self/fd")
 	if err != nil {
 		t.Skipf("/proc: %v", err)
@@ -38,13 +48,13 @@ func socketReadBuffer(t *testing.T, port uint32) int {
 		if in, ok := sa.(*unix.SockaddrInet4); err != nil || !ok || in.Port != int(port) {
 			continue
 		}
-		n, err := unix.GetsockoptInt(fd, unix.SOL_SOCKET, unix.SO_RCVBUF)
+		n, err := unix.GetsockoptInt(fd, level, option)
 		if err != nil {
 			t.Fatal(err)
 		}
-		return n / 2
+		return n, true
 	}
-	return 0
+	return 0, false
 }
 
 // readBufferLimit returns net.core.rmem_max.

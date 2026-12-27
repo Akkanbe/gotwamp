@@ -3,6 +3,7 @@ package reflector_test
 import (
 	"bytes"
 	"errors"
+	"log/slog"
 	"net/netip"
 	"syscall"
 	"testing"
@@ -601,4 +602,21 @@ func TestFullSymmetricalSizeAuthenticated(t *testing.T) {
 			t.Errorf("padding past max_packet_size with the symmetrical header: %v", err)
 		}
 	})
+}
+
+// TestFullRepliesTooLarge: with DontFragment, a reply that the kernel refuses for
+// its size is dropped with a reason of its own and logged at most once a
+// minute, and the reflector goes on.
+func TestFullRepliesTooLarge(t *testing.T) {
+	for _, dontFragment := range []bool{false, true} {
+		synctest.Test(t, func(t *testing.T) {
+			var logs bytes.Buffer
+			h := newFullDeps(t, reflector.FullConfig{DontFragment: dontFragment}, reflector.Deps{Logger: slog.New(slog.NewTextHandler(&logs, nil))})
+			s, c := h.open(server.SessionSpec{Timeout: time.Hour})
+			s.Start(time.Now())
+			repliesTooLarge(t, dontFragment, 3, c, &logs, h.full.Counters, func(seq uint32) []txPacket {
+				return send(c, senderPacket(seq, 1473), fullSender)
+			})
+		})
+	}
 }

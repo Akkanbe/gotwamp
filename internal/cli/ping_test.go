@@ -507,6 +507,24 @@ func TestFragmentWarning(t *testing.T) {
 	}
 }
 
+// TestDontFragmentWarning: a test packet that dont_fragment keeps whole is said
+// to be lost or not sent. A longer reply is still fragmented.
+func TestDontFragmentWarning(t *testing.T) {
+	spec := &gotwampv1.TestSpec{DontFragment: proto.Bool(true), Padding: proto.Uint32(1459)}
+	s := &gotwampv1.RunStarted{Spec: spec, Remote: &gotwampv1.Endpoint{Address: "192.0.2.1"}}
+	if got, want := fragmentWarning(s), "test packets of 1473 octets exceed 1472, the largest UDP payload on a 1500-octet path; with dont_fragment they are lost there, or not sent"; got != want {
+		t.Errorf("%q, want %q", got, want)
+	}
+	spec.Padding = proto.Uint32(1458)
+	if got := fragmentWarning(s); got != "" {
+		t.Errorf("1472 octets: %q", got)
+	}
+	spec.DscpEcnMonitoring, spec.PaddingToReflect = proto.Bool(true), proto.Uint32(1431)
+	if got := fragmentWarning(s); !strings.Contains(got, "unfragmented") {
+		t.Errorf("reply of 1475 octets: %q", got)
+	}
+}
+
 // TestPingFragmentWarning: the warning reaches the standard error.
 func TestPingFragmentWarning(t *testing.T) {
 	h := newHarness(t)

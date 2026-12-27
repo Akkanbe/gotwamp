@@ -82,6 +82,12 @@ type Options struct {
 	// TOS is the socket default IP_TOS / IPV6_TCLASS (DSCP<<2 | ECN), 0-255.
 	// Zero leaves the socket default untouched.
 	TOS int
+	// DontFragment forbids the fragmentation of sent packets (SPEC §6.1.2):
+	// they leave with the DF bit (IPv4), and one larger than the MTU of the
+	// outgoing interface is not sent: WriteTo returns an error that matches
+	// syscall.EMSGSIZE. What the kernel learned of the path from ICMP errors
+	// has no influence. Without it the host fragments, and DF stays clear.
+	DontFragment bool
 	// Mode is the timestamping method to use.
 	Mode Mode
 	// ReadBuffer is the SO_RCVBUF to ask for, in octets. Zero means
@@ -194,6 +200,16 @@ type TxTimestamper interface {
 	// waiting, calls fn for each, and returns how many it read. The packet
 	// identifier is the one WriteToID returned.
 	ReadTxTimestamps(fn func(id uint32, at time.Time)) (int, error)
+}
+
+// MTUReporter is implemented by every Conn of Listen. It is separate from
+// Conn so that other implementations of Conn need not provide it.
+type MTUReporter interface {
+	// RefusingMTU returns the MTU, in octets of the IP packet, that made a
+	// Conn with Options.DontFragment refuse a payload of size octets to to.
+	// It asks the kernel, with a socket of its own that is refused in the
+	// same way, and fails when that one is not.
+	RefusingMTU(to netip.AddrPort, size int) (int, error)
 }
 
 // ReadBufferReporter is implemented by every Conn of Listen. It is separate

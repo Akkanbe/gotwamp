@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"syscall"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -39,6 +40,9 @@ type comparePath struct {
 	// broken makes the sockets of a DSCP fail when they are read after a
 	// while.
 	broken map[int]time.Duration
+	// mtu is that of the interface: a longer packet is refused when the test
+	// forbids to fragment it. 0 sets no limit.
+	mtu int
 
 	mu      sync.Mutex
 	sockets int
@@ -65,7 +69,7 @@ func (p *comparePath) runner() *Runner {
 					return nil, err
 				}
 			}
-			c := &compareConn{path: p, tos: o.TOS, local: local, in: make(chan compareReply, 1024), wake: make(chan struct{}, 1)}
+			c := &compareConn{path: p, tos: o.TOS, whole: o.DontFragment, local: local, in: make(chan compareReply, 1024), wake: make(chan struct{}, 1)}
 			if d, ok := p.broken[o.TOS>>2]; ok {
 				c.breaks = time.Now().Add(d)
 			}
@@ -82,6 +86,7 @@ type compareReply struct {
 type compareConn struct {
 	path   *comparePath
 	tos    int
+	whole  bool // DontFragment
 	local  netip.AddrPort
 	breaks time.Time
 	in     chan compareReply
@@ -95,6 +100,9 @@ var compareReflector = netip.MustParseAddrPort("192.0.2.10:862")
 
 func (c *compareConn) WriteTo(b []byte, _ netip.AddrPort, _ int) (time.Time, error) {
 	now := time.Now()
+	if c.whole && c.path.mtu > 0 && 20+8+len(b) > c.path.mtu {
+		return now, syscall.EMSGSIZE
+	}
 	var pkt wire.SenderPacket
 	if err := pkt.Decode(b); err != nil {
 		return now, err
@@ -163,6 +171,9 @@ func (c *compareConn) SetReadDeadline(t time.Time) error {
 	}
 	return nil
 }
+
+// RefusingMTU implements tstamp.MTUReporter.
+func (c *compareConn) RefusingMTU(netip.AddrPort, int) (int, error) { return c.path.mtu, nil }
 
 func (c *compareConn) LocalAddr() netip.AddrPort { return c.local }
 func (*compareConn) Mode() tstamp.Mode           { return tstamp.ModeUserspace }
@@ -372,6 +383,43 @@ func TestComparisonVerdict(t *testing.T) {
 					}
 				}
 			})
+		})
+	}
+}
+
+// TestComparisonDontFragment: with dont_fragment, a size that the path drops
+// is lost, one that the host refuses is lost and counted as not sent, and the
+// sizes below are not affected. Without it nothing is refused.
+func TestComparisonDontFragment(t *testing.T) {
+	for _, tc := range []struct {
+		dontFragment bool
+		want         string
+		notSent, mtu uint32
+	}{
+		{true, "BREACHED; 0; 1000 loss>baseline+1%:PASSED=0-0; 1400 loss>baseline+1%:BREACHED=1-0; 1459 loss>baseline+1%:BREACHED=1-0", 3, 1500},
+		{false, "BREACHED; 0; 1000 loss>baseline+1%:PASSED=0-0; 1400 loss>baseline+1%:BREACHED=1-0; 1459 loss>baseline+1%:PASSED=0-0", 0, 0},
+	} {
+		synctest.Test(t, func(t *testing.T) {
+			p := &comparePath{mtu: 1500, fate: func(_, length int, _ uint32) (bool, time.Duration) { return length == 1414, 0 }}
+			spec := compareSpec(gotwampv1.ComparisonDimension_COMPARISON_DIMENSION_PADDING, 0, 1000, 1400, 1459)
+			spec.Count, spec.Thresholds, spec.DontFragment = proto.Uint32(12), proto.String("loss>baseline+1%"), proto.Bool(tc.dontFragment)
+			evs, sum, err := compared(t.Context(), t, p, spec)
+			if err != nil || sum.Sent != 12 {
+				t.Fatalf("%+v, %v", sum, err)
+			}
+			c := evs[len(evs)-1].GetComparison()
+			if got := comparisonText(c); got != tc.want {
+				t.Errorf("dont_fragment %v:\n%s\nwant\n%s", tc.dontFragment, got, tc.want)
+			}
+			for i, r := range c.GetRows() {
+				want := [2]uint32{}
+				if i == 3 {
+					want = [2]uint32{tc.notSent, tc.mtu}
+				}
+				if s := r.GetSummary(); s.GetSent() != 3 || [2]uint32{s.GetNotSentTooLarge(), s.GetNotSentMtu()} != want {
+					t.Errorf("dont_fragment %v: row %d: %v", tc.dontFragment, i, s)
+				}
+			}
 		})
 	}
 }

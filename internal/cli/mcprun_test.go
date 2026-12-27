@@ -100,6 +100,11 @@ func TestMCPRunTestRefused(t *testing.T) {
 		{"full access", func(f *fakeDaemon) { f.access.Level = gotwampv1.AccessLevel_ACCESS_LEVEL_FULL }, `{"target":"192.0.2.1"}`, "too old"},
 		// The harness resolves a test without compare.
 		{"a gotwampd without comparisons", func(*fakeDaemon) {}, `{"target":"192.0.2.1","compare":{"dimension":"COMPARISON_DIMENSION_DSCP","values":[0,46]}}`, "too old for compare"},
+		{"a gotwampd without dont_fragment", func(f *fakeDaemon) {
+			f.resolve = func(*gotwampv1.TestSpec) *gotwampv1.ResolveTestResponse {
+				return &gotwampv1.ResolveTestResponse{Spec: &gotwampv1.TestSpec{}}
+			}
+		}, `{"target":"192.0.2.1","dont_fragment":true}`, "too old for dont_fragment"},
 		{"read-only", func(f *fakeDaemon) { f.access.Level = gotwampv1.AccessLevel_ACCESS_LEVEL_READ_ONLY }, `{"target":"192.0.2.1"}`, "read_only_names"},
 	} {
 		h := newRunHarness(t, time.Second)

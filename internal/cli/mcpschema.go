@@ -141,6 +141,7 @@ var mcpTestFields = mcpFields{
 	"padding_fill":          {doc: "What the padding consists of."},
 	"dscp":                  {doc: "DSCP (traffic class) of the test packets.", max: 63},
 	"ttl":                   {doc: "TTL or hop limit of the test packets; 255 by default.", max: math.MaxUint8},
+	"dont_fragment":         {doc: "Never fragment the test packets (DF bit): one too large for the path is lost, or not sent at all (not_sent_too_large in the summary). With compare over padding it finds the path MTU. The replies may still be fragmented."},
 	"security":              {doc: "Security mode (full mode only). Those other than unauthenticated need key_id. For STAMP, see stamp_authenticated."},
 	"control_timeout":       {doc: "How long to wait for each answer on the control connection."},
 	"compat":                {doc: "Settings that work around differences between TWAMP implementations. Rarely needed."},

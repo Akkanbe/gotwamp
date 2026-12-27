@@ -101,6 +101,12 @@ type Config struct {
 	// 255. With WithConn it must match the socket, since hop counts derive
 	// from it.
 	TTL int
+	// DontFragment forbids the fragmentation of the test packets (SPEC
+	// §6.1.2). A packet that the host refuses for its size is counted in
+	// Summary.NotSentTooLarge and becomes lost; the run goes on. A socket
+	// given with WithConn must have been opened with
+	// tstamp.Options.DontFragment.
+	DontFragment bool
 	// SpinBefore is how long before each scheduled send the Sender stops
 	// sleeping and spins. Zero means 200 µs; negative disables
 	// spinning.
@@ -390,6 +396,7 @@ func New(cfg Config, opts ...Option) (*Sender, error) {
 	conn, err := tstamp.Listen(network, cfg.Source, tstamp.Options{
 		TTL:          cfg.TTL,
 		TOS:          cfg.DSCP << 2,
+		DontFragment: cfg.DontFragment,
 		Mode:         cfg.Timestamping,
 		ReadBuffer:   cfg.ReadBuffer,
 		TxTimestamps: cfg.Timestamping != tstamp.ModeUserspace,
