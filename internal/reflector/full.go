@@ -233,7 +233,7 @@ type fullSession struct {
 	started bool      // a packet arrived after startAt
 
 	opened    time.Time    // with a monotonic reading
-	last      atomic.Int64 // when the last packet was accepted, in ns after opened
+	last      atomic.Int64 // when the last accepted packet was answered, in ns after opened
 	received  atomic.Uint64
 	reflected atomic.Uint64
 }
@@ -312,7 +312,14 @@ func (s *fullSession) serve() {
 		}
 		seq++
 		// The session socket is bound to one address: no source to set.
-		if _, err := sendReply(s.conn, buf[:m], from, netip.Addr{}, -1, clk, s.sealer); err != nil {
+		// The reading of the clock for T3 has a monotonic part, which the wall
+		// time of the arrival lacks: it serves as the time of the last packet
+		// too, without another reading for each packet.
+		sent, err := sendReply(s.conn, buf[:m], from, netip.Addr{}, -1, clk, s.sealer)
+		if !sent.IsZero() {
+			s.last.Store(int64(sent.Sub(s.opened)))
+		}
+		if err != nil {
 			if s.f.tooLarge.refused(s.conn, err, m, from, netip.Addr{}, -1) {
 				s.f.counters.dropped[DropReplyTooLarge].Add(1)
 				continue
@@ -360,7 +367,6 @@ func (s *fullSession) admit(b []byte, from netip.AddrPort, at time.Time) (DropRe
 	if s.f.cfg.VerifySender == VerifyNone && !s.locked.IsValid() {
 		s.locked = from
 	}
-	s.last.Store(int64(time.Since(s.opened)))
 	return 0, true
 }
 
