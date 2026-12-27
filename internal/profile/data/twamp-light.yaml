@@ -28,14 +28,16 @@ reflector:
       counting when a run reuses the source port within flow_timeout
     source: [CMP-10, twamplight-reflector-copy-sender, twamplight-reflector-same-port]
 evidence:
-  - {id: twamplight-sender, peer: getCUJO twamp-light-server, version: "1.4.4", direction: gotwamp-to-peer, date: "2026-12-26", outcome: pass}
-  - {id: twamplight-sender-short-padding, peer: getCUJO twamp-light-server, version: "1.4.4", direction: gotwamp-to-peer, date: "2026-12-26", outcome: fail}
-  - {id: twamplight-sender-tos-octet, peer: getCUJO twamp-light-server, version: "1.4.4", direction: gotwamp-to-peer, date: "2026-12-26", outcome: pass}
+  - {id: twamplight-sender, peer: getCUJO twamp-light-server, version: "1.4.4", direction: gotwamp-to-peer, date: "2026-12-27", outcome: pass}
+  - {id: twamplight-sender-short-padding, peer: getCUJO twamp-light-server, version: "1.4.4", direction: gotwamp-to-peer, date: "2026-12-27", outcome: fail}
+  - {id: twamplight-sender-tos-octet, peer: getCUJO twamp-light-server, version: "1.4.4", direction: gotwamp-to-peer, date: "2026-12-27", outcome: pass}
+  - {id: twamplight-sender-default-port, peer: getCUJO twamp-light-server, version: "1.4.4", direction: gotwamp-to-peer, date: "2026-12-27", outcome: pass}
   - {id: twamplight-sender-routed, peer: getCUJO twamp-light-server, version: "1.4.4", direction: gotwamp-to-peer, date: "2026-12-26", outcome: pass}
-  - {id: twamplight-reflector, peer: getCUJO twamp-light-client, version: "1.4.4", direction: peer-to-gotwamp, date: "2026-12-26", outcome: pass}
-  - {id: twamplight-reflector-copy-sender, peer: getCUJO twamp-light-client, version: "1.4.4", direction: peer-to-gotwamp, date: "2026-12-26", outcome: pass}
-  - {id: twamplight-reflector-same-port, peer: getCUJO twamp-light-client, version: "1.4.4", direction: peer-to-gotwamp, date: "2026-12-26", outcome: fail}
-  - {id: twamplight-reflector-tos-octet, peer: getCUJO twamp-light-client, version: "1.4.4", direction: peer-to-gotwamp, date: "2026-12-26", outcome: pass}
+  - {id: twamplight-reflector, peer: getCUJO twamp-light-client, version: "1.4.4", direction: peer-to-gotwamp, date: "2026-12-27", outcome: pass}
+  - {id: twamplight-reflector-copy-sender, peer: getCUJO twamp-light-client, version: "1.4.4", direction: peer-to-gotwamp, date: "2026-12-27", outcome: pass}
+  - {id: twamplight-reflector-same-port, peer: getCUJO twamp-light-client, version: "1.4.4", direction: peer-to-gotwamp, date: "2026-12-27", outcome: fail}
+  - {id: twamplight-reflector-tos-octet, peer: getCUJO twamp-light-client, version: "1.4.4", direction: peer-to-gotwamp, date: "2026-12-27", outcome: pass}
+  - {id: twamplight-reflector-default-port, peer: getCUJO twamp-light-client, version: "1.4.4", direction: peer-to-gotwamp, date: "2026-12-27", outcome: pass}
   - {id: twamplight-reflector-routed, peer: getCUJO twamp-light-client, version: "1.4.4", direction: peer-to-gotwamp, date: "2026-12-26", outcome: pass}
 notes:
   - "The server listens on UDP port 443 unless its -P says otherwise: give that port with receiver_port (--port)"
@@ -43,4 +45,3 @@ notes:
   - Replies carry the DSCP of the server's -T option, not the one they answer
 not_verified:
   - Any release other than 1.4.4
-  - IPv6

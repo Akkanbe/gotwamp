@@ -39,21 +39,28 @@ const largest = 1472
 
 // serverRun is one run of gotwamp's Control-Client and Session-Sender against
 // the server of the peer.
+//
+//declscope:shared // the tests that measure read it
 type serverRun struct {
 	control *controlTap
 	test    *interoptest.Tap
 	sum     sender.Summary
-	results []sender.PacketResult
+	results []sender.PacketResult //declscope:private
 }
 
-// measure runs gotwamp with padding and DSCP 46 against the server.
+// measure runs gotwamp with padding and DSCP 46 against the server, at
+// controlAddr unless fc says where.
+//
+//declscope:shared // the tests of the ports, the modes and IPv6 measure with it too
 func measure(t *testing.T, padding int, fc sender.FullConfig) (serverRun, error) {
 	t.Helper()
 	cfg := sender.DefaultConfig(netip.AddrPort{})
 	cfg.Count, cfg.Interval, cfg.Timeout = serverPackets, 10*time.Millisecond, 500*time.Millisecond
 	cfg.Padding, cfg.DSCP = padding, 46
 	var r serverRun
-	fc.Server = controlAddr
+	if !fc.Server.IsValid() {
+		fc.Server = controlAddr
+	}
 	fc.Dial = func(ctx context.Context, _ netip.Addr, server netip.AddrPort) (net.Conn, error) {
 		conn, err := new(net.Dialer).DialContext(ctx, "tcp", server.String())
 		if err != nil {
@@ -78,6 +85,8 @@ func measure(t *testing.T, padding int, fc sender.FullConfig) (serverRun, error)
 }
 
 // serverPackets is the number of test packets of a run of measure.
+//
+//declscope:shared // the tests that measure count them
 const serverPackets = 20
 
 // I-15, gotwamp → server: each mode of the peer and their combinations, with

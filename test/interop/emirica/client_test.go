@@ -6,6 +6,7 @@ import (
 	"encoding/binary"
 	"fmt"
 	"net"
+	"net/netip"
 	"reflect"
 	"slices"
 	"testing"
@@ -17,19 +18,29 @@ import (
 )
 
 // startGotwampd runs gotwampd's TWAMP-Control server on the port the client
-// connects to until the test ends. serverOctets is for controlTap. That the
-// port cannot be bound is a failure: without it nothing here would run.
+// connects to until the test ends. serverOctets is for controlTap.
 func startGotwampd(t *testing.T, offered wire.Modes, serverOctets uint16) (*interoptest.FullServer, *tapListener) {
 	t.Helper()
-	ln, err := net.Listen("tcp", controlAddr.String())
+	return startGotwampdWith(t, controlAddr, server.Config{Modes: offered}, serverOctets)
+}
+
+// startGotwampdWith is startGotwampd at addr with cfg. That the port cannot be
+// bound is a failure: without it nothing here would run.
+//
+//declscope:shared // the tests of the ports, the modes and IPv6 configure it
+func startGotwampdWith(t *testing.T, addr netip.AddrPort, cfg server.Config, serverOctets uint16) (*interoptest.FullServer, *tapListener) {
+	t.Helper()
+	ln, err := net.Listen("tcp", addr.String())
 	if err != nil {
 		t.Fatalf("the client of the peer connects to port 862 only: run as root, or lower net.ipv4.ip_unprivileged_port_start: %v", err)
 	}
 	tap := &tapListener{Listener: ln, serverOctets: serverOctets}
-	return interoptest.StartFull(t, tap, server.Config{Modes: offered}, reflector.FullConfig{}, nil), tap
+	return interoptest.StartFull(t, tap, cfg, reflector.FullConfig{}, nil), tap
 }
 
 // clientPackets is the number of test packets of each session here.
+//
+//declscope:shared // the tests of the ports send as many
 const clientPackets = 10
 
 // I-15, client → gotwampd: each mode of the peer and their combinations, with
@@ -129,6 +140,11 @@ func TestClientToGotwampd(t *testing.T) {
 				if len(req) != c.size || len(reply) != c.reply {
 					t.Fatalf("packet %d of %d octets, reply of %d, want %d and %d", seq, len(req), len(reply), c.size, c.reply)
 				}
+				// The client does not choose PTPv2 Timestamp, which it does
+				// not know, so the reply has NTP timestamps (RFC 8186 §2.2).
+				if z := reply[12] & 0x40; z != 0 {
+					t.Fatalf("reply %d: Error Estimate % x, want Z = 0", seq, reply[12:14])
+				}
 				if c.server == 0 {
 					continue
 				}
@@ -162,6 +178,10 @@ func TestClientPaddingRefused(t *testing.T) {
 			got := control.only(t).negotiated(t, true).sessions
 			if len(got) != 1 || got[0].accept != byte(wire.AcceptNotSupported) || len(r.packets) != 0 {
 				t.Errorf("sessions %+v, the client sent %d packets", got, len(r.packets))
+			}
+			// RFC 8545 §5.1. The client does not read the port of a refusal.
+			if ports := control.only(t).ports(true); len(ports) != 1 || ports[0].answered != 0 {
+				t.Errorf("ports %+v, want 0 in the answer", ports)
 			}
 			if specs, _ := s.Opened(t); len(specs) != 0 {
 				t.Errorf("%d sessions were opened", len(specs))

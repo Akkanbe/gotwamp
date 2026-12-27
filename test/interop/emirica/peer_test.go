@@ -5,6 +5,7 @@ package emirica_test
 import (
 	"bytes"
 	"context"
+	"errors"
 	"net/netip"
 	"os"
 	"os/exec"
@@ -108,11 +109,14 @@ func startServer(t *testing.T, args ...string) (stop func() string) {
 }
 
 // awaitListening waits until a socket listens on port 862 of every address, as
-// the server of the peer does. It returns false when exited is closed first.
-// To connect instead would use up one of its connections.
+// the server of the peer does, of IPv6 with -6. It returns false when exited is
+// closed first. To connect instead would use up one of its connections.
 func awaitListening(t *testing.T, exited <-chan struct{}) bool {
 	t.Helper()
-	const listening = " 00000000:035E 00000000:0000 0A "
+	const (
+		listening  = " 00000000:035E 00000000:0000 0A "
+		listening6 = " 00000000000000000000000000000000:035E 00000000000000000000000000000000:0000 0A "
+	)
 	for deadline := time.Now().Add(30 * time.Second); time.Now().Before(deadline); {
 		select {
 		case <-exited:
@@ -123,7 +127,11 @@ func awaitListening(t *testing.T, exited <-chan struct{}) bool {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if strings.Contains(string(sockets), listening) {
+		sockets6, err := os.ReadFile("/proc/net/tcp6")
+		if err != nil && !errors.Is(err, os.ErrNotExist) { // a kernel without IPv6
+			t.Fatal(err)
+		}
+		if strings.Contains(string(sockets), listening) || strings.Contains(string(sockets6), listening6) {
 			return true
 		}
 	}
@@ -136,6 +144,20 @@ func awaitListening(t *testing.T, exited <-chan struct{}) bool {
 //declscope:shared // the tests of gotwampd and of its binaries measure with it
 func runClient(t *testing.T, args ...string) clientReport {
 	t.Helper()
+	out := runClientOutput(t, args...)
+	r, err := parseClientReport(out)
+	if err != nil {
+		t.Fatalf("client %s: %v\n%s", strings.Join(args, " "), err, out)
+	}
+	return r
+}
+
+// runClientOutput is runClient for a run that ends before the client has chosen
+// a mode. It returns what the client printed.
+//
+//declscope:shared // the test of the access list has the client refused
+func runClientOutput(t *testing.T, args ...string) string {
+	t.Helper()
 	ctx, cancel := context.WithTimeout(t.Context(), 60*time.Second)
 	defer cancel()
 	cmd := peerCommand(ctx, "client", append([]string{"-s", controlAddr.Addr().String()}, args...)...)
@@ -147,9 +169,5 @@ func runClient(t *testing.T, args ...string) clientReport {
 	if cmd.ProcessState == nil || ctx.Err() != nil {
 		t.Fatalf("client %s: %v\n%s", strings.Join(args, " "), err, out)
 	}
-	r, err := parseClientReport(out)
-	if err != nil {
-		t.Fatalf("client %s: %v\n%s", strings.Join(args, " "), err, out)
-	}
-	return r
+	return out
 }

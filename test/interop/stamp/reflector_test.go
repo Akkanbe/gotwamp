@@ -20,6 +20,8 @@ import (
 
 // startGotwampd runs gotwampd's Light reflector with cfg on a tapped socket at
 // loopback until the test ends.
+//
+//declscope:shared // the tests of the timestamp formats and the sessions start one too
 func startGotwampd(t *testing.T, loopback netip.Addr, cfg reflector.Config) (*reflector.Light, *interoptest.Tap) {
 	t.Helper()
 	return interoptest.StartLight(t, netip.AddrPortFrom(loopback, reflectorPort), cfg, nil)

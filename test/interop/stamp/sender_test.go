@@ -20,6 +20,8 @@ import (
 
 // senderConfig is a STAMP run of count packets from the fixed port to
 // reflector.
+//
+//declscope:shared // the tests of the timestamp formats and the sessions send with it too
 func senderConfig(reflector netip.AddrPort, count uint32) sender.Config {
 	cfg := interoptest.SenderConfig(reflector, senderPort, count)
 	cfg.STAMP, cfg.Padding = true, 0
@@ -29,6 +31,8 @@ func senderConfig(reflector netip.AddrPort, count uint32) sender.Config {
 // measure runs gotwamp's Session-Sender with cfg on a tapped socket until its
 // Count is reached, and returns the summary and the replies along with the
 // tap.
+//
+//declscope:shared // the tests of the timestamp formats and the sessions measure with it too
 func measure(t *testing.T, cfg sender.Config) (sender.Summary, []sender.PacketResult, *interoptest.Tap) {
 	t.Helper()
 	conn := interoptest.ListenSender(t, cfg, cfg.DSCP<<2)
@@ -202,7 +206,9 @@ func TestGotwampToReflector(t *testing.T) {
 
 // I-13 with the TLVs of RFC 8972: gotwamp asks with each, and the peers answer
 // all they know. teaparty has no handler for Direct Measurement, and leaves
-// the ports of the Location TLV and its destination address zero.
+// the ports of the Location TLV and its destination address zero. Over IPv6 its
+// handler of that TLV panics ("Ipv6 is not yet supported"), and no packet that
+// has one is answered.
 func TestGotwampTLVs(t *testing.T) {
 	const (
 		count     = 20
@@ -230,6 +236,12 @@ func TestGotwampTLVs(t *testing.T) {
 						cfg.StatelessReflector, cfg.SSID, cfg.DSCP, cfg.Padding = !r.stateful, 0x1234, dscp, c.padding
 						cfg.STAMPTLVs = wire.TLVRequest{Types: c.types, ReplyDSCP: replyDSCP}
 						sum, results, conn := measure(t, cfg)
+						if r.peer == teaparty && loopback.Is6() && slices.Contains(c.types, wire.TLVLocation) {
+							if sum.Lost != count || len(results) != 0 {
+								t.Errorf("lost %d of %d, want none answered", sum.Lost, count)
+							}
+							return
+						}
 						checkMeasured(t, r, sum)
 						if len(results) != count {
 							t.Fatalf("%d results", len(results))

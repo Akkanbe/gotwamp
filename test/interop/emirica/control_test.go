@@ -86,18 +86,36 @@ type sessionRequest struct {
 	reflected, server uint16 // RFC 6038 §4.3
 }
 
+// sessionPorts are the Receiver Port of a Request-TW-Session and the Port of
+// its Accept-Session.
+//
+//declscope:shared // the tests of the ports compare them
+type sessionPorts struct {
+	requested, answered uint16
+}
+
+// ports returns the ports of the sessions requested so far, in their order,
+// with server as for negotiated.
+//
+//declscope:shared // the tests of the ports read them when the run is over
+func (c *controlTap) ports(server bool) []sessionPorts {
+	var ports []sessionPorts
+	for _, e := range c.sessionMessages(server) {
+		ports = append(ports, sessionPorts{
+			requested: binary.BigEndian.Uint16(e.request[14:]),
+			answered:  binary.BigEndian.Uint16(e.accept[2:]),
+		})
+	}
+	return ports
+}
+
 // negotiated reads the messages back. gotwamp is the client of the connection
 // unless server is set.
 //
 //declscope:shared // the tests of both directions read them when the run is over
 func (c *controlTap) negotiated(t *testing.T, server bool) negotiation {
 	t.Helper()
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	fromClient, fromServer := c.out, c.in
-	if server {
-		fromClient, fromServer = c.in, c.out
-	}
+	fromClient, fromServer := c.octets(server)
 	if len(fromServer) < greetingSize+serverStartSize || len(fromClient) < setupSize {
 		t.Fatalf("the control connection ended early: %d octets from the client, %d from the server", len(fromClient), len(fromServer))
 	}
@@ -105,19 +123,49 @@ func (c *controlTap) negotiated(t *testing.T, server bool) negotiation {
 		offered:  wire.Modes(binary.BigEndian.Uint32(fromServer[12:])),
 		selected: wire.Modes(binary.BigEndian.Uint32(fromClient)),
 	}
-	requests, answers := fromClient[setupSize:], fromServer[greetingSize+serverStartSize:]
-	for len(requests) >= requestSize && requests[0] == byte(wire.CommandRequestTWSession) && len(answers) >= acceptSize {
+	for _, e := range c.sessionMessages(server) {
 		n.sessions = append(n.sessions, sessionRequest{
-			padding:   binary.BigEndian.Uint32(requests[64:]),
-			octets:    binary.BigEndian.Uint16(requests[88:]),
-			toReflect: binary.BigEndian.Uint16(requests[90:]),
-			accept:    answers[0],
-			reflected: binary.BigEndian.Uint16(answers[20:]),
-			server:    binary.BigEndian.Uint16(answers[22:]),
+			padding:   binary.BigEndian.Uint32(e.request[64:]),
+			octets:    binary.BigEndian.Uint16(e.request[88:]),
+			toReflect: binary.BigEndian.Uint16(e.request[90:]),
+			accept:    e.accept[0],
+			reflected: binary.BigEndian.Uint16(e.accept[20:]),
+			server:    binary.BigEndian.Uint16(e.accept[22:]),
 		})
-		requests, answers = requests[requestSize:], answers[acceptSize:]
 	}
 	return n
+}
+
+// sessionExchange is a Request-TW-Session with its Accept-Session.
+type sessionExchange struct {
+	request, accept []byte
+}
+
+// sessionMessages finds the requests that were answered before the first
+// other command.
+func (c *controlTap) sessionMessages(server bool) []sessionExchange {
+	fromClient, fromServer := c.octets(server)
+	if len(fromServer) < greetingSize+serverStartSize || len(fromClient) < setupSize {
+		return nil
+	}
+	var all []sessionExchange
+	requests, answers := fromClient[setupSize:], fromServer[greetingSize+serverStartSize:]
+	for len(requests) >= requestSize && requests[0] == byte(wire.CommandRequestTWSession) && len(answers) >= acceptSize {
+		all = append(all, sessionExchange{requests[:requestSize], answers[:acceptSize]})
+		requests, answers = requests[requestSize:], answers[acceptSize:]
+	}
+	return all
+}
+
+// octets returns what each side has sent so far.
+func (c *controlTap) octets(server bool) (fromClient, fromServer []byte) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	fromClient, fromServer = slices.Clone(c.out), slices.Clone(c.in)
+	if server {
+		return fromServer, fromClient
+	}
+	return fromClient, fromServer
 }
 
 // tapListener taps the control connections gotwampd accepts.
