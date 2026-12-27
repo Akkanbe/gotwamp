@@ -87,12 +87,12 @@ func newConfigCommand(g *globals) *cobra.Command {
 
 // printReload tells what a reload changed.
 func printReload(w io.Writer, resp *gotwampv1.ReloadConfigResponse) error {
-	list := func(names []string) string { return orDash(strings.Join(names, ", ")) }
+	list := func(names []string) string { return printable(orDash(strings.Join(names, ", "))) }
 	var b strings.Builder
 	fmt.Fprintf(&b, "sessions added:   %s\nsessions removed: %s\nsessions updated: %s\nsessions unchanged: %d\n",
 		list(resp.GetSessionsAdded()), list(resp.GetSessionsRemoved()), list(resp.GetSessionsUpdated()), resp.GetSessionsUnchanged())
 	for _, warn := range resp.GetWarnings() {
-		fmt.Fprintln(&b, "warning:", warn)
+		fmt.Fprintln(&b, "warning:", printable(warn))
 	}
 	_, err := io.WriteString(w, b.String())
 	return err
@@ -146,14 +146,14 @@ func validateConfig(g *globals, cmd *cobra.Command, file string) error {
 		}
 	} else {
 		for _, p := range res.Problems {
-			_, _ = fmt.Fprintln(cmd.ErrOrStderr(), "error:", p)
+			_, _ = fmt.Fprintln(cmd.ErrOrStderr(), "error:", printableLines(p))
 		}
 		if res.Valid { // else there are no warnings either
 			var b strings.Builder
 			for _, w := range res.Warnings {
-				fmt.Fprintln(&b, "warning:", w)
+				fmt.Fprintln(&b, "warning:", printable(w))
 			}
-			fmt.Fprintf(&b, "%s: configuration is valid\n", file)
+			fmt.Fprintf(&b, "%s: configuration is valid\n", printable(file))
 			if _, err := io.WriteString(out, b.String()); err != nil {
 				return err
 			}
@@ -200,7 +200,7 @@ func resolveConfig(g *globals, cmd *cobra.Command, file string, named bool) erro
 	case err != nil:
 		problems := configProblems(err)
 		for _, p := range problems {
-			_, _ = fmt.Fprintln(cmd.ErrOrStderr(), "error:", p)
+			_, _ = fmt.Fprintln(cmd.ErrOrStderr(), "error:", printableLines(p))
 		}
 		return invalidConfig(file, problems)
 	}

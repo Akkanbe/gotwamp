@@ -283,11 +283,11 @@ func (s *twpingSummary) text(sum *gotwampv1.RunSummary) string {
 	if sid := sum.GetSid(); len(sid) > 0 {
 		row("SID", "%s", hex.EncodeToString(sid))
 	}
-	row("FROM_HOST", "%s", sum.GetLocal().GetAddress())
-	row("FROM_ADDR", "%s", sum.GetLocal().GetAddress())
+	row("FROM_HOST", "%s", printable(sum.GetLocal().GetAddress()))
+	row("FROM_ADDR", "%s", printable(sum.GetLocal().GetAddress()))
 	row("FROM_PORT", "%d", sum.GetLocal().GetPort())
-	row("TO_HOST", "%s", spec.GetTarget())
-	row("TO_ADDR", "%s", sum.GetRemote().GetAddress())
+	row("TO_HOST", "%s", printable(spec.GetTarget()))
+	row("TO_ADDR", "%s", printable(sum.GetRemote().GetAddress()))
 	row("TO_PORT", "%d", sum.GetRemote().GetPort())
 	row("START_TIME", "%020d", twpingTime(sum.GetStartedAt()))
 	row("END_TIME", "%020d", twpingTime(end))

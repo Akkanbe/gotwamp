@@ -230,7 +230,7 @@ sudo install -o root -g gotwamp -m 644 gotwampd.pem ca.pem /etc/gotwamp/tls/
 - Set the CLI's `--tls-ca` to **the CA that signed the gotwampd certificate**.
 - There is no certificate revocation mechanism (CRL / OCSP). For a leaked client certificate, remove its name from `allowed_names` / `delegated_names` / `read_only_names` and restart, or replace the whole CA. A reload is enough to shut out new connections of the old CA, but connections that are already open stay until gotwampd restarts.
 
-On the CLI side, specify `--server` and the three TLS files (the environment variables `GOTWAMP_SERVER`, `GOTWAMP_TLS_CA`, `GOTWAMP_TLS_CERT`, and `GOTWAMP_TLS_KEY` also work). The gotwampd certificate is verified against the host name in `--server` (an IP SAN for an IP address); use `--tls-server-name` to verify against a different name.
+On the CLI side, specify `--server` and the three TLS files (the environment variables `GOTWAMP_SERVER`, `GOTWAMP_TLS_CA`, `GOTWAMP_TLS_CERT`, and `GOTWAMP_TLS_KEY` also work). With `GOTWAMP_SERVER` set, `--socket PATH` on the command line still leads to the local gotwampd. The gotwampd certificate is verified against the host name in `--server` (an IP SAN for an IP address); use `--tls-server-name` to verify against a different name.
 
 ```sh
 gotwamp --server 192.0.2.10:9443 --tls-ca ca.pem --tls-cert noc-admin.pem --tls-key noc-admin-key.pem status

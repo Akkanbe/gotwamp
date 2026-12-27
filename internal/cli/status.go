@@ -75,7 +75,7 @@ func printStatus(w io.Writer, st *gotwampv1.GetStatusResponse) error {
 	rows = append(rows, accessRows(st.GetAccess())...)
 	rows = append(rows, [2]string{"config", cfg})
 	for _, r := range rows {
-		if _, err := fmt.Fprintf(w, "%-13s %s\n", r[0], r[1]); err != nil {
+		if _, err := fmt.Fprintf(w, "%-13s %s\n", r[0], printable(r[1])); err != nil {
 			return err
 		}
 	}

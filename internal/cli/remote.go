@@ -31,6 +31,21 @@ func (r *remoteFlags) register(f *pflag.FlagSet, getenv func(string) string) {
 	f.StringVar(&r.serverName, "tls-server-name", "", "name to verify gotwampd's certificate against (default: the --server host)")
 }
 
+// choose decides between the socket and --server (SPEC §10.1): a flag on the
+// command line goes before the environment, which gave the flags their defaults.
+//
+//declscope:shared // the root command chooses before a command runs
+func (r *remoteFlags) choose(changed func(string) bool) error {
+	switch {
+	case !changed("socket"):
+		return nil
+	case changed("server") && r.server != "":
+		return exitf(ExitUsage, "--socket and --server exclude each other: give the one that leads to gotwampd")
+	}
+	r.server = "" // that of GOTWAMP_SERVER
+	return nil
+}
+
 // check refuses an incomplete remote setting: TCP goes with mutual TLS only.
 //
 //declscope:shared // the root command checks the flags

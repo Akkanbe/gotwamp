@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"crypto/tls"
 	"crypto/x509"
+	"maps"
 	"net"
 	"os"
 	"path/filepath"
@@ -124,5 +125,102 @@ func TestLargeResponse(t *testing.T) {
 		if lines := strings.Count(out, "\n"); code != ExitOK || lines != fake.summaries+1 {
 			t.Errorf("%s: exit %d, %d lines, %s", args[0], code, lines, errs)
 		}
+	}
+}
+
+// TestWhereGotwampdIs: a flag goes before the environment, and in the
+// environment GOTWAMP_SERVER before GOTWAMP_SOCKET (SPEC §10.1).
+func TestWhereGotwampdIs(t *testing.T) {
+	sock := filepath.Join(t.TempDir(), "d.sock")
+	lis, err := net.Listen("unix", sock)
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv := grpc.NewServer()
+	gotwampv1.RegisterDaemonServiceServer(srv, newFakeDaemon())
+	go func() { _ = srv.Serve(lis) }()
+	t.Cleanup(srv.Stop)
+	ca := testpki.NewCA(t, "test")
+	addr, admin := remoteDaemon(t, ca, newFakeDaemon()), ca.Client("admin")
+	files := map[string]string{"GOTWAMP_TLS_CA": ca.Path, "GOTWAMP_TLS_CERT": admin.Cert, "GOTWAMP_TLS_KEY": admin.Key}
+	env := func(server, socket string) map[string]string {
+		e := maps.Clone(files)
+		e["GOTWAMP_SERVER"], e["GOTWAMP_SOCKET"] = server, socket
+		return e
+	}
+
+	const nowhere = "127.0.0.1:1"
+	for _, tc := range []struct {
+		name string
+		env  map[string]string
+		args []string
+		code int
+		errs string // on stderr
+	}{
+		{"--socket before GOTWAMP_SERVER", env(nowhere, ""), []string{"--socket", sock}, ExitOK, ""},
+		{"--socket before both variables", env(nowhere, "/none"), []string{"--socket", sock}, ExitOK, ""},
+		{"--socket, incomplete GOTWAMP_SERVER", map[string]string{"GOTWAMP_SERVER": nowhere}, []string{"--socket", sock}, ExitOK, ""},
+		{"a --socket without a gotwampd", env(addr, ""), []string{"--socket", "/none"}, ExitUnavailable, "at /none:"},
+		{"--server before GOTWAMP_SOCKET", env("", "/none"), []string{"--server", addr}, ExitOK, ""},
+		{"--server before GOTWAMP_SERVER", env(nowhere, ""), []string{"--server", addr}, ExitOK, ""},
+		{"an empty --server drops GOTWAMP_SERVER", env(nowhere, sock), []string{"--server", ""}, ExitOK, ""},
+		{"GOTWAMP_SERVER before GOTWAMP_SOCKET", env(addr, "/none"), nil, ExitOK, ""},
+		{"GOTWAMP_SOCKET", env("", sock), nil, ExitOK, ""},
+		{"both flags", files, []string{"--socket", sock, "--server", addr}, ExitUsage, "--socket and --server exclude each other"},
+		{"--socket with an empty --server", files, []string{"--socket", sock, "--server", ""}, ExitOK, ""},
+		{"--socket with a flag of --server", env(addr, ""), []string{"--socket", sock, "--tls-ca", ca.Path}, ExitUsage, "--tls-ca applies to --server only"},
+	} {
+		if code, _, errs := runRemote(t, tc.env, append(tc.args, "status")...); code != tc.code || !strings.Contains(errs, tc.errs) || tc.errs == "" && errs != "" {
+			t.Errorf("%s: exit %d, want %d: %s", tc.name, code, tc.code, errs)
+		}
+	}
+}
+
+// TestCommandsWithoutGotwampd: an incomplete GOTWAMP_SERVER stops the commands
+// that connect, and no others.
+func TestCommandsWithoutGotwampd(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "gotwampd.yaml")
+	if err := os.WriteFile(file, []byte("version: 1\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	env := map[string]string{"GOTWAMP_SERVER": "gotwampd.example:9443"}
+	for _, args := range [][]string{
+		{"version"},
+		{"--version"},
+		{"help", "status"},
+		{"completion", "bash"},
+		{"selftest"},
+		{"doctor"},
+		{"config", "validate", "-f", file},
+		{"config", "resolve", "-f", file},
+		{"config", "schema"},
+		{"profile", "list"},
+		{"profile", "show", "junos"},
+		{"ping", "--direct", "--dry-run", "192.0.2.10"},
+	} {
+		if code, out, errs := runRemote(t, env, args...); code != ExitOK || out == "" || errs != "" {
+			t.Errorf("%v: exit %d: %s", args, code, errs)
+		}
+	}
+	for _, args := range [][]string{
+		{"status"},
+		{"capabilities"},
+		{"config", "reload"},
+		{"ping", "192.0.2.10"},
+		{"ping", "--dry-run", "192.0.2.10"},
+		{"session", "list"},
+		{"session", "add", "a", "--target", "192.0.2.10"},
+		{"stats", "a"},
+		{"watch"},
+		{"reflector", "status"},
+		{"mcp"},
+	} {
+		if code, _, errs := runRemote(t, env, args...); code != ExitUsage || !strings.Contains(errs, "--server needs --tls-ca, --tls-cert and --tls-key") {
+			t.Errorf("%v: exit %d, want %d: %s", args, code, ExitUsage, errs)
+		}
+	}
+	// Without --server the doctor connects to the socket, and checks the flags.
+	if code, _, errs := runRemote(t, nil, "doctor", "--tls-ca", "x"); code != ExitUsage || !strings.Contains(errs, "--tls-ca applies to --server only") {
+		t.Errorf("doctor --tls-ca: exit %d: %s", code, errs)
 	}
 }

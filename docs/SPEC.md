@@ -2267,10 +2267,18 @@ With `export.otlp.enabled`, the results of the monitoring sessions are sent as O
 ### 10.1 Common
 
 - `gotwamp [global flags] <command> [args]`. Implemented with cobra
-- Global flags: `--socket PATH` (default `/run/gotwamp/gotwampd.sock`, environment variable `GOTWAMP_SOCKET`), `--server HOST:PORT` with `--tls-ca` / `--tls-cert` / `--tls-key` / `--tls-server-name` (API over TCP + mTLS. Environment variables `GOTWAMP_SERVER` / `GOTWAMP_TLS_CA` / `GOTWAMP_TLS_CERT` / `GOTWAMP_TLS_KEY`. `--server` requires all three of the CA, certificate and key), `--output table|json|jsonl` (default table), `--timeout DURATION` / `--rpc-timeout DURATION` (RPC timeout, default 30s. `ping` extends it automatically according to the measurement duration), `--no-color`
+- Global flags: `--socket PATH` (default `/run/gotwamp/gotwampd.sock`, environment variable `GOTWAMP_SOCKET`), `--server HOST:PORT` with `--tls-ca` / `--tls-cert` / `--tls-key` / `--tls-server-name` (API over TCP + mTLS. Environment variables `GOTWAMP_SERVER` / `GOTWAMP_TLS_CA` / `GOTWAMP_TLS_CERT` / `GOTWAMP_TLS_KEY`. `--server` requires all three of the CA, certificate and key), `--output table|json|jsonl` (default table), `--timeout DURATION` / `--rpc-timeout DURATION` (RPC timeout, default 30s. `ping` extends it automatically according to the measurement duration. A negative value is refused with exit code 2. Zero does not turn the timeout off: it leaves no time for an answer), `--no-color`
+- Where gotwampd is, the first that applies:
+  1. `--socket` or `--server` on the command line. Together they are refused with exit code 2. An empty `--server ""` counts as not given, and drops `GOTWAMP_SERVER`
+  2. `GOTWAMP_SERVER`
+  3. `GOTWAMP_SOCKET`
+  4. The default socket
+- The settings of the connection are checked by the commands that connect to gotwampd, and only by them. `version`, `help`, `completion`, `selftest`, `config validate` / `resolve` / `schema`, `profile`, `ping --direct` and, with a server set, `doctor` work also when `GOTWAMP_SERVER` is set without the TLS files
+- `--json` is short for `--output json`. Next to an `--output` with another format it is refused with exit code 2
 - The Unix socket path is a literal file name. This includes relative paths and the characters `#`, `?` and `%`.
 - For errors that the daemon explains (NotFound, FailedPrecondition, Aborted, etc.), the CLI prints the message without the gRPC code name. On an RPC timeout it points the user to `--rpc-timeout`
 - If the CLI cannot connect to the daemon, it prints `cannot connect to gotwampd at <socket>: ...` and exits with exit code 3
+- Text that the CLI did not write itself (labels, names, targets, addresses, messages of gotwampd, contents of files) cannot act on the terminal: in the table output and on stderr, control characters (U+0000–U+001F, U+007F, U+0080–U+009F) and octets that are not UTF-8 appear as Go escapes such as `\x1b`, `\n` and `\u009b`. All other text is unchanged, a backslash too. The messages of errors keep their line breaks. In the JSON output U+0000–U+001F are escaped as JSON requires, and U+007F–U+009F are not
 
 ### 10.2 Command List
 
@@ -2279,8 +2287,8 @@ With `export.otlp.enabled`, the results of the monitoring sessions are sent as O
 | `gotwamp ping TARGET [flags]` | Ad hoc measurement. Streams per-packet lines and prints a summary at the end. `--direct` needs no daemon (§10.5) |
 | `gotwamp session list` | List monitoring sessions (name, target, mode, schedule, state, last result), all of them, by name. The CLI follows the pages of `ListSessions` (§9.5); JSON output is one document |
 | `gotwamp session show NAME` | Details (spec, the control connection of a session with a `control_group`, and the most recent summary) |
-| `gotwamp session add -f FILE.yaml` / `gotwamp session add NAME --target ... [same flags as ping] --frequency 60s [--control-group GROUP]` | Add (API-originated). A gotwampd that does not know `control_group` leaves it out, of which the CLI warns |
-| `gotwamp session update NAME -f FILE.yaml` | Update (recreate). FILE.yaml accepts the same keys as `sender.sessions[]` (including `profile`, `dont_fragment`, `reflector_sequence`, `dscp_ecn_monitoring`, `security`, `key_id`, `extensions`, `require_extensions`, `octets_to_reflect`, `padding_to_reflect`, `stamp`, `ssid`, `stamp_zero_ssid`, `stamp_tlvs`, `stamp_reply_dscp`, `stamp_authenticated`, `stamp_hmac_tlv`, `timestamp_format`, `thresholds`, `min_samples`, `accuracy_budget`). `tx_timestamp_wait` cannot be specified for API sessions (taken from sender.defaults) |
+| `gotwamp session add -f FILE.yaml` / `gotwamp session add NAME --target ... [same flags as ping] --frequency 60s [--control-group GROUP]` | Add (API-originated). A gotwampd that does not know `control_group` leaves it out, of which the CLI warns. With `-f` the file describes the whole session: every flag of the command that describes one is refused (exit code 2), and only the global flags go with it. `--continuous` excludes `--frequency`, `--jitter` and `--count`, and `--window` needs `--continuous` (exit code 2) |
+| `gotwamp session update NAME -f FILE.yaml` | Update (recreate). Takes the flags of `session add` instead of `-f` too, with the same rules. FILE.yaml accepts the same keys as `sender.sessions[]` (including `profile`, `dont_fragment`, `reflector_sequence`, `dscp_ecn_monitoring`, `security`, `key_id`, `extensions`, `require_extensions`, `octets_to_reflect`, `padding_to_reflect`, `stamp`, `ssid`, `stamp_zero_ssid`, `stamp_tlvs`, `stamp_reply_dscp`, `stamp_authenticated`, `stamp_hmac_tlv`, `timestamp_format`, `thresholds`, `min_samples`, `accuracy_budget`). `tx_timestamp_wait` cannot be specified for API sessions (taken from sender.defaults) |
 | `gotwamp session remove NAME` | Delete |
 | `gotwamp session start NAME` / `stop NAME` | Pause / resume |
 | `gotwamp stats NAME [--last N] [--since DURATION]` | Recent run/window summaries |
@@ -2318,7 +2326,7 @@ Follows twping's short options and adds long names alongside them.
 | `--full` | off | TWAMP Full, also where `sender.defaults.mode` is `light`. Excludes `--light`. With a peer profile for Light, given or inherited, it is refused (`--profile ""` drops an inherited one) |
 | `--profile NAME` | none | Take the settings of a peer profile where no flag sets them, and refuse what the peer does not take (§11.4). The profile chooses Full or Light; `--light` with a Full profile is refused, and so is `--full` with a Light one. `--profile ""` drops the profile of `sender.defaults`. Through a gotwampd that does not know profiles: exit code 4, and nothing is sent |
 | `-p, --control-port N` | 862 | Full control port |
-| `-r, --port N` / `--receiver-port N` | 0 (Full: same as Sender Port / Light: 862) | Reflector-side UDP port |
+| `-r, --port N` / `--receiver-port N` | 0 (Full: same as Sender Port / Light: 862) | Reflector-side UDP port. Two names of one flag: together they are refused (exit code 2) |
 | `--sender-port N` | 0 (chosen from 49152–57343) | Source UDP port |
 | `-c, --count N` | 100 | Number of packets |
 | `-i, --interval D` | 100ms | Send interval (`0.1`, `100ms`, `1s`), or twping's number of seconds with a suffix: `0.1e` is an exponential distribution with a mean of 0.1 s, `0.1f` a fixed interval (§6.5) |
@@ -2339,7 +2347,7 @@ Follows twping's short options and adds long names alongside them.
 | `--dscp-ecn` | off | Read the RFC 7750 S-DSCP-ECN (Full: not used if the Server does not offer it. Light: the reflector must be configured for it) |
 | `--rpc-timeout D` (common to all commands) | 30s | Timeout for RPCs to the daemon |
 | `--security unauthenticated\|auth\|encrypted\|mixed` | unauthenticated | TWAMP-Control mode (`auth` is short for `authenticated`). Full only (an error in Light) |
-| `--key-id ID` | (empty) | KeyID for A / E / M. The key is looked up in gotwampd's `sender.keys_file` (the CLI does not handle keys, except with `--direct`: `--keys-file`). In Light the key is that of STAMP: the test needs `stamp_authenticated` or `stamp_hmac_tlv`, from the flags or from the defaults it inherits. A Light test without them that names a key is refused when it is resolved (`test.key_id`, exit code 2), because it would run unprotected |
+| `--key-id ID` | (empty) | KeyID for A / E / M. The key is looked up in gotwampd's `sender.keys_file` (the CLI does not handle keys, except with `--direct`: `--keys-file`). In Light the key is that of STAMP: the test needs `stamp_authenticated` or `stamp_hmac_tlv`, from the flags or from the defaults it inherits. A Light test without them that names a key is refused when it is resolved (`test.key_id`, exit code 2), because it would run unprotected. `--full --security unauthenticated` with a key is refused for the same reason (exit code 2) |
 | `--isc` | off | Request RFC 5938 Individual Session Control (Full only. Not used if the Server does not offer it) |
 | `--symmetrical` | off | Request RFC 6038 Symmetrical Size (Full only. Same as above) |
 | `--reflect-octets N` | 0 | RFC 6038 Octets to be reflected: the 2-octet value the Server returns unchanged in Accept-Session (0–65535, hexadecimal with `0x` also allowed. Full only) |

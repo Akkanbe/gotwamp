@@ -139,9 +139,9 @@ func comparisonSummary(s *gotwampv1.ComparisonSummary) (string, error) {
 		loss = 100 * float64(s.GetLost()) / float64(decided)
 	}
 	fmt.Fprintf(&b, "--- %s %s ---\n%d sent, %d lost (%.3f%%), %d rows of %s, compared with %s\n",
-		s.GetSpec().GetTarget(), title, s.GetSent(), s.GetLost(), loss, len(names), comparedName(c), names[0])
+		printable(s.GetSpec().GetTarget()), title, s.GetSent(), s.GetLost(), loss, len(names), comparedName(c), names[0])
 	if why := s.GetControlSeparate(); why != "" {
-		fmt.Fprintf(&b, "%d control connections, one for each value: the server did not take them on one (%s)\n", s.GetControlConnections(), why)
+		fmt.Fprintf(&b, "%d control connections, one for each value: the server did not take them on one (%s)\n", s.GetControlConnections(), printable(why))
 	}
 	t := newTable(&b, strings.ToUpper(comparedName(c)), "SENT", "LOST", "MEDIAN", "P95", "P99", "P95 VS BASE", "DSCP AT REFLECTOR/SENDER", "NOTE")
 	base := s.GetRows()[0].GetSummary()

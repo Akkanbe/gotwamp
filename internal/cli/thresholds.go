@@ -117,7 +117,7 @@ func thresholdsText(s *gotwampv1.RunSummary) string {
 		if r.GetOutcome() == gotwampv1.ThresholdOutcome_THRESHOLD_OUTCOME_BREACHED {
 			outcome = "BREACHED"
 		}
-		fmt.Fprintf(&b, "threshold %s: %s (%s)\n", r.GetCondition(), outcome, thresholdDetail(r))
+		fmt.Fprintf(&b, "threshold %s: %s (%s)\n", printable(r.GetCondition()), outcome, thresholdDetail(r))
 	}
 	return b.String()
 }
@@ -133,7 +133,7 @@ func thresholdNotes(v *gotwampv1.ThresholdVerdict) []string {
 		var list []string
 		for _, r := range v.GetConditions() {
 			if r.GetOutcome() == o {
-				list = append(list, r.GetCondition())
+				list = append(list, printable(r.GetCondition()))
 			}
 		}
 		if len(list) > 0 {

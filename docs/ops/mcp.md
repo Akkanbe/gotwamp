@@ -61,7 +61,7 @@ The user that runs the client must be allowed to open the socket (`daemon.api.so
 
 gotwampd then refuses everything else to this certificate, whatever program uses it. To read from several gotwampd, add an entry with a name of its own for each.
 
-The environment variables of the CLI (`GOTWAMP_SOCKET`, `GOTWAMP_SERVER`, `GOTWAMP_TLS_*`) work too, but some clients do not pass their environment on.
+The environment variables of the CLI (`GOTWAMP_SOCKET`, `GOTWAMP_SERVER`, `GOTWAMP_TLS_*`) work too, but some clients do not pass their environment on. A `--socket` or `--server` among the arguments goes before them.
 
 <a id="letting-the-agent-run-tests"></a>
 ### Letting the Agent Run Tests

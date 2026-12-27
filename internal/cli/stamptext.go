@@ -97,7 +97,7 @@ func stampEndpoint(e *gotwampv1.Endpoint) string {
 	case e.GetAddress() == "":
 		return fmt.Sprintf("(not reported):%d", e.GetPort())
 	case e.GetPort() == 0:
-		return e.GetAddress() + " (port not reported)"
+		return printable(e.GetAddress()) + " (port not reported)"
 	}
 	return endpoint(e)
 }

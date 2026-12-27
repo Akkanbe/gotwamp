@@ -232,3 +232,29 @@ func TestBuiltinOutputFails(t *testing.T) {
 		}
 	}
 }
+
+// TestGlobalFlagRefusals: --json does not win over another --output, and an RPC
+// timeout is not negative.
+func TestGlobalFlagRefusals(t *testing.T) {
+	h := newHarness(t)
+	for _, tc := range []struct {
+		args []string
+		code int
+		errs string
+	}{
+		{[]string{"status", "--json", "--output", "jsonl"}, ExitUsage, "excludes --output jsonl"},
+		{[]string{"status", "--json", "--output", "table"}, ExitUsage, "excludes --output table"},
+		{[]string{"status", "--json", "--output", "json"}, ExitOK, ""},
+		{[]string{"status", "--json=false", "--output", "jsonl"}, ExitOK, ""},
+		{[]string{"status", "--rpc-timeout", "-5s"}, ExitUsage, "--rpc-timeout -5s is negative"},
+		{[]string{"status", "--timeout", "-5s"}, ExitUsage, "--timeout -5s is negative"},
+		{[]string{"ping", "192.0.2.10", "--rpc-timeout", "-1ns"}, ExitUsage, "--rpc-timeout -1ns is negative"},
+		{[]string{"status", "--rpc-timeout", "5s"}, ExitOK, ""},
+		// Zero leaves no time for an answer.
+		{[]string{"status", "--rpc-timeout", "0"}, ExitFailure, "did not answer within --rpc-timeout 0s"},
+	} {
+		if code, _, errs := h.run(t.Context(), tc.args...); code != tc.code || !strings.Contains(errs, tc.errs) || tc.errs == "" && errs != "" {
+			t.Errorf("%v: exit %d, want %d: %s", tc.args, code, tc.code, errs)
+		}
+	}
+}
