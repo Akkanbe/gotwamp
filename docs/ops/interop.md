@@ -109,23 +109,23 @@ Tested with:
 How many of the requirements that apply to gotwamp a run with other software has confirmed. The
 [inventory](../conformance/README.md#how-to-read-the-totals) says how they are counted. An RFC without numbers is not in it.
 
-| RFC | TWAMP Full | TWAMP Light | Strongest evidence |
-|---|---|---|---|
-| 4656, A One-way Active Measurement Protocol (OWAMP) | 19 of 98 | 5 of 16 | independent software |
-| 5357, A Two-Way Active Measurement Protocol (TWAMP) | 44 of 114 | 21 of 40 | independent software |
-| 5618, Mixed Security Mode for the Two-Way Active Measurement Protocol (TWAMP) | 10 of 14 | – | independent software |
-| 5938, Individual Session Control Feature for the Two-Way Active Measurement Protocol (TWAMP) | 0 of 56 | – | **None with other software**: gotwamp against itself only |
-| 6038, Two-Way Active Measurement Protocol (TWAMP) Reflect Octets and Symmetrical Size Features | 0 of 52 | – | **None with other software**: gotwamp against itself only |
-| 7750, Differentiated Service Code Point and Explicit Congestion Notification Monitoring in the Two-Way Active Measurement Protocol (TWAMP) | 0 of 14 | 0 of 9 | **None with other software**: gotwamp against itself only |
-| 7717, IKEv2-Derived Shared Secret Key for the One-Way Active Measurement Protocol (OWAMP) and Two-Way Active Measurement Protocol (TWAMP) | – | – | **None**. Not implemented. Not read beyond a keyword scan. |
-| 8186, Support of the IEEE 1588 Timestamp Format in a Two-Way Active Measurement Protocol (TWAMP) | – | – | **None**. Implemented (SPEC section 8.7, CMP-24); its requirements are not extracted. |
-| 8545, Well-Known Port Assignments for the One-Way Active Measurement Protocol (OWAMP) and the Two-Way Active Measurement Protocol (TWAMP) | – | – | **None**. Sections 4 to 7 were read for the errata of RFC 5357. The use of UDP port 862 is implemented; its requirements are not extracted. |
-| 8762, Simple Two-Way Active Measurement Protocol | – | – | **None**. STAMP. The unauthenticated base packet is implemented as a switch of TWAMP Light. |
-| 8913, Two-Way Active Measurement Protocol (TWAMP) YANG Data Model | – | – | **None**. Not implemented. |
-| 8972, Simple Two-Way Active Measurement Protocol Optional Extensions | – | – | **None**. STAMP. The SSID, sessions by SSID and the TLVs of Sections 4.1 to 4.5 and 4.7 are implemented (SPEC section 6.7, ADR 0024); the Access Report and HMAC TLVs are not. Its requirements are not extracted. |
-| 9503, Simple Two-Way Active Measurement Protocol (STAMP) Extensions for Segment Routing Networks | – | – | **None**. Not implemented. |
-| 9533, One-Way and Two-Way Active Measurement Protocol Extensions for Performance Measurement on a Link Aggregation Group | – | – | **None**. Not implemented. |
-| 9534, Simple Two-Way Active Measurement Protocol Extensions for Performance Measurement on a Link Aggregation Group | – | – | **None**. Not implemented. |
+| RFC | TWAMP Full | TWAMP Light | STAMP | Strongest evidence |
+|---|---|---|---|---|
+| 4656, A One-way Active Measurement Protocol (OWAMP) | 19 of 98 | 5 of 16 | – | independent software |
+| 5357, A Two-Way Active Measurement Protocol (TWAMP) | 44 of 114 | 21 of 40 | – | independent software |
+| 5618, Mixed Security Mode for the Two-Way Active Measurement Protocol (TWAMP) | 10 of 14 | – | – | independent software |
+| 5938, Individual Session Control Feature for the Two-Way Active Measurement Protocol (TWAMP) | 0 of 56 | – | – | **None with other software**: gotwamp against itself only |
+| 6038, Two-Way Active Measurement Protocol (TWAMP) Reflect Octets and Symmetrical Size Features | 0 of 52 | – | – | **None with other software**: gotwamp against itself only |
+| 7750, Differentiated Service Code Point and Explicit Congestion Notification Monitoring in the Two-Way Active Measurement Protocol (TWAMP) | 0 of 14 | 0 of 9 | – | **None with other software**: gotwamp against itself only |
+| 8762, Simple Two-Way Active Measurement Protocol | – | – | 26 of 67 | independent software |
+| 8972, Simple Two-Way Active Measurement Protocol Optional Extensions | – | – | 41 of 167 | independent software |
+| 7717, IKEv2-Derived Shared Secret Key for the One-Way Active Measurement Protocol (OWAMP) and Two-Way Active Measurement Protocol (TWAMP) | – | – | – | **None**. Not implemented. Not read beyond a keyword scan. |
+| 8186, Support of the IEEE 1588 Timestamp Format in a Two-Way Active Measurement Protocol (TWAMP) | – | – | – | **None**. Implemented (SPEC section 8.7, CMP-24); its requirements are not extracted. |
+| 8545, Well-Known Port Assignments for the One-Way Active Measurement Protocol (OWAMP) and the Two-Way Active Measurement Protocol (TWAMP) | – | – | – | **None**. Sections 4 to 7 were read for the errata of RFC 5357. The use of UDP port 862 is implemented; its requirements are not extracted. |
+| 8913, Two-Way Active Measurement Protocol (TWAMP) YANG Data Model | – | – | – | **None**. Not implemented. |
+| 9503, Simple Two-Way Active Measurement Protocol (STAMP) Extensions for Segment Routing Networks | – | – | – | **None**. Not implemented. |
+| 9533, One-Way and Two-Way Active Measurement Protocol Extensions for Performance Measurement on a Link Aggregation Group | – | – | – | **None**. Not implemented. |
+| 9534, Simple Two-Way Active Measurement Protocol Extensions for Performance Measurement on a Link Aggregation Group | – | – | – | **None**. Not implemented. |
 
 <!-- end of the compatibility table -->
 

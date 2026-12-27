@@ -3,59 +3,26 @@
 package twampy_test
 
 import (
-	"net/netip"
 	"testing"
-	"time"
 
 	"github.com/Akkanbe/gotwamp/internal/reflector"
-	"github.com/Akkanbe/gotwamp/internal/tstamp"
+	"github.com/Akkanbe/gotwamp/test/interop/interoptest"
 )
 
 // startReflector runs gotwampd's Light reflector with cfg on a tapped socket
 // at f's loopback address until the test ends. lose, when set, picks the
 // packets that are lost before or after it.
-func startReflector(t *testing.T, f family, cfg reflector.Config, lose func(datagram) bool) (*reflector.Light, *tap) {
+func startReflector(t *testing.T, f family, cfg reflector.Config, lose func(interoptest.Datagram) bool) (*reflector.Light, *interoptest.Tap) {
 	t.Helper()
-	cfg.Listeners = []netip.AddrPort{f.at(reflectorPort)}
-	var conn *tap
-	l, err := reflector.ListenLight(cfg, reflector.Deps{
-		Listen: func(network string, local netip.AddrPort, opts tstamp.Options) (tstamp.Conn, error) {
-			var err error
-			conn, err = listenTap(network, local, opts)
-			if err == nil {
-				conn.lose = lose
-			}
-			return conn, err
-		},
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	done := make(chan error, 1)
-	go func() { done <- l.Serve(t.Context()) }()
-	t.Cleanup(func() {
-		_ = l.Close()
-		if err := <-done; err != nil {
-			t.Errorf("Serve: %v", err)
-		}
+	var conn *interoptest.Tap
+	t.Cleanup(func() { // when the reflector has stopped
 		if lose == nil {
-			conn.save(t, "twampy sender")
+			save(t, conn, "twampy sender")
 		}
 	})
+	var l *reflector.Light
+	l, conn = interoptest.StartLight(t, f.at(reflectorPort), cfg, lose)
 	return l, conn
-}
-
-// checkReflected checks that l received count packets and answered each of
-// them. It counts a reply after sending it, so twampy may have it first.
-func checkReflected(t *testing.T, l *reflector.Light, count uint64) {
-	t.Helper()
-	n := l.Status().Counters
-	for deadline := time.Now().Add(2 * time.Second); n.Reflected < count && time.Now().Before(deadline); n = l.Status().Counters {
-		time.Sleep(10 * time.Millisecond)
-	}
-	if n.Received != count || n.Reflected != count {
-		t.Errorf("gotwampd counted %+v, want %d packets answered", n, count)
-	}
 }
 
 // I-14: twampy sender → gotwampd Light reflector.
@@ -87,11 +54,11 @@ func TestSenderToGotwampd(t *testing.T) {
 				args := append([]string{"sender", "-i", "10"}, c.args...)
 				r := runPeer(t, append(args, l.Addrs()[0].String(), f.at(twampyPort).String())...)
 				r.checkMeasured(t, count, 0)
-				checkReflected(t, l, count)
-				_, requests := conn.capture()
+				interoptest.CheckReflected(t, l, count)
+				_, requests := conn.Capture()
 				for i, q := range requests {
-					if q.ttl != 64 || q.tos != c.tos {
-						t.Fatalf("request %d arrived with TTL %d, TOS %d, want 64 and %d", i, q.ttl, q.tos, c.tos)
+					if q.TTL != 64 || q.TOS != c.tos {
+						t.Fatalf("request %d arrived with TTL %d, TOS %d, want 64 and %d", i, q.TTL, q.TOS, c.tos)
 					}
 				}
 				// Loopback has no hop, and twampy sends with 64, not with the
@@ -152,7 +119,7 @@ func TestSenderSamePort(t *testing.T) {
 					r := runPeer(t, "sender", "-i", "10", "-c", "10", l.Addrs()[0].String(), f.at(twampyPort).String())
 					r.checkMeasured(t, count, first)
 				}
-				checkReflected(t, l, 2*count)
+				interoptest.CheckReflected(t, l, 2*count)
 			})
 		}
 	})

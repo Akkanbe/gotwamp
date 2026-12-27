@@ -38,7 +38,7 @@ func (d *document) linef(format string, args ...any) {
 }
 
 // documentIntro says what the totals mean.
-const documentIntro = `This directory lists the normative requirements of the TWAMP RFCs one by one, says what gotwamp does about each, and keeps
+const documentIntro = `This directory lists the normative requirements of the TWAMP and STAMP RFCs one by one, says what gotwamp does about each, and keeps
 the evidence apart from it ([PLAN §8.5](../PLAN.md)). It is not a claim of conformance: read a total together with its
 denominator, the open requirements and the sections nobody has reviewed.
 
@@ -49,7 +49,9 @@ denominator, the open requirements and the sections nobody has reviewed.
 ## How to read the totals
 
 The unit is a requirement in one role. A requirement that binds the Server and the Control-Client counts twice, and once more
-for each role of TWAMP Light. **Full** is TWAMP with TWAMP-Control, **Light** is TWAMP Light.
+for each role of TWAMP Light. **Full** is TWAMP with TWAMP-Control, **Light** is TWAMP Light. **STAMP** is TWAMP Light with the switch
+` + "`stamp`" + ` of the test or ` + "`reflector.light.stamp`" + ` ([SPEC §6.7](../SPEC.md)). It has totals of its own, because its RFCs define another
+protocol: what is missing there says nothing about TWAMP, and the other way round.
 
 | Column | Meaning |
 |--------|---------|
@@ -71,7 +73,7 @@ a test, a symbol or a file the data names no longer exists.
 
 **A requirement**: quote the RFC in ` + "`text`" + `, with ` + "`[...]`" + ` for what is left out. The ID is ` + "`RFC<number>-<section>-<two digits>`" + `; it is
 never reused, so a new requirement takes the next free number of its section. ` + "`when`" + ` limits it to one of the security modes, and
-to all the features and settings listed. ` + "`full`" + ` and ` + "`light`" + ` hold one entry for each role it binds: ` + "`status`" + ` (implemented, partial,
+to all the features and settings listed. ` + "`full`" + `, ` + "`light`" + ` and ` + "`stamp`" + ` hold one entry for each role it binds: ` + "`status`" + ` (implemented, partial,
 not-implemented, not-applicable, unreviewed), ` + "`spec`" + ` (sections of docs/SPEC.md), ` + "`code`" + ` (` + "`path/file.go#Symbol`" + ` or ` + "`#Type.Method`" + `), ` + "`tests`" + `
 (` + "`path/of/package.TestName`" + `) and ` + "`note`" + `. Every status but implemented needs the note.
 
@@ -83,6 +85,7 @@ not-implemented, not-applicable, unreviewed), ` + "`spec`" + ` (sections of docs
    Session-Reflector
 3. ` + "`peer`" + ` has the name, version, platform, image and digest (or source commit). What is not known goes to ` + "`unrecorded`" + `
 4. ` + "`features`" + ` lists what was negotiated, not what was requested. ` + "`settings`" + ` uses the names defined at the top of the file; define new ones there
+   too. A run of STAMP has the ` + "`profile`" + ` light and the setting ` + "`stamp`" + `, which is what makes it count for the ` + "`stamp`" + ` entries
 5. ` + "`links`" + ` point to the CI run, the capture or the document
 6. ` + "`verifies`" + ` lists the requirements the run showed. Take only what the peer accepted or measured. The test refuses a requirement
    that the direction, security mode, features or settings of the run did not exercise`

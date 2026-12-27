@@ -108,6 +108,18 @@ func (r *record) independent() bool {
 		slices.Index(evidenceLevels, r.Level) >= slices.Index(evidenceLevels, evidenceSoftware)
 }
 
+// settingSTAMP is the setting of the runs of TWAMP Light in STAMP mode.
+const settingSTAMP = "stamp"
+
+// ran reports whether the run was one of profile p. STAMP is a switch on
+// TWAMP Light, so a run of it has the profile light and the setting.
+func (r *record) ran(p string) bool {
+	if p == profileSTAMP {
+		return r.Profile == profileLight && slices.Contains(r.Settings, settingSTAMP)
+	}
+	return r.Profile == p
+}
+
 // mismatch says why the run did not exercise u, or returns "" if it did.
 //
 //declscope:shared // check reports the reason
@@ -117,7 +129,7 @@ func (r *record) mismatch(u unit) string {
 		return func(s string) bool { return !slices.Contains(have, s) }
 	}
 	switch {
-	case r.Profile != u.profile:
+	case !r.ran(u.profile):
 		return "it ran the other profile"
 	case !slices.Contains(r.roles(), u.role):
 		return "gotwamp did not play the role"
@@ -174,6 +186,16 @@ func TestVerifies(t *testing.T) {
 		{"other direction", func(r *record, _ *unit) { r.Direction = directionFromPeer }, false},
 		{"other role", func(_ *record, u *unit) { u.role = "server" }, false},
 		{"other profile", func(r *record, _ *unit) { r.Profile = profileLight }, false},
+		{"STAMP without the setting", func(r *record, u *unit) { r.Profile, u.profile = profileLight, profileSTAMP }, false},
+		{"STAMP", func(r *record, u *unit) {
+			r.Profile, u.profile, r.Settings = profileLight, profileSTAMP, []string{"padding", settingSTAMP}
+		}, true},
+		{"the setting in the other profile", func(r *record, u *unit) {
+			u.profile, r.Settings = profileSTAMP, []string{"padding", settingSTAMP}
+		}, false},
+		{"TWAMP Light in a run of STAMP", func(r *record, u *unit) {
+			r.Profile, u.profile, r.Settings = profileLight, profileLight, []string{"padding", settingSTAMP}
+		}, true},
 		{"other security mode", func(r *record, _ *unit) { r.Security = []string{"mixed"} }, false},
 		{"feature not negotiated", func(r *record, _ *unit) { r.Features = nil }, false},
 		{"setting not used", func(r *record, _ *unit) { r.Settings = nil }, false},

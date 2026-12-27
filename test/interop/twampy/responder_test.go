@@ -11,7 +11,7 @@ import (
 	"time"
 
 	"github.com/Akkanbe/gotwamp/internal/sender"
-	"github.com/Akkanbe/gotwamp/internal/tstamp"
+	"github.com/Akkanbe/gotwamp/test/interop/interoptest"
 )
 
 // reflectorHeaderLen is the RFC 5357 §4.2.1 Session-Reflector header, the
@@ -32,51 +32,28 @@ const defaultTOS = 0x88
 
 // senderConfig is a run of count packets from the fixed port to addr.
 func senderConfig(addr netip.AddrPort, count uint32) sender.Config {
-	cfg := sender.DefaultConfig(addr)
-	cfg.Source = netip.AddrPortFrom(addr.Addr(), senderPort)
-	cfg.Count = count
-	cfg.Interval = 10 * time.Millisecond
-	cfg.Timeout = time.Second
-	return cfg
+	return interoptest.SenderConfig(addr, senderPort, count)
 }
 
 // measure runs gotwamp's Session-Sender with cfg on a tapped socket. It
 // returns the summary and the accepted replies along with the tap.
-func measure(t *testing.T, cfg sender.Config, lose func(datagram) bool) (sender.Summary, []sender.PacketResult, *tap) {
+func measure(t *testing.T, cfg sender.Config, lose func(interoptest.Datagram) bool) (sender.Summary, []sender.PacketResult, *interoptest.Tap) {
 	t.Helper()
-	network := "udp4"
-	if cfg.Target.Addr().Is6() {
-		network = "udp6"
-	}
-	conn, err := listenTap(network, cfg.Source, tstamp.Options{TTL: cfg.TTL, TOS: cfg.DSCP << 2})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer conn.Close()
-	conn.lose = lose
-	var results []sender.PacketResult
-	s, err := sender.New(cfg, sender.WithConn(conn), sender.WithHooks(sender.Hooks{
-		Packet: func(r sender.PacketResult) { results = append(results, r) },
-	}))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer s.Close()
-	sum, err := s.Run(t.Context())
-	if err != nil {
-		t.Fatal(err)
-	}
+	conn := interoptest.ListenSender(t, cfg, cfg.DSCP<<2)
+	defer conn.Close() // the next run needs the port
+	conn.LoseSent, conn.LoseReceived = lose, lose
+	sum, results := interoptest.Measure(t, cfg, conn)
 	if lose == nil { // the tap records a lost packet like any other
-		conn.save(t, "twampy responder")
+		save(t, conn, "twampy responder")
 	}
 	return sum, results, conn
 }
 
 // checkResponderReply checks the octets of one reply of twampy responder
 // against its request.
-func checkResponderReply(t *testing.T, req, rep datagram) {
+func checkResponderReply(t *testing.T, req, rep interoptest.Datagram) {
 	t.Helper()
-	q, p := req.data, rep.data
+	q, p := req.Data, rep.Data
 	if len(p) < responderHeaderLen {
 		t.Fatalf("reply of %d octets", len(p))
 	}
@@ -133,11 +110,11 @@ func TestGotwampToResponder(t *testing.T) {
 				if sum.ReflectorSynced || sum.OWDValid {
 					t.Errorf("reflector synced %v, one-way delays valid %v, but twampy sends S = 0", sum.ReflectorSynced, sum.OWDValid)
 				}
-				requests, replies := conn.capture()
-				for _, p := range matchReplies(t, requests, replies, count) {
+				requests, replies := conn.Capture()
+				for _, p := range interoptest.MatchReplies(t, requests, replies, count) {
 					checkResponderReply(t, p[0], p[1])
-					if len(p[1].data) != c.length || p[1].ttl != 64 || p[1].tos != c.tos {
-						t.Fatalf("reply of %d octets with TTL %d TOS %d, want %d, 64 and %d", len(p[1].data), p[1].ttl, p[1].tos, c.length, c.tos)
+					if len(p[1].Data) != c.length || p[1].TTL != 64 || p[1].TOS != c.tos {
+						t.Fatalf("reply of %d octets with TTL %d TOS %d, want %d, 64 and %d", len(p[1].Data), p[1].TTL, p[1].TOS, c.length, c.tos)
 					}
 				}
 				for i, r := range results {
@@ -169,14 +146,14 @@ func checkMeasured(t *testing.T, sum sender.Summary, count uint64) {
 
 // checkResponderRead checks that the log of twampy responder has the packets
 // gotwamp sent, octet by octet.
-func checkResponderRead(t *testing.T, log string, requests []datagram) {
+func checkResponderRead(t *testing.T, log string, requests []interoptest.Datagram) {
 	t.Helper()
 	_, received, err := packets(log)
 	if err != nil {
 		t.Fatal(err)
 	}
 	received = slices.DeleteFunc(received, func(b []byte) bool { return len(b) == 14+probePadding })
-	if !slices.EqualFunc(received, requests, func(b []byte, d datagram) bool { return bytes.Equal(b, d.data) }) {
+	if !slices.EqualFunc(received, requests, func(b []byte, d interoptest.Datagram) bool { return bytes.Equal(b, d.Data) }) {
 		t.Errorf("twampy logged %d packets, not the %d sent", len(received), len(requests))
 	}
 }
@@ -206,11 +183,11 @@ func TestResponderShortReplies(t *testing.T) {
 							sum.AuthFailed+sum.Late+sum.Stray+sum.ForeignSource != 0 {
 							t.Errorf("received %d lost %d malformed %d, want every reply malformed", sum.Received, sum.Lost, sum.Malformed)
 						}
-						requests, replies := conn.capture()
-						for _, p := range matchReplies(t, requests, replies, count) {
+						requests, replies := conn.Capture()
+						for _, p := range interoptest.MatchReplies(t, requests, replies, count) {
 							checkResponderReply(t, p[0], p[1])
-							if len(p[1].data) != responderHeaderLen+padding {
-								t.Fatalf("reply of %d octets, want %d", len(p[1].data), responderHeaderLen+padding)
+							if len(p[1].Data) != responderHeaderLen+padding {
+								t.Fatalf("reply of %d octets, want %d", len(p[1].Data), responderHeaderLen+padding)
 							}
 						}
 					})
@@ -228,13 +205,13 @@ func TestResponderMixedPadding(t *testing.T) {
 	eachFamily(t, func(t *testing.T, f family) {
 		addr, _ := startResponder(t, f, "--padding", "-1")
 		sum, _, conn := measure(t, senderConfig(addr, count), nil)
-		requests, replies := conn.capture()
+		requests, replies := conn.Capture()
 		var usable uint64
 		lengths := map[int]int{}
-		for _, p := range matchReplies(t, requests, replies, count) {
+		for _, p := range interoptest.MatchReplies(t, requests, replies, count) {
 			checkResponderReply(t, p[0], p[1])
-			lengths[len(p[1].data)]++
-			if len(p[1].data) >= reflectorHeaderLen {
+			lengths[len(p[1].Data)]++
+			if len(p[1].Data) >= reflectorHeaderLen {
 				usable++
 			}
 		}

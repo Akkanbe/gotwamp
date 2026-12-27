@@ -2,7 +2,7 @@
 
 # RFC conformance inventory
 
-This directory lists the normative requirements of the TWAMP RFCs one by one, says what gotwamp does about each, and keeps
+This directory lists the normative requirements of the TWAMP and STAMP RFCs one by one, says what gotwamp does about each, and keeps
 the evidence apart from it ([PLAN §8.5](../PLAN.md)). It is not a claim of conformance: read a total together with its
 denominator, the open requirements and the sections nobody has reviewed.
 
@@ -13,7 +13,9 @@ denominator, the open requirements and the sections nobody has reviewed.
 ## How to read the totals
 
 The unit is a requirement in one role. A requirement that binds the Server and the Control-Client counts twice, and once more
-for each role of TWAMP Light. **Full** is TWAMP with TWAMP-Control, **Light** is TWAMP Light.
+for each role of TWAMP Light. **Full** is TWAMP with TWAMP-Control, **Light** is TWAMP Light. **STAMP** is TWAMP Light with the switch
+`stamp` of the test or `reflector.light.stamp` ([SPEC §6.7](../SPEC.md)). It has totals of its own, because its RFCs define another
+protocol: what is missing there says nothing about TWAMP, and the other way round.
 
 | Column | Meaning |
 |--------|---------|
@@ -38,6 +40,9 @@ the security modes the requirement applies to.
 | light, Session-Sender | 21 | 19 | 2 | 0 | 0 | 17 | 8 | 0 | 0 | 0 |
 | light, Session-Reflector | 44 | 43 | 0 | 1 | 0 | 38 | 18 | 0 | 0 | 5 |
 | **All of light** | 65 | 62 | 2 | 1 | 0 | 55 | 26 | 0 | 0 | 5 |
+| stamp, Session-Sender | 112 | 83 | 6 | 23 | 0 | 83 | 36 | 0 | 0 | 15 |
+| stamp, Session-Reflector | 122 | 87 | 12 | 23 | 0 | 84 | 31 | 0 | 0 | 2 |
+| **All of stamp** | 234 | 170 | 18 | 46 | 0 | 167 | 67 | 0 | 0 | 17 |
 
 ## TWAMP Full: totals by RFC and role
 
@@ -79,6 +84,15 @@ the security modes the requirement applies to.
 | 7750, Session-Sender | 1 | 1 | 0 | 0 | 0 | 1 | 0 | 0 | 0 | 0 |
 | 7750, Session-Reflector | 8 | 8 | 0 | 0 | 0 | 8 | 0 | 0 | 0 | 1 |
 
+## STAMP: totals by RFC and role
+
+| RFC, role | Applicable | Implemented | Partial | Not implemented | Unreviewed | Tested | Verified | NOS | Hardware | Not applicable |
+|---|--:|--:|--:|--:|--:|--:|--:|--:|--:|--:|
+| 8762, Session-Sender | 30 | 20 | 1 | 9 | 0 | 20 | 9 | 0 | 0 | 5 |
+| 8762, Session-Reflector | 37 | 26 | 3 | 8 | 0 | 26 | 17 | 0 | 0 | 2 |
+| 8972, Session-Sender | 82 | 63 | 5 | 14 | 0 | 63 | 27 | 0 | 0 | 10 |
+| 8972, Session-Reflector | 85 | 61 | 9 | 15 | 0 | 58 | 14 | 0 | 0 | 0 |
+
 ## Totals by level
 
 | Profile, level | Applicable | Implemented | Partial | Not implemented | Unreviewed | Tested | Verified | NOS | Hardware | Not applicable |
@@ -95,6 +109,11 @@ the security modes the requirement applies to.
 | light, SHOULD NOT | 2 | 2 | 0 | 0 | 0 | 2 | 0 | 0 | 0 | 0 |
 | light, MAY | 7 | 7 | 0 | 0 | 0 | 7 | 1 | 0 | 0 | 0 |
 | light, STATED | 17 | 17 | 0 | 0 | 0 | 15 | 14 | 0 | 0 | 0 |
+| stamp, MUST | 129 | 91 | 11 | 27 | 0 | 89 | 23 | 0 | 0 | 15 |
+| stamp, MUST NOT | 2 | 1 | 0 | 1 | 0 | 1 | 0 | 0 | 0 | 0 |
+| stamp, SHOULD | 3 | 2 | 1 | 0 | 0 | 2 | 1 | 0 | 0 | 2 |
+| stamp, MAY | 26 | 20 | 1 | 5 | 0 | 19 | 11 | 0 | 0 | 0 |
+| stamp, STATED | 74 | 56 | 5 | 13 | 0 | 56 | 32 | 0 | 0 | 0 |
 
 ## Open requirements
 
@@ -126,10 +145,59 @@ What gotwamp does not do, or not in full. A MAY that is not used is not a deviat
 | RFC6038-5.2.1-05 | MUST | full, Session-Reflector | partial | The Session-Reflector MUST truncate the padding such that the highest number octets are discarded, and the test packet length equals the Session-Sender's packet length. | Holds without DSCP and ECN Monitoring. With it, in unauthenticated mode, the header is 3 octets longer: the reflector drops up to 30 octets, and where the padding leaves only 27 to 29 the reply is up to 3 octets longer than the request. SPEC 5.5 gives the reason. |
 | RFC6038-5.2.1-06 | MUST | full, Session-Reflector | partial | When using the recommended truncation process, the Session-Reflector MUST truncate exactly 27 octets of padding in Unauthenticated mode, and exactly 56 octets in Authenticated and Encrypted modes. | Holds without DSCP and ECN Monitoring. With it, in unauthenticated mode, the header is 3 octets longer: the reflector drops up to 30 octets, and where the padding leaves only 27 to 29 the reply is up to 3 octets longer than the request. SPEC 5.5 gives the reason. |
 | RFC7750-2.2.2-01 | SHOULD | full, Control-Client | partial | because Sender DSCP and Sender ECN increase the size of the unauthenticated Session-Reflector packet by 4 octets, the Padding Length value SHOULD be greater than or equal to 28 octets | The default stays 27; SPEC 6.2 gives the reasons. With Symmetrical Size the packets are still of equal length, because the 28 MBZ octets are not part of the Padding Length; with Reflect Octets alone the reply can be up to 3 octets longer. |
+| RFC8762-4-04 | STATED | stamp, Session-Sender; stamp, Session-Reflector | partial | STAMP supports two authentication modes: unauthenticated and authenticated. | Only the unauthenticated mode. |
+| RFC8762-4.2-02 | STATED | stamp, Session-Sender | not-implemented | the base STAMP Session-Sender packet has a minimum size of [...] 112 octets in the authenticated mode (see Figure 4). | gotwamp has no authenticated mode of STAMP. SPEC 6.7 leaves it to an ADR of its own. |
+| RFC8762-4.2.1-08 | STATED | stamp, Session-Reflector | partial | The default behavior of the STAMP Session-Sender and Session-Reflector is to use the NTP 64-bit timestamp format (Z field value of 0). | By default, light.timestamp_format match_sender, a sender that uses NTP gets NTP, but one that is configured for PTPv2 gets PTPv2. timestamp_format ntp answers every sender in NTP. SPEC 6.6 gives the reasons (CMP-24). |
+| RFC8762-4.2.1-11 | MUST | stamp, Session-Reflector | partial | The MBZ field in the Session-Sender unauthenticated packet is 30 octets long. It MUST be all zeroed on the transmission and MUST be ignored on receipt. | The packet is answered whatever the field holds, but the octets behind the SSID decide whether the SSID identifies the session: when one of them is not zero, the packet belongs to the session without an SSID. The padding of a TWAMP Light sender would otherwise start sessions. SPEC 6.7 states the rule. |
+| RFC8762-4.2.2-01 | STATED | stamp, Session-Sender; stamp, Session-Reflector | not-implemented | STAMP Session-Sender Test Packet Format in Authenticated Mode | gotwamp has no authenticated mode of STAMP. SPEC 6.7 leaves it to an ADR of its own. |
+| RFC8762-4.2.2-02 | MUST | stamp, Session-Sender; stamp, Session-Reflector | not-implemented | MBZ fields are used to make the packet length a multiple of 16 octets. The value of the field MUST be zeroed on transmission and MUST be ignored on receipt. | gotwamp has no authenticated mode of STAMP. SPEC 6.7 leaves it to an ADR of its own. |
+| RFC8762-4.2.2-03 | STATED | stamp, Session-Sender; stamp, Session-Reflector | not-implemented | both MBZ fields are used to calculate a key hashed message authentication code (HMAC) [RFC2104] hash. Also, the packet includes an HMAC hash at the end of the PDU. | gotwamp has no authenticated mode of STAMP. SPEC 6.7 leaves it to an ADR of its own. |
+| RFC8762-4.3.2-01 | STATED | stamp, Session-Sender; stamp, Session-Reflector | not-implemented | STAMP Session-Reflector Test Packet Format in Authenticated Mode | gotwamp has no authenticated mode of STAMP. SPEC 6.7 leaves it to an ADR of its own. |
+| RFC8762-4.3.2-02 | MUST | stamp, Session-Sender; stamp, Session-Reflector | not-implemented | the MBZ field is used to make the packet length a multiple of 16 octets. The value of the field MUST be zeroed on transmission and MUST be ignored on receipt. | gotwamp has no authenticated mode of STAMP. SPEC 6.7 leaves it to an ADR of its own. |
+| RFC8762-4.3.2-03 | STATED | stamp, Session-Sender; stamp, Session-Reflector | not-implemented | the MBZ field is used to calculate the HMAC hash value. Also, the STAMP Session-Reflector test packet format in authenticated mode includes the HMAC [RFC2104] hash at the end of the PDU. | gotwamp has no authenticated mode of STAMP. SPEC 6.7 leaves it to an ADR of its own. |
+| RFC8762-4.4-01 | STATED | stamp, Session-Sender; stamp, Session-Reflector | not-implemented | STAMP uses HMAC-SHA-256 truncated to 128 bits (similarly to the use of it in IPsec defined in [RFC4868]); hence, the length of the HMAC field is 16 octets. In the authenticated mode, HMAC covers the first six blocks (96 octets). | gotwamp has no authenticated mode of STAMP. SPEC 6.7 leaves it to an ADR of its own. |
+| RFC8762-4.4-02 | MUST | stamp, Session-Sender; stamp, Session-Reflector | not-implemented | HMAC MUST be verified as early as possible to avoid using or propagating corrupted data. | gotwamp has no authenticated mode of STAMP. SPEC 6.7 leaves it to an ADR of its own. |
+| RFC8972-3-03 | MUST NOT | stamp, Session-Sender | not-implemented | An implementation MUST NOT assign the same identifier to different STAMP test sessions. | gotwamp assigns no identifier; it sends the one the user gives, and accepts the same ssid in two sessions without a warning. Their addresses or source ports still tell them apart. |
+| RFC8972-3-08 | MUST | stamp, Session-Reflector | not-implemented | Before a test session commences, a Session-Reflector MUST be provisioned with all the elements that identify the STAMP Session. | gotwampd has no list of sessions: the first packet starts one, as in TWAMP Light. SPEC 6.7 says so (ADR 0024). |
+| RFC8972-3-09 | MUST | stamp, Session-Reflector | not-implemented | A STAMP Session-Reflector MUST discard non-matching STAMP test packets. | Without provisioned sessions there is nothing to match. The ACL takes their place: what it admits is answered. SPEC 6.7 says so (ADR 0024). |
+| RFC8972-3-13 | MUST | stamp, Session-Sender | not-implemented | An implementation of a Session-Sender MUST support control of its behavior in such a scenario. | There is no setting: gotwamp always goes on. SPEC 6.7 says so (ADR 0024). |
+| RFC8972-3-14 | STATED | stamp, Session-Sender; stamp, Session-Reflector | not-implemented | The location of the SSID field in the authenticated mode is shown in Figures 3 and 4. | gotwamp has no authenticated mode of STAMP. SPEC 6.7 leaves it to an ADR of its own. |
+| RFC8972-4-03 | MUST | stamp, Session-Reflector | not-implemented | If a Type value for a TLV or sub-TLV is in the range for Private Use [RFC8126], the length MUST be at least 4, and the first four octets MUST be that vendor's Structure of Management Information (SMI) Private Enterprise Code | A TLV for Private Use shorter than 4 octets comes back like any unknown type, with the U flag but not the M flag. |
+| RFC8972-4-06 | MUST | stamp, Session-Reflector | partial | A Session-Reflector MUST set the U flag to 1 if the Session-Reflector has not understood the TLV. | The octets behind the base packet are taken for TLVs only when the first one has the flags every Session-Sender must set (100xxxxx). So a first TLV that a sender sends without the U flag comes back without it, as TWAMP padding would. The maintainer chose this deviation, which affects only senders that break their own MUST (SPEC 6.7, ADR 0024). |
+| RFC8972-4-09 | MUST | stamp, Session-Reflector | partial | A Session-Reflector MUST set the M flag to 1 if the Session-Reflector determined the TLV is malformed, i.e., the Length field value is not valid for the particular type, or the remaining length of the extended STAMP packet is less than the size of the TLV. Otherwise, the Session-Reflector MUST set the M flag in the reflected packet to 0. | Done for the TLVs of a sender that sets the flags as it must. When the first octet behind the base packet is not 100xxxxx, nothing is marked or cleared (RFC8972-4-06). One to three octets at the end, too few for the header of a TLV, come back without a mark. A wrong Length is not looked for in the types the reflector does not process, nor in any TLV beside an HMAC TLV, unless the TLV runs past the packet. |
+| RFC8972-4-11 | MUST | stamp, Session-Reflector | not-implemented | A Session-Reflector MUST set the I flag to 1 if the STAMP extensions have failed HMAC verification (Section 4.8). | The reflector has no key and verifies no HMAC. SPEC 6.7 leaves it to an ADR of its own. |
+| RFC8972-4-12 | MUST | stamp, Session-Reflector | partial | Otherwise, the Session-Reflector MUST set the I flag in the reflected packet to 0. | Cleared in the TLVs of a sender that sets the flags of the first one as it must. When the first octet behind the base packet is not 100xxxxx, a flag set comes back (RFC8972-4-06). |
+| RFC8972-4-14 | MUST | stamp, Session-Sender | partial | A STAMP node, whether Session-Sender or Session-Reflector, receiving a test packet MUST determine whether the packet is a base STAMP packet or whether it includes one or more TLVs. The node MUST compare the value in the Length field of the UDP header and the length of the base STAMP test packet in the mode, unauthenticated or authenticated, based on the configuration of the particular STAMP test session. | The sender looks behind the base packet of a reply only when the test asks with stamp_tlvs, and then for the TLVs it sent. |
+| RFC8972-4-14 | MUST | stamp, Session-Reflector | partial | A STAMP node, whether Session-Sender or Session-Reflector, receiving a test packet MUST determine whether the packet is a base STAMP packet or whether it includes one or more TLVs. The node MUST compare the value in the Length field of the UDP header and the length of the base STAMP test packet in the mode, unauthenticated or authenticated, based on the configuration of the particular STAMP test session. | The length alone does not decide: the octets behind the base packet are taken for TLVs only when the first one has the flags every Session-Sender must set (100xxxxx). Otherwise they are the padding of a TWAMP Light sender (SPEC 6.7, ADR 0024). |
+| RFC8972-4-15 | MUST | stamp, Session-Sender | partial | A STAMP Session-Sender that has received a reflected STAMP test packet with extension TLVs MUST validate each TLV | The TLVs of stamp_tlvs are validated. Of the Extra Padding TLV only the I flag is looked at, and nothing when the test sends no other TLV. |
+| RFC8972-4.1-02 | SHOULD | stamp, Session-Sender | partial | This field SHOULD be filled by a sequence of pseudorandom numbers. | Light pads with zeros by default (padding_fill auto). padding_fill random gives pseudorandom octets. SPEC 6.2 records the choice for the padding of TWAMP Light; the same default holds inside the TLV. |
+| RFC8972-4.2.1-04 | MUST | stamp, Session-Reflector | not-implemented | Source EUI-48 Address sub-TLV: A 12-octet sub-TLV that includes the EUI-48 source MAC address. The Type value is 2. The value of the Length field MUST be equal to 8. [...] MBZ: A two-octet field. It MUST be zeroed on transmission and ignored on receipt. | gotwampd never sends it: a UDP socket does not see the source MAC address (SPEC 6.7). The codec can write it. |
+| RFC8972-4.2.2-05 | MUST | stamp, Session-Reflector | not-implemented | If the Session-Reflector receives the Location TLV that includes the Source MAC Address sub-TLV, it MUST include the Source EUI-48 Address sub-TLV if the source MAC address of the received extended test packet is in EUI-48 format. And the Session-Reflector MUST copy the value of the source MAC address in the EUI-48 field. | A UDP socket does not see the source MAC address: the answer is always a zero EUI-64. SPEC 6.7 says so (ADR 0024). |
+| RFC8972-4.2.2-06 | MUST | stamp, Session-Reflector | partial | Otherwise, the Session-Reflector MUST use the Source EUI-64 Address sub-TLV and MUST copy the value of the Source MAC Address from the received packet into the EUI-64 field. | The sub-TLV is used, but the address in it is zero: a UDP socket does not see it. SPEC 6.7 says so (ADR 0024). |
+| RFC8972-4.3-04 | STATED | stamp, Session-Reflector | partial | Sync Src In: A one-octet field that characterizes the source of clock synchronization at the ingress of a Session-Reflector. [...] Sync Src Out: A one-octet field that characterizes the source of clock synchronization at the egress of the Session-Reflector. | "Local free-running" when the clock is not synchronized, else 0: the kernel says that the clock is synchronized, not with what. SPEC 6.7 says so (ADR 0024). |
+| RFC8972-4.4-09 | MUST | stamp, Session-Reflector | partial | Otherwise, the Session-Reflector MUST use the DSCP value of the received STAMP packet and set the value of the RP field to 1. | RP is set to 1, but the reply has the fixed DSCP of light.dscp_policy fixed, not the one received: the configured policy comes first. SPEC 6.7 says so (ADR 0024). |
+| RFC8972-4.4-10 | STATED | stamp, Session-Sender | partial | if the value of the RP field is 0, the Session-Sender will save the DSCP and ECN values for analysis of the CoS in the reverse direction. | The results have the DSCP each reply arrived with and count those that were remarked (reply_dscp_remarked), but not the ECN of the replies. |
+| RFC8972-4.6-02 | MUST | stamp, Session-Reflector | not-implemented | All other values are invalid; a TLV that contains values other than '1' or '2' MUST be discarded. | The reflector does not process the TLV: it returns it with the U flag, whatever the Access ID is. |
+| RFC8972-4.8-01 | MUST | stamp, Session-Sender; stamp, Session-Reflector | not-implemented | All authenticated STAMP base packets (per Sections 4.2.2 and 4.3.2 of [RFC8762]) compatible with this specification MUST additionally authenticate the optional TLVs by including the keyed Hashed Message Authentication Code (HMAC) TLV, with the sole exception of when there is only one TLV present and it is the Extended Padding TLV. | gotwamp has no authenticated mode of STAMP. SPEC 6.7 leaves it to an ADR of its own. |
+| RFC8972-4.8-02 | MUST | stamp, Session-Sender; stamp, Session-Reflector | not-implemented | The HMAC TLV MUST follow all TLVs included in a STAMP test packet except for the Extra Padding TLV. | gotwamp has no key for STAMP and neither sends nor verifies an HMAC TLV. SPEC 6.7 leaves it to an ADR of its own. |
+| RFC8972-4.8-03 | MUST | stamp, Session-Sender | not-implemented | If the HMAC TLV appears in any other position in a STAMP extended test packet, then the situation MUST be processed as HMAC verification failure, as defined below in this section. | gotwamp has no key for STAMP and neither sends nor verifies an HMAC TLV. SPEC 6.7 leaves it to an ADR of its own. |
+| RFC8972-4.8-03 | MUST | stamp, Session-Reflector | not-implemented | If the HMAC TLV appears in any other position in a STAMP extended test packet, then the situation MUST be processed as HMAC verification failure, as defined below in this section. | The position is not looked at: the TLVs of a packet with an HMAC TLV come back with the U flag, not the I flag. SPEC 6.7 leaves the TLV to an ADR of its own. |
+| RFC8972-4.8-05 | MUST | stamp, Session-Sender; stamp, Session-Reflector | not-implemented | An implementation of STAMP extensions MUST provide controls to enable the integrity protection of STAMP extensions in the STAMP unauthenticated mode. | gotwamp has no key for STAMP and neither sends nor verifies an HMAC TLV. SPEC 6.7 leaves it to an ADR of its own. |
+| RFC8972-4.8-06 | MUST | stamp, Session-Sender; stamp, Session-Reflector | not-implemented | HMAC is calculated as defined in [RFC2104] over text as the concatenation of the Sequence Number field of the base STAMP packet and all preceding TLVs. The digest then MUST be truncated to 128 bits and written into the HMAC field. | gotwamp has no key for STAMP and neither sends nor verifies an HMAC TLV. SPEC 6.7 leaves it to an ADR of its own. |
+| RFC8972-4.8-07 | MUST | stamp, Session-Sender | not-implemented | If the HMAC TLV is present in the extended STAMP test packet, e.g., in the authenticated mode, HMAC MUST be verified before using any data in the included STAMP TLVs. | The sender does not look for an HMAC TLV in a reply and verifies none. It sends none, so a reflector has no reason to return one. |
+| RFC8972-4.8-07 | MUST | stamp, Session-Reflector | partial | If the HMAC TLV is present in the extended STAMP test packet, e.g., in the authenticated mode, HMAC MUST be verified before using any data in the included STAMP TLVs. | The HMAC is not verified, and so no TLV of the packet is used: all of them come back with the U flag. |
+| RFC8972-4.8-08 | MUST | stamp, Session-Reflector | not-implemented | If HMAC verification by the Session-Reflector fails, then the Session-Reflector MUST stop processing the received extended STAMP test packet. The Session-Reflector MUST copy the TLVs from the received STAMP test packet into the reflected packet. The Session-Reflector MUST set the I flag in each TLV copied over into the reflected packet to 1 before transmitting the reflected test packet. | The reflector verifies no HMAC. It copies the TLVs of a packet with an HMAC TLV back unprocessed, with the U flag and never the I flag. |
+| RFC8972-4.8-10 | MUST | stamp, Session-Sender | not-implemented | If HMAC verification by the Session-Sender fails, then the Session-Sender MUST stop processing TLVs in the reflected extended STAMP packet. | The sender verifies no HMAC. SPEC 6.7 leaves it to an ADR of its own. |
+| RFC8972-6-01 | MUST | stamp, Session-Reflector | partial | To protect against a malformed TLV, an implementation of a Session-Sender and Session-Reflector MUST: \* check the setting of the M flag | The M flag of the first TLV is checked: with it set, no TLV is processed. In a later TLV it is cleared without a look at it; the Length decides. |
 
 | Requirement | Level | Profile, role | Status | Text | What is missing |
 |---|---|---|---|---|---|
 | RFC5938-3.2-07 | MAY | full, Control-Client | not-implemented | multiple Start-N-Sessions commands MAY be sent without waiting for acknowledgement, and the Start-N-sessions commands MAY arrive in any order. | The client waits for the acknowledgement of each command. |
+| RFC8972-3-01 | MAY | stamp, Session-Sender | partial | A STAMP Session-Sender MAY generate a locally unique STAMP Session Identifier (SSID). | The user gives the SSID of a test (ssid). gotwamp generates none and does not check that it is unique. |
+| RFC8972-3-12 | MAY | stamp, Session-Sender | not-implemented | The Session-Sender MAY stop the session if it receives a zeroed SSID field. | gotwamp goes on with the session and counts the replies (ssid_not_returned). |
+| RFC8972-4.1-06 | MAY | stamp, Session-Sender | not-implemented | The Extra Padding TLV MAY be present more than one time in an extended STAMP test packet. | gotwamp sends at most one. |
+| RFC8972-4.6-01 | MAY | stamp, Session-Sender | not-implemented | A STAMP Session-Sender MAY include an Access Report TLV (Figure 14) to indicate changes to the access network status to the Session-Reflector. | gotwamp knows nothing of a 3GPP or non-3GPP access. ADR 0024 leaves the TLV out. |
+| RFC8972-4.8-04 | MAY | stamp, Session-Sender; stamp, Session-Reflector | not-implemented | The HMAC TLV MAY be used to protect the integrity of STAMP extensions in the STAMP unauthenticated mode. | gotwamp has no key for STAMP and neither sends nor verifies an HMAC TLV. SPEC 6.7 leaves it to an ADR of its own. |
 
 ## Implemented without a test that counts
 
@@ -170,6 +238,9 @@ The tests named exist but do not count, and – means that there is none. Most o
 | RFC6038-5.2.1-02 | full, Session-Reflector | The Packet Padding (from Session-Sender) field MUST be the same octets as the Packet Padding (to be reflected) field in the Session-Sender's test packet, and therefore MUST conform to the length specified in the Request-TW-Session message. | internal/sender.TestRunFullExtensions |
 | RFC6038-5.2.3-02 | full, Session-Reflector | The Session-Reflector SHALL use the same TWAMP-Test Packet Format as specified in Section 5.2.1, above. | internal/sender.TestRunFullExtensions |
 | RFC7750-2.1-02 | full, Control-Client | If the Control-Client agrees to monitor DSCP and ECN on some or all test sessions invoked with this control connection, it MUST set the DSCP and ECN Monitoring flag in the Modes field in the Setup Response message. | internal/sender.TestRunFullDSCPECNMonitoring |
+| RFC8972-4.1-06 | stamp, Session-Reflector | The Extra Padding TLV MAY be present more than one time in an extended STAMP test packet. | – |
+| RFC8972-4.6-03 | stamp, Session-Reflector | A four-bit field that MUST be zeroed on transmission and ignored on receipt. | – |
+| RFC8972-4.6-04 | stamp, Session-Reflector | A two-octet field that MUST be zeroed on transmission and ignored on receipt. | – |
 
 ## Review state of the RFCs
 
@@ -183,12 +254,12 @@ The requirements of a section that is not reviewed are in no total.
 | [5938](rfc5938.yaml), Individual Session Control Feature for the Two-Way Active Measurement Protocol (TWAMP) | 38 | 17 | – | – |
 | [6038](rfc6038.yaml), Two-Way Active Measurement Protocol (TWAMP) Reflect Octets and Symmetrical Size Features | 44 | 21 | – | – |
 | [7750](rfc7750.yaml), Differentiated Service Code Point and Explicit Congestion Notification Monitoring in the Two-Way Active Measurement Protocol (TWAMP) | 14 | 9 | – | – |
+| [8762](rfc8762.yaml), Simple Two-Way Active Measurement Protocol | 51 | 17 | – | – |
+| [8972](rfc8972.yaml), Simple Two-Way Active Measurement Protocol Optional Extensions | 128 | 16 | – | – |
 | 7717, IKEv2-Derived Shared Secret Key for the One-Way Active Measurement Protocol (OWAMP) and Two-Way Active Measurement Protocol (TWAMP) | 0 | 0 | – | all |
 | 8186, Support of the IEEE 1588 Timestamp Format in a Two-Way Active Measurement Protocol (TWAMP) | 0 | 0 | – | all |
 | 8545, Well-Known Port Assignments for the One-Way Active Measurement Protocol (OWAMP) and the Two-Way Active Measurement Protocol (TWAMP) | 0 | 0 | – | all |
-| 8762, Simple Two-Way Active Measurement Protocol | 0 | 0 | – | all |
 | 8913, Two-Way Active Measurement Protocol (TWAMP) YANG Data Model | 0 | 0 | – | all |
-| 8972, Simple Two-Way Active Measurement Protocol Optional Extensions | 0 | 0 | – | all |
 | 9503, Simple Two-Way Active Measurement Protocol (STAMP) Extensions for Segment Routing Networks | 0 | 0 | – | all |
 | 9533, One-Way and Two-Way Active Measurement Protocol Extensions for Performance Measurement on a Link Aggregation Group | 0 | 0 | – | all |
 | 9534, Simple Two-Way Active Measurement Protocol Extensions for Performance Measurement on a Link Aggregation Group | 0 | 0 | – | all |
@@ -212,9 +283,7 @@ Why a section is not reviewed, or only in part:
 - RFC 7717: Not implemented. Not read beyond a keyword scan.
 - RFC 8186: Implemented (SPEC section 8.7, CMP-24); its requirements are not extracted.
 - RFC 8545: Sections 4 to 7 were read for the errata of RFC 5357. The use of UDP port 862 is implemented; its requirements are not extracted.
-- RFC 8762: STAMP. The unauthenticated base packet is implemented as a switch of TWAMP Light.
 - RFC 8913: Not implemented.
-- RFC 8972: STAMP. The SSID, sessions by SSID and the TLVs of Sections 4.1 to 4.5 and 4.7 are implemented (SPEC section 6.7, ADR 0024); the Access Report and HMAC TLVs are not. Its requirements are not extracted.
 - RFC 9503: Not implemented.
 - RFC 9533: Not implemented.
 - RFC 9534: Not implemented.
@@ -255,31 +324,31 @@ Why a section is not reviewed, or only in part:
 | twampy-controlclient | independent-software | nokia twampy controlclient with sender 1.3.2 | peer-to-gotwamp | full | unauthenticated | – | ipv4 | 2026-12-26 | pass | 4 |
 | twampy-controlclient-family | independent-software | nokia twampy controlclient with sender 1.3.2 | peer-to-gotwamp | full | unauthenticated | – | ipv4 | 2026-12-26 | pass | 0 |
 | srlinux-start | virtual-nos | Nokia SR Linux 26.7.2-519 | gotwamp-to-peer | full | unauthenticated | – | ipv4 | 2026-12-26 | no-peer | 0 |
-| stampsuite-sender | independent-software | stamp-suite reflector 1.1.0 | gotwamp-to-peer | light | unauthenticated | – | ipv4 | 2026-12-26 | pass | 0 |
-| stampsuite-sender-tlvs | independent-software | stamp-suite reflector 1.1.0 | gotwamp-to-peer | light | unauthenticated | – | ipv4 | 2026-12-26 | pass | 0 |
-| stampsuite-sender-loss | independent-software | stamp-suite reflector 1.1.0 | gotwamp-to-peer | light | unauthenticated | – | ipv4 | 2026-12-26 | pass | 0 |
+| stampsuite-sender | independent-software | stamp-suite reflector 1.1.0 | gotwamp-to-peer | light | unauthenticated | – | ipv4 | 2026-12-26 | pass | 15 |
+| stampsuite-sender-tlvs | independent-software | stamp-suite reflector 1.1.0 | gotwamp-to-peer | light | unauthenticated | – | ipv4 | 2026-12-26 | pass | 19 |
+| stampsuite-sender-loss | independent-software | stamp-suite reflector 1.1.0 | gotwamp-to-peer | light | unauthenticated | – | ipv4 | 2026-12-26 | pass | 1 |
 | stampsuite-sender-light | independent-software | stamp-suite reflector 1.1.0 | gotwamp-to-peer | light | unauthenticated | – | ipv4 | 2026-12-26 | pass | 6 |
-| stampsuite-sender-routed | independent-software | stamp-suite reflector 1.1.0 | gotwamp-to-peer | light | unauthenticated | – | ipv4 | 2026-12-26 | pass | 0 |
-| stampsuite-reflector | independent-software | stamp-suite sender 1.1.0 | peer-to-gotwamp | light | unauthenticated | – | ipv4 | 2026-12-26 | pass | 0 |
-| stampsuite-reflector-tlvs | independent-software | stamp-suite sender 1.1.0 | peer-to-gotwamp | light | unauthenticated | – | ipv4 | 2026-12-26 | pass | 0 |
-| stampsuite-reflector-ssids | independent-software | stamp-suite sender 1.1.0 | peer-to-gotwamp | light | unauthenticated | – | ipv4 | 2026-12-26 | pass | 0 |
-| stampsuite-reflector-tlv-malformed | independent-software | stamp-suite sender 1.1.0 | peer-to-gotwamp | light | unauthenticated | – | ipv4 | 2026-12-26 | pass | 0 |
+| stampsuite-sender-routed | independent-software | stamp-suite reflector 1.1.0 | gotwamp-to-peer | light | unauthenticated | – | ipv4 | 2026-12-26 | pass | 3 |
+| stampsuite-reflector | independent-software | stamp-suite sender 1.1.0 | peer-to-gotwamp | light | unauthenticated | – | ipv4 | 2026-12-26 | pass | 12 |
+| stampsuite-reflector-tlvs | independent-software | stamp-suite sender 1.1.0 | peer-to-gotwamp | light | unauthenticated | – | ipv4 | 2026-12-26 | pass | 6 |
+| stampsuite-reflector-ssids | independent-software | stamp-suite sender 1.1.0 | peer-to-gotwamp | light | unauthenticated | – | ipv4 | 2026-12-26 | pass | 3 |
+| stampsuite-reflector-tlv-malformed | independent-software | stamp-suite sender 1.1.0 | peer-to-gotwamp | light | unauthenticated | – | ipv4 | 2026-12-26 | pass | 1 |
 | stampsuite-reflector-light | independent-software | stamp-suite sender 1.1.0 | peer-to-gotwamp | light | unauthenticated | – | ipv4 | 2026-12-26 | pass | 9 |
 | stampsuite-reflector-authenticated | independent-software | stamp-suite sender 1.1.0 | peer-to-gotwamp | light | authenticated | – | ipv4 | 2026-12-26 | fail | 0 |
-| stampsuite-reflector-routed | independent-software | stamp-suite sender 1.1.0 | peer-to-gotwamp | light | unauthenticated | – | ipv4 | 2026-12-26 | pass | 0 |
-| teaparty-sender | independent-software | teaparty reflector 0.1.0 | gotwamp-to-peer | light | unauthenticated | – | ipv4 | 2026-12-26 | pass | 0 |
-| teaparty-sender-tlvs | independent-software | teaparty reflector 0.1.0 | gotwamp-to-peer | light | unauthenticated | – | ipv4 | 2026-12-26 | pass | 0 |
-| teaparty-sender-loss | independent-software | teaparty reflector 0.1.0 | gotwamp-to-peer | light | unauthenticated | – | ipv4 | 2026-12-26 | pass | 0 |
+| stampsuite-reflector-routed | independent-software | stamp-suite sender 1.1.0 | peer-to-gotwamp | light | unauthenticated | – | ipv4 | 2026-12-26 | pass | 1 |
+| teaparty-sender | independent-software | teaparty reflector 0.1.0 | gotwamp-to-peer | light | unauthenticated | – | ipv4 | 2026-12-26 | pass | 16 |
+| teaparty-sender-tlvs | independent-software | teaparty reflector 0.1.0 | gotwamp-to-peer | light | unauthenticated | – | ipv4 | 2026-12-26 | pass | 12 |
+| teaparty-sender-loss | independent-software | teaparty reflector 0.1.0 | gotwamp-to-peer | light | unauthenticated | – | ipv4 | 2026-12-26 | pass | 1 |
 | teaparty-sender-light | independent-software | teaparty reflector 0.1.0 | gotwamp-to-peer | light | unauthenticated | – | ipv4 | 2026-12-26 | pass | 6 |
 | teaparty-sender-refused | independent-software | teaparty reflector 0.1.0 | gotwamp-to-peer | light | unauthenticated | – | ipv4 | 2026-12-26 | fail | 0 |
-| teaparty-sender-routed | independent-software | teaparty reflector 0.1.0 | gotwamp-to-peer | light | unauthenticated | – | ipv4 | 2026-12-26 | pass | 0 |
-| teaparty-reflector | independent-software | teaparty sender 0.1.0 | peer-to-gotwamp | light | unauthenticated | – | ipv4 | 2026-12-26 | pass | 0 |
-| teaparty-reflector-tlvs | independent-software | teaparty sender 0.1.0 | peer-to-gotwamp | light | unauthenticated | – | ipv4 | 2026-12-26 | pass | 0 |
+| teaparty-sender-routed | independent-software | teaparty reflector 0.1.0 | gotwamp-to-peer | light | unauthenticated | – | ipv4 | 2026-12-26 | pass | 1 |
+| teaparty-reflector | independent-software | teaparty sender 0.1.0 | peer-to-gotwamp | light | unauthenticated | – | ipv4 | 2026-12-26 | pass | 13 |
+| teaparty-reflector-tlvs | independent-software | teaparty sender 0.1.0 | peer-to-gotwamp | light | unauthenticated | – | ipv4 | 2026-12-26 | pass | 7 |
 | teaparty-reflector-light | independent-software | teaparty sender 0.1.0 | peer-to-gotwamp | light | unauthenticated | – | ipv4 | 2026-12-26 | pass | 10 |
 | teaparty-reflector-light-ssid | independent-software | teaparty sender 0.1.0 | peer-to-gotwamp | light | unauthenticated | – | ipv4 | 2026-12-26 | fail | 0 |
 | teaparty-reflector-tlv-no-u-flag | independent-software | teaparty sender 0.1.0 | peer-to-gotwamp | light | unauthenticated | – | ipv4 | 2026-12-26 | fail | 0 |
 | teaparty-reflector-authenticated | independent-software | teaparty sender 0.1.0 | peer-to-gotwamp | light | authenticated | – | ipv4 | 2026-12-26 | fail | 0 |
-| teaparty-reflector-routed | independent-software | teaparty sender 0.1.0 | peer-to-gotwamp | light | unauthenticated | – | ipv4 | 2026-12-26 | pass | 0 |
+| teaparty-reflector-routed | independent-software | teaparty sender 0.1.0 | peer-to-gotwamp | light | unauthenticated | – | ipv4 | 2026-12-26 | pass | 3 |
 | loopback-extensions | loopback | gotwamp | both | full | unauthenticated, authenticated, encrypted | individual-session-control, reflect-octets, symmetrical-size, dscp-ecn-monitoring | ipv4 | 2026-12-26 | pass | 0 |
 | loopback-dscp-ecn-reflect-octets | loopback | gotwamp | both | full | unauthenticated, mixed | reflect-octets, dscp-ecn-monitoring | ipv4 | 2026-12-26 | pass | 0 |
 | loopback-security | loopback | gotwamp | both | full | authenticated, encrypted, mixed | – | ipv4 | 2026-12-26 | pass | 0 |
@@ -295,7 +364,7 @@ a test, a symbol or a file the data names no longer exists.
 
 **A requirement**: quote the RFC in `text`, with `[...]` for what is left out. The ID is `RFC<number>-<section>-<two digits>`; it is
 never reused, so a new requirement takes the next free number of its section. `when` limits it to one of the security modes, and
-to all the features and settings listed. `full` and `light` hold one entry for each role it binds: `status` (implemented, partial,
+to all the features and settings listed. `full`, `light` and `stamp` hold one entry for each role it binds: `status` (implemented, partial,
 not-implemented, not-applicable, unreviewed), `spec` (sections of docs/SPEC.md), `code` (`path/file.go#Symbol` or `#Type.Method`), `tests`
 (`path/of/package.TestName`) and `note`. Every status but implemented needs the note.
 
@@ -307,6 +376,7 @@ not-implemented, not-applicable, unreviewed), `spec` (sections of docs/SPEC.md),
    Session-Reflector
 3. `peer` has the name, version, platform, image and digest (or source commit). What is not known goes to `unrecorded`
 4. `features` lists what was negotiated, not what was requested. `settings` uses the names defined at the top of the file; define new ones there
+   too. A run of STAMP has the `profile` light and the setting `stamp`, which is what makes it count for the `stamp` entries
 5. `links` point to the CI run, the capture or the document
 6. `verifies` lists the requirements the run showed. Take only what the peer accepted or measured. The test refuses a requirement
    that the direction, security mode, features or settings of the run did not exercise

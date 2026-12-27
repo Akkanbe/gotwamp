@@ -5,7 +5,6 @@ package stamp_test
 import (
 	"bytes"
 	"fmt"
-	"net"
 	"net/netip"
 	"os"
 	"os/exec"
@@ -13,6 +12,8 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	"github.com/Akkanbe/gotwamp/test/interop/interoptest"
 )
 
 // peerBin is the directory of the peers' binaries when they run natively.
@@ -59,11 +60,7 @@ func eachFamily(t *testing.T, cases func(t *testing.T, loopback netip.Addr)) {
 	}
 	t.Run("ipv4", func(t *testing.T) { cases(t, netip.MustParseAddr("127.0.0.1")) })
 	t.Run("ipv6", func(t *testing.T) {
-		conn, err := net.ListenPacket("udp6", "[::1]:0")
-		if err != nil {
-			t.Skipf("this host has no IPv6 loopback: %v", err)
-		}
-		_ = conn.Close()
+		interoptest.RequireIPv6Loopback(t, "this host has no IPv6 loopback")
 		cases(t, netip.IPv6Loopback())
 	})
 }
@@ -140,33 +137,5 @@ func (p peer) startReflector(t *testing.T, addr netip.AddrPort, probe []byte, ki
 			t.Logf("%s printed:\n%s", p.name, out.String())
 		}
 	})
-	awaitReply(t, p, addr, probe, exited)
-}
-
-// awaitReply sends probe to addr from a socket of its own until it is
-// answered.
-func awaitReply(t *testing.T, p peer, addr netip.AddrPort, probe []byte, exited <-chan struct{}) {
-	t.Helper()
-	conn, err := net.DialUDP("udp", nil, net.UDPAddrFromAddrPort(addr))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer conn.Close()
-	buf := make([]byte, 1500)
-	for deadline := time.Now().Add(30 * time.Second); time.Now().Before(deadline); time.Sleep(50 * time.Millisecond) {
-		select {
-		case <-exited:
-			return // the cleanup of startReflector reports it
-		default:
-		}
-		// Until the reflector is bound, the port answers with ICMP errors.
-		if _, err := conn.Write(probe); err != nil {
-			continue
-		}
-		_ = conn.SetReadDeadline(time.Now().Add(200 * time.Millisecond))
-		if _, err := conn.Read(buf); err == nil {
-			return
-		}
-	}
-	t.Fatalf("%s does not answer on %v", p.name, addr)
+	interoptest.AwaitReply(t, p.name, addr, probe, exited)
 }

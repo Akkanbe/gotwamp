@@ -8,51 +8,20 @@ import (
 	"slices"
 	"strconv"
 	"testing"
-	"time"
 
 	"github.com/Akkanbe/gotwamp/internal/reflector"
-	"github.com/Akkanbe/gotwamp/internal/tstamp"
+	"github.com/Akkanbe/gotwamp/test/interop/interoptest"
 )
 
 // startReflector runs gotwampd's Light reflector with cfg on a tapped socket
 // at f's loopback address until the test ends.
-func startReflector(t *testing.T, f family, cfg reflector.Config) (*reflector.Light, *tap) {
+func startReflector(t *testing.T, f family, cfg reflector.Config) (*reflector.Light, *interoptest.Tap) {
 	t.Helper()
-	cfg.Listeners = []netip.AddrPort{netip.AddrPortFrom(f.loopback, reflectorPort)}
-	var conn *tap
-	l, err := reflector.ListenLight(cfg, reflector.Deps{
-		Listen: func(network string, local netip.AddrPort, opts tstamp.Options) (tstamp.Conn, error) {
-			var err error
-			conn, err = listenTap(network, local, opts)
-			return conn, err
-		},
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	done := make(chan error, 1)
-	go func() { done <- l.Serve(t.Context()) }()
-	t.Cleanup(func() {
-		_ = l.Close()
-		if err := <-done; err != nil {
-			t.Errorf("Serve: %v", err)
-		}
-		conn.save(t, "twamp-light-client")
-	})
+	var conn *interoptest.Tap
+	t.Cleanup(func() { save(t, conn, "twamp-light-client") }) // when the reflector has stopped
+	var l *reflector.Light
+	l, conn = interoptest.StartLight(t, netip.AddrPortFrom(f.loopback, reflectorPort), cfg, nil)
 	return l, conn
-}
-
-// checkReflected checks that l received count packets and answered each of
-// them. It counts a reply after sending it, so the client may have it first.
-func checkReflected(t *testing.T, l *reflector.Light, count uint64) {
-	t.Helper()
-	n := l.Status().Counters
-	for deadline := time.Now().Add(2 * time.Second); n.Reflected < count && time.Now().Before(deadline); n = l.Status().Counters {
-		time.Sleep(10 * time.Millisecond)
-	}
-	if n.Received != count || n.Reflected != count {
-		t.Errorf("gotwampd counted %+v, want %d packets answered", n, count)
-	}
 }
 
 // I-16: twamp-light-client → gotwampd Light reflector. The least payload the
@@ -96,8 +65,8 @@ func TestClientToGotwampd(t *testing.T) {
 					args = append(args, "-T", strconv.Itoa(c.tos))
 				}
 				rows := runClient(t, l.Addrs()[0], args...)
-				checkReflected(t, l, count)
-				replies, requests := conn.capture()
+				interoptest.CheckReflected(t, l, count)
+				replies, requests := conn.Capture()
 				if len(rows) != count {
 					t.Fatalf("the client printed %d replies of %d", len(rows), count)
 				}
@@ -126,14 +95,14 @@ func TestClientToGotwampd(t *testing.T) {
 					t.Errorf("median RTT %v ms", median)
 				}
 
-				pairs := matchReplies(t, requests, replies, count)
+				pairs := interoptest.MatchReplies(t, requests, replies, count)
 				for seq, p := range pairs {
-					q, r := p[0].data, p[1].data
+					q, r := p[0].Data, p[1].Data
 					// The request: RFC 5357 §4.1.2 with S = 1, Multiplier 1
 					// and zero padding.
-					if c.payload != 0 && len(q) != c.payload || p[0].ttl != 255 || p[0].tos != c.tos ||
+					if c.payload != 0 && len(q) != c.payload || p[0].TTL != 255 || p[0].TOS != c.tos ||
 						!bytes.Equal(q[12:14], []byte{0x80, 0x01}) || !bytes.Equal(q[14:], make([]byte, len(q)-14)) {
-						t.Fatalf("request %d: %d octets, TTL %d, TOS %d: % x", seq, len(q), p[0].ttl, p[0].tos, q)
+						t.Fatalf("request %d: %d octets, TTL %d, TOS %d: % x", seq, len(q), p[0].TTL, p[0].TOS, q)
 					}
 					want := c.replyLen
 					if want == 0 {
@@ -179,7 +148,7 @@ func TestClientSequencePolicy(t *testing.T) {
 						t.Errorf("run %d: the client paired %d replies, want %d: %v", run+1, paired, want, rows)
 					}
 				}
-				checkReflected(t, l, 2*count)
+				interoptest.CheckReflected(t, l, 2*count)
 			})
 		}
 	})

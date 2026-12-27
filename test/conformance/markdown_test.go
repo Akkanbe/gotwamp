@@ -11,7 +11,7 @@ func roleName(role string) string {
 }
 
 func profileName(p string) string {
-	return map[string]string{profileFull: "TWAMP Full", profileLight: "TWAMP Light"}[p]
+	return map[string]string{profileFull: "TWAMP Full", profileLight: "TWAMP Light", profileSTAMP: "STAMP"}[p]
 }
 
 // cell makes s fit a cell of a table.

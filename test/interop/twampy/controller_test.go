@@ -20,6 +20,7 @@ import (
 	"github.com/Akkanbe/gotwamp/internal/reflector"
 	"github.com/Akkanbe/gotwamp/internal/tstamp"
 	"github.com/Akkanbe/gotwamp/internal/twamp/wire"
+	"github.com/Akkanbe/gotwamp/test/interop/interoptest"
 )
 
 // controlPort is where twampy looks for the TWAMP-Control server. It has no
@@ -53,7 +54,7 @@ type fullServer struct {
 	mu    sync.Mutex
 	log   bytes.Buffer
 	specs []server.SessionSpec
-	taps  []*tap
+	taps  []*interoptest.Tap
 }
 
 // Write takes the log of the server.
@@ -76,16 +77,16 @@ func (s *fullServer) Open(spec server.SessionSpec) (server.Session, error) {
 
 // sessions returns the sessions opened so far, each with the packets that
 // arrived for it.
-func (s *fullServer) sessions(t *testing.T) ([]server.SessionSpec, [][]datagram) {
+func (s *fullServer) sessions(t *testing.T) ([]server.SessionSpec, [][]interoptest.Datagram) {
 	t.Helper()
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if len(s.specs) != len(s.taps) {
 		t.Fatalf("%d sessions on %d sockets", len(s.specs), len(s.taps))
 	}
-	var requests [][]datagram
+	var requests [][]interoptest.Datagram
 	for _, c := range s.taps {
-		_, received := c.capture()
+		_, received := c.Capture()
 		requests = append(requests, received)
 	}
 	return slices.Clone(s.specs), requests
@@ -109,18 +110,18 @@ func (s *fullServer) awaitLog(t *testing.T, text string) {
 // startServer runs the server on f's loopback address until the test ends.
 // lose, when set, picks the packets that are lost before or after the
 // reflector.
-func startServer(t *testing.T, f family, cfg server.Config, fullCfg reflector.FullConfig, lose func(datagram) bool) *fullServer {
+func startServer(t *testing.T, f family, cfg server.Config, fullCfg reflector.FullConfig, lose func(interoptest.Datagram) bool) *fullServer {
 	t.Helper()
 	ln := listenControl(t, f)
 	s := &fullServer{}
 	var err error
 	s.full, err = reflector.NewFull(fullCfg, reflector.Deps{
 		Listen: func(network string, local netip.AddrPort, opts tstamp.Options) (tstamp.Conn, error) {
-			conn, err := listenTap(network, local, opts)
+			conn, err := interoptest.ListenTap(network, local, opts)
 			if err != nil {
 				return nil, err
 			}
-			conn.lose = lose
+			conn.LoseSent, conn.LoseReceived = lose, lose
 			s.mu.Lock()
 			s.taps = append(s.taps, conn)
 			s.mu.Unlock()
@@ -207,8 +208,8 @@ func TestControllerToGotwampd(t *testing.T) {
 					p.Timeout != 3*time.Second || !p.StartTime.IsZero() || p.Security != wire.SecurityUnauthenticated {
 					t.Errorf("session %+v", p)
 				}
-				if q := requests[0][0]; q.ttl != 64 || q.tos != defaultTOS {
-					t.Errorf("request with TTL %d TOS %d, want 64 and %d", q.ttl, q.tos, defaultTOS)
+				if q := requests[0][0]; q.TTL != 64 || q.TOS != defaultTOS {
+					t.Errorf("request with TTL %d TOS %d, want 64 and %d", q.TTL, q.TOS, defaultTOS)
 				}
 				// Its Stop-Sessions names no session. RFC 5357 §3.8 has the
 				// server close the connection for it. twampy is done by then.

@@ -9,52 +9,18 @@ import (
 	"strconv"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/Akkanbe/gotwamp/internal/reflector"
-	"github.com/Akkanbe/gotwamp/internal/tstamp"
 	"github.com/Akkanbe/gotwamp/internal/twamp/errest"
 	"github.com/Akkanbe/gotwamp/internal/twamp/wire"
+	"github.com/Akkanbe/gotwamp/test/interop/interoptest"
 )
 
 // startGotwampd runs gotwampd's Light reflector with cfg on a tapped socket at
 // loopback until the test ends.
-func startGotwampd(t *testing.T, loopback netip.Addr, cfg reflector.Config) (*reflector.Light, *tap) {
+func startGotwampd(t *testing.T, loopback netip.Addr, cfg reflector.Config) (*reflector.Light, *interoptest.Tap) {
 	t.Helper()
-	cfg.Listeners = []netip.AddrPort{netip.AddrPortFrom(loopback, reflectorPort)}
-	var conn *tap
-	l, err := reflector.ListenLight(cfg, reflector.Deps{
-		Listen: func(network string, local netip.AddrPort, opts tstamp.Options) (tstamp.Conn, error) {
-			var err error
-			conn, err = listenTap(network, local, opts)
-			return conn, err
-		},
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	done := make(chan error, 1)
-	go func() { done <- l.Serve(t.Context()) }()
-	t.Cleanup(func() {
-		_ = l.Close()
-		if err := <-done; err != nil {
-			t.Errorf("Serve: %v", err)
-		}
-	})
-	return l, conn
-}
-
-// checkReflected checks that l received count packets and answered each of
-// them. It counts a reply after sending it, so the peer may have it first.
-func checkReflected(t *testing.T, l *reflector.Light, count uint64) {
-	t.Helper()
-	n := l.Status().Counters
-	for deadline := time.Now().Add(2 * time.Second); n.Reflected < count && time.Now().Before(deadline); n = l.Status().Counters {
-		time.Sleep(10 * time.Millisecond)
-	}
-	if n.Received != count || n.Reflected != count {
-		t.Errorf("gotwampd counted %+v, want %d packets answered", n, count)
-	}
+	return interoptest.StartLight(t, netip.AddrPortFrom(loopback, reflectorPort), cfg, nil)
 }
 
 // lightCase is a setting of gotwampd's Light reflector. The STAMP senders are
@@ -90,9 +56,9 @@ func (c lightCase) captured() bool {
 
 // checkAnswer checks the octets of gotwampd's reply number i to a request
 // that arrived with ttl.
-func checkAnswer(t *testing.T, c lightCase, i int, req, rep datagram, ttl int) {
+func checkAnswer(t *testing.T, c lightCase, i int, req, rep interoptest.Datagram, ttl int) {
 	t.Helper()
-	q, p := req.data, rep.data
+	q, p := req.Data, rep.Data
 	if len(q) < wire.STAMPBaseSize || len(p) != len(q) {
 		t.Fatalf("reply of %d octets to a request of %d", len(p), len(q))
 	}
@@ -104,7 +70,7 @@ func checkAnswer(t *testing.T, c lightCase, i int, req, rep datagram, ttl int) {
 		name      string
 		got, want []byte
 	}{
-		{"Sequence Number", p[0:4], binary.BigEndian.AppendUint32(nil, c.sequence(i, req.senderSeq(0)))},
+		{"Sequence Number", p[0:4], binary.BigEndian.AppendUint32(nil, c.sequence(i, req.SenderSeq(0)))},
 		{"SSID", p[14:16], ssid},
 		{"Session-Sender Sequence Number", p[24:28], q[0:4]},
 		{"Session-Sender Timestamp", p[28:36], q[4:12]},
@@ -116,8 +82,8 @@ func checkAnswer(t *testing.T, c lightCase, i int, req, rep datagram, ttl int) {
 			t.Errorf("%s = % x, want % x", f.name, f.got, f.want)
 		}
 	}
-	if req.ttl != ttl {
-		t.Errorf("request with TTL %d, want %d", req.ttl, ttl)
+	if req.TTL != ttl {
+		t.Errorf("request with TTL %d, want %d", req.TTL, ttl)
 	}
 	// STAMP has MBZ at 41, TWAMP Light the start of the request's padding: its
 	// octets 14 to 16 with the SSID in them.
@@ -132,8 +98,8 @@ func checkAnswer(t *testing.T, c lightCase, i int, req, rep datagram, ttl int) {
 
 // answerFormat is the timestamp format of a reply as stamp-suite names it, by
 // the Z bit.
-func answerFormat(rep datagram) (string, errest.Estimate) {
-	e := errest.Estimate(binary.BigEndian.Uint16(rep.data[12:]))
+func answerFormat(rep interoptest.Datagram) (string, errest.Estimate) {
+	e := errest.Estimate(binary.BigEndian.Uint16(rep.Data[12:]))
 	if e.PTP() {
 		return "PTP", e
 	}
@@ -164,7 +130,7 @@ func TestStampSuiteToGotwampd(t *testing.T) {
 				t.Run(l.name+", "+c.name, func(t *testing.T) {
 					light, conn := startGotwampd(t, loopback, l.cfg)
 					sum, log := runStampSuite(t, light.Addrs()[0], count, c.args...)
-					checkReflected(t, light, count)
+					interoptest.CheckReflected(t, light, count)
 					checkStampSuite(t, sum, count)
 					if last := sum.Measurements.LastReflectorSequence; last == nil || *last != count-1 {
 						t.Errorf("last Sequence Number of the reflector %v, want %d", last, count-1)
@@ -179,10 +145,10 @@ func TestStampSuiteToGotwampd(t *testing.T) {
 						t.Errorf("the peer complains about the SSID: %v, want %v\n%s", got, want, log)
 					}
 
-					replies, requests := conn.capture()
-					for seq, p := range matchReplies(t, requests, replies, count) {
-						if len(p[0].data) != c.length || wire.STAMPSSID(p[0].data) != c.ssid {
-							t.Fatalf("request of %d octets with SSID %d", len(p[0].data), wire.STAMPSSID(p[0].data))
+					replies, requests := conn.Capture()
+					for seq, p := range interoptest.MatchReplies(t, requests, replies, count) {
+						if len(p[0].Data) != c.length || wire.STAMPSSID(p[0].Data) != c.ssid {
+							t.Fatalf("request of %d octets with SSID %d", len(p[0].Data), wire.STAMPSSID(p[0].Data))
 						}
 						checkAnswer(t, l, int(seq), p[0], p[1], 255)
 						if c.tlv == "" || !l.cfg.STAMP {
@@ -190,8 +156,8 @@ func TestStampSuiteToGotwampd(t *testing.T) {
 						}
 						// gotwampd understands Extra Padding: it clears the U
 						// flag and returns the rest.
-						if !bytes.Equal(p[1].data[wire.STAMPBaseSize+1:], p[0].data[wire.STAMPBaseSize+1:]) || p[1].data[wire.STAMPBaseSize] != 0 {
-							t.Fatalf("TLV % x came back as % x", p[0].data[wire.STAMPBaseSize:], p[1].data[wire.STAMPBaseSize:])
+						if !bytes.Equal(p[1].Data[wire.STAMPBaseSize+1:], p[0].Data[wire.STAMPBaseSize+1:]) || p[1].Data[wire.STAMPBaseSize] != 0 {
+							t.Fatalf("TLV % x came back as % x", p[0].Data[wire.STAMPBaseSize:], p[1].Data[wire.STAMPBaseSize:])
 						}
 					}
 					if l.cfg.STAMP && c.tlv != "" {
@@ -208,7 +174,7 @@ func TestStampSuiteToGotwampd(t *testing.T) {
 						t.Errorf("the peer read the Error Estimate %+v, sent %v in %s", read, e, format)
 					}
 					if l.captured() {
-						conn.save(t, stampSuite)
+						save(t, conn, stampSuite)
 					}
 					t.Logf("stamp-suite: rtt min/median/max %.3f/%.3f/%.3f ms", sum.MinRTT, sum.MedianRTT, sum.MaxRTT)
 				})
@@ -218,9 +184,9 @@ func TestStampSuiteToGotwampd(t *testing.T) {
 }
 
 // repliedTLVs returns the TLVs after the base packet of a reply.
-func repliedTLVs(rep datagram) []wire.TLV {
+func repliedTLVs(rep interoptest.Datagram) []wire.TLV {
 	var tlvs []wire.TLV
-	for t, rest := wire.NextTLV(rep.data[wire.STAMPBaseSize:]); t != nil; t, rest = wire.NextTLV(rest) {
+	for t, rest := wire.NextTLV(rep.Data[wire.STAMPBaseSize:]); t != nil; t, rest = wire.NextTLV(rest) {
 		tlvs = append(tlvs, t)
 	}
 	return tlvs
@@ -229,7 +195,7 @@ func repliedTLVs(rep datagram) []wire.TLV {
 // checkTLV checks one TLV of gotwampd's reply number i, from its reflector at
 // addr, to a request that arrived with the TOS octet tos. prev is the reply
 // before, if any.
-func checkTLV(t *testing.T, typ wire.TLVType, tlv wire.TLV, i int, addr netip.AddrPort, tos int, prev *datagram) {
+func checkTLV(t *testing.T, typ wire.TLVType, tlv wire.TLV, i int, addr netip.AddrPort, tos int, prev *interoptest.Datagram) {
 	t.Helper()
 	if tlv.Type() != typ || tlv.Flags() != 0 {
 		t.Fatalf("reply %d: TLV %v with flags %#02x, want %v processed", i, tlv.Type(), tlv.Flags(), typ)
@@ -261,8 +227,8 @@ func checkTLV(t *testing.T, typ wire.TLVType, tlv wire.TLV, i int, addr netip.Ad
 			return
 		}
 		// What it reports is the Timestamp of the reply before.
-		if u.Seq != binary.BigEndian.Uint32(prev.data) || uint64(u.Timestamp) != binary.BigEndian.Uint64(prev.data[4:]) || u.Method != wire.TimestampSWLocal {
-			t.Errorf("reply %d: follow-up %+v after % x", i, u, prev.data[:12])
+		if u.Seq != binary.BigEndian.Uint32(prev.Data) || uint64(u.Timestamp) != binary.BigEndian.Uint64(prev.Data[4:]) || u.Method != wire.TimestampSWLocal {
+			t.Errorf("reply %d: follow-up %+v after % x", i, u, prev.Data[:12])
 		}
 	}
 }
@@ -287,7 +253,7 @@ func TestStampSuiteTLVs(t *testing.T) {
 			t.Run(c.name, func(t *testing.T) {
 				light, conn := startGotwampd(t, loopback, reflector.Config{STAMP: true})
 				sum, log := runStampSuite(t, light.Addrs()[0], count, c.args...)
-				checkReflected(t, light, count)
+				interoptest.CheckReflected(t, light, count)
 				checkStampSuite(t, sum, count)
 				if n := len(sum.Measurements.TLVs.ByType); n != len(c.types) {
 					t.Errorf("the peer read %d types of TLV, want %v", n, c.types)
@@ -302,7 +268,7 @@ func TestStampSuiteTLVs(t *testing.T) {
 						t.Errorf("TLV %v: the peer read %+v\n%s", typ, seen, log)
 					}
 				}
-				replies, requests := conn.capture()
+				replies, requests := conn.Capture()
 				for i, rep := range replies {
 					tlvs := repliedTLVs(rep)
 					if len(tlvs) != len(c.types) {
@@ -314,15 +280,15 @@ func TestStampSuiteTLVs(t *testing.T) {
 						}
 						continue
 					}
-					var prev *datagram
+					var prev *interoptest.Datagram
 					if i > 0 {
 						prev = &replies[i-1]
 					}
 					for j, typ := range c.types {
-						checkTLV(t, typ, tlvs[j], i, light.Addrs()[0], requests[i].tos, prev)
+						checkTLV(t, typ, tlvs[j], i, light.Addrs()[0], requests[i].TOS, prev)
 					}
 				}
-				conn.save(t, stampSuite)
+				save(t, conn, stampSuite)
 			})
 		}
 	})
@@ -342,7 +308,7 @@ func TestSessionsBySSID(t *testing.T) {
 				t.Errorf("SSID %s: last Sequence Number of the reflector %v, want %d", ssid, last, count-1)
 			}
 		}
-		checkReflected(t, light, 2*count)
+		interoptest.CheckReflected(t, light, 2*count)
 		flows := light.Flows()
 		if len(flows) != 2 || flows[0].SSID+flows[1].SSID != 3 || flows[0].Received != count || flows[1].Received != count || flows[0].Source != flows[1].Source {
 			t.Errorf("flows %+v, want two from the same address and port", flows)
@@ -360,7 +326,7 @@ func TestAuthenticatedSenders(t *testing.T) {
 			t.Run(l.name, func(t *testing.T) {
 				light, _ := startGotwampd(t, loopback, l.cfg)
 				sum, log := runStampSuite(t, light.Addrs()[0], count, "--auth-mode", "A", "--hmac-key", "000102030405060708090a0b0c0d0e0f")
-				checkReflected(t, light, count)
+				interoptest.CheckReflected(t, light, count)
 				if sum.Sent != count || sum.Received != 0 || !strings.Contains(log, "HMAC verification failed") {
 					t.Errorf("stamp-suite received %d of %d:\n%s", sum.Received, sum.Sent, log)
 				}
@@ -423,32 +389,32 @@ func TestTeapartyToGotwampd(t *testing.T) {
 							t.Errorf("teaparty read the TLVs %s, want %s", r.tlvs, c.flags)
 						}
 					}
-					checkReflected(t, light, count)
+					interoptest.CheckReflected(t, light, count)
 					// One packet at a time: the replies are in the order of
 					// the requests, which all have the same number.
-					replies, requests := conn.capture()
+					replies, requests := conn.Capture()
 					if len(requests) != count || len(replies) != count {
 						t.Fatalf("captured %d requests and %d replies", len(requests), len(replies))
 					}
 					for i := range count {
 						q := requests[i]
-						if q.senderSeq(0) != teapartySequence || wire.STAMPSSID(q.data) != c.ssid || q.tos != c.tos {
-							t.Errorf("request %d: Sequence Number %d, SSID %#x, TOS %d", i, q.senderSeq(0), wire.STAMPSSID(q.data), q.tos)
+						if q.SenderSeq(0) != teapartySequence || wire.STAMPSSID(q.Data) != c.ssid || q.TOS != c.tos {
+							t.Errorf("request %d: Sequence Number %d, SSID %#x, TOS %d", i, q.SenderSeq(0), wire.STAMPSSID(q.Data), q.TOS)
 						}
 						checkAnswer(t, l, i, q, replies[i], c.ttl)
 						if !l.cfg.STAMP || !l.captured() {
 							continue
 						}
 						for j, typ := range c.types {
-							var prev *datagram
+							var prev *interoptest.Datagram
 							if i > 0 {
 								prev = &replies[i-1]
 							}
-							checkTLV(t, typ, repliedTLVs(replies[i])[j], i, light.Addrs()[0], q.tos, prev)
+							checkTLV(t, typ, repliedTLVs(replies[i])[j], i, light.Addrs()[0], q.TOS, prev)
 						}
 					}
 					if l.captured() {
-						conn.save(t, teaparty)
+						save(t, conn, teaparty)
 					}
 				})
 			}
@@ -468,11 +434,11 @@ func TestTLVWithoutUFlag(t *testing.T) {
 		if !ok || !r.accepted || !strings.Contains(r.tlvs, "Unrecognized: false, Integrity: true, Malformed: false") {
 			t.Errorf("teaparty: reply %v %+v", ok, r)
 		}
-		checkReflected(t, light, 1)
-		replies, requests := conn.capture()
-		if q, p := requests[0].data, replies[0].data; len(q) <= wire.STAMPBaseSize || q[wire.STAMPBaseSize] != 0 || !bytes.Equal(p[wire.STAMPBaseSize:], q[wire.STAMPBaseSize:]) {
+		interoptest.CheckReflected(t, light, 1)
+		replies, requests := conn.Capture()
+		if q, p := requests[0].Data, replies[0].Data; len(q) <= wire.STAMPBaseSize || q[wire.STAMPBaseSize] != 0 || !bytes.Equal(p[wire.STAMPBaseSize:], q[wire.STAMPBaseSize:]) {
 			t.Errorf("TLV % x came back as % x", q[wire.STAMPBaseSize:], p[wire.STAMPBaseSize:])
 		}
-		conn.save(t, teaparty)
+		save(t, conn, teaparty)
 	})
 }

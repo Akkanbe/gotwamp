@@ -5,7 +5,6 @@ package twampy_test
 import (
 	"bytes"
 	"context"
-	"net"
 	"net/netip"
 	"os"
 	"os/exec"
@@ -17,6 +16,7 @@ import (
 	"time"
 
 	"github.com/Akkanbe/gotwamp/internal/twamp/wire"
+	"github.com/Akkanbe/gotwamp/test/interop/interoptest"
 )
 
 // The peer runs natively from the checkout TWAMPY_DIR, which fetch.sh makes,
@@ -68,11 +68,7 @@ func eachFamily(t *testing.T, cases func(t *testing.T, f family)) {
 		cases(t, family{loopback: netip.MustParseAddr("127.0.0.1")})
 	})
 	t.Run("ipv6", func(t *testing.T) {
-		c, err := net.ListenPacket("udp6", "[::1]:0")
-		if err != nil {
-			t.Skipf("this host has no IPv6 loopback address: %v", err)
-		}
-		_ = c.Close()
+		interoptest.RequireIPv6Loopback(t, "this host has no IPv6 loopback address")
 		cases(t, family{loopback: netip.IPv6Loopback()})
 	})
 }
@@ -155,36 +151,14 @@ func startResponder(t *testing.T, f family, args ...string) (netip.AddrPort, fun
 	t.Helper()
 	addr := f.at(responderPort)
 	stop := startPeer(t, append(append([]string{"responder", "-d"}, args...), addr.String())...)
-	awaitReply(t, addr)
+	// It counts as ready when it answers, by however few octets.
+	probe := (&wire.SenderPacket{Padding: make([]byte, probePadding)}).Append(nil)
+	interoptest.AwaitReply(t, "twampy responder", addr, probe, nil)
 	return addr, stop
 }
 
-// awaitReply sends one test packet after another to addr from a socket of its
-// own until one is answered, by however few octets.
-func awaitReply(t *testing.T, addr netip.AddrPort) {
-	t.Helper()
-	conn, err := net.DialUDP("udp", nil, net.UDPAddrFromAddrPort(addr))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer conn.Close()
-	probe := (&wire.SenderPacket{Padding: make([]byte, probePadding)}).Append(nil)
-	buf := make([]byte, 9216)
-	for deadline := time.Now().Add(30 * time.Second); time.Now().Before(deadline); time.Sleep(50 * time.Millisecond) {
-		// Until twampy is bound, the port answers with ICMP errors.
-		if _, err := conn.Write(probe); err != nil {
-			continue
-		}
-		_ = conn.SetReadDeadline(time.Now().Add(200 * time.Millisecond))
-		if _, err := conn.Read(buf); err == nil {
-			return
-		}
-	}
-	t.Fatalf("twampy responder does not answer on %v", addr)
-}
-
-// probePadding is the padding of the packets of awaitReply, which no test
-// uses: it tells them apart in the log of the responder.
+// probePadding is the padding of the packets startResponder waits with, which
+// no test uses: it tells them apart in the log of the responder.
 //
 //declscope:shared // the test that reads the responder's log leaves them out
 const probePadding = 1
