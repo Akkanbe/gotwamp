@@ -205,6 +205,21 @@ Work in progress toward the first release (v0.1.0).
 - The error texts of an OTLP receiver are searched for header values in their first 8KiB only, cut at a space; a longer text without a space is not shown.
 - The sender does less work for each packet when many packets are in flight, and for each summary; `ping -M` sorts its histogram once. Results do not change.
 
+From the audit of the whole implementation (2026-12-27, SPEC 0.19). What a user or a script can see:
+
+- **Exit codes**: output that cannot be written (a closed pipe, a full disk) ends every command with code 1; it was 2. A subcommand that does not exist (`gotwamp config valdate`) is an error with code 2; the help of the parent was printed with code 0.
+- `session add|update -f`: `ttl: 0` and `control_port: 0` in the file are refused; they silently meant the defaults. `stats --since` refuses a negative duration, which it ignored. Durations given in seconds are rounded and no longer cut (`-i 1.001` was 1.000999999s).
+- **SQLite store**: gotwampd does not start when the database is locked by another process, may not be opened or written, or its disk is full. With `on_corrupt: reset` it moved the healthy database aside and started with an empty history.
+- **SQLite store**: a path with `#`, `?` or `%XX` names that file. Before, the path was read as a URI, so `a#b.db` opened `a`; history written by an earlier version is in the file with the cut name.
+- A configuration file with a second YAML document gets a warning; the documents after the first were ignored without a word.
+- gotwampd binds the sockets of its API before it opens the store, the exporters and the sessions. A second gotwampd started with the same configuration ends before it writes a record or sends a packet; it used to start a run and write its record into the JSON Lines file of the first.
+- `RunTest` and `ReloadConfig` answer `Aborted` once the shutdown has begun (`RunTest` gave an OK stream with an error event, `ReloadConfig` `InvalidArgument`).
+- `WatchResults` with more than 16 session names buffers 4,096 events; it had 256 for each name.
+- Test sockets do not send to broadcast addresses. A measurement towards one sends nothing (it could never match a reply).
+- Full reflector: a packet from another source than the session's counts as `unknown_session` also when it would not authenticate; it counted as `auth` or `malformed`.
+- Faster, with the same results: percentiles by selection (a summary of 100,000 packets in 19 ms, was 79 ms); copies of one packet in a set (100,000 copies of one packet: 0.5 µs each, was 27 µs); the SQLite writer (18,600 summaries a second, was 4,500) and its hourly sweep (0.08 ms for 100,000 rows, was 74 ms; a new index, the schema version is unchanged); `GetSession` and `GetSessionStats` no longer copy the whole history; scrapes and readers of per-packet records no longer hold up the publication of results.
+- **CI**: `make cover` fails below the coverage limits (90% for `internal/twamp` and `internal/stats`, 70% overall); the nightly interoperability run fails where a peer is missing (`GOTWAMP_INTEROP_STRICT=1`) and runs the perfSONAR release-binary script; every pull request runs a short load test; the fuzz corpus is kept between nightly runs.
+
 ### Removed
 
 - The older reflector load harness in `internal/reflector` and its environment variables `LOAD_PPS`, `LOAD_SECONDS` and `LOAD_CPUPROFILE`. `make load` (`test/load`) replaces it; `LOAD_PPS` is now a Make variable.
@@ -287,6 +302,20 @@ In the result store (#13):
 - `ResolveTest` now reports the plan it checked even if the configuration is reloaded during the request.
 - `gotwamp mcp` no longer starts a test after a failed `ResolveTest` RPC. Explicit refusals still go through `RunTest` for auditing. Incomplete test plans and comparison summaries now produce errors instead of panics in the CLI.
 
+Found by the audit of the whole implementation (2026-12-27). Each has a test that fails without the fix.
+
+- **Sender**: replies counted as lost when the process fell behind: once the read deadline had passed, packets were retired although their replies were waiting in the socket (10 packets: 1 received, 9 lost). A lost packet was not reported to the per-packet output when a late reply settled the last open packet.
+- **Sender, reflector (sockets)**: with kernel transmit timestamps, a measurement ended with "not pollable" once its send buffer was more than half full (3,000 packets of 1,400 octets at 1 ms through a 4 Mbit/s shaper: stopped after 76). When the send buffer was full, a packet left with a T1 or T3 from before the wait (300–470 ms too old). After a refused send, the transmit timestamps went to the wrong packets from then on (Linux 6.8 and later for want of memory; any kernel for a packet filter).
+- **Reflector (Full)**: every packet was dropped as `not_started` after the clock was set back to before the start of the session, and REFWAIT followed the wall clock. After a step back of the clock, a full rate-limiter table refused new sources for as long as the step.
+- **Control**: cancelling a control exchange could wait for the whole control timeout (15 s), and a deadline that had passed could end a monitored connection silently. The server accepted a session between an IPv4 and an IPv4-mapped IPv6 address of different families; it answers Accept 3.
+- **STAMP**: a Private Use sub-TLV shorter than its Enterprise Number was not treated as malformed (RFC 8972 §4).
+- **gotwampd**: a panic while a shared control connection is set up, or in a comparison outside its rows, ended the process (SPEC §12.2 promises that it fails the run). SIGTERM during a reload did not stop the daemon. A client that does not read its stream used up the time for writing the last results at shutdown. A failure during the start could leave the daemon running without the failed part.
+- **Comparison**: a row that ends early closes its test socket then, as SPEC §5.6.2 says, and not with the last row. A monitoring session stopped at the moment a run was due could still start that run.
+- **JSON Lines**: the record after a line cut off by a crash was joined to that line; a daily rotation after an empty day split the day; a file removed underneath was reported as a failing output; a rotation that fails was tried again for every record.
+- **Configuration**: of two `export.otlp.headers` that differ only in case, a random one won at each start; the remaining packets of a delegation budget could show as negative.
+- **CLI**: responses above 4 MiB failed (`stats --since 720h` of a busy session); `gotwamp mcp` could not be stopped once its client stopped reading; `config validate` ended with code 0 when its verdict could not be written; `ping` interrupted before the run began printed a statistics header without a target; `doctor` named one of two wrong ports at random.
+- **Tests**: two STAMP interoperability tests and `TestGRPCTimeout` (a data race in the test) failed now and then; the component tests failed instead of skipping where the kernel has no netem.
+
 ### Security
 
 - Go 1.26.9 (`go` directive) and golang.org/x/net v0.61.0: fixes GO-2026-6607 (crypto/tls), GO-2026-6608 (net/textproto), GO-2026-6611 / 6612 / 6613 / 6617 (net/http and the HTTP/2 framer that gRPC uses).
@@ -297,6 +326,12 @@ In the result store (#13):
 - An unknown KeyID now takes the same key derivation as a wrong passphrase, so the response time no longer reveals which identities exist.
 - A client that sends nothing after the Server Greeting now holds a connection slot for 30s (`setup_timeout`) instead of SERVWAIT (900s); `max_connections_per_source` can limit one address further.
 - Documented how two TWAMP Full reflectors can be made to loop, and how `sender_address: peer` or the authenticated and encrypted modes prevent it (SPEC §6.6, §12.3).
+
+- A client that may only read (`read_only_names`, or anyone who may open the socket) could make gotwampd use gigabytes: 32 `WatchResults` streams of 1,024 session names each took 3.6 GiB and 33,000 goroutines, and slowed every result. A stream is one subscription with a bounded buffer now (69 MiB and 188 goroutines in the same test).
+- The reflectors answered a packet whose source was forged to be a broadcast address, so that every host of the link got the reply. Test sockets may no longer send to broadcast addresses.
+- A Full reflector decrypted and authenticated a packet before it looked at its source, so anyone who knew the port could make it do that work. The source is checked first, as SPEC §6.4 orders the steps.
+- Many copies of one test packet cost the sender time that grew with their square (100,000 copies: 2.3 s), which a peer or someone forging its replies could use to slow a measurement. The copies are kept in a set.
+- New tests bound the amplification of the Light and Full reflectors over every format, extension, TLV set and length: one reply at most, and never longer than the larger of the request and the header, except where SPEC §6.4 says so (DSCP and ECN Monitoring with Reflect Octets, without Symmetrical Size).
 
 ### TODO
 

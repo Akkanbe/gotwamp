@@ -5,6 +5,7 @@ Every key and default value of the gotwampd configuration file, derived from the
 - Default location: `/etc/gotwamp/gotwampd.yaml` (change it with `gotwampd --config`)
 - If the file is missing or empty, every key takes its default and **only the reflector role** runs. If the file is missing, a file placed there later is loaded on reload (both for the default location and for a location given with `--config`)
 - Keys you omit keep their defaults. **Unknown keys are an error** (reported with the line number)
+- The file is one YAML document. What follows a `---` after it is not read; gotwampd and `gotwamp config validate` warn about it
 - Validation errors are reported all at once, each with the key path (example: `sender.sessions[2].interval: 500us is shorter than 1ms`). Problems that do not prevent startup are reported as warnings
 - Checking changes: `gotwamp config validate -f /etc/gotwamp/gotwampd.yaml`. An editor can check while you type, with the [JSON Schema](#json-schema-for-editors-and-tools)
 - Reload: `systemctl reload gotwampd` (SIGHUP). Adding, changing, and removing monitoring sessions, `daemon.log.level`, `sender.defaults`, and `sender.read_buffer` (for the sockets opened from then on) take effect immediately, and so do renewed certificate files of `daemon.api.tcp` ([below](#renewing-certificates)). Changes to keys that open sockets or files (`daemon.api` / `metrics` / `log.format` / `timestamping` / `clock` / `realtime` / `limits`, `hardware_interface`, `sender.enabled`, `sender.keys_file`, all of `reflector`, `export`, `store`) do not take effect until restart. If the new configuration fails validation, the running configuration is kept and the error is logged (a failure through `gotwamp config reload` is logged as well)
@@ -550,10 +551,10 @@ The result store (run / window summaries and run_error). The default is in memor
 | Key | Default | Validation | Description |
 |------|------|------|------|
 | `backend` | `memory` | `memory` / `sqlite` | Result store type |
-| `sqlite.path` | `/var/lib/gotwamp/results.db` | Absolute path; the parent directory must exist | DB file (under the systemd `StateDirectory`). `-wal` / `-shm` are created in the same place |
+| `sqlite.path` | `/var/lib/gotwamp/results.db` | Absolute path; the parent directory must exist | DB file (under the systemd `StateDirectory`). `-wal` / `-shm` are created in the same place. The path is the name of the file as written, `#`, `?` and `%` included |
 | `sqlite.retention` | `720h` | 0 or greater. 0 means forever | How long results are kept. Old entries are deleted at startup and every hour |
 | `sqlite.max_size` | `0` | Size. 0 disables the warning | A warning is logged when the DB plus WAL exceeds this (a hint to shorten `retention`) |
-| `sqlite.on_corrupt` | `reset` | `reset` / `fail` | Handling of a corrupt DB. `reset` moves it aside to `<path>.corrupt-<UTC time>` and starts with an empty DB (Warn). `fail` does not start (exit code 2). A DB with a schema from a newer version does not start in either case |
+| `sqlite.on_corrupt` | `reset` | `reset` / `fail` | Handling of a corrupt DB. `reset` moves it aside to `<path>.corrupt-<UTC time>` and starts with an empty DB (Warn). `fail` does not start (exit code 2). A DB with a schema from a newer version does not start in either case. Nor does one that is locked by another process, that may not be opened or written, or whose disk is full: that says nothing about its content, and the file is left where it is |
 
 - Right after a restart, the most recent `daemon.limits.result_history` entries per session are loaded from the DB into memory.
 - `gotwamp stats NAME --since 24h` (`since` in the API's `GetSessionStats`) goes back as far as `retention` in the DB with sqlite. With memory, it covers only the `result_history` entries of history. `--since` alone returns everything in the range; `--last N` narrows it to the N summaries that ended last; run errors do not count. With `--since`, results are in order of their end time, with either backend. Without `--since`, the in-memory history is used (the most recent 10 entries by default).
