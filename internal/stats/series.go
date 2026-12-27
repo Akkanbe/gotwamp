@@ -120,35 +120,54 @@ func (s *series) finish() Distribution {
 	if s.n > 1 {
 		d.StdDev = time.Duration(math.Round(math.Sqrt(s.m2 / float64(s.n-1))))
 	}
-	q := percentiles(s.samples, 0.50, 0.90, 0.95, 0.99, 0.999)
+	var q [5]time.Duration
+	percentiles(q[:], s.samples, 0.50, 0.90, 0.95, 0.99, 0.999)
 	d.Median, d.P90, d.P95, d.P99, d.P999 = q[0], q[1], q[2], q[3], q[4]
 	return d
 }
 
-// percentiles returns the p-quantile of values for each p of ps (0 ≤ p ≤ 1,
+// sortedBelow is the number of values up to which percentiles sorts them all:
+// measured, selecting five quantiles is faster from about 50 values on.
+const sortedBelow = 32
+
+// percentiles sets quantiles[i] to the ps[i]-quantile of values (0 ≤ p ≤ 1,
 // ascending), by linear interpolation between the closest ranks (Hyndman and
 // Fan type 7, the default of R, NumPy and Excel PERCENTILE.INC): with x the
 // values in ascending order and h = (n − 1)·p, it is
 // x[⌊h⌋] + (h − ⌊h⌋)·(x[⌊h⌋+1] − x[⌊h⌋]). The median of an even number of
 // values is therefore the mean of the two middle ones. Without values all are
 // zero. It reorders values.
-func percentiles(values []time.Duration, ps ...float64) []time.Duration {
-	quantiles := make([]time.Duration, len(ps))
+func percentiles(quantiles, values []time.Duration, ps ...float64) {
 	if len(values) == 0 {
-		return quantiles
+		clear(quantiles)
+		return
+	}
+	// Values that are in order already, as those of a constant delay are,
+	// need no selection; finding out costs next to nothing for the others,
+	// since it ends at the first pair that is out of order. A few values are
+	// sorted faster than five quantiles are selected among them.
+	sorted := slices.IsSorted(values)
+	if !sorted && len(values) <= sortedBelow {
+		slices.Sort(values)
+		sorted = true
 	}
 	placed := 0 // no value from here on is smaller than one before
 	for i, p := range ps {
 		h := p * float64(len(values)-1)
 		lo := int(math.Floor(h))
-		selectNth(values[placed:], lo-placed)
-		placed = lo
+		if !sorted {
+			selectNth(values[placed:], lo-placed)
+			placed = lo
+		}
 		quantiles[i] = values[lo]
 		if above := values[lo+1:]; len(above) > 0 {
-			quantiles[i] += time.Duration(math.Round((h - float64(lo)) * float64(slices.Min(above)-values[lo])))
+			next := above[0]
+			if !sorted {
+				next = slices.Min(above)
+			}
+			quantiles[i] += time.Duration(math.Round((h - float64(lo)) * float64(next-values[lo])))
 		}
 	}
-	return quantiles
 }
 
 // selectNth reorders s so that s[n] is the value that sorting would put

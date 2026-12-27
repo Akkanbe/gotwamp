@@ -32,8 +32,9 @@ func TestPercentile(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			if got := percentiles(tt.sorted, tt.p)[0]; got != tt.want {
-				t.Errorf("percentiles(%v) = %d, want %d", tt.p, got, tt.want)
+			var got [1]time.Duration
+			if percentiles(got[:], tt.sorted, tt.p); got[0] != tt.want {
+				t.Errorf("percentiles(%v) = %d, want %d", tt.p, got[0], tt.want)
 			}
 		})
 	}
@@ -116,13 +117,14 @@ func TestPercentilesAgainstSort(t *testing.T) {
 		"saw tooth":  func(i, _ int) int64 { return int64(i % 7) },
 	}
 	for name, value := range orders {
-		for _, n := range []int{1, 2, 3, 16, 17, 18, 100, 1000, 4097} {
+		for _, n := range []int{1, 2, 3, 16, 17, 18, 32, 33, 100, 1000, 4097} {
 			values := make([]time.Duration, n)
 			for i := range values {
 				values[i] = time.Duration(value(i, n))
 			}
 			sorted := slices.Sorted(slices.Values(values))
-			got := percentiles(values, ps...)
+			got := make([]time.Duration, len(ps))
+			percentiles(got, values, ps...)
 			for i, p := range ps {
 				h := p * float64(n-1)
 				lo, hi := sorted[int(h)], sorted[int(math.Ceil(h))]
