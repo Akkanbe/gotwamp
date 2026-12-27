@@ -2,10 +2,10 @@
 
 | Item | Value |
 |------|------|
-| Version | 0.17 |
+| Version | 0.18 |
 | Created | 2026-10-03 |
 | Updated | 2026-12-27 |
-| Target specification | [docs/SPEC.md](SPEC.md) v0.17 |
+| Target specification | [docs/SPEC.md](SPEC.md) v0.18 |
 | Research notes | [docs/research/](research/) (RFC review / OSS implementation survey / vendor implementation survey) |
 
 Version history:
@@ -29,6 +29,7 @@ Version history:
 | 0.15 | 2026-12-27 | Third pass of the day. §11: #32 is decided (ADR 0027); #27 and Kubernetes (§6 P3 item 6) are deferred. §6 P3 item 1: the comparisons (ADR 0028). §6 P4: shared control connections. Target SPEC v0.15 |
 | 0.16 | 2026-12-27 | Fourth pass of the day. §6 P3 item 1: `dont_fragment` (ADR 0029) lifts the limit of the padding comparisons. Target SPEC v0.16 |
 | 0.17 | 2026-12-27 | Fifth pass of the day, about evidence and not features. §6 P2: emirica/twamp-protocol verifies RFC 6038 and RFC 7750 in part, RFC 5938 is recorded as having no usable peer, and the nightly jobs of the peers are no longer unverified. §8.5: RFC 8186 and RFC 8545 have requirement files. §6 P3 item 1: `dont_fragment` on Linux 5.4 to 7.0 and over IPv6. §11: #39 is decided. Stale statements of §6 corrected. Target SPEC v0.17 |
+| 0.18 | 2026-12-27 | Sixth pass of the day. §6 P3 item 1: a comparison in Full on one control connection (ADR 0031). §6 P3 item 2: delegated measurements bounded per client and by port (ADR 0030). §6 P2 and §8.5: evidence for RFC 8186 and RFC 8545, IPv6 with the peers, and no peer for RFC 6038 / RFC 7750 with a security mode. §11: #40 and #41 are decided. Target SPEC v0.18 |
 
 Status as of 2026-12-26 in one paragraph: M0–M7 are implemented, OTLP export and `gotwamp ping --direct` included (they were the two
 open M7 items). On `main`, the scheduled `ci.yml` has passed 14 times in a row since 2026-12-12 and `interop.yml` every night since
@@ -334,7 +335,7 @@ Facts:
 |-----|---------|-------|
 | 5357, 8545 | TWAMP, TWAMP Light, port 862 | Implemented; perfSONAR in both directions (Full) |
 | 4656 (the parts TWAMP uses), 5618 | Authenticated, Encrypted, Mixed | Implemented; perfSONAR in both directions. TWAMP Light is unauthenticated only |
-| 5938, 6038, 7750 | Individual Session Control, Reflect Octets and Symmetrical Size, DSCP and ECN monitoring | Implemented. RFC 6038 and RFC 7750 run with emirica/twamp-protocol (unauthenticated, IPv4; 2026-12-27); RFC 5938 has no usable peer |
+| 5938, 6038, 7750 | Individual Session Control, Reflect Octets and Symmetrical Size, DSCP and ECN monitoring | Implemented. RFC 6038 and RFC 7750 run with emirica/twamp-protocol (unauthenticated; IPv4, and RFC 6038 over IPv6 as client; 2026-12-27), and have no usable peer with a security mode; RFC 5938 has no usable peer |
 | 8762 | STAMP | The base packet in the unauthenticated and the authenticated mode (HMAC-SHA-256, keys by SSID; 2026-12-27, ADR 0025), with sessions by SSID |
 | 8972 | STAMP optional extensions | The SSID and the TLVs Extra Padding, Location, Timestamp Information, Class of Service, Direct Measurement and Follow-Up Telemetry, in the reflector and the sender (2026-12-26, ADR 0024). Access Report is returned with the U flag. The HMAC TLV and `stamp_zero_ssid` since 2026-12-27 (ADR 0025). Not done: the fields a user-space reflector cannot fill (SPEC §6.7) |
 | 8186 | PTPv2 timestamp format | Implemented for Full (Modes bit 9), Light and STAMP (P4), with a requirement file since 2026-12-27. Verified with no other software in the inventory. SR OS and SONiC can use the format (SPEC §11.1, §11.2) |
@@ -468,9 +469,18 @@ equipment, that table decides whether to try gotwamp.
   - The nightly jobs: on 2026-12-26 the jobs of perfSONAR, twamp-light, twampy and STAMP passed at `7f53d23`, with their Docker
     images and with the IPv6 cases (twampy skipped six that its controller cannot do over IPv6). CI now sets
     `GOTWAMP_REQUIRE_IPV6` where the runner has IPv6, so that a test fails where it would skip, and lists every skipped test
+  - Done (2026-12-27, sixth pass): RFC 8186 and RFC 8545 have evidence: PTPv2 in both directions with stamp-suite, the Error
+    Estimate as teaparty reads it, the Receiver Port 862, alternate ports, access lists and default ports with emirica,
+    twampy, twamp_nc, twamp-light and stamp-suite. In a QEMU guest over IPv6 (Linux 7.0): RFC 6038 with emirica's server, the
+    twamp-light suite, and the STAMP suite with stamp-suite both ways and with teaparty's sender. **RFC 6038 and RFC 7750
+    with authenticated, encrypted or mixed mode have no usable open-source peer** (docs/research/oss-implementations.md
+    §9.5): emirica has no cryptography, and halacs/twamp_nc derives the Token key wrongly and lacks RFC 7750. Do not repeat
+    the search until a new project appears or that defect is fixed. Found on the way: teaparty's reflector panics on a
+    Location TLV over IPv6, where the STAMP suite expected an answer; the suite now asserts what the peer does
   - Unverified: the nightly jobs at any commit after `7f53d23` (STAMP TLVs and authenticated mode, shared control connections,
-    comparisons, `dont_fragment`); the Docker image and the nightly job of the emirica suite; RFC 6038 and RFC 7750 in
-    authenticated, encrypted or mixed mode and over IPv6 against other software
+    comparisons, `dont_fragment`); the Docker image and the nightly job of the emirica suite; RFC 6038 and RFC 7750 with a
+    security mode (no peer), RFC 7750 over IPv6 and RFC 6038 over IPv6 as Server (defects of emirica); teaparty's
+    reflector over IPv6 (in the guest it failed over IPv4 too: it reads one datagram per wake-up)
   - Open: SR Linux in CI; vJunos; captures of the perfSONAR runs
 
 #### P3: Wider use
@@ -561,8 +571,10 @@ inputs are available. New configuration keys, flags and API fields go to SPEC fi
     real binaries on loopback and in a network namespace that drops one class or large packets. With `dont_fragment`
     (ADR 0029, SPEC §6.1.2) the test packets carry the DF bit and are never fragmented, so that a padding comparison finds
     the path MTU whether ICMP errors come back or not; `reflector.dont_fragment` does the same for the replies. Checked in
-    network namespaces with a Linux router and a link of 1400 octets, IPv4 only. Limits: a comparison in Full opens a control
-    connection per row; a row that is lost does not tell the direction when both ends forbid fragments. Verified on 2026-12-27 under QEMU (`make test-kernels`): `dont_fragment`, the transmit timestamps after a refused packet,
+    network namespaces with a Linux router and a link of 1400 octets, IPv4 only. A comparison in Full uses one control
+    connection, or one per row where the server refuses that (2026-12-27, ADR 0031): checked against gotwampd with one
+    connection per client, perfSONAR's twampd in the four security modes (8 connections became 1) and emirica's server.
+    Limit: a row that is lost does not tell the direction when both ends forbid fragments. Verified on 2026-12-27 under QEMU (`make test-kernels`): `dont_fragment`, the transmit timestamps after a refused packet,
     and TWAMP Full, Light and `--direct` over IPv4 and IPv6 on Linux 5.4, 5.15, 6.5, 6.8 and 7.0; the kernels before 6.8
     count the refused packet, as ADR 0029 says. Open: a comparison on
     a real network and through a tunnel, and the PromQL examples in a real Prometheus
@@ -578,9 +590,13 @@ inputs are available. New configuration keys, flags and API fields go to SPEC fi
     enforces `daemon.delegation` for all clients together (destinations after the lookup, rate, packets, duration, padding, tests
     at once, a packet budget) and writes an audit record for every test, also a refused one; nothing is delegated until
     `destinations` is set. `gotwamp mcp --allow-tests` offers `run_test` at that level, also over the socket. Checked with the
-    Python SDK 2.4.1 against the real binaries: every bound refuses with a reason, and no packet is sent on a refusal. Known
-    limits (ADR 0026): any port of an allowed address can be reached, a refused name has still been looked up, and one client
-    can use up the shared budget. Unverified: IPv6, network namespaces and VRFs, an AI application
+    Python SDK 2.4.1 against the real binaries: every bound refuses with a reason, and no packet is sent on a refusal. Since
+    2026-12-27 (ADR 0030, §11 #40) the bounds also hold per client (`max_concurrent_per_client`,
+    `budget_packets_per_client`) and by port (`control_ports` and `light_ports`, 862 by default; `sender_ports`), and the whole
+    test packet is bounded: `max_padding` alone had let the STAMP header and TLVs push a packet over the MTU, into fragments
+    that the budget did not count. Checked with two client certificates against the real binaries. Known limits: a refused
+    name has still been looked up, and the test port that a Full server names is not bounded (it is at the address of the
+    control connection). Unverified: IPv6, network namespaces and VRFs, an AI application
   - Item 3, the public library: deferred (2026-12-27, §11 #27)
   - Item 4, interface binding: done for the sender (control connection and test socket), the Full reflector and each Light
     listener, with `--interface` / `-B` and the `interface` keys. The component test with two VRFs passes on Ubuntu kernels 6.8 and
@@ -789,9 +805,9 @@ against other software.
 
 | Profile | Applicable | Implemented | Partial | Not implemented | Tested | Verified |
 |---------|-----------:|------------:|--------:|----------------:|-------:|---------:|
-| TWAMP Full | 385 | 357 | 18 | 10 | 331 | 94 (perfSONAR, twampy, emirica) |
-| TWAMP Light | 78 | 75 | 2 | 1 | 68 | 26 (twamp-light, twampy, stamp-suite, teaparty) |
-| STAMP | 241 | 222 | 12 | 7 | 219 | 97 (stamp-suite, teaparty) |
+| TWAMP Full | 385 | 357 | 18 | 10 | 331 | 122 (perfSONAR, twampy, emirica, twamp_nc) |
+| TWAMP Light | 78 | 75 | 2 | 1 | 68 | 39 (twamp-light, twampy, stamp-suite, teaparty) |
+| STAMP | 241 | 222 | 12 | 7 | 219 | 113 (stamp-suite, teaparty) |
 
 - The first version of the inventory listed eight open requirements at MUST level and places where SPEC disagreed with an RFC or
   with itself. Each was checked against the RFC text. Fixed: the Server ignores Mode bits other than the security modes
@@ -802,16 +818,16 @@ against other software.
 - Checked by hand against perfSONAR's twampd and twping 5.2.6 built from source, IPv4, four security modes, both directions: no
   loss in 36 runs. The Docker suite of CI has not run on these changes
 - RFC 5938 has no independent verification and no usable peer (§6 P2). RFC 6038 and RFC 7750 are verified in part with
-  emirica/twamp-protocol since 2026-12-27 (11 of 52 and 10 of 14 requirement-role pairs of TWAMP Full), unauthenticated and
-  over IPv4 only. STAMP has run against stamp-suite and teaparty (§6 P2), and those runs
-  verify 97 requirement-role pairs of RFC 8762 and 8972: 52 of 112 for the Session-Sender and 45 of 122 for the
-  Session-Reflector. Unverified there: IPv6, and a TWAMP Light sender against `light.stamp`. No run against a network OS or
+  emirica/twamp-protocol since 2026-12-27 (11 of 52 and 10 of 14 requirement-role pairs of TWAMP Full), unauthenticated only;
+  RFC 6038 also over IPv6 as client. With a security mode they have no usable peer (§6 P2). STAMP has run against stamp-suite and teaparty (§6 P2), and those runs
+  verify 113 requirement-role pairs of the STAMP profile: 63 of 116 for the Session-Sender and 50 of 125 for the
+  Session-Reflector. Unverified there: teaparty's reflector over IPv6, and a TWAMP Light sender against `light.stamp`. No run against a network OS or
   hardware has passed
 - The two IANA counts above held when they were written; with RFC 8186, Full now supports 9 of the 10 assigned Modes bits (0–6, 8
   and 9). RFC 8186 and RFC 8545 have requirement files since 2026-12-27 (17 and 13 requirements; reading them against the code found
-  no defect, and one MAY that gotwamp has in part: a setting that uses PTPv2 without the negotiation). No evidence record
-  names them yet: the runs with stamp-suite and teaparty (PTPv2 answered in kind) and with perfSONAR (an alternate port) may
-  cover some, which nobody has checked. RFC 7717, 8913, 9503, 9533 and 9534 have no requirement file
+  no defect, and one MAY that gotwamp has in part: a setting that uses PTPv2 without the negotiation). RFC 8186 is verified
+  for 6 of 20 implemented pairs in Full, 8 of 8 in Light and 4 of 4 in STAMP; RFC 8545 for 14 of 15, 5 of 5 and 3 of 3. What
+  is left of RFC 8186 needs a TWAMP Full peer with PTPv2 timestamps, which none of the peers has. RFC 7717, 8913, 9503, 9533 and 9534 have no requirement file
 
 ---
 ## 9. Quality Criteria and Development Process
@@ -897,6 +913,8 @@ and rows 30–33 in v0.9.
 | 37 | The maximum Count | RFC 5357 §6: "SHOULD have a configuration control to limit the maximum Count value". It is fixed at 32768, the default the RFC recommends; a key would meet the requirement | Decided 2026-12-26: `max_pbkdf2_count` (sender defaults, sessions, `ping --max-pbkdf2-count`), default 32768. Implemented |
 | 38 | Stability of the JSON output | docs/ops/output.md describes the output and promises only what the CHANGELOG does (breaking changes are allowed in v0.x and listed). Proposed for v0.1.0: fields are added, not renamed or removed, between minor versions | Decided 2026-12-26: additive between releases from v0.1.0 on; a rename or removal is announced one minor version ahead (ADR 0022) |
 | 39 | 862/udp and concurrent Full sessions | RFC 8545 §5.3 expects that the reallocated port does not hinder concurrent test sessions between the same test points. gotwampd opens one socket per Full session, so one session at a time gets 862/udp at an address, and none where a Light listener holds it; the others get an alternate port, which RFC 8545 §5.1 permits. Sharing one socket by the 4-tuple would be a new feature | Decided 2026-12-27: kept as it is, described in SPEC §5.8. A firewall in front of a Full reflector lets `test_port_range` through as well |
+| 40 | Defaults of the bounds of delegated measurements | ADR 0030 adds bounds per client and by port. Restrictive defaults change what an existing delegation allows; permissive ones leave the gap open | Decided 2026-12-27: `control_ports` and `light_ports` are 862 only; `sender_ports` is 1024-65535; the limits per client are off by default, with a warning when two or more `delegated_names` have none; the ports of `sender.defaults` get no exemption; the test port a Full server names is not bounded |
+| 41 | A comparison in Full on one control connection | ADR 0031: when to fall back to a connection per row, and what a failed row does | Decided 2026-12-27: fall back after any refusal but Accept 3 (perfSONAR answers 1, gotwampd 4, emirica 5 at their limits); a failed row keeps its session until the common stop; no flag forces separate connections; requests go one at a time; `ping` names the connections only when they were separate |
 
 ---
 

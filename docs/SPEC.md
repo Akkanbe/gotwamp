@@ -2,9 +2,9 @@
 
 | Item | Value |
 |------|------|
-| Version | 0.17 (draft) |
+| Version | 0.18 (draft) |
 | Created | 2026-10-03 |
-| Updated | 2026-12-27 (0.17) |
+| Updated | 2026-12-27 (0.18) |
 | Subject | gotwamp (a TWAMP Sender / Reflector implementation in Go) |
 | Related documents | [docs/PLAN.md](PLAN.md) implementation plan, [docs/research/](research/) research notes |
 
@@ -39,6 +39,7 @@ Version history:
 | 0.15 | 2026-12-27 | Second update of the day. Reflects the decision on PLAN §11 #32 and the rest of P3 item 1: monitoring sessions that share a TWAMP-Control connection (`control_group`, ADR 0027), and comparisons of DSCP values or packet sizes in one ad hoc test with conditions against a baseline (`ping --compare`, ADR 0028). Details in "Changes in 0.15" |
 | 0.16 | 2026-12-27 | Third update of the day. Test packets that are never fragmented: `dont_fragment` for the sender and `reflector.dont_fragment` for the replies, with which a comparison of paddings finds the path MTU (ADR 0029). Details in "Changes in 0.16" |
 | 0.17 | 2026-12-27 | Fourth update of the day. No change of behaviour: what the requirement files of RFC 8186 and RFC 8545, a new peer for RFC 6038 and RFC 7750, and runs on Linux 5.4 to 7.0 showed. Details in "Changes in 0.17" |
+| 0.18 | 2026-12-27 | Fifth update of the day. Delegated measurements are bounded per client and by port (ADR 0030), and a comparison in TWAMP Full uses one control connection (ADR 0031). Details in "Changes in 0.18" |
 
 Changes in 0.2:
 
@@ -182,6 +183,14 @@ Changes in 0.11 (2026-12-26, the sixth update of the day. Reflects the first ite
 | §5.4 / §6.4 / §6.6 / §7.6 / §8.3 / §8.4 / §8.7 (new) / §9 / §10 / §11.2 / §13 / Appendix A | PTPv2 timestamps (RFC 8186): Modes bit 9, `timestamp_format`, reply in kind (CMP-24), the TAI offset (`daemon.clock.tai_offset`), the format reported for each end | PLAN P4 |
 | §11.2 / §11.3 | Each compatibility knob names the peers it was verified against, or "from documentation". The perfSONAR items of §11.3 are closed, and the RFC 5938 / 6038 / 7750 / STAMP, IPv4-mapped and SR Linux items are narrowed | PLAN P2, docs/conformance |
 
+
+Changes in 0.18 (2026-12-27, the fifth update of the day. What is implemented is taken as authoritative):
+
+| Section | Summary of changes | Source |
+|----|----------|------|
+| §9.2 / §9.3 / §9.5 / §9.6 / §9.8 / §10.2 / §10.8 / §12.3 / Appendix A | Delegated measurements: limits per client beside the totals (`max_concurrent_per_client`, `budget_packets_per_client`), lists of control, Light and sender ports (`control_ports` and `light_ports` are 862 by default, `sender_ports` 1024-65535), and a bound on the whole test packet where `max_padding` bounded the padding alone | ADR 0030 |
+| §4.4 / §5.6 / §5.6.1 / §5.6.2 (new) / §7.7.1 / §9.5 / §10.3 / §13 | The rows of a comparison in Full share one control connection with the commands of RFC 5357, and get one each where the server refuses (`control_connections`, `control_separate`) | ADR 0031 |
+| §11.2 CMP-24 / §11.3 | Which peers have confirmed the timestamp formats, and that RFC 6038 and RFC 7750 have no peer with a security mode. No change of behaviour | docs/conformance, docs/research/oss-implementations.md §9.5 |
 
 Changes in 0.17 (2026-12-27, the fourth update of the day. No change of behaviour):
 
