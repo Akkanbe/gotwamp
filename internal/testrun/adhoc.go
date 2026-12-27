@@ -3,6 +3,7 @@ package testrun
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/netip"
 	"time"
 
@@ -23,12 +24,15 @@ import (
 type AdHoc struct {
 	// ID is the run ID, which every event carries.
 	ID string
-	// Params are the test parameters with every default resolved.
+	// Params are the test parameters with every default resolved. Those of a
+	// comparison are of all rows together, with the largest padding.
 	Params config.TestParams
 
-	plan Plan
+	// test is the stream of the test. That of a comparison only looks the
+	// target up: each of its rows has a stream of its own.
+	test stream
 	spec *gotwampv1.TestSpec //declscope:shared // resolve.go reports it without a run
-	sid  []byte
+	rows *comparison         //declscope:shared(test) // comparison_test.go keeps its rows from spinning
 	// queue holds the events on their way from Run to Deliver; ended is
 	// closed once the last one is in it.
 	queue *eventQueue
@@ -39,77 +43,170 @@ type AdHoc struct {
 // of cfg and plans its run, without touching the network. An error means
 // that the request is invalid.
 func NewAdHoc(cfg *config.Config, keys keystore.Store, spec *gotwampv1.TestSpec) (*AdHoc, error) {
+	id := ulid.New(time.Now(), nil)
+	a := &AdHoc{ID: id, queue: newEventQueue(id), ended: make(chan struct{})}
+	if spec.GetCompare() != nil {
+		rows, params, err := newComparison(cfg, keys, spec)
+		if err != nil {
+			return nil, fmt.Errorf("compare: %w", err)
+		}
+		a.Params, a.test, a.spec, a.rows = params, stream{plan: rows.lookup()}, rows.spec, rows
+		return a, nil
+	}
 	plan, params, err := checkRequest(cfg, keys, spec)
 	if err != nil {
 		return nil, err
 	}
-	id := ulid.New(time.Now(), nil)
-	return &AdHoc{
-		ID: id, Params: params, plan: plan,
-		spec:  SpecProto(spec.GetTarget(), IPVName(spec.GetIpv()), spec.GetSourceAddress(), params),
-		queue: newEventQueue(id), ended: make(chan struct{}),
-	}, nil
+	a.Params, a.test = params, newStream(plan, spec, params)
+	a.spec = a.test.spec
+	return a, nil
+}
+
+// Length is how long the run can take (config.TestParams.RunLength).
+func (a *AdHoc) Length() time.Duration {
+	length := a.Params.RunLength()
+	if a.rows != nil {
+		length = max(length, a.rows.length())
+	}
+	return length
 }
 
 // ResolveTarget looks up the address of the target, so that a target without
 // one is an invalid request and not a failed run.
 func (a *AdHoc) ResolveTarget(ctx context.Context, r *Runner) error {
-	addr, err := r.target(ctx, &a.plan)
+	addr, err := r.target(ctx, &a.test.plan)
 	if err != nil {
 		return err
 	}
-	a.plan.addr = addr
+	a.test.plan.addr = addr
 	return nil
 }
 
 // Address is where the run connects and sends to, once ResolveTarget has
 // looked it up: Run does not look it up again.
-func (a *AdHoc) Address() netip.Addr { return a.plan.addr }
+func (a *AdHoc) Address() netip.Addr { return a.test.plan.addr }
 
 // Run carries out the run on r and queues its events. It never waits for
-// Deliver. A panic is an error of the "internal" stage.
+// Deliver. A panic is an error of the "internal" stage. The summary of a
+// comparison only has the packet counts of all rows, and the first remote.
 func (a *AdHoc) Run(ctx context.Context, r *Runner) (sender.Summary, error) {
+	if a.rows != nil {
+		return a.rows.run(ctx, r, a.Address(), a.ID, a.queue.offer, a.queue.put)
+	}
+	return a.test.run(ctx, r, streamEvents{offer: a.queue.offer, put: a.queue.put, summary: func(sum sender.Summary) {
+		a.queue.put(&gotwampv1.TestEvent{Event: &gotwampv1.TestEvent_Summary{Summary: a.test.summaryProto(sum, a.ID)}})
+	}})
+}
+
+// SID is the SID of the run once it is over; nil for Light, for a run that
+// failed before Accept-Session and for a comparison, whose rows have one each.
+func (a *AdHoc) SID() []byte { return a.test.sid }
+
+// Comparison describes what the rows of a comparison differ in, such as
+// "dscp=0,46"; it is empty for another test.
+func (a *AdHoc) Comparison() string {
+	if a.rows == nil {
+		return ""
+	}
+	return a.rows.String()
+}
+
+// stream is a test stream with every parameter resolved.
+//
+//declscope:shared // a row of a comparison is one too
+type stream struct {
+	plan Plan
+	spec *gotwampv1.TestSpec
+	//declscope:private
+	sid []byte
+}
+
+// newStream returns the stream of the request spec with the parameters
+// params, which plan carries out.
+//
+//declscope:shared // a comparison makes one for each row
+func newStream(plan Plan, spec *gotwampv1.TestSpec, params config.TestParams) stream {
+	return stream{plan: plan, spec: SpecProto(spec.GetTarget(), IPVName(spec.GetIpv()), spec.GetSourceAddress(), params)}
+}
+
+// streamEvents takes the events of a stream.
+//
+//declscope:shared // a comparison marks the events of each row
+type streamEvents struct {
+	// offer takes the events of packets, which may be dropped, and put the
+	// others.
+	offer, put func(*gotwampv1.TestEvent)
+	// packet is told of every reply; it may be nil.
+	packet func(sender.PacketResult)
+	// summary takes the result.
+	summary func(sender.Summary)
+	// ready is Observer.Ready.
+	ready func(context.Context) (time.Time, error)
+}
+
+// run carries out the stream on r. A panic is an error of the "internal"
+// stage.
+//
+//declscope:shared // a comparison runs its rows with it
+func (s *stream) run(ctx context.Context, r *Runner, to streamEvents) (sender.Summary, error) {
 	hooks := sender.Hooks{
 		Packet: func(r sender.PacketResult) {
+			if to.packet != nil {
+				to.packet(r)
+			}
 			if ev := PacketEvent(r); ev != nil {
-				a.queue.offer(ev)
+				to.offer(ev)
 			}
 		},
-		Lost: func(l sender.LostPacket) { a.queue.offer(LostEvent(l)) },
-		Summary: func(sum sender.Summary) {
-			a.queue.put(&gotwampv1.TestEvent{Event: &gotwampv1.TestEvent_Summary{
-				Summary: SummaryProto(sum, "", a.ID, a.spec, a.sid, gotwampv1.SummaryKind_SUMMARY_KIND_RUN),
-			}})
-		},
+		Lost:    func(l sender.LostPacket) { to.offer(LostEvent(l)) },
+		Summary: to.summary,
 	}
-	started := func(s Start) {
-		a.sid = s.SID
-		a.queue.put(&gotwampv1.TestEvent{Event: &gotwampv1.TestEvent_Started{Started: &gotwampv1.RunStarted{
-			Spec: a.spec, Local: Endpoint(s.Local), Remote: Endpoint(s.Remote), Sid: s.SID, StartedAt: timestamppb.Now(),
-			Negotiation: negotiationProto(s.Negotiation),
+	started := func(st Start) {
+		s.sid = st.SID
+		to.put(&gotwampv1.TestEvent{Event: &gotwampv1.TestEvent_Started{Started: &gotwampv1.RunStarted{
+			Spec: s.spec, Local: Endpoint(st.Local), Remote: Endpoint(st.Remote), Sid: st.SID, StartedAt: timestamppb.Now(),
+			Negotiation: negotiationProto(st.Negotiation),
 		}}})
 	}
 	return recovered(func() (sender.Summary, error) {
-		return r.Run(ctx, &a.plan, a.plan.Test, hooks, Observer{Started: started})
+		return r.Run(ctx, &s.plan, s.plan.Test, hooks, Observer{Started: started, Ready: to.ready})
 	})
 }
 
-// SID is the SID of the run once it is over; nil for Light and for a run
-// that failed before Accept-Session.
-func (a *AdHoc) SID() []byte { return a.sid }
+// summaryProto converts the summary of the stream.
+//
+//declscope:shared // the rows of a comparison have one each
+func (s *stream) summaryProto(sum sender.Summary, runID string) *gotwampv1.RunSummary {
+	return SummaryProto(sum, "", runID, s.spec, s.sid, gotwampv1.SummaryKind_SUMMARY_KIND_RUN)
+}
 
 // End queues the error event of a run that failed with err and lets Deliver
 // return. A canceled run has no error event: its aborted summary says it.
 func (a *AdHoc) End(err error) {
 	defer close(a.ended)
-	if err == nil || errors.Is(err, context.Canceled) {
+	ev := failureEvent(err)
+	if ev == nil {
 		return
+	}
+	if row, ok := errors.AsType[rowError](err); ok {
+		ev.Row = &row.row
+	}
+	a.queue.put(ev)
+}
+
+// failureEvent is the error event of a run that failed with err, nil for one
+// that did not fail or was canceled.
+//
+//declscope:shared // a row of a comparison can fail by itself
+func failureEvent(err error) *gotwampv1.TestEvent {
+	if err == nil || errors.Is(err, context.Canceled) {
+		return nil
 	}
 	re := store.RunError{Stage: "test", Message: err.Error(), Reason: ErrorReason(err)}
 	if se, ok := errors.AsType[*schedule.StageError](err); ok {
 		re.Stage, re.Message, re.Accept = se.Stage, se.Err.Error(), se.Accept
 	}
-	a.queue.put(ErrorEvent(re))
+	return ErrorEvent(re)
 }
 
 // Deliver hands the events to send, one at a time and in order, until End

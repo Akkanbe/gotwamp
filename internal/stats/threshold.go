@@ -6,6 +6,7 @@ import (
 	"math"
 	"math/big"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -21,6 +22,17 @@ type Criteria struct {
 	// AccuracyBudget is the largest clock error with which the one-way
 	// delays are usable, zero for any that is known.
 	AccuracyBudget time.Duration
+	// Baseline is the result that the relative thresholds compare with. They
+	// are not evaluated without one.
+	Baseline *Baseline
+}
+
+// Baseline is the result of the first row of a comparison (SPEC §7.7.1).
+type Baseline struct {
+	// Summary is what the row measured.
+	Summary *Summary
+	// Aborted and Invalid are those of its run.
+	Aborted, Invalid bool
 }
 
 // Threshold is a condition such as loss>1% that a result must not meet.
@@ -28,8 +40,13 @@ type Threshold struct {
 	text      string
 	metric    *thresholdMetric
 	inclusive bool // >= rather than >
+	relative  bool // about the difference to Criteria.Baseline
 	limit     *big.Rat
 }
+
+// Relative reports whether the condition compares a row of a comparison with
+// the baseline, as rtt.p95>baseline+5ms does.
+func (t Threshold) Relative() bool { return t.relative }
 
 // Unit is what the values of a metric are counted in.
 type Unit string
@@ -66,9 +83,13 @@ type ThresholdResult struct {
 	Metric string
 	// Outcome is OutcomePassed, OutcomeBreached or OutcomeNotEvaluated.
 	Outcome Outcome
-	// Value is the value of the metric in Unit. It is meaningless when the
+	// Value is the value of the metric in Unit, or for a relative threshold
+	// what it is above that of the baseline. It is meaningless when the
 	// threshold was not evaluated.
 	Value float64
+	// Baseline is the value of the metric in the baseline of a relative
+	// threshold; nil for another threshold and when there is none.
+	Baseline *float64
 	// Limit is the limit in Unit.
 	Limit float64
 	// Unit is that of Value and Limit.
@@ -91,9 +112,14 @@ type Verdict struct {
 // invalid are those of the run: neither run can pass or breach a threshold.
 func (c Criteria) Judge(s *Summary, aborted, invalid bool) (Quality, Verdict) {
 	q := c.quality(s, invalid)
+	row, base := measured{s, &q, aborted && !invalid}, measured{}
+	if b := c.Baseline; b != nil {
+		bq := c.quality(b.Summary, b.Invalid)
+		base = measured{b.Summary, &bq, b.Aborted && !b.Invalid}
+	}
 	var v Verdict
 	for _, t := range c.Thresholds {
-		r := t.evaluate(s, &q, aborted && !invalid)
+		r := t.evaluate(row, base)
 		v.Results = append(v.Results, r)
 		switch {
 		case v.Outcome == "", r.Outcome == OutcomeBreached,
@@ -115,22 +141,54 @@ func (v Verdict) Conditions(o Outcome) []string {
 	return list
 }
 
-func (t Threshold) evaluate(s *Summary, q *Quality, aborted bool) ThresholdResult {
+// measured is a result with its quality. The zero value is a result that is
+// missing.
+type measured struct {
+	summary *Summary
+	quality *Quality
+	aborted bool
+}
+
+// valueIn returns the value of m in r, or why it cannot be used.
+func (m *thresholdMetric) valueIn(r measured) (*big.Rat, []Reason) {
+	if r.aborted {
+		return nil, []Reason{ReasonAbortedRun}
+	}
+	mq := m.quality(r.quality)
+	switch {
+	case !mq.Usable():
+		return nil, mq.Reasons
+	case m.variation && mq.Samples < variationSamples:
+		return nil, []Reason{ReasonTooFewSamples}
+	}
+	return m.value(r.summary), nil
+}
+
+// evaluate evaluates t for the result row; base is the baseline of the
+// relative thresholds.
+func (t Threshold) evaluate(row, base measured) ThresholdResult {
 	r := ThresholdResult{Condition: t.text, Metric: t.metric.name, Outcome: OutcomeNotEvaluated, Unit: t.metric.unit}
 	r.Limit, _ = t.limit.Float64()
-	mq := t.metric.quality(q)
-	switch {
-	case aborted:
-		r.Reasons = []Reason{ReasonAbortedRun}
-		return r
-	case !mq.Usable():
-		r.Reasons = mq.Reasons
-		return r
-	case t.metric.variation && mq.Samples < variationSamples:
-		r.Reasons = []Reason{ReasonTooFewSamples}
+	value, reasons := t.metric.valueIn(row)
+	r.Reasons = reasons
+	if t.relative {
+		var below *big.Rat
+		if base.summary != nil {
+			below, _ = t.metric.valueIn(base)
+		}
+		if below == nil {
+			r.Reasons = append(slices.Clone(reasons), ReasonBaselineUnusable)
+			return r
+		}
+		f, _ := below.Float64()
+		r.Baseline = &f
+		if value != nil {
+			value = new(big.Rat).Sub(value, below)
+		}
+	}
+	if value == nil {
 		return r
 	}
-	value := t.metric.value(s)
 	r.Value, _ = value.Float64()
 	r.Outcome = OutcomePassed
 	if cmp := value.Cmp(t.limit); cmp > 0 || cmp == 0 && t.inclusive {
@@ -233,13 +291,30 @@ const (
 )
 
 var (
-	thresholdRE = regexp.MustCompile(`^([a-z0-9_.]+)\s*(>=|>)\s*([0-9][0-9a-zµμ.]*%?)$`)
+	thresholdRE = regexp.MustCompile(`^([a-z0-9_.]+)\s*(>=|>)\s*(baseline\s*\+\s*)?([0-9][0-9a-zµμ.]*%?)$`)
 	decimalRE   = regexp.MustCompile(`^[0-9]+(\.[0-9]+)?$`)
 )
 
 // ParseThresholds parses a comma-separated list of conditions such as
 // "loss>1%,rtt.p95>=20ms" (SPEC §7.7). A string of white space has none.
+// Relative conditions are an error: only a comparison has a baseline.
 func ParseThresholds(s string) ([]Threshold, error) {
+	list, err := ParseComparisonThresholds(s)
+	if err != nil {
+		return nil, err
+	}
+	for _, t := range list {
+		if t.relative {
+			return nil, fmt.Errorf("%q: only a comparison has a baseline, its first value", t.text)
+		}
+	}
+	return list, nil
+}
+
+// ParseComparisonThresholds is ParseThresholds for the rows of a comparison,
+// whose conditions can be relative to the first row, such as
+// "rtt.p95>baseline+5ms" (SPEC §7.7.1).
+func ParseComparisonThresholds(s string) ([]Threshold, error) {
 	if strings.TrimSpace(s) == "" {
 		return nil, nil
 	}
@@ -268,7 +343,10 @@ func parseThreshold(s string) (Threshold, error) {
 	if m == nil {
 		return Threshold{}, fmt.Errorf("%q is not METRIC>LIMIT or METRIC>=LIMIT (several are separated by commas), such as loss>1%%,rtt.p95>20ms", s)
 	}
-	t := Threshold{text: m[1] + m[2] + m[3], inclusive: m[2] == ">="}
+	t := Threshold{text: m[1] + m[2] + m[4], inclusive: m[2] == ">=", relative: m[3] != ""}
+	if t.relative {
+		t.text = m[1] + m[2] + "baseline+" + m[4]
+	}
 	for _, c := range thresholdMetrics {
 		if c.name == m[1] {
 			t.metric = c
@@ -277,7 +355,7 @@ func parseThreshold(s string) (Threshold, error) {
 	if t.metric == nil {
 		return Threshold{}, unknownMetric(s, m[1])
 	}
-	limit, err := t.metric.unit.limit(m[3])
+	limit, err := t.metric.unit.limit(m[4])
 	if err != nil {
 		return Threshold{}, fmt.Errorf("%q: %w", s, err)
 	}

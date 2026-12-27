@@ -38,6 +38,9 @@ func checkSessionRequest(cfg *config.Config, keys keystore.Store, ps *gotwampv1.
 	if err := testrun.CheckSpec(ps.GetSpec()); err != nil {
 		return schedule.SessionSpec{}, invalid("%v", err)
 	}
+	if ps.GetSpec().GetCompare() != nil {
+		return schedule.SessionSpec{}, invalid("compare: a monitoring session has no comparison; create a session for each value")
+	}
 	sc := ps.GetSchedule()
 	if err := testrun.CheckEnum("schedule.type", sc.GetType()); err != nil {
 		return schedule.SessionSpec{}, invalid("%v", err)

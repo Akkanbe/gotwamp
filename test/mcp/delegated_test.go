@@ -194,6 +194,77 @@ func TestDelegatedClient(t *testing.T) {
 	}
 }
 
+// TestDelegatedComparison: to the bounds, a comparison is one test with the
+// packets of all its values, and its result has them by value.
+func TestDelegatedComparison(t *testing.T) {
+	s := startSite(t)
+	c := startMCP(t, cli.Env{}, append(s.flags(s.delegated), "--allow-tests")...)
+	compare := func(count int, dimension, values string) string {
+		return strings.Replace(s.lightTest("127.0.0.1", count), "{", `{"compare":{"dimension":"COMPARISON_DIMENSION_`+dimension+`","values":`+values+`},`, 1)
+	}
+	for args, want := range map[string]string{
+		compare(21, "DSCP", "[0,34,46]"):                                      "21 packets are more than a delegated test may have, 20 (daemon.delegation.max_packets)",
+		compare(20, "PADDING", "[0,100,1401]"):                                "daemon.delegation.max_padding",
+		compare(20, "DSCP", "[46]"):                                           "a comparison has 2 to 8",
+		strings.Replace(compare(20, "DSCP", "[0,46]"), "0.020s", "0.001s", 1): "daemon.delegation.max_rate_pps",
+	} {
+		if got := c.refuse(args); !strings.Contains(got, want) {
+			t.Errorf("run_test %s: %q, want %q", args, got, want)
+		}
+	}
+	if n := c.lightPackets(); n != "0" {
+		t.Errorf("%s packets were sent for refused tests", n)
+	}
+
+	args := strings.Replace(compare(15, "DSCP", "[0,46]"), "{", `{"thresholds":"loss>50%,loss>baseline+50%",`, 1)
+	var resolved struct {
+		Spec struct{ Compare struct{ Values []int } }
+	}
+	c.call("resolve_test", args, &resolved)
+	if !slices.Equal(resolved.Spec.Compare.Values, []int{0, 46}) {
+		t.Errorf("resolve_test: %+v", resolved)
+	}
+	var r struct {
+		RunID      string `json:"run_id"`
+		Summary    any
+		Comparison struct {
+			Sent, Received int
+			Outcome        string
+			Rows           []struct {
+				Value   int
+				Summary struct{ Sent, Received int }
+			}
+		}
+	}
+	c.call("run_test", args, &r)
+	if x := r.Comparison; r.RunID == "" || r.Summary != nil || x.Sent != 15 || x.Received != 15 || x.Outcome != "THRESHOLD_OUTCOME_PASSED" ||
+		len(x.Rows) != 2 || x.Rows[0].Summary.Received != 8 || x.Rows[1].Value != 46 || x.Rows[1].Summary.Received != 7 {
+		t.Errorf("run_test: %+v", r)
+	}
+	if n := c.lightPackets(); n != "15" {
+		t.Errorf("the reflector got %s packets, want 15", n)
+	}
+	var status struct {
+		Access struct {
+			Delegation struct {
+				Remaining int `json:"budget_remaining"`
+			}
+		}
+	}
+	c.call("get_status", `{}`, &status)
+	if status.Access.Delegation.Remaining != 45 {
+		t.Errorf("get_status: %+v, want 45 of 60 packets left", status)
+	}
+	if !strings.Contains(s.logs.String(), `compare="dscp=0,46"`) {
+		t.Error("the audit record lacks the comparison")
+	}
+
+	var out, errs bytes.Buffer
+	if code := cli.Main(t.Context(), append(s.flags(s.delegated), "ping", "-c", "30", "-i", "20ms", "--compare", "dscp=0,34,46", "127.0.0.1"), cli.BuildInfo{}, cli.Env{Stdout: &out, Stderr: &errs}); code != cli.ExitFailure || !strings.Contains(errs.String(), "daemon.delegation.max_packets") {
+		t.Errorf("ping --compare beyond the bounds: exit %d %s", code, errs.String())
+	}
+}
+
 // TestReadOnlyCertificate: --allow-tests gives a read-only client nothing.
 func TestReadOnlyCertificate(t *testing.T) {
 	s := startSite(t)

@@ -214,12 +214,93 @@ func TestVerdictOutcome(t *testing.T) {
 	}
 }
 
+// TestRelativeThresholds: a condition on the difference to the baseline is
+// exact, and is not evaluated when either result has no usable value.
+func TestRelativeThresholds(t *testing.T) {
+	row := func(change func(*Summary)) *Summary { s := goodSummary(); change(s); return s }
+	same := func(*Summary) {}
+	slower := func(s *Summary) { s.RTT.P95 += 5 * time.Millisecond }
+	lossy := func(s *Summary) { s.Lost, s.Received = 3, 97 }
+	silent := func(s *Summary) { *s = Summary{Sent: 100, Lost: 100} }
+	for _, tc := range []struct {
+		name       string
+		row, base  *Summary
+		baseline   Baseline // its Aborted and Invalid
+		criteria   Criteria
+		threshold  string
+		want       Outcome
+		value      float64
+		noBaseline bool
+		reasons    []Reason
+	}{
+		{name: "on the limit", row: row(slower), base: row(same), threshold: "rtt.p95>baseline+5ms", want: OutcomePassed, value: 0.005},
+		{name: "on the limit, inclusive", row: row(slower), base: row(same), threshold: "rtt.p95>=baseline+5ms", want: OutcomeBreached, value: 0.005},
+		{name: "above", row: row(slower), base: row(same), threshold: "rtt.p95>baseline+4.999999ms", want: OutcomeBreached, value: 0.005},
+		{name: "better than the baseline", row: row(same), base: row(slower), threshold: "rtt.p95>baseline+0s", want: OutcomePassed, value: -0.005},
+		{name: "loss in percentage points", row: row(lossy), base: row(same), threshold: "loss>=baseline+2%", want: OutcomeBreached, value: 0.02},
+		{name: "loss, exact", row: row(lossy), base: row(same), threshold: "loss>baseline+0.02", want: OutcomePassed, value: 0.02},
+		{name: "packets", row: row(lossy), base: row(same), threshold: "lost>baseline+1", want: OutcomeBreached, value: 2},
+		{name: "row without replies", row: row(silent), base: row(same), threshold: "rtt.p95>baseline+5ms", want: OutcomeNotEvaluated, reasons: []Reason{ReasonNoReplies}},
+		{name: "its loss still compares", row: row(silent), base: row(same), threshold: "loss>baseline+5%", want: OutcomeBreached, value: 0.99},
+		{name: "baseline without replies", row: row(same), base: row(silent), threshold: "rtt.p95>baseline+5ms", want: OutcomeNotEvaluated, noBaseline: true, reasons: []Reason{ReasonBaselineUnusable}},
+		{name: "neither has replies", row: row(silent), base: row(silent), threshold: "rtt.p95>baseline+5ms", want: OutcomeNotEvaluated, noBaseline: true, reasons: []Reason{ReasonNoReplies, ReasonBaselineUnusable}},
+		{
+			name: "too few in the baseline", row: row(same), base: row(func(s *Summary) { s.RTT.Count = 5 }), criteria: Criteria{MinSamples: 6},
+			threshold: "rtt.p95>baseline+5ms", want: OutcomeNotEvaluated, noBaseline: true, reasons: []Reason{ReasonBaselineUnusable},
+		},
+		{name: "aborted baseline", row: row(same), base: row(same), baseline: Baseline{Aborted: true}, threshold: "loss>baseline+5%", want: OutcomeNotEvaluated, noBaseline: true, reasons: []Reason{ReasonBaselineUnusable}},
+		{name: "invalid baseline", row: row(same), base: row(same), baseline: Baseline{Invalid: true}, threshold: "loss>baseline+5%", want: OutcomeNotEvaluated, noBaseline: true, reasons: []Reason{ReasonBaselineUnusable}},
+		{name: "no baseline", row: row(same), threshold: "loss>baseline+5%", want: OutcomeNotEvaluated, noBaseline: true, reasons: []Reason{ReasonBaselineUnusable}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var err error
+			c := tc.criteria
+			if c.Thresholds, err = ParseComparisonThresholds(tc.threshold); err != nil || !c.Thresholds[0].Relative() {
+				t.Fatalf("%v, %v", c.Thresholds, err)
+			}
+			if tc.base != nil {
+				c.Baseline = &tc.baseline
+				c.Baseline.Summary = tc.base
+			}
+			_, v := c.Judge(tc.row, false, false)
+			if r := v.Results[0]; r.Outcome != tc.want || r.Value != tc.value || (r.Baseline == nil) != tc.noBaseline || !slices.Equal(r.Reasons, tc.reasons) || r.Condition != tc.threshold {
+				t.Errorf("%+v, want %s with %v and %v", r, tc.want, tc.value, tc.reasons)
+			}
+		})
+	}
+}
+
+// TestParseComparisonThresholds: the baseline extends the conditions, and
+// only where there is one.
+func TestParseComparisonThresholds(t *testing.T) {
+	list, err := ParseComparisonThresholds("loss>1%, rtt.p95 >= baseline + 5ms")
+	if err != nil || len(list) != 2 || list[0].Relative() || !list[1].Relative() || list[1].text != "rtt.p95>=baseline+5ms" {
+		t.Errorf("%+v, %v", list, err)
+	}
+	for in, want := range map[string]string{
+		"rtt.p95>baseline":       "is not METRIC>LIMIT",
+		"rtt.p95>baseline-5ms":   "is not METRIC>LIMIT",
+		"rtt.p95>baseline5ms":    "is not METRIC>LIMIT",
+		"rtt.p95>baseline+5":     "is not a time with its unit",
+		"loss>baseline+101%":     "is neither a percentage",
+		"baseline>rtt.p95+5ms":   "is not METRIC>LIMIT",
+		"latency>baseline+101ms": "is not one of the metrics",
+	} {
+		if _, err := ParseComparisonThresholds(in); err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%q: %v, want %q", in, err, want)
+		}
+	}
+	if _, err := ParseThresholds("loss>1%,rtt.p95>baseline+5ms"); err == nil || !strings.Contains(err.Error(), "only a comparison has a baseline") {
+		t.Errorf("outside a comparison: %v", err)
+	}
+}
+
 func FuzzParseThresholds(f *testing.F) {
-	for _, s := range []string{"loss>1%,rtt.p95>=20ms", "lost > 3", "jitter.pdv_rtt_p95>1.5µs", ">", "loss>0.000000000000001%", "rtt.min>1h1m1s"} {
+	for _, s := range []string{"loss>1%,rtt.p95>=20ms", "lost > 3", "jitter.pdv_rtt_p95>1.5µs", ">", "loss>0.000000000000001%", "rtt.min>1h1m1s", "loss>baseline+1%"} {
 		f.Add(s)
 	}
 	f.Fuzz(func(t *testing.T, s string) {
-		list, err := ParseThresholds(s)
+		list, err := ParseComparisonThresholds(s)
 		if err != nil {
 			return
 		}
@@ -230,7 +311,7 @@ func FuzzParseThresholds(f *testing.F) {
 				t.Errorf("%q has the negative limit %v", c.text, c.limit)
 			}
 		}
-		again, err := ParseThresholds(strings.Join(texts, ","))
+		again, err := ParseComparisonThresholds(strings.Join(texts, ","))
 		if err != nil || len(again) != len(list) {
 			t.Fatalf("%q does not parse as it is reported: %v", texts, err)
 		}

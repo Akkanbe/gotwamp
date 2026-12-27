@@ -59,7 +59,7 @@ When `gotwamp` and gotwampd have different versions, a field that `gotwamp` does
 | 2 | Wrong arguments, or an invalid configuration | Empty, but for `config validate` |
 | 3 | gotwampd cannot be reached. Not with `--direct` | Empty |
 | 4 | The control connection or the peer failed: refused, timed out, no common security mode, a required extension not offered, or no SSID in a reply with `--stamp-zero-ssid stop`. Also a call that an older gotwampd does not know | `ping`: the document, with an `error` event. Otherwise empty |
-| 5 | `ping`: a threshold (`--fail-on`) was breached, also when no reply arrived | The document |
+| 5 | `ping`: a threshold (`--fail-on`) was breached, also when no reply arrived. With `--compare`, that of any value | The document |
 | 6 | `ping`: no threshold was breached, but at least one could not be evaluated: it did not pass either | The document |
 | 130 | Interrupted (SIGINT) | `ping`: the document, with the summary up to then and `"aborted": true` |
 
@@ -112,13 +112,13 @@ What each command prints with `--json`. Names such as `gotwamp.v1.Session` are m
 
 ## ping
 
-A test is a sequence of events. Each event has exactly one of `started`, `packet`, `lost`, `summary`, `error` and `dropped`, beside `session` (empty for a `ping`) and `run_id`:
+A test is a sequence of events. Each event has exactly one of `started`, `packet`, `lost`, `summary`, `comparison`, `error` and `dropped`, beside `session` (empty for a `ping`) and `run_id`:
 
 1. `started`, once the test is set up: the parameters with every default filled in, the addresses, and what the peer negotiated
 2. `packet` for each reply and `lost` for each packet without one. `-q` leaves both out
 3. `summary` at the end, or `error` when the run failed. A run that fails before it is set up has no `started`
 
-`dropped` occurs only in `watch`, when the reader is too slow.
+`dropped` occurs only in `watch`, when the reader is too slow. `comparison` occurs only with [`--compare`](#comparisons).
 
 The output is the same with and without `--direct`.
 
@@ -584,6 +584,114 @@ With `--fail-on`, the summary has `thresholds`: the `outcome` of the test, and t
 - `\u003e` is how `--json` writes `>`: a JSON reader turns it back
 - `value` and `limit` are in the `unit`: a loss of 1% is `0.01`, 5ms are `0.005`. `value` is absent when the condition was not evaluated, and `reasons` then says why
 - The summaries of the monitoring sessions have the same fields (`thresholds` of [the configuration](config.md#thresholds)); their commands do not change their exit status for them
+
+### Comparisons
+
+`--compare` measures 2 to 8 values of the DSCP or of the padding in one test ([SPEC §7.7.1](../SPEC.md#771-comparisons)). Its events differ in this:
+
+- There is a `started` for each value, whose `spec` has the value and its share of the packets. `started`, `packet`, `lost` and `error` have the `row` that they belong to, counted from 0 in the order of the values
+- `comparison` comes at the end in place of `summary`. A value that cannot be set up ends the test with an `error` instead, before any packet is sent. One that fails later has its `error` in the `rows`, and an `error` event follows
+- Each of the `rows` has a complete `summary` with `quality` and `thresholds`, and `dscp_received`: the DSCP that the replies arrived with. The DSCP that the reflector received is `dscp_reflected` of the summary (`--dscp-ecn`, or the STAMP TLV)
+
+Below, the path drops large packets. The first value is the baseline, here no padding, and a condition such as `rtt.p95>baseline+5ms` compares the others with it.
+
+<!-- example: ping-comparison -->
+`gotwamp ping --output jsonl -q --light -c 6 --compare padding=0,1400 --fail-on 'loss>1%,rtt.p95>baseline+5ms' 192.0.2.10` has exit status 5. Its last line, without the `spec` and with a part of each `summary`:
+
+```json
+{
+  "comparison": {
+    "rows": [
+      {
+        "value": 0,
+        "summary": {
+          "sent": 3,
+          "received": 3,
+          "lost": 0,
+          "loss_ratio": 0,
+          "rtt": {
+            "min": "0.000088439s",
+            "mean": "0.000106561s",
+            "median": "0.000092434s",
+            "max": "0.000138811s",
+            "p95": "0.000134173s",
+            "p99": "0.000137883s",
+            "stddev": "0.000028s",
+            "samples": 3
+          },
+          "thresholds": {
+            "outcome": "THRESHOLD_OUTCOME_PASSED",
+            "conditions": [
+              {
+                "condition": "loss\u003e1%",
+                "metric": "loss",
+                "outcome": "THRESHOLD_OUTCOME_PASSED",
+                "value": 0,
+                "limit": 0.01,
+                "unit": "THRESHOLD_UNIT_RATIO",
+                "reasons": []
+              }
+            ]
+          }
+        },
+        "dscp_received": {
+          "count": "3",
+          "mode": 0,
+          "other": "0"
+        }
+      },
+      {
+        "value": 1400,
+        "summary": {
+          "sent": 3,
+          "received": 0,
+          "lost": 3,
+          "loss_ratio": 1,
+          "rtt": {
+            "samples": 0
+          },
+          "thresholds": {
+            "outcome": "THRESHOLD_OUTCOME_BREACHED",
+            "conditions": [
+              {
+                "condition": "loss\u003e1%",
+                "metric": "loss",
+                "outcome": "THRESHOLD_OUTCOME_BREACHED",
+                "value": 1,
+                "limit": 0.01,
+                "unit": "THRESHOLD_UNIT_RATIO",
+                "reasons": []
+              },
+              {
+                "condition": "rtt.p95\u003ebaseline+5ms",
+                "metric": "rtt.p95",
+                "outcome": "THRESHOLD_OUTCOME_NOT_EVALUATED",
+                "limit": 0.005,
+                "unit": "THRESHOLD_UNIT_SECONDS",
+                "reasons": [
+                  "QUALITY_REASON_NO_REPLIES"
+                ],
+                "baseline": 0.000134173
+              }
+            ]
+          }
+        }
+      }
+    ],
+    "sent": 6,
+    "received": 3,
+    "lost": 3,
+    "aborted": false,
+    "outcome": "THRESHOLD_OUTCOME_BREACHED"
+  },
+  "session": "",
+  "run_id": "01MATWGMR9GD1TG2GD2DJN6W19"
+}
+```
+
+- `outcome` is breached if a condition of any row is, else not evaluated if any was not or a row has no results, else passed. The exit statuses 5 and 6 say the same. Status 1 means that no row got a reply, or that a row failed on the sending host, and 4 that one failed at the peer
+- `value` of a relative condition is the row less the `baseline`: a negative one is better than the baseline. The baseline itself has only the other conditions
+- A row without enough samples is not evaluated, with the reason, and never passes. When the baseline is that row, the reason is `QUALITY_REASON_BASELINE_UNUSABLE`
 
 ### Lost packets
 
@@ -1566,6 +1674,11 @@ In the messages of the API that the commands print. Fields that are not in the t
 
 | Message | Fields | Absent when |
 |------|------|------|
+| `TestEvent` | `row` | The test is no comparison, and in the event `comparison` |
+| `ComparisonSummary` | `outcome` | The test has no thresholds |
+| `ComparisonRow` | `summary` | The row failed before it had results |
+| `ComparisonRow` | `error` | The row did not fail |
+| `ComparisonRow` | `dscp_received` | No reply arrived, or the kernel did not tell the TOS octet of any |
 | `PacketResult` | `rtt`, `rtt_raw`, `fwd_delay`, `rev_delay`, `reflector_delay`, `clock_offset_hint` | The timestamps are in a format that gotwamp cannot convert |
 | `PacketResult` | `dscp_reflected`, `ecn_reflected` | The reply did not carry them (RFC 7750, or the STAMP Class of Service TLV) |
 | `PacketResult` | `ecn_received` | The kernel did not tell the TOS octet of the reply. `dscp_received` is then 0 |
@@ -1587,6 +1700,7 @@ In the messages of the API that the commands print. Fields that are not in the t
 | `RunSummary` | `quality` | Not known: it comes from an older gotwampd |
 | `RunSummary` | `thresholds` | The test has no thresholds, or it comes from an older gotwampd |
 | `ThresholdResult` | `value` | The condition was not evaluated |
+| `ThresholdResult` | `baseline` | The condition does not compare with a baseline, or the baseline has no usable value |
 | `OneWayAccuracy` | `error_bound` | Not known: no reply arrived, or an end did not tell its error |
 | `OneWayAccuracy` | `budget`, `within_budget` | The test has no accuracy budget |
 | `RunSummary` | `negotiation` | Not known: the result was stored by a version that did not record it, or comes from an older gotwampd |
@@ -1606,4 +1720,4 @@ In the messages of the API that the commands print. Fields that are not in the t
 | `SecurityModeCapability` | `offered` | In `local` of `capabilities` |
 | `ExtensionCapability` | `offered` | In `local` of `capabilities` |
 
-A `spec` has every parameter but `stamp_reply_dscp`, which is absent unless `stamp_tlvs` has `STAMP_TLV_CLASS_OF_SERVICE`.
+A `spec` has every parameter but `stamp_reply_dscp`, which is absent unless `stamp_tlvs` has `STAMP_TLV_CLASS_OF_SERVICE`, and `compare`, which only the `spec` of a whole comparison has: in `comparison` and with `--dry-run`. That one lacks the parameter that is compared, `dscp` or `padding`.

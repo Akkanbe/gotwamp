@@ -27,7 +27,7 @@ func printDryRun(ctx context.Context, g *globals, w io.Writer, resolve resolveTe
 	}
 	// The warning looks at the address family of the peer, which is known
 	// when the target is an address.
-	started := &gotwampv1.RunStarted{Spec: resp.GetSpec(), Remote: &gotwampv1.Endpoint{Address: resp.GetSpec().GetTarget()}}
+	started := &gotwampv1.RunStarted{Spec: widestRow(resp.GetSpec()), Remote: &gotwampv1.Endpoint{Address: resp.GetSpec().GetTarget()}}
 	if msg := fragmentWarning(started); msg != "" {
 		g.warn(msg)
 	}
@@ -42,8 +42,15 @@ func printDryRun(ctx context.Context, g *globals, w io.Writer, resolve resolveTe
 		origins[s.GetParameter()] = originText(s.GetOrigin(), resp.GetSpec().GetProfile())
 	}
 	tw := newTable(w, "PARAMETER", "VALUE", "FROM")
+	compare := resp.GetSpec().GetCompare()
 	for _, p := range parameterList("", resp.GetSpec().ProtoReflect()) {
 		from := origins[p.name]
+		switch {
+		case p.name == "compare" && compare == nil:
+			continue
+		case compare != nil && p.name == comparedName(compare):
+			p.value, from = "-", "each row has its own"
+		}
 		if from == "" {
 			from = "default"
 		}
@@ -113,6 +120,8 @@ func parameterText(f protoreflect.FieldDescriptor, v protoreflect.Value) string 
 			return m.AsDuration().String()
 		case *gotwampv1.PortRange:
 			return fmt.Sprintf("%d-%d", m.GetFirst(), m.GetLast())
+		case *gotwampv1.TestComparison:
+			return comparisonText(m)
 		}
 	}
 	return orDash(v.String())

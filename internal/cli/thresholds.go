@@ -2,6 +2,7 @@ package cli
 
 import (
 	"fmt"
+	"math"
 	"strings"
 	"time"
 
@@ -29,7 +30,7 @@ type thresholdFlags struct {
 //declscope:shared // the test flags include them
 func (tf *thresholdFlags) register(f *pflag.FlagSet) {
 	f.StringArrayVar(&tf.failOn, "fail-on", nil,
-		"thresholds: `CONDITIONS` METRIC>LIMIT or METRIC>=LIMIT that the results must not meet, separated by commas, such as 'loss>1%,rtt.p95>20ms' (repeatable; quote them for the shell)")
+		"thresholds: `CONDITIONS` METRIC>LIMIT or METRIC>=LIMIT that the results must not meet, separated by commas, such as 'loss>1%,rtt.p95>20ms' (repeatable; quote them for the shell). With ping --compare also METRIC>baseline+LIMIT, against the first value")
 	f.Uint32Var(&tf.minSamples, "min-samples", 1, "fewest samples a metric is usable with: a threshold on a metric with fewer is not evaluated")
 	f.Var(&tf.budget, "accuracy-budget", "largest error of both clocks the one-way delays are usable with (default: any that is known)")
 }
@@ -43,7 +44,11 @@ func (tf *thresholdFlags) apply(set func(string) bool, s *gotwampv1.TestSpec) er
 		// A second --fail-on adds to the first: dropping a condition would
 		// pass what it was there to catch.
 		conditions := strings.Join(tf.failOn, ",")
-		if _, err := stats.ParseThresholds(conditions); err != nil {
+		parse := stats.ParseThresholds
+		if s.GetCompare() != nil {
+			parse = stats.ParseComparisonThresholds
+		}
+		if _, err := parse(conditions); err != nil {
 			return exitf(ExitUsage, "--fail-on: %w", err)
 		}
 		s.Thresholds = &conditions
@@ -163,18 +168,37 @@ func thresholdOutcome(o gotwampv1.ThresholdOutcome) string {
 // thresholdDetail is the value of a condition, or why there is none.
 func thresholdDetail(r *gotwampv1.ThresholdResult) string {
 	if r.Value == nil {
-		var reasons []string
-		for _, q := range r.GetReasons() {
-			reasons = append(reasons, strings.ToLower(strings.ReplaceAll(strings.TrimPrefix(q.String(), "QUALITY_REASON_"), "_", " ")))
-		}
-		return strings.Join(reasons, ", ")
+		return reasonsText(r.GetReasons())
 	}
-	switch r.GetUnit() {
+	value := thresholdValue(r.GetUnit(), r.GetValue())
+	if r.Baseline == nil {
+		return value
+	}
+	// Relative to the first row of a comparison.
+	if r.GetValue() >= 0 {
+		value = "+" + value
+	}
+	return fmt.Sprintf("%s: %s against %s", value, thresholdValue(r.GetUnit(), r.GetBaseline()+r.GetValue()), thresholdValue(r.GetUnit(), r.GetBaseline()))
+}
+
+func thresholdValue(unit gotwampv1.ThresholdUnit, v float64) string {
+	switch unit {
 	case gotwampv1.ThresholdUnit_THRESHOLD_UNIT_RATIO:
-		return fmt.Sprintf("%.6g%%", 100*r.GetValue())
+		return fmt.Sprintf("%.6g%%", 100*v)
 	case gotwampv1.ThresholdUnit_THRESHOLD_UNIT_SECONDS:
-		return time.Duration(r.GetValue()*float64(time.Second) + 0.5).String()
+		return time.Duration(math.Round(v * float64(time.Second))).String()
 	default:
-		return fmt.Sprintf("%.0f", r.GetValue())
+		return fmt.Sprintf("%.0f", v)
 	}
+}
+
+// reasonsText lists reasons why a metric is not usable.
+//
+//declscope:shared // the rows of a comparison are noted with them
+func reasonsText(reasons []gotwampv1.QualityReason) string {
+	var list []string
+	for _, q := range reasons {
+		list = append(list, strings.ToLower(strings.ReplaceAll(strings.TrimPrefix(q.String(), "QUALITY_REASON_"), "_", " ")))
+	}
+	return strings.Join(list, ", ")
 }

@@ -136,6 +136,12 @@ func mcpTools(h *mcpHost) []mcp.Tool {
 			call: func(api mcpAPI, ctx context.Context, q *gotwampv1.TestSpec, opts ...grpc.CallOption) (*gotwampv1.ResolveTestResponse, error) {
 				return api.ResolveTest(ctx, &gotwampv1.ResolveTestRequest{Spec: q}, opts...)
 			},
+			notes: func(q *gotwampv1.TestSpec, r *gotwampv1.ResolveTestResponse) []string {
+				if q.GetCompare() == nil || r.GetSpec().GetCompare() != nil {
+					return nil
+				}
+				return []string{"This gotwampd is too old for compare and ignored it: the test above measures one value only."}
+			},
 		}.tool(h),
 		mcpRPC[*gotwampv1.GetReflectorStatusRequest, *gotwampv1.GetReflectorStatusResponse]{
 			name: "get_reflector_status", title: "Reflector status",

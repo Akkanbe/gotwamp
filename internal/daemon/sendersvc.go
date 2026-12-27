@@ -166,7 +166,7 @@ func (s *senderService) planTest(spec *gotwampv1.TestSpec, delegated bool) (*tes
 		return nil, invalid("%v", err)
 	}
 	if delegated {
-		if err := s.delegation.check(&test.Params, &cfg.Sender.Defaults, spec); err != nil {
+		if err := s.delegation.check(test, &cfg.Sender.Defaults, spec); err != nil {
 			return test, err
 		}
 	}

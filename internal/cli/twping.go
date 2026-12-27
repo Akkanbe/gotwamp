@@ -40,7 +40,7 @@ func (t *twpingFlags) register(f *pflag.FlagSet) {
 // check refuses what does not go together with a format of twping.
 //
 //declscope:shared // the ping command checks its flags with it
-func (t *twpingFlags) check(output string, quiet bool) error {
+func (t *twpingFlags) check(output string, quiet, comparison bool) error {
 	switch {
 	case !t.machine && !t.raw:
 		return nil
@@ -48,6 +48,8 @@ func (t *twpingFlags) check(output string, quiet bool) error {
 		return exitf(ExitUsage, "--machine (-M) and --raw (-R) exclude each other")
 	case output != "table":
 		return exitf(ExitUsage, "--machine (-M) and --raw (-R) are output formats of their own; --output %s excludes them", output)
+	case comparison:
+		return exitf(ExitUsage, "--machine (-M) and --raw (-R) have no form for a comparison; --compare excludes them")
 	case t.raw && quiet:
 		return exitf(ExitUsage, "--raw (-R) prints nothing but packets; --quiet (-q) excludes it")
 	}

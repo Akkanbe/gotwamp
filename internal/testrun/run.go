@@ -26,6 +26,9 @@ type Observer struct {
 	// ControlSetup is told how long a Full run took from connecting to
 	// Start-Ack.
 	ControlSetup func(time.Duration)
+	// Ready is told that the run is set up, and returns when its send
+	// schedule starts (sender.WithStart). Without it the run starts at once.
+	Ready func(context.Context) (time.Time, error)
 }
 
 // Start is what is known of a run when it starts.
@@ -83,6 +86,9 @@ func (r *Runner) Run(ctx context.Context, p *Plan, cfg sender.Config, hooks send
 	}
 	if r.TAIOffset != nil {
 		opts = append(opts, sender.WithTAIOffset(r.TAIOffset))
+	}
+	if obs.Ready != nil {
+		opts = append(opts, sender.WithStart(obs.Ready))
 	}
 	addr, err := tstamp.BoundTarget(addr, cfg.Interface)
 	if err != nil {

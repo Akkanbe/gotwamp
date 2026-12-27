@@ -22,6 +22,12 @@ type pingPrinter struct {
 	// then neither of the others.
 	twping func(*gotwampv1.TestEvent) error
 
+	// compare is set for a comparison: rows are then its rows that have
+	// started, and comparison takes the place of summary.
+	compare    *gotwampv1.TestComparison
+	rows       []*gotwampv1.RunStarted
+	comparison *gotwampv1.ComparisonSummary
+
 	started *gotwampv1.RunStarted
 	summary *gotwampv1.RunSummary
 	runErr  *gotwampv1.RunError
@@ -31,15 +37,15 @@ type pingPrinter struct {
 	doc []json.RawMessage
 }
 
-// newPingPrinter returns the printer of one ping. twping, if not nil, takes
-// the place of output.
+// newPingPrinter returns the printer of one ping, a comparison if compare is
+// not nil. twping, if not nil, takes the place of output.
 //
 //declscope:shared // runPing renders the stream through it
-func newPingPrinter(w io.Writer, output string, quiet bool, twping func(*gotwampv1.TestEvent) error) *pingPrinter {
+func newPingPrinter(w io.Writer, output string, quiet bool, compare *gotwampv1.TestComparison, twping func(*gotwampv1.TestEvent) error) *pingPrinter {
 	if twping != nil {
 		output = "twping"
 	}
-	return &pingPrinter{w: w, output: output, quiet: quiet, twping: twping}
+	return &pingPrinter{w: w, output: output, quiet: quiet, compare: compare, twping: twping}
 }
 
 // event renders one event.
@@ -49,6 +55,7 @@ func (p *pingPrinter) event(ev *gotwampv1.TestEvent) error {
 	switch e := ev.GetEvent().(type) {
 	case *gotwampv1.TestEvent_Started:
 		p.started = e.Started
+		p.rows = append(p.rows, e.Started)
 	case *gotwampv1.TestEvent_Packet:
 		p.replies++
 	case *gotwampv1.TestEvent_Lost:
@@ -57,6 +64,8 @@ func (p *pingPrinter) event(ev *gotwampv1.TestEvent) error {
 		p.summary = e.Summary
 	case *gotwampv1.TestEvent_Error:
 		p.runErr = e.Error
+	case *gotwampv1.TestEvent_Comparison:
+		p.comparison = e.Comparison
 	}
 	if p.twping != nil {
 		return p.twping(ev)
@@ -81,19 +90,30 @@ func (p *pingPrinter) event(ev *gotwampv1.TestEvent) error {
 	}
 	switch e := ev.GetEvent().(type) {
 	case *gotwampv1.TestEvent_Started:
-		return p.printf("%s\n", startLine(e.Started))
+		if p.compare == nil {
+			return p.printf("%s\n", startLine(e.Started))
+		}
+		if len(p.rows) == len(p.compare.GetValues()) {
+			return p.printf("%s\n", comparisonStart(p.compare, p.rows))
+		}
 	case *gotwampv1.TestEvent_Packet:
 		if !p.quiet {
-			return p.printf("%s\n", packetLine(e.Packet))
+			return p.printf("%s%s\n", rowPrefix(p.compare, ev, true), packetLine(e.Packet))
 		}
 	case *gotwampv1.TestEvent_Lost:
 		if !p.quiet {
-			return p.printf("seq=%-3d *LOST*\n", e.Lost.GetSeq())
+			return p.printf("%sseq=%-3d *LOST*\n", rowPrefix(p.compare, ev, true), e.Lost.GetSeq())
 		}
 	case *gotwampv1.TestEvent_Summary:
 		return p.printf("%s", summaryText(p.target(), e.Summary))
 	case *gotwampv1.TestEvent_Error:
-		return p.printf("error in %s\n", errorText(e.Error))
+		return p.printf("%serror in %s\n", rowPrefix(p.compare, ev, false), errorText(e.Error))
+	case *gotwampv1.TestEvent_Comparison:
+		text, err := comparisonSummary(e.Comparison)
+		if err != nil {
+			return err
+		}
+		return p.printf("%s", text)
 	}
 	return nil
 }
@@ -128,6 +148,8 @@ func (p *pingPrinter) interrupted() error {
 
 // localStage reports whether a run failed on this side (the test packets,
 // the sending process itself) rather than in the exchange with the server.
+//
+//declscope:shared // the rows of a comparison fail in the same stages
 func localStage(s gotwampv1.RunStage) bool {
 	return s == gotwampv1.RunStage_RUN_STAGE_TEST || s == gotwampv1.RunStage_RUN_STAGE_INTERNAL
 }
@@ -137,6 +159,9 @@ func localStage(s gotwampv1.RunStage) bool {
 //
 //declscope:shared // runPing exits with it
 func (p *pingPrinter) exitStatus(spec *gotwampv1.TestSpec) error {
+	if p.comparison != nil {
+		return comparisonStatus(p.comparison, spec, p.output == "table")
+	}
 	if e := p.runErr; e != nil && p.summary == nil {
 		code := ExitProtocol
 		if localStage(e.GetStage()) {
@@ -212,15 +237,22 @@ func startLine(s *gotwampv1.RunStarted) string {
 	mode := strings.ToLower(strings.TrimPrefix(spec.GetMode().String(), "MODE_"))
 	from := endpoint(s.GetLocal())
 	if spec.GetMode() == gotwampv1.Mode_MODE_FULL {
-		host := spec.GetTarget()
-		if strings.Contains(host, ":") {
-			host = "[" + host + "]"
-		}
-		from = fmt.Sprintf("%s:%d", host, spec.GetControlPort())
+		from = controlEndpoint(spec)
 	}
 	return fmt.Sprintf("TWAMP %s %s -> reflector %s, %d packets, %s, padding %d, dscp %s",
 		mode, from, endpoint(s.GetRemote()), spec.GetCount(),
 		intervalText(spec), spec.GetPadding(), dscpName(spec.GetDscp()))
+}
+
+// controlEndpoint is the TWAMP-Control server of a Full test.
+//
+//declscope:shared // the first line of a comparison has it too
+func controlEndpoint(spec *gotwampv1.TestSpec) string {
+	host := spec.GetTarget()
+	if strings.Contains(host, ":") {
+		host = "[" + host + "]"
+	}
+	return fmt.Sprintf("%s:%d", host, spec.GetControlPort())
 }
 
 // dscpName returns the name of a DSCP value (ef, afXY, csN, va), or its

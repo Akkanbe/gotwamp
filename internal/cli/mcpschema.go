@@ -162,6 +162,10 @@ var mcpTestFields = mcpFields{
 	"thresholds":            {doc: "Conditions METRIC>LIMIT or METRIC>=LIMIT that the results must not meet, separated by commas, such as loss>1%,rtt.p95>20ms."},
 	"min_samples":           {doc: "Fewest samples a metric is usable with; 1 by default. A threshold on a metric with fewer is not evaluated.", max: 1000000},
 	"accuracy_budget":       {doc: "Largest error of both clocks together the one-way delays are usable with; 0s sets no limit."},
+	"compare":               {doc: "Compare 2 to 8 values of one parameter in one test, to see whether the path treats traffic classes differently (DSCP) or loses large packets (padding). The values take turns: count and interval are those of all together, so that each value gets count divided by the number of values. thresholds then apply to each value, and METRIC>baseline+LIMIT, such as rtt.p95>baseline+5ms, compares it with the first one."},
+
+	"compare.dimension": {doc: "What the values are. The argument dscp or padding must then be left out."},
+	"compare.values":    {doc: "2 to 8 different DSCPs (0 to 63) or numbers of octets of padding. The first is the baseline."},
 
 	"compat.zero_addresses":           {doc: "Send zero addresses in the session request, for a NAT on the way."},
 	"compat.start_time":               {doc: "What the Start Time of the session request holds."},

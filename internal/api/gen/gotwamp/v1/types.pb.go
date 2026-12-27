@@ -819,6 +819,60 @@ func (TimestampFormat) EnumDescriptor() ([]byte, []int) {
 	return file_gotwamp_v1_types_proto_rawDescGZIP(), []int{12}
 }
 
+// ComparisonDimension is the parameter in which the rows of a comparison
+// differ.
+type ComparisonDimension int32
+
+const (
+	// Not a parameter.
+	ComparisonDimension_COMPARISON_DIMENSION_UNSPECIFIED ComparisonDimension = 0
+	// TestSpec.dscp.
+	ComparisonDimension_COMPARISON_DIMENSION_DSCP ComparisonDimension = 1
+	// TestSpec.padding.
+	ComparisonDimension_COMPARISON_DIMENSION_PADDING ComparisonDimension = 2
+)
+
+// Enum value maps for ComparisonDimension.
+var (
+	ComparisonDimension_name = map[int32]string{
+		0: "COMPARISON_DIMENSION_UNSPECIFIED",
+		1: "COMPARISON_DIMENSION_DSCP",
+		2: "COMPARISON_DIMENSION_PADDING",
+	}
+	ComparisonDimension_value = map[string]int32{
+		"COMPARISON_DIMENSION_UNSPECIFIED": 0,
+		"COMPARISON_DIMENSION_DSCP":        1,
+		"COMPARISON_DIMENSION_PADDING":     2,
+	}
+)
+
+func (x ComparisonDimension) Enum() *ComparisonDimension {
+	p := new(ComparisonDimension)
+	*p = x
+	return p
+}
+
+func (x ComparisonDimension) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (ComparisonDimension) Descriptor() protoreflect.EnumDescriptor {
+	return file_gotwamp_v1_types_proto_enumTypes[13].Descriptor()
+}
+
+func (ComparisonDimension) Type() protoreflect.EnumType {
+	return &file_gotwamp_v1_types_proto_enumTypes[13]
+}
+
+func (x ComparisonDimension) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use ComparisonDimension.Descriptor instead.
+func (ComparisonDimension) EnumDescriptor() ([]byte, []int) {
+	return file_gotwamp_v1_types_proto_rawDescGZIP(), []int{13}
+}
+
 // Extension is a TWAMP extension negotiated in the Modes field.
 type Extension int32
 
@@ -870,11 +924,11 @@ func (x Extension) String() string {
 }
 
 func (Extension) Descriptor() protoreflect.EnumDescriptor {
-	return file_gotwamp_v1_types_proto_enumTypes[13].Descriptor()
+	return file_gotwamp_v1_types_proto_enumTypes[14].Descriptor()
 }
 
 func (Extension) Type() protoreflect.EnumType {
-	return &file_gotwamp_v1_types_proto_enumTypes[13]
+	return &file_gotwamp_v1_types_proto_enumTypes[14]
 }
 
 func (x Extension) Number() protoreflect.EnumNumber {
@@ -883,7 +937,7 @@ func (x Extension) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use Extension.Descriptor instead.
 func (Extension) EnumDescriptor() ([]byte, []int) {
-	return file_gotwamp_v1_types_proto_rawDescGZIP(), []int{13}
+	return file_gotwamp_v1_types_proto_rawDescGZIP(), []int{14}
 }
 
 // StampZeroSsid is what a STAMP test with an ssid does when a reply comes
@@ -924,11 +978,11 @@ func (x StampZeroSsid) String() string {
 }
 
 func (StampZeroSsid) Descriptor() protoreflect.EnumDescriptor {
-	return file_gotwamp_v1_types_proto_enumTypes[14].Descriptor()
+	return file_gotwamp_v1_types_proto_enumTypes[15].Descriptor()
 }
 
 func (StampZeroSsid) Type() protoreflect.EnumType {
-	return &file_gotwamp_v1_types_proto_enumTypes[14]
+	return &file_gotwamp_v1_types_proto_enumTypes[15]
 }
 
 func (x StampZeroSsid) Number() protoreflect.EnumNumber {
@@ -937,7 +991,7 @@ func (x StampZeroSsid) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use StampZeroSsid.Descriptor instead.
 func (StampZeroSsid) EnumDescriptor() ([]byte, []int) {
-	return file_gotwamp_v1_types_proto_rawDescGZIP(), []int{14}
+	return file_gotwamp_v1_types_proto_rawDescGZIP(), []int{15}
 }
 
 // StampTlv is a TLV of a STAMP packet (RFC 8972 §4) that gotwamp processes.
@@ -1001,11 +1055,11 @@ func (x StampTlv) String() string {
 }
 
 func (StampTlv) Descriptor() protoreflect.EnumDescriptor {
-	return file_gotwamp_v1_types_proto_enumTypes[15].Descriptor()
+	return file_gotwamp_v1_types_proto_enumTypes[16].Descriptor()
 }
 
 func (StampTlv) Type() protoreflect.EnumType {
-	return &file_gotwamp_v1_types_proto_enumTypes[15]
+	return &file_gotwamp_v1_types_proto_enumTypes[16]
 }
 
 func (x StampTlv) Number() protoreflect.EnumNumber {
@@ -1014,7 +1068,7 @@ func (x StampTlv) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use StampTlv.Descriptor instead.
 func (StampTlv) EnumDescriptor() ([]byte, []int) {
-	return file_gotwamp_v1_types_proto_rawDescGZIP(), []int{15}
+	return file_gotwamp_v1_types_proto_rawDescGZIP(), []int{16}
 }
 
 // StampTlvStatus is what became of a STAMP TLV that a test packet asked with
@@ -1069,11 +1123,11 @@ func (x StampTlvStatus) String() string {
 }
 
 func (StampTlvStatus) Descriptor() protoreflect.EnumDescriptor {
-	return file_gotwamp_v1_types_proto_enumTypes[16].Descriptor()
+	return file_gotwamp_v1_types_proto_enumTypes[17].Descriptor()
 }
 
 func (StampTlvStatus) Type() protoreflect.EnumType {
-	return &file_gotwamp_v1_types_proto_enumTypes[16]
+	return &file_gotwamp_v1_types_proto_enumTypes[17]
 }
 
 func (x StampTlvStatus) Number() protoreflect.EnumNumber {
@@ -1082,7 +1136,7 @@ func (x StampTlvStatus) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use StampTlvStatus.Descriptor instead.
 func (StampTlvStatus) EnumDescriptor() ([]byte, []int) {
-	return file_gotwamp_v1_types_proto_rawDescGZIP(), []int{16}
+	return file_gotwamp_v1_types_proto_rawDescGZIP(), []int{17}
 }
 
 // StampSyncSource is what a clock is synchronized to (RFC 8972 Table 7). The
@@ -1135,11 +1189,11 @@ func (x StampSyncSource) String() string {
 }
 
 func (StampSyncSource) Descriptor() protoreflect.EnumDescriptor {
-	return file_gotwamp_v1_types_proto_enumTypes[17].Descriptor()
+	return file_gotwamp_v1_types_proto_enumTypes[18].Descriptor()
 }
 
 func (StampSyncSource) Type() protoreflect.EnumType {
-	return &file_gotwamp_v1_types_proto_enumTypes[17]
+	return &file_gotwamp_v1_types_proto_enumTypes[18]
 }
 
 func (x StampSyncSource) Number() protoreflect.EnumNumber {
@@ -1148,7 +1202,7 @@ func (x StampSyncSource) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use StampSyncSource.Descriptor instead.
 func (StampSyncSource) EnumDescriptor() ([]byte, []int) {
-	return file_gotwamp_v1_types_proto_rawDescGZIP(), []int{17}
+	return file_gotwamp_v1_types_proto_rawDescGZIP(), []int{18}
 }
 
 // StampTimestampMethod is how a timestamp was taken (RFC 8972 Table 9). The
@@ -1193,11 +1247,11 @@ func (x StampTimestampMethod) String() string {
 }
 
 func (StampTimestampMethod) Descriptor() protoreflect.EnumDescriptor {
-	return file_gotwamp_v1_types_proto_enumTypes[18].Descriptor()
+	return file_gotwamp_v1_types_proto_enumTypes[19].Descriptor()
 }
 
 func (StampTimestampMethod) Type() protoreflect.EnumType {
-	return &file_gotwamp_v1_types_proto_enumTypes[18]
+	return &file_gotwamp_v1_types_proto_enumTypes[19]
 }
 
 func (x StampTimestampMethod) Number() protoreflect.EnumNumber {
@@ -1206,7 +1260,7 @@ func (x StampTimestampMethod) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use StampTimestampMethod.Descriptor instead.
 func (StampTimestampMethod) EnumDescriptor() ([]byte, []int) {
-	return file_gotwamp_v1_types_proto_rawDescGZIP(), []int{18}
+	return file_gotwamp_v1_types_proto_rawDescGZIP(), []int{19}
 }
 
 // NegotiationState tells where the features of a run come from.
@@ -1247,11 +1301,11 @@ func (x NegotiationState) String() string {
 }
 
 func (NegotiationState) Descriptor() protoreflect.EnumDescriptor {
-	return file_gotwamp_v1_types_proto_enumTypes[19].Descriptor()
+	return file_gotwamp_v1_types_proto_enumTypes[20].Descriptor()
 }
 
 func (NegotiationState) Type() protoreflect.EnumType {
-	return &file_gotwamp_v1_types_proto_enumTypes[19]
+	return &file_gotwamp_v1_types_proto_enumTypes[20]
 }
 
 func (x NegotiationState) Number() protoreflect.EnumNumber {
@@ -1260,7 +1314,7 @@ func (x NegotiationState) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use NegotiationState.Descriptor instead.
 func (NegotiationState) EnumDescriptor() ([]byte, []int) {
-	return file_gotwamp_v1_types_proto_rawDescGZIP(), []int{19}
+	return file_gotwamp_v1_types_proto_rawDescGZIP(), []int{20}
 }
 
 // Assumption is a feature that a TWAMP Light test assumes of its reflector.
@@ -1301,11 +1355,11 @@ func (x Assumption) String() string {
 }
 
 func (Assumption) Descriptor() protoreflect.EnumDescriptor {
-	return file_gotwamp_v1_types_proto_enumTypes[20].Descriptor()
+	return file_gotwamp_v1_types_proto_enumTypes[21].Descriptor()
 }
 
 func (Assumption) Type() protoreflect.EnumType {
-	return &file_gotwamp_v1_types_proto_enumTypes[20]
+	return &file_gotwamp_v1_types_proto_enumTypes[21]
 }
 
 func (x Assumption) Number() protoreflect.EnumNumber {
@@ -1314,7 +1368,7 @@ func (x Assumption) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use Assumption.Descriptor instead.
 func (Assumption) EnumDescriptor() ([]byte, []int) {
-	return file_gotwamp_v1_types_proto_rawDescGZIP(), []int{20}
+	return file_gotwamp_v1_types_proto_rawDescGZIP(), []int{21}
 }
 
 // QualityReason says why a metric cannot be used, or why a threshold on it was
@@ -1351,6 +1405,9 @@ const (
 	QualityReason_QUALITY_REASON_ABORTED_RUN QualityReason = 12
 	// The run failed, and its results are invalid.
 	QualityReason_QUALITY_REASON_INVALID_RUN QualityReason = 13
+	// The first row of a comparison has no usable value to compare with. For
+	// thresholds only.
+	QualityReason_QUALITY_REASON_BASELINE_UNUSABLE QualityReason = 23
 )
 
 // Enum value maps for QualityReason.
@@ -1370,6 +1427,7 @@ var (
 		11: "QUALITY_REASON_REFLECTOR_SEQUENCE_UNUSABLE",
 		12: "QUALITY_REASON_ABORTED_RUN",
 		13: "QUALITY_REASON_INVALID_RUN",
+		23: "QUALITY_REASON_BASELINE_UNUSABLE",
 	}
 	QualityReason_value = map[string]int32{
 		"QUALITY_REASON_UNSPECIFIED":                 0,
@@ -1386,6 +1444,7 @@ var (
 		"QUALITY_REASON_REFLECTOR_SEQUENCE_UNUSABLE": 11,
 		"QUALITY_REASON_ABORTED_RUN":                 12,
 		"QUALITY_REASON_INVALID_RUN":                 13,
+		"QUALITY_REASON_BASELINE_UNUSABLE":           23,
 	}
 )
 
@@ -1400,11 +1459,11 @@ func (x QualityReason) String() string {
 }
 
 func (QualityReason) Descriptor() protoreflect.EnumDescriptor {
-	return file_gotwamp_v1_types_proto_enumTypes[21].Descriptor()
+	return file_gotwamp_v1_types_proto_enumTypes[22].Descriptor()
 }
 
 func (QualityReason) Type() protoreflect.EnumType {
-	return &file_gotwamp_v1_types_proto_enumTypes[21]
+	return &file_gotwamp_v1_types_proto_enumTypes[22]
 }
 
 func (x QualityReason) Number() protoreflect.EnumNumber {
@@ -1413,7 +1472,7 @@ func (x QualityReason) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use QualityReason.Descriptor instead.
 func (QualityReason) EnumDescriptor() ([]byte, []int) {
-	return file_gotwamp_v1_types_proto_rawDescGZIP(), []int{21}
+	return file_gotwamp_v1_types_proto_rawDescGZIP(), []int{22}
 }
 
 // ThresholdOutcome is what became of a threshold.
@@ -1457,11 +1516,11 @@ func (x ThresholdOutcome) String() string {
 }
 
 func (ThresholdOutcome) Descriptor() protoreflect.EnumDescriptor {
-	return file_gotwamp_v1_types_proto_enumTypes[22].Descriptor()
+	return file_gotwamp_v1_types_proto_enumTypes[23].Descriptor()
 }
 
 func (ThresholdOutcome) Type() protoreflect.EnumType {
-	return &file_gotwamp_v1_types_proto_enumTypes[22]
+	return &file_gotwamp_v1_types_proto_enumTypes[23]
 }
 
 func (x ThresholdOutcome) Number() protoreflect.EnumNumber {
@@ -1470,7 +1529,7 @@ func (x ThresholdOutcome) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use ThresholdOutcome.Descriptor instead.
 func (ThresholdOutcome) EnumDescriptor() ([]byte, []int) {
-	return file_gotwamp_v1_types_proto_rawDescGZIP(), []int{22}
+	return file_gotwamp_v1_types_proto_rawDescGZIP(), []int{23}
 }
 
 // ThresholdUnit is the unit of a value and its limit.
@@ -1514,11 +1573,11 @@ func (x ThresholdUnit) String() string {
 }
 
 func (ThresholdUnit) Descriptor() protoreflect.EnumDescriptor {
-	return file_gotwamp_v1_types_proto_enumTypes[23].Descriptor()
+	return file_gotwamp_v1_types_proto_enumTypes[24].Descriptor()
 }
 
 func (ThresholdUnit) Type() protoreflect.EnumType {
-	return &file_gotwamp_v1_types_proto_enumTypes[23]
+	return &file_gotwamp_v1_types_proto_enumTypes[24]
 }
 
 func (x ThresholdUnit) Number() protoreflect.EnumNumber {
@@ -1527,7 +1586,7 @@ func (x ThresholdUnit) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use ThresholdUnit.Descriptor instead.
 func (ThresholdUnit) EnumDescriptor() ([]byte, []int) {
-	return file_gotwamp_v1_types_proto_rawDescGZIP(), []int{23}
+	return file_gotwamp_v1_types_proto_rawDescGZIP(), []int{24}
 }
 
 // PortRange is an inclusive range of UDP ports.
@@ -1812,8 +1871,12 @@ type TestSpec struct {
 	// are usable, at most 1h. Zero sets no limit. A bound that is not known
 	// exceeds every limit.
 	AccuracyBudget *durationpb.Duration `protobuf:"bytes,37,opt,name=accuracy_budget,json=accuracyBudget,proto3" json:"accuracy_budget,omitempty"`
-	unknownFields  protoimpl.UnknownFields
-	sizeCache      protoimpl.SizeCache
+	// Compares values of one parameter with each other: RunTest and ResolveTest
+	// only (SPEC §7.7.1). The parameter itself (dscp or padding) stays unset;
+	// count and interval are those of all rows together.
+	Compare       *TestComparison `protobuf:"bytes,46,opt,name=compare,proto3" json:"compare,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *TestSpec) Reset() {
@@ -2112,6 +2175,69 @@ func (x *TestSpec) GetAccuracyBudget() *durationpb.Duration {
 	return nil
 }
 
+func (x *TestSpec) GetCompare() *TestComparison {
+	if x != nil {
+		return x.Compare
+	}
+	return nil
+}
+
+// TestComparison asks for a test of 2 to 8 rows that differ in one parameter,
+// take turns and share the traffic of one test (SPEC §7.7.1).
+type TestComparison struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The parameter that differs.
+	Dimension ComparisonDimension `protobuf:"varint,1,opt,name=dimension,proto3,enum=gotwamp.v1.ComparisonDimension" json:"dimension,omitempty"`
+	// Its value in each row. The first row is the baseline.
+	Values        []uint32 `protobuf:"varint,2,rep,packed,name=values,proto3" json:"values,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *TestComparison) Reset() {
+	*x = TestComparison{}
+	mi := &file_gotwamp_v1_types_proto_msgTypes[3]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *TestComparison) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*TestComparison) ProtoMessage() {}
+
+func (x *TestComparison) ProtoReflect() protoreflect.Message {
+	mi := &file_gotwamp_v1_types_proto_msgTypes[3]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use TestComparison.ProtoReflect.Descriptor instead.
+func (*TestComparison) Descriptor() ([]byte, []int) {
+	return file_gotwamp_v1_types_proto_rawDescGZIP(), []int{3}
+}
+
+func (x *TestComparison) GetDimension() ComparisonDimension {
+	if x != nil {
+		return x.Dimension
+	}
+	return ComparisonDimension_COMPARISON_DIMENSION_UNSPECIFIED
+}
+
+func (x *TestComparison) GetValues() []uint32 {
+	if x != nil {
+		return x.Values
+	}
+	return nil
+}
+
 // Negotiation tells which features a run uses, apart from what was asked for
 // (TestSpec) and from what the replies showed (such as
 // RunSummary.dscp_reflected).
@@ -2141,7 +2267,7 @@ type Negotiation struct {
 
 func (x *Negotiation) Reset() {
 	*x = Negotiation{}
-	mi := &file_gotwamp_v1_types_proto_msgTypes[3]
+	mi := &file_gotwamp_v1_types_proto_msgTypes[4]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2153,7 +2279,7 @@ func (x *Negotiation) String() string {
 func (*Negotiation) ProtoMessage() {}
 
 func (x *Negotiation) ProtoReflect() protoreflect.Message {
-	mi := &file_gotwamp_v1_types_proto_msgTypes[3]
+	mi := &file_gotwamp_v1_types_proto_msgTypes[4]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2166,7 +2292,7 @@ func (x *Negotiation) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Negotiation.ProtoReflect.Descriptor instead.
 func (*Negotiation) Descriptor() ([]byte, []int) {
-	return file_gotwamp_v1_types_proto_rawDescGZIP(), []int{3}
+	return file_gotwamp_v1_types_proto_rawDescGZIP(), []int{4}
 }
 
 func (x *Negotiation) GetState() NegotiationState {
@@ -2244,7 +2370,7 @@ type ErrorEstimate struct {
 
 func (x *ErrorEstimate) Reset() {
 	*x = ErrorEstimate{}
-	mi := &file_gotwamp_v1_types_proto_msgTypes[4]
+	mi := &file_gotwamp_v1_types_proto_msgTypes[5]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2256,7 +2382,7 @@ func (x *ErrorEstimate) String() string {
 func (*ErrorEstimate) ProtoMessage() {}
 
 func (x *ErrorEstimate) ProtoReflect() protoreflect.Message {
-	mi := &file_gotwamp_v1_types_proto_msgTypes[4]
+	mi := &file_gotwamp_v1_types_proto_msgTypes[5]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2269,7 +2395,7 @@ func (x *ErrorEstimate) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ErrorEstimate.ProtoReflect.Descriptor instead.
 func (*ErrorEstimate) Descriptor() ([]byte, []int) {
-	return file_gotwamp_v1_types_proto_rawDescGZIP(), []int{4}
+	return file_gotwamp_v1_types_proto_rawDescGZIP(), []int{5}
 }
 
 func (x *ErrorEstimate) GetSynchronized() bool {
@@ -2322,7 +2448,7 @@ type Endpoint struct {
 
 func (x *Endpoint) Reset() {
 	*x = Endpoint{}
-	mi := &file_gotwamp_v1_types_proto_msgTypes[5]
+	mi := &file_gotwamp_v1_types_proto_msgTypes[6]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2334,7 +2460,7 @@ func (x *Endpoint) String() string {
 func (*Endpoint) ProtoMessage() {}
 
 func (x *Endpoint) ProtoReflect() protoreflect.Message {
-	mi := &file_gotwamp_v1_types_proto_msgTypes[5]
+	mi := &file_gotwamp_v1_types_proto_msgTypes[6]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2347,7 +2473,7 @@ func (x *Endpoint) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Endpoint.ProtoReflect.Descriptor instead.
 func (*Endpoint) Descriptor() ([]byte, []int) {
-	return file_gotwamp_v1_types_proto_rawDescGZIP(), []int{5}
+	return file_gotwamp_v1_types_proto_rawDescGZIP(), []int{6}
 }
 
 func (x *Endpoint) GetAddress() string {
@@ -2389,7 +2515,7 @@ type StampLocation struct {
 
 func (x *StampLocation) Reset() {
 	*x = StampLocation{}
-	mi := &file_gotwamp_v1_types_proto_msgTypes[6]
+	mi := &file_gotwamp_v1_types_proto_msgTypes[7]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2401,7 +2527,7 @@ func (x *StampLocation) String() string {
 func (*StampLocation) ProtoMessage() {}
 
 func (x *StampLocation) ProtoReflect() protoreflect.Message {
-	mi := &file_gotwamp_v1_types_proto_msgTypes[6]
+	mi := &file_gotwamp_v1_types_proto_msgTypes[7]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2414,7 +2540,7 @@ func (x *StampLocation) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StampLocation.ProtoReflect.Descriptor instead.
 func (*StampLocation) Descriptor() ([]byte, []int) {
-	return file_gotwamp_v1_types_proto_rawDescGZIP(), []int{6}
+	return file_gotwamp_v1_types_proto_rawDescGZIP(), []int{7}
 }
 
 func (x *StampLocation) GetDestination() *Endpoint {
@@ -2456,7 +2582,7 @@ type StampTimestampInformation struct {
 
 func (x *StampTimestampInformation) Reset() {
 	*x = StampTimestampInformation{}
-	mi := &file_gotwamp_v1_types_proto_msgTypes[7]
+	mi := &file_gotwamp_v1_types_proto_msgTypes[8]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2468,7 +2594,7 @@ func (x *StampTimestampInformation) String() string {
 func (*StampTimestampInformation) ProtoMessage() {}
 
 func (x *StampTimestampInformation) ProtoReflect() protoreflect.Message {
-	mi := &file_gotwamp_v1_types_proto_msgTypes[7]
+	mi := &file_gotwamp_v1_types_proto_msgTypes[8]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2481,7 +2607,7 @@ func (x *StampTimestampInformation) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StampTimestampInformation.ProtoReflect.Descriptor instead.
 func (*StampTimestampInformation) Descriptor() ([]byte, []int) {
-	return file_gotwamp_v1_types_proto_rawDescGZIP(), []int{7}
+	return file_gotwamp_v1_types_proto_rawDescGZIP(), []int{8}
 }
 
 func (x *StampTimestampInformation) GetSyncSourceIn() StampSyncSource {
@@ -2532,7 +2658,7 @@ type StampDirectMeasurement struct {
 
 func (x *StampDirectMeasurement) Reset() {
 	*x = StampDirectMeasurement{}
-	mi := &file_gotwamp_v1_types_proto_msgTypes[8]
+	mi := &file_gotwamp_v1_types_proto_msgTypes[9]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2544,7 +2670,7 @@ func (x *StampDirectMeasurement) String() string {
 func (*StampDirectMeasurement) ProtoMessage() {}
 
 func (x *StampDirectMeasurement) ProtoReflect() protoreflect.Message {
-	mi := &file_gotwamp_v1_types_proto_msgTypes[8]
+	mi := &file_gotwamp_v1_types_proto_msgTypes[9]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2557,7 +2683,7 @@ func (x *StampDirectMeasurement) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StampDirectMeasurement.ProtoReflect.Descriptor instead.
 func (*StampDirectMeasurement) Descriptor() ([]byte, []int) {
-	return file_gotwamp_v1_types_proto_rawDescGZIP(), []int{8}
+	return file_gotwamp_v1_types_proto_rawDescGZIP(), []int{9}
 }
 
 func (x *StampDirectMeasurement) GetSenderTx() uint32 {
@@ -2597,7 +2723,7 @@ type StampFollowUp struct {
 
 func (x *StampFollowUp) Reset() {
 	*x = StampFollowUp{}
-	mi := &file_gotwamp_v1_types_proto_msgTypes[9]
+	mi := &file_gotwamp_v1_types_proto_msgTypes[10]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2609,7 +2735,7 @@ func (x *StampFollowUp) String() string {
 func (*StampFollowUp) ProtoMessage() {}
 
 func (x *StampFollowUp) ProtoReflect() protoreflect.Message {
-	mi := &file_gotwamp_v1_types_proto_msgTypes[9]
+	mi := &file_gotwamp_v1_types_proto_msgTypes[10]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2622,7 +2748,7 @@ func (x *StampFollowUp) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StampFollowUp.ProtoReflect.Descriptor instead.
 func (*StampFollowUp) Descriptor() ([]byte, []int) {
-	return file_gotwamp_v1_types_proto_rawDescGZIP(), []int{9}
+	return file_gotwamp_v1_types_proto_rawDescGZIP(), []int{10}
 }
 
 func (x *StampFollowUp) GetReflectorSeq() uint32 {
@@ -2672,7 +2798,7 @@ type StampReply struct {
 
 func (x *StampReply) Reset() {
 	*x = StampReply{}
-	mi := &file_gotwamp_v1_types_proto_msgTypes[10]
+	mi := &file_gotwamp_v1_types_proto_msgTypes[11]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2684,7 +2810,7 @@ func (x *StampReply) String() string {
 func (*StampReply) ProtoMessage() {}
 
 func (x *StampReply) ProtoReflect() protoreflect.Message {
-	mi := &file_gotwamp_v1_types_proto_msgTypes[10]
+	mi := &file_gotwamp_v1_types_proto_msgTypes[11]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2697,7 +2823,7 @@ func (x *StampReply) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StampReply.ProtoReflect.Descriptor instead.
 func (*StampReply) Descriptor() ([]byte, []int) {
-	return file_gotwamp_v1_types_proto_rawDescGZIP(), []int{10}
+	return file_gotwamp_v1_types_proto_rawDescGZIP(), []int{11}
 }
 
 func (x *StampReply) GetTlvs() []*StampReply_Tlv {
@@ -2807,7 +2933,7 @@ type PacketResult struct {
 
 func (x *PacketResult) Reset() {
 	*x = PacketResult{}
-	mi := &file_gotwamp_v1_types_proto_msgTypes[11]
+	mi := &file_gotwamp_v1_types_proto_msgTypes[12]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2819,7 +2945,7 @@ func (x *PacketResult) String() string {
 func (*PacketResult) ProtoMessage() {}
 
 func (x *PacketResult) ProtoReflect() protoreflect.Message {
-	mi := &file_gotwamp_v1_types_proto_msgTypes[11]
+	mi := &file_gotwamp_v1_types_proto_msgTypes[12]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2832,7 +2958,7 @@ func (x *PacketResult) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PacketResult.ProtoReflect.Descriptor instead.
 func (*PacketResult) Descriptor() ([]byte, []int) {
-	return file_gotwamp_v1_types_proto_rawDescGZIP(), []int{11}
+	return file_gotwamp_v1_types_proto_rawDescGZIP(), []int{12}
 }
 
 func (x *PacketResult) GetSeq() uint32 {
@@ -3030,7 +3156,7 @@ type PacketLost struct {
 
 func (x *PacketLost) Reset() {
 	*x = PacketLost{}
-	mi := &file_gotwamp_v1_types_proto_msgTypes[12]
+	mi := &file_gotwamp_v1_types_proto_msgTypes[13]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3042,7 +3168,7 @@ func (x *PacketLost) String() string {
 func (*PacketLost) ProtoMessage() {}
 
 func (x *PacketLost) ProtoReflect() protoreflect.Message {
-	mi := &file_gotwamp_v1_types_proto_msgTypes[12]
+	mi := &file_gotwamp_v1_types_proto_msgTypes[13]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3055,7 +3181,7 @@ func (x *PacketLost) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PacketLost.ProtoReflect.Descriptor instead.
 func (*PacketLost) Descriptor() ([]byte, []int) {
-	return file_gotwamp_v1_types_proto_rawDescGZIP(), []int{12}
+	return file_gotwamp_v1_types_proto_rawDescGZIP(), []int{13}
 }
 
 func (x *PacketLost) GetSeq() uint32 {
@@ -3098,7 +3224,7 @@ type DelayStats struct {
 
 func (x *DelayStats) Reset() {
 	*x = DelayStats{}
-	mi := &file_gotwamp_v1_types_proto_msgTypes[13]
+	mi := &file_gotwamp_v1_types_proto_msgTypes[14]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3110,7 +3236,7 @@ func (x *DelayStats) String() string {
 func (*DelayStats) ProtoMessage() {}
 
 func (x *DelayStats) ProtoReflect() protoreflect.Message {
-	mi := &file_gotwamp_v1_types_proto_msgTypes[13]
+	mi := &file_gotwamp_v1_types_proto_msgTypes[14]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3123,7 +3249,7 @@ func (x *DelayStats) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DelayStats.ProtoReflect.Descriptor instead.
 func (*DelayStats) Descriptor() ([]byte, []int) {
-	return file_gotwamp_v1_types_proto_rawDescGZIP(), []int{13}
+	return file_gotwamp_v1_types_proto_rawDescGZIP(), []int{14}
 }
 
 func (x *DelayStats) GetMin() *durationpb.Duration {
@@ -3221,7 +3347,7 @@ type JitterStats struct {
 
 func (x *JitterStats) Reset() {
 	*x = JitterStats{}
-	mi := &file_gotwamp_v1_types_proto_msgTypes[14]
+	mi := &file_gotwamp_v1_types_proto_msgTypes[15]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3233,7 +3359,7 @@ func (x *JitterStats) String() string {
 func (*JitterStats) ProtoMessage() {}
 
 func (x *JitterStats) ProtoReflect() protoreflect.Message {
-	mi := &file_gotwamp_v1_types_proto_msgTypes[14]
+	mi := &file_gotwamp_v1_types_proto_msgTypes[15]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3246,7 +3372,7 @@ func (x *JitterStats) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use JitterStats.ProtoReflect.Descriptor instead.
 func (*JitterStats) Descriptor() ([]byte, []int) {
-	return file_gotwamp_v1_types_proto_rawDescGZIP(), []int{14}
+	return file_gotwamp_v1_types_proto_rawDescGZIP(), []int{15}
 }
 
 func (x *JitterStats) GetIpdvRttMean() *durationpb.Duration {
@@ -3375,7 +3501,7 @@ type HopStats struct {
 
 func (x *HopStats) Reset() {
 	*x = HopStats{}
-	mi := &file_gotwamp_v1_types_proto_msgTypes[15]
+	mi := &file_gotwamp_v1_types_proto_msgTypes[16]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3387,7 +3513,7 @@ func (x *HopStats) String() string {
 func (*HopStats) ProtoMessage() {}
 
 func (x *HopStats) ProtoReflect() protoreflect.Message {
-	mi := &file_gotwamp_v1_types_proto_msgTypes[15]
+	mi := &file_gotwamp_v1_types_proto_msgTypes[16]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3400,7 +3526,7 @@ func (x *HopStats) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use HopStats.ProtoReflect.Descriptor instead.
 func (*HopStats) Descriptor() ([]byte, []int) {
-	return file_gotwamp_v1_types_proto_rawDescGZIP(), []int{15}
+	return file_gotwamp_v1_types_proto_rawDescGZIP(), []int{16}
 }
 
 func (x *HopStats) GetFwdMin() uint32 {
@@ -3467,7 +3593,7 @@ type ClockInfo struct {
 
 func (x *ClockInfo) Reset() {
 	*x = ClockInfo{}
-	mi := &file_gotwamp_v1_types_proto_msgTypes[16]
+	mi := &file_gotwamp_v1_types_proto_msgTypes[17]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3479,7 +3605,7 @@ func (x *ClockInfo) String() string {
 func (*ClockInfo) ProtoMessage() {}
 
 func (x *ClockInfo) ProtoReflect() protoreflect.Message {
-	mi := &file_gotwamp_v1_types_proto_msgTypes[16]
+	mi := &file_gotwamp_v1_types_proto_msgTypes[17]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3492,7 +3618,7 @@ func (x *ClockInfo) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ClockInfo.ProtoReflect.Descriptor instead.
 func (*ClockInfo) Descriptor() ([]byte, []int) {
-	return file_gotwamp_v1_types_proto_rawDescGZIP(), []int{16}
+	return file_gotwamp_v1_types_proto_rawDescGZIP(), []int{17}
 }
 
 func (x *ClockInfo) GetSenderSynced() bool {
@@ -3555,7 +3681,7 @@ type DscpReflected struct {
 
 func (x *DscpReflected) Reset() {
 	*x = DscpReflected{}
-	mi := &file_gotwamp_v1_types_proto_msgTypes[17]
+	mi := &file_gotwamp_v1_types_proto_msgTypes[18]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3567,7 +3693,7 @@ func (x *DscpReflected) String() string {
 func (*DscpReflected) ProtoMessage() {}
 
 func (x *DscpReflected) ProtoReflect() protoreflect.Message {
-	mi := &file_gotwamp_v1_types_proto_msgTypes[17]
+	mi := &file_gotwamp_v1_types_proto_msgTypes[18]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3580,7 +3706,7 @@ func (x *DscpReflected) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DscpReflected.ProtoReflect.Descriptor instead.
 func (*DscpReflected) Descriptor() ([]byte, []int) {
-	return file_gotwamp_v1_types_proto_rawDescGZIP(), []int{17}
+	return file_gotwamp_v1_types_proto_rawDescGZIP(), []int{18}
 }
 
 func (x *DscpReflected) GetCount() uint64 {
@@ -3636,7 +3762,7 @@ type RepliesDiscarded struct {
 
 func (x *RepliesDiscarded) Reset() {
 	*x = RepliesDiscarded{}
-	mi := &file_gotwamp_v1_types_proto_msgTypes[18]
+	mi := &file_gotwamp_v1_types_proto_msgTypes[19]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3648,7 +3774,7 @@ func (x *RepliesDiscarded) String() string {
 func (*RepliesDiscarded) ProtoMessage() {}
 
 func (x *RepliesDiscarded) ProtoReflect() protoreflect.Message {
-	mi := &file_gotwamp_v1_types_proto_msgTypes[18]
+	mi := &file_gotwamp_v1_types_proto_msgTypes[19]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3661,7 +3787,7 @@ func (x *RepliesDiscarded) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RepliesDiscarded.ProtoReflect.Descriptor instead.
 func (*RepliesDiscarded) Descriptor() ([]byte, []int) {
-	return file_gotwamp_v1_types_proto_rawDescGZIP(), []int{18}
+	return file_gotwamp_v1_types_proto_rawDescGZIP(), []int{19}
 }
 
 func (x *RepliesDiscarded) GetMalformed() uint64 {
@@ -3719,7 +3845,7 @@ type TimestampInfo struct {
 
 func (x *TimestampInfo) Reset() {
 	*x = TimestampInfo{}
-	mi := &file_gotwamp_v1_types_proto_msgTypes[19]
+	mi := &file_gotwamp_v1_types_proto_msgTypes[20]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3731,7 +3857,7 @@ func (x *TimestampInfo) String() string {
 func (*TimestampInfo) ProtoMessage() {}
 
 func (x *TimestampInfo) ProtoReflect() protoreflect.Message {
-	mi := &file_gotwamp_v1_types_proto_msgTypes[19]
+	mi := &file_gotwamp_v1_types_proto_msgTypes[20]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3744,7 +3870,7 @@ func (x *TimestampInfo) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TimestampInfo.ProtoReflect.Descriptor instead.
 func (*TimestampInfo) Descriptor() ([]byte, []int) {
-	return file_gotwamp_v1_types_proto_rawDescGZIP(), []int{19}
+	return file_gotwamp_v1_types_proto_rawDescGZIP(), []int{20}
 }
 
 func (x *TimestampInfo) GetSender() TimestampFormat {
@@ -3783,7 +3909,7 @@ type MetricQuality struct {
 
 func (x *MetricQuality) Reset() {
 	*x = MetricQuality{}
-	mi := &file_gotwamp_v1_types_proto_msgTypes[20]
+	mi := &file_gotwamp_v1_types_proto_msgTypes[21]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3795,7 +3921,7 @@ func (x *MetricQuality) String() string {
 func (*MetricQuality) ProtoMessage() {}
 
 func (x *MetricQuality) ProtoReflect() protoreflect.Message {
-	mi := &file_gotwamp_v1_types_proto_msgTypes[20]
+	mi := &file_gotwamp_v1_types_proto_msgTypes[21]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3808,7 +3934,7 @@ func (x *MetricQuality) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use MetricQuality.ProtoReflect.Descriptor instead.
 func (*MetricQuality) Descriptor() ([]byte, []int) {
-	return file_gotwamp_v1_types_proto_rawDescGZIP(), []int{20}
+	return file_gotwamp_v1_types_proto_rawDescGZIP(), []int{21}
 }
 
 func (x *MetricQuality) GetUsable() bool {
@@ -3852,7 +3978,7 @@ type OneWayAccuracy struct {
 
 func (x *OneWayAccuracy) Reset() {
 	*x = OneWayAccuracy{}
-	mi := &file_gotwamp_v1_types_proto_msgTypes[21]
+	mi := &file_gotwamp_v1_types_proto_msgTypes[22]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3864,7 +3990,7 @@ func (x *OneWayAccuracy) String() string {
 func (*OneWayAccuracy) ProtoMessage() {}
 
 func (x *OneWayAccuracy) ProtoReflect() protoreflect.Message {
-	mi := &file_gotwamp_v1_types_proto_msgTypes[21]
+	mi := &file_gotwamp_v1_types_proto_msgTypes[22]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3877,7 +4003,7 @@ func (x *OneWayAccuracy) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use OneWayAccuracy.ProtoReflect.Descriptor instead.
 func (*OneWayAccuracy) Descriptor() ([]byte, []int) {
-	return file_gotwamp_v1_types_proto_rawDescGZIP(), []int{21}
+	return file_gotwamp_v1_types_proto_rawDescGZIP(), []int{22}
 }
 
 func (x *OneWayAccuracy) GetSenderSynced() bool {
@@ -3950,7 +4076,7 @@ type ResultQuality struct {
 
 func (x *ResultQuality) Reset() {
 	*x = ResultQuality{}
-	mi := &file_gotwamp_v1_types_proto_msgTypes[22]
+	mi := &file_gotwamp_v1_types_proto_msgTypes[23]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3962,7 +4088,7 @@ func (x *ResultQuality) String() string {
 func (*ResultQuality) ProtoMessage() {}
 
 func (x *ResultQuality) ProtoReflect() protoreflect.Message {
-	mi := &file_gotwamp_v1_types_proto_msgTypes[22]
+	mi := &file_gotwamp_v1_types_proto_msgTypes[23]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3975,7 +4101,7 @@ func (x *ResultQuality) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ResultQuality.ProtoReflect.Descriptor instead.
 func (*ResultQuality) Descriptor() ([]byte, []int) {
-	return file_gotwamp_v1_types_proto_rawDescGZIP(), []int{22}
+	return file_gotwamp_v1_types_proto_rawDescGZIP(), []int{23}
 }
 
 func (x *ResultQuality) GetLoss() *MetricQuality {
@@ -4085,14 +4211,18 @@ type ThresholdResult struct {
 	// Unit of value and limit.
 	Unit ThresholdUnit `protobuf:"varint,6,opt,name=unit,proto3,enum=gotwamp.v1.ThresholdUnit" json:"unit,omitempty"`
 	// Why the condition was not evaluated. Empty otherwise.
-	Reasons       []QualityReason `protobuf:"varint,7,rep,packed,name=reasons,proto3,enum=gotwamp.v1.QualityReason" json:"reasons,omitempty"`
+	Reasons []QualityReason `protobuf:"varint,7,rep,packed,name=reasons,proto3,enum=gotwamp.v1.QualityReason" json:"reasons,omitempty"`
+	// Value of the metric in the first row of a comparison, for a condition
+	// METRIC>baseline+LIMIT: value and limit are then differences to it. Unset
+	// for other conditions, and when the first row has no usable value.
+	Baseline      *float64 `protobuf:"fixed64,17,opt,name=baseline,proto3,oneof" json:"baseline,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *ThresholdResult) Reset() {
 	*x = ThresholdResult{}
-	mi := &file_gotwamp_v1_types_proto_msgTypes[23]
+	mi := &file_gotwamp_v1_types_proto_msgTypes[24]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4104,7 +4234,7 @@ func (x *ThresholdResult) String() string {
 func (*ThresholdResult) ProtoMessage() {}
 
 func (x *ThresholdResult) ProtoReflect() protoreflect.Message {
-	mi := &file_gotwamp_v1_types_proto_msgTypes[23]
+	mi := &file_gotwamp_v1_types_proto_msgTypes[24]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4117,7 +4247,7 @@ func (x *ThresholdResult) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ThresholdResult.ProtoReflect.Descriptor instead.
 func (*ThresholdResult) Descriptor() ([]byte, []int) {
-	return file_gotwamp_v1_types_proto_rawDescGZIP(), []int{23}
+	return file_gotwamp_v1_types_proto_rawDescGZIP(), []int{24}
 }
 
 func (x *ThresholdResult) GetCondition() string {
@@ -4169,6 +4299,13 @@ func (x *ThresholdResult) GetReasons() []QualityReason {
 	return nil
 }
 
+func (x *ThresholdResult) GetBaseline() float64 {
+	if x != nil && x.Baseline != nil {
+		return *x.Baseline
+	}
+	return 0
+}
+
 // ThresholdVerdict is the outcome of TestSpec.thresholds.
 type ThresholdVerdict struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -4183,7 +4320,7 @@ type ThresholdVerdict struct {
 
 func (x *ThresholdVerdict) Reset() {
 	*x = ThresholdVerdict{}
-	mi := &file_gotwamp_v1_types_proto_msgTypes[24]
+	mi := &file_gotwamp_v1_types_proto_msgTypes[25]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4195,7 +4332,7 @@ func (x *ThresholdVerdict) String() string {
 func (*ThresholdVerdict) ProtoMessage() {}
 
 func (x *ThresholdVerdict) ProtoReflect() protoreflect.Message {
-	mi := &file_gotwamp_v1_types_proto_msgTypes[24]
+	mi := &file_gotwamp_v1_types_proto_msgTypes[25]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4208,7 +4345,7 @@ func (x *ThresholdVerdict) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ThresholdVerdict.ProtoReflect.Descriptor instead.
 func (*ThresholdVerdict) Descriptor() ([]byte, []int) {
-	return file_gotwamp_v1_types_proto_rawDescGZIP(), []int{24}
+	return file_gotwamp_v1_types_proto_rawDescGZIP(), []int{25}
 }
 
 func (x *ThresholdVerdict) GetOutcome() ThresholdOutcome {
@@ -4263,7 +4400,7 @@ type StampSummary struct {
 
 func (x *StampSummary) Reset() {
 	*x = StampSummary{}
-	mi := &file_gotwamp_v1_types_proto_msgTypes[25]
+	mi := &file_gotwamp_v1_types_proto_msgTypes[26]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4275,7 +4412,7 @@ func (x *StampSummary) String() string {
 func (*StampSummary) ProtoMessage() {}
 
 func (x *StampSummary) ProtoReflect() protoreflect.Message {
-	mi := &file_gotwamp_v1_types_proto_msgTypes[25]
+	mi := &file_gotwamp_v1_types_proto_msgTypes[26]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4288,7 +4425,7 @@ func (x *StampSummary) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StampSummary.ProtoReflect.Descriptor instead.
 func (*StampSummary) Descriptor() ([]byte, []int) {
-	return file_gotwamp_v1_types_proto_rawDescGZIP(), []int{25}
+	return file_gotwamp_v1_types_proto_rawDescGZIP(), []int{26}
 }
 
 func (x *StampSummary) GetAuthenticated() bool {
@@ -4474,7 +4611,7 @@ type RunSummary struct {
 
 func (x *RunSummary) Reset() {
 	*x = RunSummary{}
-	mi := &file_gotwamp_v1_types_proto_msgTypes[26]
+	mi := &file_gotwamp_v1_types_proto_msgTypes[27]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4486,7 +4623,7 @@ func (x *RunSummary) String() string {
 func (*RunSummary) ProtoMessage() {}
 
 func (x *RunSummary) ProtoReflect() protoreflect.Message {
-	mi := &file_gotwamp_v1_types_proto_msgTypes[26]
+	mi := &file_gotwamp_v1_types_proto_msgTypes[27]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4499,7 +4636,7 @@ func (x *RunSummary) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RunSummary.ProtoReflect.Descriptor instead.
 func (*RunSummary) Descriptor() ([]byte, []int) {
-	return file_gotwamp_v1_types_proto_rawDescGZIP(), []int{26}
+	return file_gotwamp_v1_types_proto_rawDescGZIP(), []int{27}
 }
 
 func (x *RunSummary) GetSession() string {
@@ -4824,7 +4961,7 @@ type RunStarted struct {
 
 func (x *RunStarted) Reset() {
 	*x = RunStarted{}
-	mi := &file_gotwamp_v1_types_proto_msgTypes[27]
+	mi := &file_gotwamp_v1_types_proto_msgTypes[28]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4836,7 +4973,7 @@ func (x *RunStarted) String() string {
 func (*RunStarted) ProtoMessage() {}
 
 func (x *RunStarted) ProtoReflect() protoreflect.Message {
-	mi := &file_gotwamp_v1_types_proto_msgTypes[27]
+	mi := &file_gotwamp_v1_types_proto_msgTypes[28]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4849,7 +4986,7 @@ func (x *RunStarted) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RunStarted.ProtoReflect.Descriptor instead.
 func (*RunStarted) Descriptor() ([]byte, []int) {
-	return file_gotwamp_v1_types_proto_rawDescGZIP(), []int{27}
+	return file_gotwamp_v1_types_proto_rawDescGZIP(), []int{28}
 }
 
 func (x *RunStarted) GetSpec() *TestSpec {
@@ -4912,7 +5049,7 @@ type RunError struct {
 
 func (x *RunError) Reset() {
 	*x = RunError{}
-	mi := &file_gotwamp_v1_types_proto_msgTypes[28]
+	mi := &file_gotwamp_v1_types_proto_msgTypes[29]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4924,7 +5061,7 @@ func (x *RunError) String() string {
 func (*RunError) ProtoMessage() {}
 
 func (x *RunError) ProtoReflect() protoreflect.Message {
-	mi := &file_gotwamp_v1_types_proto_msgTypes[28]
+	mi := &file_gotwamp_v1_types_proto_msgTypes[29]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4937,7 +5074,7 @@ func (x *RunError) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RunError.ProtoReflect.Descriptor instead.
 func (*RunError) Descriptor() ([]byte, []int) {
-	return file_gotwamp_v1_types_proto_rawDescGZIP(), []int{28}
+	return file_gotwamp_v1_types_proto_rawDescGZIP(), []int{29}
 }
 
 func (x *RunError) GetStage() RunStage {
@@ -4979,7 +5116,7 @@ type EventsDropped struct {
 
 func (x *EventsDropped) Reset() {
 	*x = EventsDropped{}
-	mi := &file_gotwamp_v1_types_proto_msgTypes[29]
+	mi := &file_gotwamp_v1_types_proto_msgTypes[30]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4991,7 +5128,7 @@ func (x *EventsDropped) String() string {
 func (*EventsDropped) ProtoMessage() {}
 
 func (x *EventsDropped) ProtoReflect() protoreflect.Message {
-	mi := &file_gotwamp_v1_types_proto_msgTypes[29]
+	mi := &file_gotwamp_v1_types_proto_msgTypes[30]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5004,7 +5141,7 @@ func (x *EventsDropped) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use EventsDropped.ProtoReflect.Descriptor instead.
 func (*EventsDropped) Descriptor() ([]byte, []int) {
-	return file_gotwamp_v1_types_proto_rawDescGZIP(), []int{29}
+	return file_gotwamp_v1_types_proto_rawDescGZIP(), []int{30}
 }
 
 func (x *EventsDropped) GetCount() uint64 {
@@ -5027,18 +5164,22 @@ type TestEvent struct {
 	//	*TestEvent_Summary
 	//	*TestEvent_Error
 	//	*TestEvent_Dropped
+	//	*TestEvent_Comparison
 	Event isTestEvent_Event `protobuf_oneof:"event"`
 	// Monitoring session the event belongs to. Empty for an ad-hoc test.
 	Session string `protobuf:"bytes,10,opt,name=session,proto3" json:"session,omitempty"`
 	// Run the event belongs to.
-	RunId         string `protobuf:"bytes,11,opt,name=run_id,json=runId,proto3" json:"run_id,omitempty"`
+	RunId string `protobuf:"bytes,11,opt,name=run_id,json=runId,proto3" json:"run_id,omitempty"`
+	// Row of a comparison the event belongs to, from 0. Unset for the event
+	// comparison, and in any other test.
+	Row           *uint32 `protobuf:"varint,22,opt,name=row,proto3,oneof" json:"row,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *TestEvent) Reset() {
 	*x = TestEvent{}
-	mi := &file_gotwamp_v1_types_proto_msgTypes[30]
+	mi := &file_gotwamp_v1_types_proto_msgTypes[31]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5050,7 +5191,7 @@ func (x *TestEvent) String() string {
 func (*TestEvent) ProtoMessage() {}
 
 func (x *TestEvent) ProtoReflect() protoreflect.Message {
-	mi := &file_gotwamp_v1_types_proto_msgTypes[30]
+	mi := &file_gotwamp_v1_types_proto_msgTypes[31]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5063,7 +5204,7 @@ func (x *TestEvent) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TestEvent.ProtoReflect.Descriptor instead.
 func (*TestEvent) Descriptor() ([]byte, []int) {
-	return file_gotwamp_v1_types_proto_rawDescGZIP(), []int{30}
+	return file_gotwamp_v1_types_proto_rawDescGZIP(), []int{31}
 }
 
 func (x *TestEvent) GetEvent() isTestEvent_Event {
@@ -5127,6 +5268,15 @@ func (x *TestEvent) GetDropped() *EventsDropped {
 	return nil
 }
 
+func (x *TestEvent) GetComparison() *ComparisonSummary {
+	if x != nil {
+		if x, ok := x.Event.(*TestEvent_Comparison); ok {
+			return x.Comparison
+		}
+	}
+	return nil
+}
+
 func (x *TestEvent) GetSession() string {
 	if x != nil {
 		return x.Session
@@ -5139,6 +5289,13 @@ func (x *TestEvent) GetRunId() string {
 		return x.RunId
 	}
 	return ""
+}
+
+func (x *TestEvent) GetRow() uint32 {
+	if x != nil && x.Row != nil {
+		return *x.Row
+	}
+	return 0
 }
 
 type isTestEvent_Event interface {
@@ -5175,6 +5332,11 @@ type TestEvent_Dropped struct {
 	Dropped *EventsDropped `protobuf:"bytes,6,opt,name=dropped,proto3,oneof"`
 }
 
+type TestEvent_Comparison struct {
+	// All rows of a comparison ended. It takes the place of summary.
+	Comparison *ComparisonSummary `protobuf:"bytes,21,opt,name=comparison,proto3,oneof"`
+}
+
 func (*TestEvent_Started) isTestEvent_Event() {}
 
 func (*TestEvent_Packet) isTestEvent_Event() {}
@@ -5186,6 +5348,246 @@ func (*TestEvent_Summary) isTestEvent_Event() {}
 func (*TestEvent_Error) isTestEvent_Event() {}
 
 func (*TestEvent_Dropped) isTestEvent_Event() {}
+
+func (*TestEvent_Comparison) isTestEvent_Event() {}
+
+// ComparisonSummary is the result of a comparison (SPEC §7.7.1).
+type ComparisonSummary struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The test, with its defaults resolved. The parameter that differs is unset;
+	// each row has its own in the spec of its summary.
+	Spec *TestSpec `protobuf:"bytes,1,opt,name=spec,proto3" json:"spec,omitempty"`
+	// The rows, in the order of TestComparison.values. The first is the
+	// baseline.
+	Rows []*ComparisonRow `protobuf:"bytes,2,rep,name=rows,proto3" json:"rows,omitempty"`
+	// Packets sent, answered and lost, of all rows together.
+	Sent     uint32 `protobuf:"varint,3,opt,name=sent,proto3" json:"sent,omitempty"`
+	Received uint32 `protobuf:"varint,4,opt,name=received,proto3" json:"received,omitempty"`
+	Lost     uint32 `protobuf:"varint,5,opt,name=lost,proto3" json:"lost,omitempty"`
+	// A row was stopped before its end.
+	Aborted bool `protobuf:"varint,6,opt,name=aborted,proto3" json:"aborted,omitempty"`
+	// Breached if a threshold of any row is, else not evaluated if any was not
+	// or a row has no results, else passed. Unset when the test has none.
+	Outcome       *ThresholdOutcome `protobuf:"varint,7,opt,name=outcome,proto3,enum=gotwamp.v1.ThresholdOutcome,oneof" json:"outcome,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ComparisonSummary) Reset() {
+	*x = ComparisonSummary{}
+	mi := &file_gotwamp_v1_types_proto_msgTypes[32]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ComparisonSummary) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ComparisonSummary) ProtoMessage() {}
+
+func (x *ComparisonSummary) ProtoReflect() protoreflect.Message {
+	mi := &file_gotwamp_v1_types_proto_msgTypes[32]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ComparisonSummary.ProtoReflect.Descriptor instead.
+func (*ComparisonSummary) Descriptor() ([]byte, []int) {
+	return file_gotwamp_v1_types_proto_rawDescGZIP(), []int{32}
+}
+
+func (x *ComparisonSummary) GetSpec() *TestSpec {
+	if x != nil {
+		return x.Spec
+	}
+	return nil
+}
+
+func (x *ComparisonSummary) GetRows() []*ComparisonRow {
+	if x != nil {
+		return x.Rows
+	}
+	return nil
+}
+
+func (x *ComparisonSummary) GetSent() uint32 {
+	if x != nil {
+		return x.Sent
+	}
+	return 0
+}
+
+func (x *ComparisonSummary) GetReceived() uint32 {
+	if x != nil {
+		return x.Received
+	}
+	return 0
+}
+
+func (x *ComparisonSummary) GetLost() uint32 {
+	if x != nil {
+		return x.Lost
+	}
+	return 0
+}
+
+func (x *ComparisonSummary) GetAborted() bool {
+	if x != nil {
+		return x.Aborted
+	}
+	return false
+}
+
+func (x *ComparisonSummary) GetOutcome() ThresholdOutcome {
+	if x != nil && x.Outcome != nil {
+		return *x.Outcome
+	}
+	return ThresholdOutcome_THRESHOLD_OUTCOME_UNSPECIFIED
+}
+
+// ComparisonRow is the result of one row of a comparison.
+type ComparisonRow struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Its DSCP or padding.
+	Value uint32 `protobuf:"varint,1,opt,name=value,proto3" json:"value,omitempty"`
+	// What it measured. Unset when the row failed before it had results.
+	Summary *RunSummary `protobuf:"bytes,2,opt,name=summary,proto3" json:"summary,omitempty"`
+	// Why it failed. Unset when it did not.
+	Error *RunError `protobuf:"bytes,3,opt,name=error,proto3" json:"error,omitempty"`
+	// DSCP that the replies arrived with. Unset when it is not known of any.
+	DscpReceived  *DscpReceived `protobuf:"bytes,4,opt,name=dscp_received,json=dscpReceived,proto3" json:"dscp_received,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ComparisonRow) Reset() {
+	*x = ComparisonRow{}
+	mi := &file_gotwamp_v1_types_proto_msgTypes[33]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ComparisonRow) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ComparisonRow) ProtoMessage() {}
+
+func (x *ComparisonRow) ProtoReflect() protoreflect.Message {
+	mi := &file_gotwamp_v1_types_proto_msgTypes[33]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ComparisonRow.ProtoReflect.Descriptor instead.
+func (*ComparisonRow) Descriptor() ([]byte, []int) {
+	return file_gotwamp_v1_types_proto_rawDescGZIP(), []int{33}
+}
+
+func (x *ComparisonRow) GetValue() uint32 {
+	if x != nil {
+		return x.Value
+	}
+	return 0
+}
+
+func (x *ComparisonRow) GetSummary() *RunSummary {
+	if x != nil {
+		return x.Summary
+	}
+	return nil
+}
+
+func (x *ComparisonRow) GetError() *RunError {
+	if x != nil {
+		return x.Error
+	}
+	return nil
+}
+
+func (x *ComparisonRow) GetDscpReceived() *DscpReceived {
+	if x != nil {
+		return x.DscpReceived
+	}
+	return nil
+}
+
+// DscpReceived counts the replies by the DSCP they arrived with.
+type DscpReceived struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Replies whose DSCP is known.
+	Count uint64 `protobuf:"varint,1,opt,name=count,proto3" json:"count,omitempty"`
+	// Their most frequent DSCP.
+	Mode uint32 `protobuf:"varint,2,opt,name=mode,proto3" json:"mode,omitempty"`
+	// How many arrived with another one.
+	Other         uint64 `protobuf:"varint,3,opt,name=other,proto3" json:"other,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *DscpReceived) Reset() {
+	*x = DscpReceived{}
+	mi := &file_gotwamp_v1_types_proto_msgTypes[34]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *DscpReceived) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*DscpReceived) ProtoMessage() {}
+
+func (x *DscpReceived) ProtoReflect() protoreflect.Message {
+	mi := &file_gotwamp_v1_types_proto_msgTypes[34]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use DscpReceived.ProtoReflect.Descriptor instead.
+func (*DscpReceived) Descriptor() ([]byte, []int) {
+	return file_gotwamp_v1_types_proto_rawDescGZIP(), []int{34}
+}
+
+func (x *DscpReceived) GetCount() uint64 {
+	if x != nil {
+		return x.Count
+	}
+	return 0
+}
+
+func (x *DscpReceived) GetMode() uint32 {
+	if x != nil {
+		return x.Mode
+	}
+	return 0
+}
+
+func (x *DscpReceived) GetOther() uint64 {
+	if x != nil {
+		return x.Other
+	}
+	return 0
+}
 
 // One TLV of the test packet and its fate.
 type StampReply_Tlv struct {
@@ -5200,7 +5602,7 @@ type StampReply_Tlv struct {
 
 func (x *StampReply_Tlv) Reset() {
 	*x = StampReply_Tlv{}
-	mi := &file_gotwamp_v1_types_proto_msgTypes[31]
+	mi := &file_gotwamp_v1_types_proto_msgTypes[35]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5212,7 +5614,7 @@ func (x *StampReply_Tlv) String() string {
 func (*StampReply_Tlv) ProtoMessage() {}
 
 func (x *StampReply_Tlv) ProtoReflect() protoreflect.Message {
-	mi := &file_gotwamp_v1_types_proto_msgTypes[31]
+	mi := &file_gotwamp_v1_types_proto_msgTypes[35]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5225,7 +5627,7 @@ func (x *StampReply_Tlv) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StampReply_Tlv.ProtoReflect.Descriptor instead.
 func (*StampReply_Tlv) Descriptor() ([]byte, []int) {
-	return file_gotwamp_v1_types_proto_rawDescGZIP(), []int{10, 0}
+	return file_gotwamp_v1_types_proto_rawDescGZIP(), []int{11, 0}
 }
 
 func (x *StampReply_Tlv) GetTlv() StampTlv {
@@ -5263,7 +5665,7 @@ type StampSummary_Tlv struct {
 
 func (x *StampSummary_Tlv) Reset() {
 	*x = StampSummary_Tlv{}
-	mi := &file_gotwamp_v1_types_proto_msgTypes[32]
+	mi := &file_gotwamp_v1_types_proto_msgTypes[36]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5275,7 +5677,7 @@ func (x *StampSummary_Tlv) String() string {
 func (*StampSummary_Tlv) ProtoMessage() {}
 
 func (x *StampSummary_Tlv) ProtoReflect() protoreflect.Message {
-	mi := &file_gotwamp_v1_types_proto_msgTypes[32]
+	mi := &file_gotwamp_v1_types_proto_msgTypes[36]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5288,7 +5690,7 @@ func (x *StampSummary_Tlv) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StampSummary_Tlv.ProtoReflect.Descriptor instead.
 func (*StampSummary_Tlv) Descriptor() ([]byte, []int) {
-	return file_gotwamp_v1_types_proto_rawDescGZIP(), []int{25, 0}
+	return file_gotwamp_v1_types_proto_rawDescGZIP(), []int{26, 0}
 }
 
 func (x *StampSummary_Tlv) GetTlv() StampTlv {
@@ -5355,7 +5757,7 @@ const file_gotwamp_v1_types_proto_rawDesc = "" +
 	"\x0f_zero_addressesB\x18\n" +
 	"\x16_accept_alternate_portB\x1b\n" +
 	"\x19_tolerate_zero_multiplierB\x0f\n" +
-	"\r_control_dscp\"\xde\x0f\n" +
+	"\r_control_dscp\"\x94\x10\n" +
 	"\bTestSpec\x12\x16\n" +
 	"\x06target\x18\x01 \x01(\tR\x06target\x12$\n" +
 	"\x04mode\x18\x02 \x01(\x0e2\x10.gotwamp.v1.ModeR\x04mode\x12\x1d\n" +
@@ -5403,7 +5805,8 @@ const file_gotwamp_v1_types_proto_rawDesc = "" +
 	"thresholds\x88\x01\x01\x12$\n" +
 	"\vmin_samples\x18$ \x01(\rH\x10R\n" +
 	"minSamples\x88\x01\x01\x12B\n" +
-	"\x0faccuracy_budget\x18% \x01(\v2\x19.google.protobuf.DurationR\x0eaccuracyBudgetB\n" +
+	"\x0faccuracy_budget\x18% \x01(\v2\x19.google.protobuf.DurationR\x0eaccuracyBudget\x124\n" +
+	"\acompare\x18. \x01(\v2\x1a.gotwamp.v1.TestComparisonR\acompareB\n" +
 	"\n" +
 	"\b_profileB\f\n" +
 	"\n" +
@@ -5423,7 +5826,10 @@ const file_gotwamp_v1_types_proto_rawDesc = "" +
 	"\x14_stamp_authenticatedB\x11\n" +
 	"\x0f_stamp_hmac_tlvB\r\n" +
 	"\v_thresholdsB\x0e\n" +
-	"\f_min_samples\"\xe3\x03\n" +
+	"\f_min_samples\"g\n" +
+	"\x0eTestComparison\x12=\n" +
+	"\tdimension\x18\x01 \x01(\x0e2\x1f.gotwamp.v1.ComparisonDimensionR\tdimension\x12\x16\n" +
+	"\x06values\x18\x02 \x03(\rR\x06values\"\xe3\x03\n" +
 	"\vNegotiation\x122\n" +
 	"\x05state\x18\x01 \x01(\x0e2\x1c.gotwamp.v1.NegotiationStateR\x05state\x12(\n" +
 	"\roffered_modes\x18\x02 \x01(\rH\x00R\fofferedModes\x88\x01\x01\x12N\n" +
@@ -5607,7 +6013,7 @@ const file_gotwamp_v1_types_proto_rawDesc = "" +
 	" \x01(\v2\x19.gotwamp.v1.MetricQualityR\aipdvFwd\x124\n" +
 	"\bipdv_rev\x18\v \x01(\v2\x19.gotwamp.v1.MetricQualityR\aipdvRev\x12>\n" +
 	"\rrtt_variation\x18\f \x01(\v2\x19.gotwamp.v1.MetricQualityR\frttVariation\x123\n" +
-	"\aone_way\x18\r \x01(\v2\x1a.gotwamp.v1.OneWayAccuracyR\x06oneWay\"\x9e\x02\n" +
+	"\aone_way\x18\r \x01(\v2\x1a.gotwamp.v1.OneWayAccuracyR\x06oneWay\"\xcc\x02\n" +
 	"\x0fThresholdResult\x12\x1c\n" +
 	"\tcondition\x18\x01 \x01(\tR\tcondition\x12\x16\n" +
 	"\x06metric\x18\x02 \x01(\tR\x06metric\x126\n" +
@@ -5615,8 +6021,10 @@ const file_gotwamp_v1_types_proto_rawDesc = "" +
 	"\x05value\x18\x04 \x01(\x01H\x00R\x05value\x88\x01\x01\x12\x14\n" +
 	"\x05limit\x18\x05 \x01(\x01R\x05limit\x12-\n" +
 	"\x04unit\x18\x06 \x01(\x0e2\x19.gotwamp.v1.ThresholdUnitR\x04unit\x123\n" +
-	"\areasons\x18\a \x03(\x0e2\x19.gotwamp.v1.QualityReasonR\areasonsB\b\n" +
-	"\x06_value\"\x87\x01\n" +
+	"\areasons\x18\a \x03(\x0e2\x19.gotwamp.v1.QualityReasonR\areasons\x12\x1f\n" +
+	"\bbaseline\x18\x11 \x01(\x01H\x01R\bbaseline\x88\x01\x01B\b\n" +
+	"\x06_valueB\v\n" +
+	"\t_baseline\"\x87\x01\n" +
 	"\x10ThresholdVerdict\x126\n" +
 	"\aoutcome\x18\x01 \x01(\x0e2\x1c.gotwamp.v1.ThresholdOutcomeR\aoutcome\x12;\n" +
 	"\n" +
@@ -5712,18 +6120,42 @@ const file_gotwamp_v1_types_proto_rawDesc = "" +
 	"\x06accept\x18\x03 \x01(\rR\x06accept\x122\n" +
 	"\x06reason\x18\x04 \x01(\x0e2\x1a.gotwamp.v1.RunErrorReasonR\x06reason\"%\n" +
 	"\rEventsDropped\x12\x14\n" +
-	"\x05count\x18\x01 \x01(\x04R\x05count\"\xf4\x02\n" +
+	"\x05count\x18\x01 \x01(\x04R\x05count\"\xd4\x03\n" +
 	"\tTestEvent\x122\n" +
 	"\astarted\x18\x01 \x01(\v2\x16.gotwamp.v1.RunStartedH\x00R\astarted\x122\n" +
 	"\x06packet\x18\x02 \x01(\v2\x18.gotwamp.v1.PacketResultH\x00R\x06packet\x12,\n" +
 	"\x04lost\x18\x03 \x01(\v2\x16.gotwamp.v1.PacketLostH\x00R\x04lost\x122\n" +
 	"\asummary\x18\x04 \x01(\v2\x16.gotwamp.v1.RunSummaryH\x00R\asummary\x12,\n" +
 	"\x05error\x18\x05 \x01(\v2\x14.gotwamp.v1.RunErrorH\x00R\x05error\x125\n" +
-	"\adropped\x18\x06 \x01(\v2\x19.gotwamp.v1.EventsDroppedH\x00R\adropped\x12\x18\n" +
+	"\adropped\x18\x06 \x01(\v2\x19.gotwamp.v1.EventsDroppedH\x00R\adropped\x12?\n" +
+	"\n" +
+	"comparison\x18\x15 \x01(\v2\x1d.gotwamp.v1.ComparisonSummaryH\x00R\n" +
+	"comparison\x12\x18\n" +
 	"\asession\x18\n" +
 	" \x01(\tR\asession\x12\x15\n" +
-	"\x06run_id\x18\v \x01(\tR\x05runIdB\a\n" +
-	"\x05event*;\n" +
+	"\x06run_id\x18\v \x01(\tR\x05runId\x12\x15\n" +
+	"\x03row\x18\x16 \x01(\rH\x01R\x03row\x88\x01\x01B\a\n" +
+	"\x05eventB\x06\n" +
+	"\x04_row\"\x93\x02\n" +
+	"\x11ComparisonSummary\x12(\n" +
+	"\x04spec\x18\x01 \x01(\v2\x14.gotwamp.v1.TestSpecR\x04spec\x12-\n" +
+	"\x04rows\x18\x02 \x03(\v2\x19.gotwamp.v1.ComparisonRowR\x04rows\x12\x12\n" +
+	"\x04sent\x18\x03 \x01(\rR\x04sent\x12\x1a\n" +
+	"\breceived\x18\x04 \x01(\rR\breceived\x12\x12\n" +
+	"\x04lost\x18\x05 \x01(\rR\x04lost\x12\x18\n" +
+	"\aaborted\x18\x06 \x01(\bR\aaborted\x12;\n" +
+	"\aoutcome\x18\a \x01(\x0e2\x1c.gotwamp.v1.ThresholdOutcomeH\x00R\aoutcome\x88\x01\x01B\n" +
+	"\n" +
+	"\b_outcome\"\xc2\x01\n" +
+	"\rComparisonRow\x12\x14\n" +
+	"\x05value\x18\x01 \x01(\rR\x05value\x120\n" +
+	"\asummary\x18\x02 \x01(\v2\x16.gotwamp.v1.RunSummaryR\asummary\x12*\n" +
+	"\x05error\x18\x03 \x01(\v2\x14.gotwamp.v1.RunErrorR\x05error\x12=\n" +
+	"\rdscp_received\x18\x04 \x01(\v2\x18.gotwamp.v1.DscpReceivedR\fdscpReceived\"N\n" +
+	"\fDscpReceived\x12\x14\n" +
+	"\x05count\x18\x01 \x01(\x04R\x05count\x12\x12\n" +
+	"\x04mode\x18\x02 \x01(\rR\x04mode\x12\x14\n" +
+	"\x05other\x18\x03 \x01(\x04R\x05other*;\n" +
 	"\x04Mode\x12\x14\n" +
 	"\x10MODE_UNSPECIFIED\x10\x00\x12\r\n" +
 	"\tMODE_FULL\x10\x01\x12\x0e\n" +
@@ -5800,7 +6232,11 @@ const file_gotwamp_v1_types_proto_rawDesc = "" +
 	"\x1cTIMESTAMP_FORMAT_UNSPECIFIED\x10\x00\x12\x18\n" +
 	"\x14TIMESTAMP_FORMAT_NTP\x10\x01\x12\x1a\n" +
 	"\x16TIMESTAMP_FORMAT_PTPV2\x10\x02\x12\x1a\n" +
-	"\x16TIMESTAMP_FORMAT_MIXED\x10\x03*\xd0\x01\n" +
+	"\x16TIMESTAMP_FORMAT_MIXED\x10\x03*|\n" +
+	"\x13ComparisonDimension\x12$\n" +
+	" COMPARISON_DIMENSION_UNSPECIFIED\x10\x00\x12\x1d\n" +
+	"\x19COMPARISON_DIMENSION_DSCP\x10\x01\x12 \n" +
+	"\x1cCOMPARISON_DIMENSION_PADDING\x10\x02*\xd0\x01\n" +
 	"\tExtension\x12\x19\n" +
 	"\x15EXTENSION_UNSPECIFIED\x10\x00\x12(\n" +
 	"$EXTENSION_INDIVIDUAL_SESSION_CONTROL\x10\x01\x12\x1c\n" +
@@ -5848,7 +6284,7 @@ const file_gotwamp_v1_types_proto_rawDesc = "" +
 	"Assumption\x12\x1a\n" +
 	"\x16ASSUMPTION_UNSPECIFIED\x10\x00\x12\"\n" +
 	"\x1eASSUMPTION_DSCP_ECN_MONITORING\x10\x01\x12\x14\n" +
-	"\x10ASSUMPTION_STAMP\x10\x02*\xa3\x04\n" +
+	"\x10ASSUMPTION_STAMP\x10\x02*\xc9\x04\n" +
 	"\rQualityReason\x12\x1e\n" +
 	"\x1aQUALITY_REASON_UNSPECIFIED\x10\x00\x12\x1d\n" +
 	"\x19QUALITY_REASON_NO_PACKETS\x10\x01\x12\x1d\n" +
@@ -5864,7 +6300,8 @@ const file_gotwamp_v1_types_proto_rawDesc = "" +
 	"\x12.\n" +
 	"*QUALITY_REASON_REFLECTOR_SEQUENCE_UNUSABLE\x10\v\x12\x1e\n" +
 	"\x1aQUALITY_REASON_ABORTED_RUN\x10\f\x12\x1e\n" +
-	"\x1aQUALITY_REASON_INVALID_RUN\x10\r*\x98\x01\n" +
+	"\x1aQUALITY_REASON_INVALID_RUN\x10\r\x12$\n" +
+	" QUALITY_REASON_BASELINE_UNUSABLE\x10\x17*\x98\x01\n" +
 	"\x10ThresholdOutcome\x12!\n" +
 	"\x1dTHRESHOLD_OUTCOME_UNSPECIFIED\x10\x00\x12\x1c\n" +
 	"\x18THRESHOLD_OUTCOME_PASSED\x10\x01\x12\x1e\n" +
@@ -5892,8 +6329,8 @@ func file_gotwamp_v1_types_proto_rawDescGZIP() []byte {
 	return file_gotwamp_v1_types_proto_rawDescData
 }
 
-var file_gotwamp_v1_types_proto_enumTypes = make([]protoimpl.EnumInfo, 24)
-var file_gotwamp_v1_types_proto_msgTypes = make([]protoimpl.MessageInfo, 33)
+var file_gotwamp_v1_types_proto_enumTypes = make([]protoimpl.EnumInfo, 25)
+var file_gotwamp_v1_types_proto_msgTypes = make([]protoimpl.MessageInfo, 37)
 var file_gotwamp_v1_types_proto_goTypes = []any{
 	(Mode)(0),                         // 0: gotwamp.v1.Mode
 	(AddressFamily)(0),                // 1: gotwamp.v1.AddressFamily
@@ -5908,203 +6345,217 @@ var file_gotwamp_v1_types_proto_goTypes = []any{
 	(ReflectorSequence)(0),            // 10: gotwamp.v1.ReflectorSequence
 	(SummaryKind)(0),                  // 11: gotwamp.v1.SummaryKind
 	(TimestampFormat)(0),              // 12: gotwamp.v1.TimestampFormat
-	(Extension)(0),                    // 13: gotwamp.v1.Extension
-	(StampZeroSsid)(0),                // 14: gotwamp.v1.StampZeroSsid
-	(StampTlv)(0),                     // 15: gotwamp.v1.StampTlv
-	(StampTlvStatus)(0),               // 16: gotwamp.v1.StampTlvStatus
-	(StampSyncSource)(0),              // 17: gotwamp.v1.StampSyncSource
-	(StampTimestampMethod)(0),         // 18: gotwamp.v1.StampTimestampMethod
-	(NegotiationState)(0),             // 19: gotwamp.v1.NegotiationState
-	(Assumption)(0),                   // 20: gotwamp.v1.Assumption
-	(QualityReason)(0),                // 21: gotwamp.v1.QualityReason
-	(ThresholdOutcome)(0),             // 22: gotwamp.v1.ThresholdOutcome
-	(ThresholdUnit)(0),                // 23: gotwamp.v1.ThresholdUnit
-	(*PortRange)(nil),                 // 24: gotwamp.v1.PortRange
-	(*CompatOptions)(nil),             // 25: gotwamp.v1.CompatOptions
-	(*TestSpec)(nil),                  // 26: gotwamp.v1.TestSpec
-	(*Negotiation)(nil),               // 27: gotwamp.v1.Negotiation
-	(*ErrorEstimate)(nil),             // 28: gotwamp.v1.ErrorEstimate
-	(*Endpoint)(nil),                  // 29: gotwamp.v1.Endpoint
-	(*StampLocation)(nil),             // 30: gotwamp.v1.StampLocation
-	(*StampTimestampInformation)(nil), // 31: gotwamp.v1.StampTimestampInformation
-	(*StampDirectMeasurement)(nil),    // 32: gotwamp.v1.StampDirectMeasurement
-	(*StampFollowUp)(nil),             // 33: gotwamp.v1.StampFollowUp
-	(*StampReply)(nil),                // 34: gotwamp.v1.StampReply
-	(*PacketResult)(nil),              // 35: gotwamp.v1.PacketResult
-	(*PacketLost)(nil),                // 36: gotwamp.v1.PacketLost
-	(*DelayStats)(nil),                // 37: gotwamp.v1.DelayStats
-	(*JitterStats)(nil),               // 38: gotwamp.v1.JitterStats
-	(*HopStats)(nil),                  // 39: gotwamp.v1.HopStats
-	(*ClockInfo)(nil),                 // 40: gotwamp.v1.ClockInfo
-	(*DscpReflected)(nil),             // 41: gotwamp.v1.DscpReflected
-	(*RepliesDiscarded)(nil),          // 42: gotwamp.v1.RepliesDiscarded
-	(*TimestampInfo)(nil),             // 43: gotwamp.v1.TimestampInfo
-	(*MetricQuality)(nil),             // 44: gotwamp.v1.MetricQuality
-	(*OneWayAccuracy)(nil),            // 45: gotwamp.v1.OneWayAccuracy
-	(*ResultQuality)(nil),             // 46: gotwamp.v1.ResultQuality
-	(*ThresholdResult)(nil),           // 47: gotwamp.v1.ThresholdResult
-	(*ThresholdVerdict)(nil),          // 48: gotwamp.v1.ThresholdVerdict
-	(*StampSummary)(nil),              // 49: gotwamp.v1.StampSummary
-	(*RunSummary)(nil),                // 50: gotwamp.v1.RunSummary
-	(*RunStarted)(nil),                // 51: gotwamp.v1.RunStarted
-	(*RunError)(nil),                  // 52: gotwamp.v1.RunError
-	(*EventsDropped)(nil),             // 53: gotwamp.v1.EventsDropped
-	(*TestEvent)(nil),                 // 54: gotwamp.v1.TestEvent
-	(*StampReply_Tlv)(nil),            // 55: gotwamp.v1.StampReply.Tlv
-	(*StampSummary_Tlv)(nil),          // 56: gotwamp.v1.StampSummary.Tlv
-	(*durationpb.Duration)(nil),       // 57: google.protobuf.Duration
-	(*timestamppb.Timestamp)(nil),     // 58: google.protobuf.Timestamp
+	(ComparisonDimension)(0),          // 13: gotwamp.v1.ComparisonDimension
+	(Extension)(0),                    // 14: gotwamp.v1.Extension
+	(StampZeroSsid)(0),                // 15: gotwamp.v1.StampZeroSsid
+	(StampTlv)(0),                     // 16: gotwamp.v1.StampTlv
+	(StampTlvStatus)(0),               // 17: gotwamp.v1.StampTlvStatus
+	(StampSyncSource)(0),              // 18: gotwamp.v1.StampSyncSource
+	(StampTimestampMethod)(0),         // 19: gotwamp.v1.StampTimestampMethod
+	(NegotiationState)(0),             // 20: gotwamp.v1.NegotiationState
+	(Assumption)(0),                   // 21: gotwamp.v1.Assumption
+	(QualityReason)(0),                // 22: gotwamp.v1.QualityReason
+	(ThresholdOutcome)(0),             // 23: gotwamp.v1.ThresholdOutcome
+	(ThresholdUnit)(0),                // 24: gotwamp.v1.ThresholdUnit
+	(*PortRange)(nil),                 // 25: gotwamp.v1.PortRange
+	(*CompatOptions)(nil),             // 26: gotwamp.v1.CompatOptions
+	(*TestSpec)(nil),                  // 27: gotwamp.v1.TestSpec
+	(*TestComparison)(nil),            // 28: gotwamp.v1.TestComparison
+	(*Negotiation)(nil),               // 29: gotwamp.v1.Negotiation
+	(*ErrorEstimate)(nil),             // 30: gotwamp.v1.ErrorEstimate
+	(*Endpoint)(nil),                  // 31: gotwamp.v1.Endpoint
+	(*StampLocation)(nil),             // 32: gotwamp.v1.StampLocation
+	(*StampTimestampInformation)(nil), // 33: gotwamp.v1.StampTimestampInformation
+	(*StampDirectMeasurement)(nil),    // 34: gotwamp.v1.StampDirectMeasurement
+	(*StampFollowUp)(nil),             // 35: gotwamp.v1.StampFollowUp
+	(*StampReply)(nil),                // 36: gotwamp.v1.StampReply
+	(*PacketResult)(nil),              // 37: gotwamp.v1.PacketResult
+	(*PacketLost)(nil),                // 38: gotwamp.v1.PacketLost
+	(*DelayStats)(nil),                // 39: gotwamp.v1.DelayStats
+	(*JitterStats)(nil),               // 40: gotwamp.v1.JitterStats
+	(*HopStats)(nil),                  // 41: gotwamp.v1.HopStats
+	(*ClockInfo)(nil),                 // 42: gotwamp.v1.ClockInfo
+	(*DscpReflected)(nil),             // 43: gotwamp.v1.DscpReflected
+	(*RepliesDiscarded)(nil),          // 44: gotwamp.v1.RepliesDiscarded
+	(*TimestampInfo)(nil),             // 45: gotwamp.v1.TimestampInfo
+	(*MetricQuality)(nil),             // 46: gotwamp.v1.MetricQuality
+	(*OneWayAccuracy)(nil),            // 47: gotwamp.v1.OneWayAccuracy
+	(*ResultQuality)(nil),             // 48: gotwamp.v1.ResultQuality
+	(*ThresholdResult)(nil),           // 49: gotwamp.v1.ThresholdResult
+	(*ThresholdVerdict)(nil),          // 50: gotwamp.v1.ThresholdVerdict
+	(*StampSummary)(nil),              // 51: gotwamp.v1.StampSummary
+	(*RunSummary)(nil),                // 52: gotwamp.v1.RunSummary
+	(*RunStarted)(nil),                // 53: gotwamp.v1.RunStarted
+	(*RunError)(nil),                  // 54: gotwamp.v1.RunError
+	(*EventsDropped)(nil),             // 55: gotwamp.v1.EventsDropped
+	(*TestEvent)(nil),                 // 56: gotwamp.v1.TestEvent
+	(*ComparisonSummary)(nil),         // 57: gotwamp.v1.ComparisonSummary
+	(*ComparisonRow)(nil),             // 58: gotwamp.v1.ComparisonRow
+	(*DscpReceived)(nil),              // 59: gotwamp.v1.DscpReceived
+	(*StampReply_Tlv)(nil),            // 60: gotwamp.v1.StampReply.Tlv
+	(*StampSummary_Tlv)(nil),          // 61: gotwamp.v1.StampSummary.Tlv
+	(*durationpb.Duration)(nil),       // 62: google.protobuf.Duration
+	(*timestamppb.Timestamp)(nil),     // 63: google.protobuf.Timestamp
 }
 var file_gotwamp_v1_types_proto_depIdxs = []int32{
 	5,   // 0: gotwamp.v1.CompatOptions.start_time:type_name -> gotwamp.v1.StartTime
-	57,  // 1: gotwamp.v1.CompatOptions.end_delay:type_name -> google.protobuf.Duration
-	24,  // 2: gotwamp.v1.CompatOptions.sender_port_range:type_name -> gotwamp.v1.PortRange
+	62,  // 1: gotwamp.v1.CompatOptions.end_delay:type_name -> google.protobuf.Duration
+	25,  // 2: gotwamp.v1.CompatOptions.sender_port_range:type_name -> gotwamp.v1.PortRange
 	10,  // 3: gotwamp.v1.CompatOptions.reflector_sequence:type_name -> gotwamp.v1.ReflectorSequence
 	0,   // 4: gotwamp.v1.TestSpec.mode:type_name -> gotwamp.v1.Mode
 	1,   // 5: gotwamp.v1.TestSpec.ipv:type_name -> gotwamp.v1.AddressFamily
-	57,  // 6: gotwamp.v1.TestSpec.interval:type_name -> google.protobuf.Duration
+	62,  // 6: gotwamp.v1.TestSpec.interval:type_name -> google.protobuf.Duration
 	2,   // 7: gotwamp.v1.TestSpec.interval_distribution:type_name -> gotwamp.v1.IntervalDistribution
-	57,  // 8: gotwamp.v1.TestSpec.timeout:type_name -> google.protobuf.Duration
+	62,  // 8: gotwamp.v1.TestSpec.timeout:type_name -> google.protobuf.Duration
 	3,   // 9: gotwamp.v1.TestSpec.padding_fill:type_name -> gotwamp.v1.PaddingFill
 	4,   // 10: gotwamp.v1.TestSpec.security:type_name -> gotwamp.v1.SecurityMode
-	57,  // 11: gotwamp.v1.TestSpec.control_timeout:type_name -> google.protobuf.Duration
-	25,  // 12: gotwamp.v1.TestSpec.compat:type_name -> gotwamp.v1.CompatOptions
-	13,  // 13: gotwamp.v1.TestSpec.extensions:type_name -> gotwamp.v1.Extension
-	15,  // 14: gotwamp.v1.TestSpec.stamp_tlvs:type_name -> gotwamp.v1.StampTlv
-	14,  // 15: gotwamp.v1.TestSpec.stamp_zero_ssid:type_name -> gotwamp.v1.StampZeroSsid
-	13,  // 16: gotwamp.v1.TestSpec.require_extensions:type_name -> gotwamp.v1.Extension
+	62,  // 11: gotwamp.v1.TestSpec.control_timeout:type_name -> google.protobuf.Duration
+	26,  // 12: gotwamp.v1.TestSpec.compat:type_name -> gotwamp.v1.CompatOptions
+	14,  // 13: gotwamp.v1.TestSpec.extensions:type_name -> gotwamp.v1.Extension
+	16,  // 14: gotwamp.v1.TestSpec.stamp_tlvs:type_name -> gotwamp.v1.StampTlv
+	15,  // 15: gotwamp.v1.TestSpec.stamp_zero_ssid:type_name -> gotwamp.v1.StampZeroSsid
+	14,  // 16: gotwamp.v1.TestSpec.require_extensions:type_name -> gotwamp.v1.Extension
 	12,  // 17: gotwamp.v1.TestSpec.timestamp_format:type_name -> gotwamp.v1.TimestampFormat
-	57,  // 18: gotwamp.v1.TestSpec.accuracy_budget:type_name -> google.protobuf.Duration
-	19,  // 19: gotwamp.v1.Negotiation.state:type_name -> gotwamp.v1.NegotiationState
-	4,   // 20: gotwamp.v1.Negotiation.offered_security_modes:type_name -> gotwamp.v1.SecurityMode
-	13,  // 21: gotwamp.v1.Negotiation.offered_extensions:type_name -> gotwamp.v1.Extension
-	4,   // 22: gotwamp.v1.Negotiation.security:type_name -> gotwamp.v1.SecurityMode
-	13,  // 23: gotwamp.v1.Negotiation.extensions:type_name -> gotwamp.v1.Extension
-	13,  // 24: gotwamp.v1.Negotiation.skipped:type_name -> gotwamp.v1.Extension
-	20,  // 25: gotwamp.v1.Negotiation.assumed:type_name -> gotwamp.v1.Assumption
-	57,  // 26: gotwamp.v1.ErrorEstimate.error:type_name -> google.protobuf.Duration
-	29,  // 27: gotwamp.v1.StampLocation.destination:type_name -> gotwamp.v1.Endpoint
-	29,  // 28: gotwamp.v1.StampLocation.source:type_name -> gotwamp.v1.Endpoint
-	17,  // 29: gotwamp.v1.StampTimestampInformation.sync_source_in:type_name -> gotwamp.v1.StampSyncSource
-	18,  // 30: gotwamp.v1.StampTimestampInformation.timestamp_in:type_name -> gotwamp.v1.StampTimestampMethod
-	17,  // 31: gotwamp.v1.StampTimestampInformation.sync_source_out:type_name -> gotwamp.v1.StampSyncSource
-	18,  // 32: gotwamp.v1.StampTimestampInformation.timestamp_out:type_name -> gotwamp.v1.StampTimestampMethod
-	58,  // 33: gotwamp.v1.StampFollowUp.sent_at:type_name -> google.protobuf.Timestamp
-	18,  // 34: gotwamp.v1.StampFollowUp.method:type_name -> gotwamp.v1.StampTimestampMethod
-	55,  // 35: gotwamp.v1.StampReply.tlvs:type_name -> gotwamp.v1.StampReply.Tlv
-	30,  // 36: gotwamp.v1.StampReply.location:type_name -> gotwamp.v1.StampLocation
-	31,  // 37: gotwamp.v1.StampReply.timestamp_information:type_name -> gotwamp.v1.StampTimestampInformation
-	32,  // 38: gotwamp.v1.StampReply.direct_measurement:type_name -> gotwamp.v1.StampDirectMeasurement
-	33,  // 39: gotwamp.v1.StampReply.follow_up_telemetry:type_name -> gotwamp.v1.StampFollowUp
-	58,  // 40: gotwamp.v1.PacketResult.t1:type_name -> google.protobuf.Timestamp
-	58,  // 41: gotwamp.v1.PacketResult.t2:type_name -> google.protobuf.Timestamp
-	58,  // 42: gotwamp.v1.PacketResult.t3:type_name -> google.protobuf.Timestamp
-	58,  // 43: gotwamp.v1.PacketResult.t4:type_name -> google.protobuf.Timestamp
-	57,  // 44: gotwamp.v1.PacketResult.rtt:type_name -> google.protobuf.Duration
-	57,  // 45: gotwamp.v1.PacketResult.rtt_raw:type_name -> google.protobuf.Duration
-	57,  // 46: gotwamp.v1.PacketResult.fwd_delay:type_name -> google.protobuf.Duration
-	57,  // 47: gotwamp.v1.PacketResult.rev_delay:type_name -> google.protobuf.Duration
-	57,  // 48: gotwamp.v1.PacketResult.reflector_delay:type_name -> google.protobuf.Duration
-	7,   // 49: gotwamp.v1.PacketResult.duplicate_kind:type_name -> gotwamp.v1.DuplicateKind
-	28,  // 50: gotwamp.v1.PacketResult.sender_errest:type_name -> gotwamp.v1.ErrorEstimate
-	28,  // 51: gotwamp.v1.PacketResult.reflector_errest:type_name -> gotwamp.v1.ErrorEstimate
-	57,  // 52: gotwamp.v1.PacketResult.clock_offset_hint:type_name -> google.protobuf.Duration
-	34,  // 53: gotwamp.v1.PacketResult.stamp:type_name -> gotwamp.v1.StampReply
-	58,  // 54: gotwamp.v1.PacketLost.t1:type_name -> google.protobuf.Timestamp
-	57,  // 55: gotwamp.v1.DelayStats.min:type_name -> google.protobuf.Duration
-	57,  // 56: gotwamp.v1.DelayStats.mean:type_name -> google.protobuf.Duration
-	57,  // 57: gotwamp.v1.DelayStats.median:type_name -> google.protobuf.Duration
-	57,  // 58: gotwamp.v1.DelayStats.max:type_name -> google.protobuf.Duration
-	57,  // 59: gotwamp.v1.DelayStats.p95:type_name -> google.protobuf.Duration
-	57,  // 60: gotwamp.v1.DelayStats.p99:type_name -> google.protobuf.Duration
-	57,  // 61: gotwamp.v1.DelayStats.stddev:type_name -> google.protobuf.Duration
-	57,  // 62: gotwamp.v1.JitterStats.ipdv_rtt_mean:type_name -> google.protobuf.Duration
-	57,  // 63: gotwamp.v1.JitterStats.ipdv_rtt_max:type_name -> google.protobuf.Duration
-	57,  // 64: gotwamp.v1.JitterStats.ipdv_rtt_p95:type_name -> google.protobuf.Duration
-	57,  // 65: gotwamp.v1.JitterStats.ipdv_fwd_mean:type_name -> google.protobuf.Duration
-	57,  // 66: gotwamp.v1.JitterStats.ipdv_rev_mean:type_name -> google.protobuf.Duration
-	57,  // 67: gotwamp.v1.JitterStats.pdv_rtt_p95:type_name -> google.protobuf.Duration
-	57,  // 68: gotwamp.v1.JitterStats.pdv_rtt_p99:type_name -> google.protobuf.Duration
-	57,  // 69: gotwamp.v1.JitterStats.pdv_rtt_p999:type_name -> google.protobuf.Duration
-	57,  // 70: gotwamp.v1.JitterStats.jitter_rfc3550:type_name -> google.protobuf.Duration
-	57,  // 71: gotwamp.v1.JitterStats.rtt_stddev:type_name -> google.protobuf.Duration
-	57,  // 72: gotwamp.v1.JitterStats.jitter_p95_p50:type_name -> google.protobuf.Duration
-	57,  // 73: gotwamp.v1.JitterStats.ipdv_fwd_max:type_name -> google.protobuf.Duration
-	57,  // 74: gotwamp.v1.JitterStats.ipdv_fwd_p95:type_name -> google.protobuf.Duration
-	57,  // 75: gotwamp.v1.JitterStats.ipdv_rev_max:type_name -> google.protobuf.Duration
-	57,  // 76: gotwamp.v1.JitterStats.ipdv_rev_p95:type_name -> google.protobuf.Duration
-	57,  // 77: gotwamp.v1.ClockInfo.max_clock_error:type_name -> google.protobuf.Duration
-	6,   // 78: gotwamp.v1.ClockInfo.timestamping_mode:type_name -> gotwamp.v1.TimestampingMode
-	12,  // 79: gotwamp.v1.TimestampInfo.sender:type_name -> gotwamp.v1.TimestampFormat
-	12,  // 80: gotwamp.v1.TimestampInfo.reflector:type_name -> gotwamp.v1.TimestampFormat
-	57,  // 81: gotwamp.v1.TimestampInfo.tai_offset:type_name -> google.protobuf.Duration
-	21,  // 82: gotwamp.v1.MetricQuality.reasons:type_name -> gotwamp.v1.QualityReason
-	57,  // 83: gotwamp.v1.OneWayAccuracy.error_bound:type_name -> google.protobuf.Duration
-	57,  // 84: gotwamp.v1.OneWayAccuracy.budget:type_name -> google.protobuf.Duration
-	44,  // 85: gotwamp.v1.ResultQuality.loss:type_name -> gotwamp.v1.MetricQuality
-	44,  // 86: gotwamp.v1.ResultQuality.loss_split:type_name -> gotwamp.v1.MetricQuality
-	44,  // 87: gotwamp.v1.ResultQuality.dup:type_name -> gotwamp.v1.MetricQuality
-	44,  // 88: gotwamp.v1.ResultQuality.reordered:type_name -> gotwamp.v1.MetricQuality
-	44,  // 89: gotwamp.v1.ResultQuality.rtt:type_name -> gotwamp.v1.MetricQuality
-	44,  // 90: gotwamp.v1.ResultQuality.fwd_delay:type_name -> gotwamp.v1.MetricQuality
-	44,  // 91: gotwamp.v1.ResultQuality.rev_delay:type_name -> gotwamp.v1.MetricQuality
-	44,  // 92: gotwamp.v1.ResultQuality.reflector_delay:type_name -> gotwamp.v1.MetricQuality
-	44,  // 93: gotwamp.v1.ResultQuality.ipdv_rtt:type_name -> gotwamp.v1.MetricQuality
-	44,  // 94: gotwamp.v1.ResultQuality.ipdv_fwd:type_name -> gotwamp.v1.MetricQuality
-	44,  // 95: gotwamp.v1.ResultQuality.ipdv_rev:type_name -> gotwamp.v1.MetricQuality
-	44,  // 96: gotwamp.v1.ResultQuality.rtt_variation:type_name -> gotwamp.v1.MetricQuality
-	45,  // 97: gotwamp.v1.ResultQuality.one_way:type_name -> gotwamp.v1.OneWayAccuracy
-	22,  // 98: gotwamp.v1.ThresholdResult.outcome:type_name -> gotwamp.v1.ThresholdOutcome
-	23,  // 99: gotwamp.v1.ThresholdResult.unit:type_name -> gotwamp.v1.ThresholdUnit
-	21,  // 100: gotwamp.v1.ThresholdResult.reasons:type_name -> gotwamp.v1.QualityReason
-	22,  // 101: gotwamp.v1.ThresholdVerdict.outcome:type_name -> gotwamp.v1.ThresholdOutcome
-	47,  // 102: gotwamp.v1.ThresholdVerdict.conditions:type_name -> gotwamp.v1.ThresholdResult
-	56,  // 103: gotwamp.v1.StampSummary.tlvs:type_name -> gotwamp.v1.StampSummary.Tlv
-	30,  // 104: gotwamp.v1.StampSummary.location:type_name -> gotwamp.v1.StampLocation
-	31,  // 105: gotwamp.v1.StampSummary.timestamp_information:type_name -> gotwamp.v1.StampTimestampInformation
-	32,  // 106: gotwamp.v1.StampSummary.direct_measurement:type_name -> gotwamp.v1.StampDirectMeasurement
-	33,  // 107: gotwamp.v1.StampSummary.follow_up_telemetry:type_name -> gotwamp.v1.StampFollowUp
-	26,  // 108: gotwamp.v1.RunSummary.spec:type_name -> gotwamp.v1.TestSpec
-	29,  // 109: gotwamp.v1.RunSummary.local:type_name -> gotwamp.v1.Endpoint
-	29,  // 110: gotwamp.v1.RunSummary.remote:type_name -> gotwamp.v1.Endpoint
-	58,  // 111: gotwamp.v1.RunSummary.started_at:type_name -> google.protobuf.Timestamp
-	58,  // 112: gotwamp.v1.RunSummary.ended_at:type_name -> google.protobuf.Timestamp
-	42,  // 113: gotwamp.v1.RunSummary.replies_discarded:type_name -> gotwamp.v1.RepliesDiscarded
-	37,  // 114: gotwamp.v1.RunSummary.rtt:type_name -> gotwamp.v1.DelayStats
-	37,  // 115: gotwamp.v1.RunSummary.fwd_delay:type_name -> gotwamp.v1.DelayStats
-	37,  // 116: gotwamp.v1.RunSummary.rev_delay:type_name -> gotwamp.v1.DelayStats
-	37,  // 117: gotwamp.v1.RunSummary.reflector_delay:type_name -> gotwamp.v1.DelayStats
-	38,  // 118: gotwamp.v1.RunSummary.jitter:type_name -> gotwamp.v1.JitterStats
-	39,  // 119: gotwamp.v1.RunSummary.hops:type_name -> gotwamp.v1.HopStats
-	40,  // 120: gotwamp.v1.RunSummary.clock:type_name -> gotwamp.v1.ClockInfo
-	11,  // 121: gotwamp.v1.RunSummary.kind:type_name -> gotwamp.v1.SummaryKind
-	41,  // 122: gotwamp.v1.RunSummary.dscp_reflected:type_name -> gotwamp.v1.DscpReflected
-	49,  // 123: gotwamp.v1.RunSummary.stamp:type_name -> gotwamp.v1.StampSummary
-	27,  // 124: gotwamp.v1.RunSummary.negotiation:type_name -> gotwamp.v1.Negotiation
-	43,  // 125: gotwamp.v1.RunSummary.timestamps:type_name -> gotwamp.v1.TimestampInfo
-	46,  // 126: gotwamp.v1.RunSummary.quality:type_name -> gotwamp.v1.ResultQuality
-	48,  // 127: gotwamp.v1.RunSummary.thresholds:type_name -> gotwamp.v1.ThresholdVerdict
-	26,  // 128: gotwamp.v1.RunStarted.spec:type_name -> gotwamp.v1.TestSpec
-	29,  // 129: gotwamp.v1.RunStarted.local:type_name -> gotwamp.v1.Endpoint
-	29,  // 130: gotwamp.v1.RunStarted.remote:type_name -> gotwamp.v1.Endpoint
-	58,  // 131: gotwamp.v1.RunStarted.started_at:type_name -> google.protobuf.Timestamp
-	27,  // 132: gotwamp.v1.RunStarted.negotiation:type_name -> gotwamp.v1.Negotiation
-	8,   // 133: gotwamp.v1.RunError.stage:type_name -> gotwamp.v1.RunStage
-	9,   // 134: gotwamp.v1.RunError.reason:type_name -> gotwamp.v1.RunErrorReason
-	51,  // 135: gotwamp.v1.TestEvent.started:type_name -> gotwamp.v1.RunStarted
-	35,  // 136: gotwamp.v1.TestEvent.packet:type_name -> gotwamp.v1.PacketResult
-	36,  // 137: gotwamp.v1.TestEvent.lost:type_name -> gotwamp.v1.PacketLost
-	50,  // 138: gotwamp.v1.TestEvent.summary:type_name -> gotwamp.v1.RunSummary
-	52,  // 139: gotwamp.v1.TestEvent.error:type_name -> gotwamp.v1.RunError
-	53,  // 140: gotwamp.v1.TestEvent.dropped:type_name -> gotwamp.v1.EventsDropped
-	15,  // 141: gotwamp.v1.StampReply.Tlv.tlv:type_name -> gotwamp.v1.StampTlv
-	16,  // 142: gotwamp.v1.StampReply.Tlv.status:type_name -> gotwamp.v1.StampTlvStatus
-	15,  // 143: gotwamp.v1.StampSummary.Tlv.tlv:type_name -> gotwamp.v1.StampTlv
-	144, // [144:144] is the sub-list for method output_type
-	144, // [144:144] is the sub-list for method input_type
-	144, // [144:144] is the sub-list for extension type_name
-	144, // [144:144] is the sub-list for extension extendee
-	0,   // [0:144] is the sub-list for field type_name
+	62,  // 18: gotwamp.v1.TestSpec.accuracy_budget:type_name -> google.protobuf.Duration
+	28,  // 19: gotwamp.v1.TestSpec.compare:type_name -> gotwamp.v1.TestComparison
+	13,  // 20: gotwamp.v1.TestComparison.dimension:type_name -> gotwamp.v1.ComparisonDimension
+	20,  // 21: gotwamp.v1.Negotiation.state:type_name -> gotwamp.v1.NegotiationState
+	4,   // 22: gotwamp.v1.Negotiation.offered_security_modes:type_name -> gotwamp.v1.SecurityMode
+	14,  // 23: gotwamp.v1.Negotiation.offered_extensions:type_name -> gotwamp.v1.Extension
+	4,   // 24: gotwamp.v1.Negotiation.security:type_name -> gotwamp.v1.SecurityMode
+	14,  // 25: gotwamp.v1.Negotiation.extensions:type_name -> gotwamp.v1.Extension
+	14,  // 26: gotwamp.v1.Negotiation.skipped:type_name -> gotwamp.v1.Extension
+	21,  // 27: gotwamp.v1.Negotiation.assumed:type_name -> gotwamp.v1.Assumption
+	62,  // 28: gotwamp.v1.ErrorEstimate.error:type_name -> google.protobuf.Duration
+	31,  // 29: gotwamp.v1.StampLocation.destination:type_name -> gotwamp.v1.Endpoint
+	31,  // 30: gotwamp.v1.StampLocation.source:type_name -> gotwamp.v1.Endpoint
+	18,  // 31: gotwamp.v1.StampTimestampInformation.sync_source_in:type_name -> gotwamp.v1.StampSyncSource
+	19,  // 32: gotwamp.v1.StampTimestampInformation.timestamp_in:type_name -> gotwamp.v1.StampTimestampMethod
+	18,  // 33: gotwamp.v1.StampTimestampInformation.sync_source_out:type_name -> gotwamp.v1.StampSyncSource
+	19,  // 34: gotwamp.v1.StampTimestampInformation.timestamp_out:type_name -> gotwamp.v1.StampTimestampMethod
+	63,  // 35: gotwamp.v1.StampFollowUp.sent_at:type_name -> google.protobuf.Timestamp
+	19,  // 36: gotwamp.v1.StampFollowUp.method:type_name -> gotwamp.v1.StampTimestampMethod
+	60,  // 37: gotwamp.v1.StampReply.tlvs:type_name -> gotwamp.v1.StampReply.Tlv
+	32,  // 38: gotwamp.v1.StampReply.location:type_name -> gotwamp.v1.StampLocation
+	33,  // 39: gotwamp.v1.StampReply.timestamp_information:type_name -> gotwamp.v1.StampTimestampInformation
+	34,  // 40: gotwamp.v1.StampReply.direct_measurement:type_name -> gotwamp.v1.StampDirectMeasurement
+	35,  // 41: gotwamp.v1.StampReply.follow_up_telemetry:type_name -> gotwamp.v1.StampFollowUp
+	63,  // 42: gotwamp.v1.PacketResult.t1:type_name -> google.protobuf.Timestamp
+	63,  // 43: gotwamp.v1.PacketResult.t2:type_name -> google.protobuf.Timestamp
+	63,  // 44: gotwamp.v1.PacketResult.t3:type_name -> google.protobuf.Timestamp
+	63,  // 45: gotwamp.v1.PacketResult.t4:type_name -> google.protobuf.Timestamp
+	62,  // 46: gotwamp.v1.PacketResult.rtt:type_name -> google.protobuf.Duration
+	62,  // 47: gotwamp.v1.PacketResult.rtt_raw:type_name -> google.protobuf.Duration
+	62,  // 48: gotwamp.v1.PacketResult.fwd_delay:type_name -> google.protobuf.Duration
+	62,  // 49: gotwamp.v1.PacketResult.rev_delay:type_name -> google.protobuf.Duration
+	62,  // 50: gotwamp.v1.PacketResult.reflector_delay:type_name -> google.protobuf.Duration
+	7,   // 51: gotwamp.v1.PacketResult.duplicate_kind:type_name -> gotwamp.v1.DuplicateKind
+	30,  // 52: gotwamp.v1.PacketResult.sender_errest:type_name -> gotwamp.v1.ErrorEstimate
+	30,  // 53: gotwamp.v1.PacketResult.reflector_errest:type_name -> gotwamp.v1.ErrorEstimate
+	62,  // 54: gotwamp.v1.PacketResult.clock_offset_hint:type_name -> google.protobuf.Duration
+	36,  // 55: gotwamp.v1.PacketResult.stamp:type_name -> gotwamp.v1.StampReply
+	63,  // 56: gotwamp.v1.PacketLost.t1:type_name -> google.protobuf.Timestamp
+	62,  // 57: gotwamp.v1.DelayStats.min:type_name -> google.protobuf.Duration
+	62,  // 58: gotwamp.v1.DelayStats.mean:type_name -> google.protobuf.Duration
+	62,  // 59: gotwamp.v1.DelayStats.median:type_name -> google.protobuf.Duration
+	62,  // 60: gotwamp.v1.DelayStats.max:type_name -> google.protobuf.Duration
+	62,  // 61: gotwamp.v1.DelayStats.p95:type_name -> google.protobuf.Duration
+	62,  // 62: gotwamp.v1.DelayStats.p99:type_name -> google.protobuf.Duration
+	62,  // 63: gotwamp.v1.DelayStats.stddev:type_name -> google.protobuf.Duration
+	62,  // 64: gotwamp.v1.JitterStats.ipdv_rtt_mean:type_name -> google.protobuf.Duration
+	62,  // 65: gotwamp.v1.JitterStats.ipdv_rtt_max:type_name -> google.protobuf.Duration
+	62,  // 66: gotwamp.v1.JitterStats.ipdv_rtt_p95:type_name -> google.protobuf.Duration
+	62,  // 67: gotwamp.v1.JitterStats.ipdv_fwd_mean:type_name -> google.protobuf.Duration
+	62,  // 68: gotwamp.v1.JitterStats.ipdv_rev_mean:type_name -> google.protobuf.Duration
+	62,  // 69: gotwamp.v1.JitterStats.pdv_rtt_p95:type_name -> google.protobuf.Duration
+	62,  // 70: gotwamp.v1.JitterStats.pdv_rtt_p99:type_name -> google.protobuf.Duration
+	62,  // 71: gotwamp.v1.JitterStats.pdv_rtt_p999:type_name -> google.protobuf.Duration
+	62,  // 72: gotwamp.v1.JitterStats.jitter_rfc3550:type_name -> google.protobuf.Duration
+	62,  // 73: gotwamp.v1.JitterStats.rtt_stddev:type_name -> google.protobuf.Duration
+	62,  // 74: gotwamp.v1.JitterStats.jitter_p95_p50:type_name -> google.protobuf.Duration
+	62,  // 75: gotwamp.v1.JitterStats.ipdv_fwd_max:type_name -> google.protobuf.Duration
+	62,  // 76: gotwamp.v1.JitterStats.ipdv_fwd_p95:type_name -> google.protobuf.Duration
+	62,  // 77: gotwamp.v1.JitterStats.ipdv_rev_max:type_name -> google.protobuf.Duration
+	62,  // 78: gotwamp.v1.JitterStats.ipdv_rev_p95:type_name -> google.protobuf.Duration
+	62,  // 79: gotwamp.v1.ClockInfo.max_clock_error:type_name -> google.protobuf.Duration
+	6,   // 80: gotwamp.v1.ClockInfo.timestamping_mode:type_name -> gotwamp.v1.TimestampingMode
+	12,  // 81: gotwamp.v1.TimestampInfo.sender:type_name -> gotwamp.v1.TimestampFormat
+	12,  // 82: gotwamp.v1.TimestampInfo.reflector:type_name -> gotwamp.v1.TimestampFormat
+	62,  // 83: gotwamp.v1.TimestampInfo.tai_offset:type_name -> google.protobuf.Duration
+	22,  // 84: gotwamp.v1.MetricQuality.reasons:type_name -> gotwamp.v1.QualityReason
+	62,  // 85: gotwamp.v1.OneWayAccuracy.error_bound:type_name -> google.protobuf.Duration
+	62,  // 86: gotwamp.v1.OneWayAccuracy.budget:type_name -> google.protobuf.Duration
+	46,  // 87: gotwamp.v1.ResultQuality.loss:type_name -> gotwamp.v1.MetricQuality
+	46,  // 88: gotwamp.v1.ResultQuality.loss_split:type_name -> gotwamp.v1.MetricQuality
+	46,  // 89: gotwamp.v1.ResultQuality.dup:type_name -> gotwamp.v1.MetricQuality
+	46,  // 90: gotwamp.v1.ResultQuality.reordered:type_name -> gotwamp.v1.MetricQuality
+	46,  // 91: gotwamp.v1.ResultQuality.rtt:type_name -> gotwamp.v1.MetricQuality
+	46,  // 92: gotwamp.v1.ResultQuality.fwd_delay:type_name -> gotwamp.v1.MetricQuality
+	46,  // 93: gotwamp.v1.ResultQuality.rev_delay:type_name -> gotwamp.v1.MetricQuality
+	46,  // 94: gotwamp.v1.ResultQuality.reflector_delay:type_name -> gotwamp.v1.MetricQuality
+	46,  // 95: gotwamp.v1.ResultQuality.ipdv_rtt:type_name -> gotwamp.v1.MetricQuality
+	46,  // 96: gotwamp.v1.ResultQuality.ipdv_fwd:type_name -> gotwamp.v1.MetricQuality
+	46,  // 97: gotwamp.v1.ResultQuality.ipdv_rev:type_name -> gotwamp.v1.MetricQuality
+	46,  // 98: gotwamp.v1.ResultQuality.rtt_variation:type_name -> gotwamp.v1.MetricQuality
+	47,  // 99: gotwamp.v1.ResultQuality.one_way:type_name -> gotwamp.v1.OneWayAccuracy
+	23,  // 100: gotwamp.v1.ThresholdResult.outcome:type_name -> gotwamp.v1.ThresholdOutcome
+	24,  // 101: gotwamp.v1.ThresholdResult.unit:type_name -> gotwamp.v1.ThresholdUnit
+	22,  // 102: gotwamp.v1.ThresholdResult.reasons:type_name -> gotwamp.v1.QualityReason
+	23,  // 103: gotwamp.v1.ThresholdVerdict.outcome:type_name -> gotwamp.v1.ThresholdOutcome
+	49,  // 104: gotwamp.v1.ThresholdVerdict.conditions:type_name -> gotwamp.v1.ThresholdResult
+	61,  // 105: gotwamp.v1.StampSummary.tlvs:type_name -> gotwamp.v1.StampSummary.Tlv
+	32,  // 106: gotwamp.v1.StampSummary.location:type_name -> gotwamp.v1.StampLocation
+	33,  // 107: gotwamp.v1.StampSummary.timestamp_information:type_name -> gotwamp.v1.StampTimestampInformation
+	34,  // 108: gotwamp.v1.StampSummary.direct_measurement:type_name -> gotwamp.v1.StampDirectMeasurement
+	35,  // 109: gotwamp.v1.StampSummary.follow_up_telemetry:type_name -> gotwamp.v1.StampFollowUp
+	27,  // 110: gotwamp.v1.RunSummary.spec:type_name -> gotwamp.v1.TestSpec
+	31,  // 111: gotwamp.v1.RunSummary.local:type_name -> gotwamp.v1.Endpoint
+	31,  // 112: gotwamp.v1.RunSummary.remote:type_name -> gotwamp.v1.Endpoint
+	63,  // 113: gotwamp.v1.RunSummary.started_at:type_name -> google.protobuf.Timestamp
+	63,  // 114: gotwamp.v1.RunSummary.ended_at:type_name -> google.protobuf.Timestamp
+	44,  // 115: gotwamp.v1.RunSummary.replies_discarded:type_name -> gotwamp.v1.RepliesDiscarded
+	39,  // 116: gotwamp.v1.RunSummary.rtt:type_name -> gotwamp.v1.DelayStats
+	39,  // 117: gotwamp.v1.RunSummary.fwd_delay:type_name -> gotwamp.v1.DelayStats
+	39,  // 118: gotwamp.v1.RunSummary.rev_delay:type_name -> gotwamp.v1.DelayStats
+	39,  // 119: gotwamp.v1.RunSummary.reflector_delay:type_name -> gotwamp.v1.DelayStats
+	40,  // 120: gotwamp.v1.RunSummary.jitter:type_name -> gotwamp.v1.JitterStats
+	41,  // 121: gotwamp.v1.RunSummary.hops:type_name -> gotwamp.v1.HopStats
+	42,  // 122: gotwamp.v1.RunSummary.clock:type_name -> gotwamp.v1.ClockInfo
+	11,  // 123: gotwamp.v1.RunSummary.kind:type_name -> gotwamp.v1.SummaryKind
+	43,  // 124: gotwamp.v1.RunSummary.dscp_reflected:type_name -> gotwamp.v1.DscpReflected
+	51,  // 125: gotwamp.v1.RunSummary.stamp:type_name -> gotwamp.v1.StampSummary
+	29,  // 126: gotwamp.v1.RunSummary.negotiation:type_name -> gotwamp.v1.Negotiation
+	45,  // 127: gotwamp.v1.RunSummary.timestamps:type_name -> gotwamp.v1.TimestampInfo
+	48,  // 128: gotwamp.v1.RunSummary.quality:type_name -> gotwamp.v1.ResultQuality
+	50,  // 129: gotwamp.v1.RunSummary.thresholds:type_name -> gotwamp.v1.ThresholdVerdict
+	27,  // 130: gotwamp.v1.RunStarted.spec:type_name -> gotwamp.v1.TestSpec
+	31,  // 131: gotwamp.v1.RunStarted.local:type_name -> gotwamp.v1.Endpoint
+	31,  // 132: gotwamp.v1.RunStarted.remote:type_name -> gotwamp.v1.Endpoint
+	63,  // 133: gotwamp.v1.RunStarted.started_at:type_name -> google.protobuf.Timestamp
+	29,  // 134: gotwamp.v1.RunStarted.negotiation:type_name -> gotwamp.v1.Negotiation
+	8,   // 135: gotwamp.v1.RunError.stage:type_name -> gotwamp.v1.RunStage
+	9,   // 136: gotwamp.v1.RunError.reason:type_name -> gotwamp.v1.RunErrorReason
+	53,  // 137: gotwamp.v1.TestEvent.started:type_name -> gotwamp.v1.RunStarted
+	37,  // 138: gotwamp.v1.TestEvent.packet:type_name -> gotwamp.v1.PacketResult
+	38,  // 139: gotwamp.v1.TestEvent.lost:type_name -> gotwamp.v1.PacketLost
+	52,  // 140: gotwamp.v1.TestEvent.summary:type_name -> gotwamp.v1.RunSummary
+	54,  // 141: gotwamp.v1.TestEvent.error:type_name -> gotwamp.v1.RunError
+	55,  // 142: gotwamp.v1.TestEvent.dropped:type_name -> gotwamp.v1.EventsDropped
+	57,  // 143: gotwamp.v1.TestEvent.comparison:type_name -> gotwamp.v1.ComparisonSummary
+	27,  // 144: gotwamp.v1.ComparisonSummary.spec:type_name -> gotwamp.v1.TestSpec
+	58,  // 145: gotwamp.v1.ComparisonSummary.rows:type_name -> gotwamp.v1.ComparisonRow
+	23,  // 146: gotwamp.v1.ComparisonSummary.outcome:type_name -> gotwamp.v1.ThresholdOutcome
+	52,  // 147: gotwamp.v1.ComparisonRow.summary:type_name -> gotwamp.v1.RunSummary
+	54,  // 148: gotwamp.v1.ComparisonRow.error:type_name -> gotwamp.v1.RunError
+	59,  // 149: gotwamp.v1.ComparisonRow.dscp_received:type_name -> gotwamp.v1.DscpReceived
+	16,  // 150: gotwamp.v1.StampReply.Tlv.tlv:type_name -> gotwamp.v1.StampTlv
+	17,  // 151: gotwamp.v1.StampReply.Tlv.status:type_name -> gotwamp.v1.StampTlvStatus
+	16,  // 152: gotwamp.v1.StampSummary.Tlv.tlv:type_name -> gotwamp.v1.StampTlv
+	153, // [153:153] is the sub-list for method output_type
+	153, // [153:153] is the sub-list for method input_type
+	153, // [153:153] is the sub-list for extension type_name
+	153, // [153:153] is the sub-list for extension extendee
+	0,   // [0:153] is the sub-list for field type_name
 }
 
 func init() { file_gotwamp_v1_types_proto_init() }
@@ -6114,26 +6565,28 @@ func file_gotwamp_v1_types_proto_init() {
 	}
 	file_gotwamp_v1_types_proto_msgTypes[1].OneofWrappers = []any{}
 	file_gotwamp_v1_types_proto_msgTypes[2].OneofWrappers = []any{}
-	file_gotwamp_v1_types_proto_msgTypes[3].OneofWrappers = []any{}
-	file_gotwamp_v1_types_proto_msgTypes[10].OneofWrappers = []any{}
+	file_gotwamp_v1_types_proto_msgTypes[4].OneofWrappers = []any{}
 	file_gotwamp_v1_types_proto_msgTypes[11].OneofWrappers = []any{}
-	file_gotwamp_v1_types_proto_msgTypes[21].OneofWrappers = []any{}
-	file_gotwamp_v1_types_proto_msgTypes[23].OneofWrappers = []any{}
-	file_gotwamp_v1_types_proto_msgTypes[30].OneofWrappers = []any{
+	file_gotwamp_v1_types_proto_msgTypes[12].OneofWrappers = []any{}
+	file_gotwamp_v1_types_proto_msgTypes[22].OneofWrappers = []any{}
+	file_gotwamp_v1_types_proto_msgTypes[24].OneofWrappers = []any{}
+	file_gotwamp_v1_types_proto_msgTypes[31].OneofWrappers = []any{
 		(*TestEvent_Started)(nil),
 		(*TestEvent_Packet)(nil),
 		(*TestEvent_Lost)(nil),
 		(*TestEvent_Summary)(nil),
 		(*TestEvent_Error)(nil),
 		(*TestEvent_Dropped)(nil),
+		(*TestEvent_Comparison)(nil),
 	}
+	file_gotwamp_v1_types_proto_msgTypes[32].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_gotwamp_v1_types_proto_rawDesc), len(file_gotwamp_v1_types_proto_rawDesc)),
-			NumEnums:      24,
-			NumMessages:   33,
+			NumEnums:      25,
+			NumMessages:   37,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

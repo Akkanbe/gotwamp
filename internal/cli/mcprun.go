@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"google.golang.org/protobuf/encoding/protojson"
+	"google.golang.org/protobuf/proto"
 
 	gotwampv1 "github.com/Akkanbe/gotwamp/internal/api/gen/gotwamp/v1"
 	"github.com/Akkanbe/gotwamp/internal/mcp"
@@ -23,8 +24,11 @@ const mcpProgressEvery = time.Second
 
 // mcpRunResult is the result of run_test.
 type mcpRunResult struct {
-	RunID   string          `json:"run_id"`
-	Summary json.RawMessage `json:"summary"`
+	RunID string `json:"run_id"`
+	// Summary is the RunSummary; a comparison has its ComparisonSummary
+	// instead.
+	Summary    json.RawMessage `json:"summary,omitempty"`
+	Comparison json.RawMessage `json:"comparison,omitempty"`
 	// Error is the RunError of a test that failed after it had results.
 	Error json.RawMessage `json:"error,omitempty"`
 }
@@ -39,6 +43,7 @@ func mcpRunTool(h *mcpHost) mcp.Tool {
 	return mcp.Tool{
 		Name: "run_test", Title: "Run a test", Active: true,
 		Description: "Measure the path to a reflector now: gotwampd sends test packets to the target, and the result is the summary with packets sent and lost, round-trip time, one-way delays (only valid where owd_valid is true) and jitter; quality tells whether each metric can be used, and thresholds whether the conditions hold that you gave as thresholds. " +
+			"With compare, several DSCPs or packet sizes are measured at the same time, and comparison has a summary for each of them instead: rows with too few samples are not evaluated, so do not conclude from them. " +
 			"The call returns when the test is over: after about count × interval + timeout. Leave out what you do not need to choose; the target must run a TWAMP reflector (or STAMP, with stamp). " +
 			"gotwampd bounds what it accepts, for all clients together: the addresses of targets, also the one a name resolves to; packets per second (1/interval), packets (count), duration and padding of a test; tests at once; and packets per period of time. get_status has the values in access.delegation, resolve_test checks a test without running it. " +
 			"A test beyond a bound is refused with the name and the value of the bound, and nothing is sent. Each test takes its count from the shared budget even if it is canceled. " +
@@ -101,6 +106,9 @@ func (h *mcpHost) mcpPlanRun(ctx context.Context, api mcpAPI, spec *gotwampv1.Te
 		// RunTest refuses it as well, and leaves an audit record.
 		return mcpRunMax, nil //nolint:nilerr // see above
 	}
+	if spec.GetCompare() != nil && resolved.GetSpec().GetCompare() == nil {
+		return 0, mcpRefusal("this gotwampd is too old for compare: it would measure one value only")
+	}
 	length := runDeadline(resolved.GetSpec(), 0)
 	if length > mcpRunMax {
 		return 0, mcpRefusal(fmt.Sprintf("the test can take %v, and a call at most %v: use a smaller count, interval or timeout", length, mcpRunMax))
@@ -120,10 +128,15 @@ func (h *mcpHost) mcpRun(ctx context.Context, api mcpTestAPI, spec *gotwampv1.Te
 		return result, nil, err
 	}
 	var (
-		run      mcpRunResult
-		summary  *gotwampv1.RunSummary
+		run mcpRunResult
+		// results is the summary or the comparison.
+		results interface {
+			proto.Message
+			GetAborted() bool
+		}
+		into     *json.RawMessage
 		runError *gotwampv1.RunError
-		progress = mcpProgress{ctx: ctx}
+		progress = mcpProgress{ctx: ctx, highest: map[uint32]uint32{}}
 	)
 	for {
 		ev, recvErr := stream.Recv()
@@ -131,7 +144,7 @@ func (h *mcpHost) mcpRun(ctx context.Context, api mcpTestAPI, spec *gotwampv1.Te
 			break
 		}
 		if recvErr != nil {
-			if summary == nil {
+			if results == nil {
 				if ctx.Err() != nil {
 					return result, context.Cause(ctx), nil
 				}
@@ -146,24 +159,26 @@ func (h *mcpHost) mcpRun(ctx context.Context, api mcpTestAPI, spec *gotwampv1.Te
 		}
 		switch e := ev.GetEvent().(type) {
 		case *gotwampv1.TestEvent_Started:
-			progress.total = e.Started.GetSpec().GetCount()
+			progress.total += e.Started.GetSpec().GetCount()
 		case *gotwampv1.TestEvent_Packet:
-			progress.packet(e.Packet.GetSeq())
+			progress.packet(ev.GetRow(), e.Packet.GetSeq())
 		case *gotwampv1.TestEvent_Lost:
-			progress.packet(e.Lost.GetSeq())
+			progress.packet(ev.GetRow(), e.Lost.GetSeq())
 		case *gotwampv1.TestEvent_Summary:
-			summary = e.Summary
+			results, into = e.Summary, &run.Summary
+		case *gotwampv1.TestEvent_Comparison:
+			results, into = e.Comparison, &run.Comparison
 		case *gotwampv1.TestEvent_Error:
 			runError = e.Error
 		}
 	}
-	if summary == nil {
+	if results == nil {
 		if runError != nil {
 			return result, fmt.Errorf("the test failed (%s, %v): %s", runError.GetStage(), runError.GetReason(), runError.GetMessage()), nil
 		}
 		return result, errors.New("the test was stopped before it had results"), nil
 	}
-	if run.Summary, err = jsonl.Marshal(summary); err != nil {
+	if *into, err = jsonl.Marshal(results); err != nil {
 		return result, err, nil
 	}
 	if runError != nil {
@@ -171,7 +186,7 @@ func (h *mcpHost) mcpRun(ctx context.Context, api mcpTestAPI, spec *gotwampv1.Te
 			return result, err, nil
 		}
 		result.Notes = append(result.Notes, "The test failed; the results are those until then.")
-	} else if summary.GetAborted() && len(result.Notes) == 0 {
+	} else if results.GetAborted() && len(result.Notes) == 0 {
 		result.Notes = append(result.Notes, "The test was stopped early; the results are those until then.")
 	}
 	result.JSON, err = json.Marshal(run)
@@ -180,17 +195,22 @@ func (h *mcpHost) mcpRun(ctx context.Context, api mcpTestAPI, spec *gotwampv1.Te
 
 // mcpProgress tells the client how many packets of a test are decided.
 type mcpProgress struct {
-	ctx     context.Context //nolint:containedctx // the call's
-	total   uint32
-	highest uint32
+	ctx   context.Context //nolint:containedctx // the call's
+	total uint32
+	// highest is by the row of a comparison; another test has only row 0.
+	highest map[uint32]uint32
 	last    time.Time
 }
 
-// packet notes that the packet seq came back or was lost.
-func (p *mcpProgress) packet(seq uint32) {
-	p.highest = max(p.highest, seq+1)
+// packet notes that the packet seq of row came back or was lost.
+func (p *mcpProgress) packet(row, seq uint32) {
+	p.highest[row] = max(p.highest[row], seq+1)
 	if now := time.Now(); now.Sub(p.last) >= mcpProgressEvery {
 		p.last = now
-		mcp.ReportProgress(p.ctx, float64(p.highest), float64(p.total), fmt.Sprintf("%d of %d packets", p.highest, p.total))
+		var n uint32
+		for _, h := range p.highest {
+			n += h
+		}
+		mcp.ReportProgress(p.ctx, float64(n), float64(p.total), fmt.Sprintf("%d of %d packets", n, p.total))
 	}
 }

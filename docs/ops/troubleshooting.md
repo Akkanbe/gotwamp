@@ -312,6 +312,34 @@ When replies arrive but cannot be used, the summary has a `discarded` line with 
 - **MTU**: a large `padding` causes fragmentation, and fragments may not be reflected. Keep padding at or below 1458 on IPv4 and 1438 on IPv6, or 1424 and 1404 with `--security auth` / `encrypted` (`gotwamp ping` prints a warning otherwise).
 - **IPv6 UDP checksum**: gotwamp always computes it. Combined with implementations that send 0, packets may be discarded on the peer side (Nokia's default).
 
+### Comparing traffic classes and packet sizes
+
+When only some traffic suffers, compare it with the rest in one test. The values take turns, so they see the path at the same time, and together they send what one test with that `-c` and `-i` sends. The first value is the baseline:
+
+```bash
+gotwamp ping -q -c 300 --dscp-ecn --compare dscp=be,af41,ef --fail-on 'loss>baseline+1%,rtt.p95>baseline+5ms' TARGET
+gotwamp ping -q -c 300 --compare padding=0,500,1400,1472 --fail-on 'loss>baseline+1%' TARGET
+```
+
+Exit status 5 means that a value is worse than allowed, 6 that none is but one could not be compared.
+
+| What the table shows | Likely cause |
+|------|------|
+| One class has loss, the others none | A policer or a full queue for that class. Loss that starts above a certain rate is a policer: repeat with a larger `-i` |
+| One class has a higher delay, no loss | Its queue is served later: a shaper, or a scheduler that prefers others |
+| A class has the loss and delay of `be`, and `DSCP AT` shows another value at the reflector | The path remarks it: look for the first hop that does not trust the marking. Without `--dscp-ecn` (or, with STAMP, `--stamp-tlv class_of_service`) the reflector does not tell, and the column has `-` |
+| Only the DSCP at the sender differs | The way back remarks it, or the reflector does not copy the DSCP of the test packets to its replies |
+| All loss begins at a size, and it is total | MTU: fragments, or packets above the tunnel's or the interface's MTU, are dropped. Narrow it down with sizes in between |
+| Loss grows with the size | A policer counts octets, or the line has bit errors |
+| Delay grows with the size, no loss | Normal on a slow link: a larger packet takes longer to send |
+| `no replies` or `too few samples` | Nothing can be said of the delay of that value, and thresholds on it are `not evaluated`. Its loss still counts |
+
+- **Fragments**: gotwamp lets its test packets be fragmented. A padding above the MTU therefore shows a problem only where fragments are dropped, by a firewall or a reflector for example. The path is fine for UDP if all sizes pass, but not necessarily free of fragmentation. `gotwamp ping` warns when a packet exceeds 1500 octets with its headers
+- **Enough packets**: each value gets `-c` divided by the number of values. Set `--min-samples` so that a p95 over a handful of packets does not decide
+- **One replies, the others do not, in Light**: a peer that accepts one source port only cannot be compared against, since each value has a source port of its own
+- **`connect` or `greeting` fails in Full only with `--compare`**: each value has a control connection of its own, up to 8 at a time. Raise the peer's limit of connections by client, or compare fewer values
+- **A difference that comes and goes**: with so few packets, chance plays a part. Repeat the test, or compare all the time with [a session for each class](metrics.md#comparing-traffic-classes-or-packet-sizes)
+
 ## 5. Packets are not reflected (reflector side)
 
 Check `gotwamp_reflector_packets_dropped_total{reason}`.

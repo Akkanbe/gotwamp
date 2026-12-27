@@ -40,6 +40,9 @@ const (
 	ReasonAbortedRun Reason = "aborted_run"
 	// ReasonInvalidRun means that the run failed, and its results are invalid.
 	ReasonInvalidRun Reason = "invalid_run"
+	// ReasonBaselineUnusable means that the first row of a comparison has no
+	// usable value to compare with. It applies to thresholds only.
+	ReasonBaselineUnusable Reason = "baseline_unusable"
 )
 
 // MetricQuality says whether a metric can be used.

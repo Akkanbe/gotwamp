@@ -110,11 +110,12 @@ echo '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"get_status
 | `resolve_test` | What a test would run with, all defaults filled in. Nothing is sent | `target` and any other parameter of a test |
 | `get_reflector_status` | Listeners, connections and packet counters of the reflector | |
 | `list_reflector_sessions` | Who measures against the reflector, in pages | `kind`, `limit` (50), `page_token` |
-| `run_test` (only with `--allow-tests`) | The summary of a test that gotwampd runs now, or the bound that it exceeds | `target` and any other parameter of a test |
+| `run_test` (only with `--allow-tests`) | The summary of a test that gotwampd runs now, or the bound that it exceeds. With `compare`, a summary for each value | `target` and any other parameter of a test |
 
 - The results have the shapes of [output.md](output.md). The client gets them as structured content and as text
 - When a page is not the last one, `next_page_token` is not empty and a second text says how to go on
 - The defaults keep a result short, since a model reads all of it: a session with its latest result takes about 6 KB, and more with thresholds. The model can ask for more, up to the limits of [SPEC §10.8](../SPEC.md#108-gotwamp-mcp)
+- `compare` in `resolve_test` and `run_test` measures 2 to 8 DSCPs or packet sizes in one test, as [`gotwamp ping --compare`](troubleshooting.md#comparing-traffic-classes-and-packet-sizes) does. The bounds of `daemon.delegation` hold for all values together, so a comparison needs a `max_packets` that leaves enough for each. Its result has a summary per value, about 5 KB each
 - `watch_results` can take up to `max_seconds`. Clients have time limits of their own for a call: raise the client's, or ask for a shorter watch
 
 ## What to Know Before You Connect an Agent
@@ -138,4 +139,5 @@ The log of the server is on stderr, which most clients keep in a log file. It ha
 | `this client may only read` | The certificate is in `read_only_names`. Move its name to `delegated_names` |
 | `... (daemon.delegation.max_packets)` or another key of `daemon.delegation` | The test exceeds that bound. The agent can ask for a smaller one; `get_status` shows it the bounds |
 | `this gotwampd is too old for run_test` | It does not know delegated tests. Upgrade it |
+| `this gotwampd is too old for compare` | It would measure one value only. Upgrade it |
 | `too many calls` | More than 8 calls at once. The agent can try again |

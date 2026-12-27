@@ -241,6 +241,129 @@ func TestDelegationBounds(t *testing.T) {
 	}
 }
 
+// compare makes spec a comparison.
+func compare(spec *gotwampv1.TestSpec, dimension gotwampv1.ComparisonDimension, values ...uint32) *gotwampv1.TestSpec {
+	spec.Compare = &gotwampv1.TestComparison{Dimension: dimension, Values: values}
+	return spec
+}
+
+// TestDelegatedComparison: a comparison is one test to the bounds, with the
+// traffic of all its rows. It takes one place and its packets once.
+func TestDelegatedComparison(t *testing.T) {
+	const dscp, padding = gotwampv1.ComparisonDimension_COMPARISON_DIMENSION_DSCP, gotwampv1.ComparisonDimension_COMPARISON_DIMENSION_PADDING
+	s := startDelegationSite(t, func(c *config.Config) {
+		c.Daemon.Delegation.BudgetPackets, c.Daemon.Delegation.MaxConcurrent = 60, 1
+		c.Daemon.Limits.MaxConcurrentTests = 1
+	})
+	k := newSink(t)
+	for _, tt := range []struct {
+		name   string
+		spec   *gotwampv1.TestSpec
+		change func(*gotwampv1.TestSpec)
+		reason string
+		want   string
+	}{
+		// Each row by itself would be within the bounds.
+		{"packets", compare(lightSpec(k.addr, 51), dscp, 0, 34, 46), nil, "packets", "51 packets are more than"},
+		{
+			"rate", compare(lightSpec(k.addr, 50), dscp, 0, 34, 46),
+			func(p *gotwampv1.TestSpec) { p.Interval = durationpb.New(9 * time.Millisecond) }, "rate", "use at least 10ms",
+		},
+		{
+			"duration", compare(lightSpec(k.addr, 50), dscp, 0, 46),
+			func(p *gotwampv1.TestSpec) { p.Interval = durationpb.New(100 * time.Millisecond) }, "duration", "can take 7s",
+		},
+		{
+			"duration of a row", compare(lightSpec(k.addr, 30), dscp, 0, 8, 10, 18, 26, 34, 46, 48),
+			func(p *gotwampv1.TestSpec) {
+				p.Interval, p.IntervalDistribution = durationpb.New(30*time.Millisecond), gotwampv1.IntervalDistribution_INTERVAL_DISTRIBUTION_EXPONENTIAL
+			}, "duration", "daemon.delegation.max_duration",
+		},
+		{"padding of one row", compare(lightSpec(k.addr, 50), padding, 0, 201, 100), nil, "padding", "201 octets of padding are more than"},
+		{
+			"address", compare(lightSpec(k.addr, 50), dscp, 0, 46),
+			func(p *gotwampv1.TestSpec) { p.Target = "127.0.0.2" }, "destination", "127.0.0.2 is not an allowed destination",
+		},
+		{"invalid", compare(lightSpec(k.addr, 50), dscp, 46), nil, "invalid", "a comparison has 2 to 8"},
+	} {
+		if tt.change != nil {
+			tt.change(tt.spec)
+		}
+		before := len(s.logs.String())
+		_, err := s.agent.ResolveTest(t.Context(), &gotwampv1.ResolveTestRequest{Spec: tt.spec})
+		if err == nil || !strings.Contains(err.Error(), tt.want) {
+			t.Errorf("%s: ResolveTest: %v, want %q", tt.name, err, tt.want)
+		}
+		evs, runErr := tryTest(t, s.agent, tt.spec)
+		if len(evs) != 0 || status.Convert(runErr).Message() != status.Convert(err).Message() {
+			t.Errorf("%s: RunTest: %d events, %v; ResolveTest: %v", tt.name, len(evs), runErr, err)
+		}
+		record := s.logs.String()[before:]
+		if !strings.Contains(record, "reason="+tt.reason+" ") || strings.Contains(record, " compare=") != (tt.reason != "invalid") {
+			t.Errorf("%s: audit record: %s", tt.name, record)
+		}
+	}
+	// The bound of a random schedule is wider for the few packets of a row.
+	whole := lightSpec(k.addr, 30)
+	whole.Interval, whole.IntervalDistribution = durationpb.New(30*time.Millisecond), gotwampv1.IntervalDistribution_INTERVAL_DISTRIBUTION_EXPONENTIAL
+	if _, err := s.agent.ResolveTest(t.Context(), &gotwampv1.ResolveTestRequest{Spec: whole}); err != nil {
+		t.Errorf("the packets of the rows as one test: %v", err)
+	}
+	if d := s.delegation(t); d.GetBudgetRemaining() != 60 || d.GetRunning() != 0 {
+		t.Errorf("the refused comparisons took a share: %v", d)
+	}
+
+	// One place is enough for three rows, and the budget is charged once.
+	evs, err := tryTest(t, s.agent, compare(lightSpec(s.light, 41), dscp, 0, 34, 46))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c := evs[len(evs)-1].GetComparison(); c.GetSent() != 41 || c.GetReceived() != 41 || len(c.GetRows()) != 3 {
+		t.Errorf("comparison = %v", c)
+	}
+	if d := s.delegation(t); d.GetBudgetRemaining() != 19 || d.GetRunning() != 0 {
+		t.Errorf("after 41 packets: %v", d)
+	}
+	logs := s.logs.String()
+	for _, w := range []string{"packets=41 interval=10ms", `compare="dscp=0,34,46"`, "outcome=completed", "sent=41 received=41 lost=0"} {
+		if !strings.Contains(logs, w) {
+			t.Errorf("the log lacks %q", w)
+		}
+	}
+
+	// It is refused as a whole when only some rows fit into the rest.
+	if _, err := tryTest(t, s.agent, compare(lightSpec(k.addr, 20), dscp, 0, 46)); status.Code(err) != codes.ResourceExhausted ||
+		!strings.Contains(err.Error(), "20 packets are more than is left of the budget") {
+		t.Errorf("more than the rest of the budget: %v", err)
+	}
+	long := compare(lightSpec(s.light, 1000), dscp, 0, 46)
+	stream, err := s.admin.RunTest(t.Context(), &gotwampv1.RunTestRequest{Spec: long})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := stream.Recv(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := tryTest(t, s.agent, compare(lightSpec(k.addr, 2), dscp, 0, 46)); status.Code(err) != codes.ResourceExhausted {
+		t.Errorf("beyond daemon.limits.max_concurrent_tests: %v", err)
+	}
+	k.quiet(t)
+
+	// A client that may only read resolves one and cannot run it.
+	ctx := metadata.AppendToOutgoingContext(t.Context(), accessHeader, "read-only")
+	readOnly := gotwampv1.NewSenderServiceClient(s.conn)
+	if _, err := readOnly.ResolveTest(ctx, &gotwampv1.ResolveTestRequest{Spec: long}); err != nil {
+		t.Errorf("a read-only client resolves it: %v", err)
+	}
+	stream, err = readOnly.RunTest(ctx, &gotwampv1.RunTestRequest{Spec: long})
+	if err == nil {
+		_, err = stream.Recv()
+	}
+	if status.Code(err) != codes.PermissionDenied {
+		t.Errorf("a read-only client: %v", err)
+	}
+}
+
 // TestDelegationName: the address a name resolves to counts. localhost comes
 // from the hosts file.
 func TestDelegationName(t *testing.T) {

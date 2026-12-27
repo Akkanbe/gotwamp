@@ -433,6 +433,7 @@ cmd/gotwampd, cmd/gotwamp
 |------|---------------|----------|
 | Monitoring session | One scheduler goroutine per session. When a run executes, a send goroutine and a receive goroutine are started | The session's `context.Context`. Cancelled on deletion or reload |
 | Ad hoc measurement (RunTest) | A runner is started per RPC. Events are sent to the stream | The RPC's context. On client disconnect, the run is aborted and Stop-Sessions is sent |
+| Comparison (§7.7.1), in RunTest and `ping --direct` | One runner per row, which start together | Those of the test: whatever ends it ends every row. A row that fails during the run leaves the others running |
 | `gotwamp ping --direct` | One goroutine runs the test and queues its events; another hands them to the printer, so that a slow terminal does not hold up the run | The process. The first interrupt cancels the run, and Stop-Sessions is sent |
 | control server | listener goroutine + 1 goroutine per connection (state machine) + 1 reflection goroutine per session | Connection context. On disconnect, the sessions under it are released after Timeout |
 | light reflector | 1 receive goroutine per listener (N workers if needed). Replies are sent from the same goroutine | daemon context |
@@ -1155,6 +1156,7 @@ A metric needs `min_samples` samples (default 1). The delay differences need one
 | `reflector_sequence_unusable` | `loss_split_valid` is false (§7.2) |
 | `aborted_run` | The run was stopped before its end. For thresholds only: the metrics hold for the packets sent until then |
 | `invalid_run` | The results of the run are invalid (§5.6). No metric is usable |
+| `baseline_unusable` | In a comparison (§7.7.1), the first row has no usable value of the metric. For thresholds only |
 
 - The reasons about the clocks apply to `fwd_delay` and `rev_delay` only. RTT stays usable when they are not, and so do the delay differences
 - `one_way` tells what is known of the accuracy of the one-way delays: `sender_synced`, `reflector_synced`, `error_bound` (the largest sum of the errors both ends told, unset when an end did not tell it) and, with an `accuracy_budget`, `budget` and `within_budget`. The one-way delays are not usable when the bound exceeds the budget. A bound that is not known is within no budget
@@ -1176,6 +1178,30 @@ A metric needs `min_samples` samples (default 1). The delay differences need one
 - The outcome of the test is breached if any condition is, else not evaluated if any was not, else passed
 - `reordered_reverse` and the two directions of `dup` are not metrics: a reflector that does not number its replies on its own (`copy_sender`) makes them 0 or misleading, and the summary cannot tell
 - Without thresholds a summary has no outcome, and nothing else changes
+
+#### 7.7.1 Comparisons
+
+An ad hoc test can compare 2 to 8 values of one parameter, DSCP or padding: whether the path treats traffic classes differently, or loses large packets (ADR 0028). Each value is a **row**, and the first is the **baseline**. Every other parameter is the same for all rows. Monitoring sessions do not have comparisons: a session per value has the same purpose, and Prometheus compares their metrics (docs/ops/metrics.md).
+
+**One test's traffic, shared.** `count` and `interval` are those of the whole comparison, which sends what one test with them sends. With N rows:
+
+- Fixed schedule: packet k of the comparison leaves at `t0 + k × interval` and belongs to row `k mod N`. A row therefore sends every `N × interval`, starting `r × interval` after the first row (r = 0 for the baseline). The rows see the same path at the same time, and no two of their packets leave together
+- Exponential schedule (§6.5): each row is a Poisson stream of its own with the mean `N × interval`, from a common `t0`. Together they are a Poisson stream with the mean `interval`
+- A row sends `count div N` packets, and the first `count mod N` rows one more, so that the rows add up to `count`. There must be at least one packet per row
+
+**One start.** Each row has its own socket and Sender Port, and in Full its own control connection. The rows are set up at the same time. No row sends a test packet before every row is ready; if one cannot be set up, nothing is sent and the test fails with the error of that row. Once they have started, a row that fails leaves the others running, and the test fails with that error after their results. A comparison is refused with a fixed Sender Port, which the rows cannot share. With an `ssid` the rows have the same one, and the Sender Port tells them apart.
+
+**What is refused**: fewer than 2 or more than 8 values; a value twice; a DSCP outside 0–63; a padding that the test does not accept (§9.2), as in a test of its own; `dscp` in a comparison of DSCP values, or `padding` in one of padding; fewer packets than rows; and `min_samples` greater than the packets of a row, when there are thresholds.
+
+**Results.** Each row has a summary like that of a test of its own, with the `quality` above, and the DSCP that its replies arrived with. A row with too few samples has the reason in its `quality`; its metrics are not compared.
+
+**Thresholds** apply to every row. A comparison takes one more form of condition, `METRIC>baseline+LIMIT` or `METRIC>=baseline+LIMIT`, such as `rtt.p95>baseline+5ms` or `loss>baseline+1%`:
+
+- The value is that of the row less that of the baseline, and is negative where the row is better. The limit has the form it has without `baseline`; for `loss` it is in percentage points
+- The baseline does not have these conditions: its verdict lists the others only
+- It is **not evaluated** when the row has no usable value, with the reasons of the row, or when the baseline has none, with `baseline_unusable`. It is never passed then
+- Without a comparison such a condition is refused. The other conditions mean what they mean in any test
+- The outcome of the comparison is breached if a condition of any row is, else not evaluated if any was not or a row has no results, else passed
 
 ---
 
@@ -1607,6 +1633,8 @@ Clients over the UDS, and those over TCP that `allowed_names` lets in, may call 
 | `max_concurrent` | Tests at once. They count towards `daemon.limits.max_concurrent_tests` too, whose excess is also ResourceExhausted | ResourceExhausted |
 | `budget_packets` | The `count` of every test that ran within the last `budget_period`. A test takes its whole count when it starts, sent or not, and it counts until `budget_period` after its end | ResourceExhausted, with the time until there is room if that is known |
 
+A comparison (§7.7.1) counts as one test, whose traffic it has: the `count` and `interval` of the whole, the largest padding of its rows, the longest time that a row can take, one place of `max_concurrent` and of `max_concurrent_tests`, and one lookup of the target, whose address all rows use. It is refused as a whole. What it has more of is sockets, and in Full control connections: one per row.
+
 - `ResolveTest` of a delegated caller checks the bounds of one test, and gives the same errors. It does not look up names, and does not check `max_concurrent` and the budget
 - `StopTest` of a delegated caller reaches the tests that the same client started as a delegated one, and is NotFound for others. The client is told by its certificate, or by its user over the UDS
 - Each `RunTest` of a delegated caller leaves audit records in the log (§9.8), a refused one too
@@ -1683,6 +1711,12 @@ message TestSpec {
   optional string thresholds = 35;             // §7.7. Unset: none in RunTest and ResolveTest, sender.defaults in a monitoring session
   optional uint32 min_samples = 36;            // §7.7
   google.protobuf.Duration accuracy_budget = 37;  // §7.7. Zero: no limit
+  TestComparison compare = 46;             // §7.7.1. RunTest and ResolveTest only; InvalidArgument in a session
+}
+
+message TestComparison {             // §7.7.1
+  ComparisonDimension dimension = 1; // DSCP | PADDING
+  repeated uint32 values = 2;        // One row each, 2-8. The first is the baseline
 }
 
 enum Extension {                     // Unknown values are InvalidArgument
@@ -1808,6 +1842,7 @@ message ThresholdResult {
   optional double value = 4;         // Unset when not evaluated
   double limit = 5;  ThresholdUnit unit = 6;  // RATIO | PACKETS | SECONDS, for value and limit
   repeated QualityReason reasons = 7;  // Why it was not evaluated
+  optional double baseline = 17;       // The baseline's value, for METRIC>baseline+LIMIT (§7.7.1): value and limit are then differences to it. Unset for others, and when it has none
 }
 
 message RepliesDiscarded {           // By the reasons of §6.5; the packets they would have answered are lost
@@ -1846,13 +1881,37 @@ message TestEvent {
     PacketLost lost = 3;             // seq, t1
     RunSummary summary = 4;
     RunError error = 5;              // stage (connect|greeting|setup|request|start|test|stop|internal), message, accept code, reason (4)
+    ComparisonSummary comparison = 21;  // In place of summary, at the end of a comparison
   }
+  optional uint32 row = 22;          // In a comparison, the row the event belongs to, from 0. Unset for the event comparison, and in other tests
+}
+
+message ComparisonSummary {          // §7.7.1
+  TestSpec spec = 1;                 // As in ResolveTestResponse
+  repeated ComparisonRow rows = 2;   // In the order of compare.values
+  uint32 sent = 3;  uint32 received = 4;  uint32 lost = 5;  // Of all rows
+  bool aborted = 6;                  // A row was stopped before its end
+  optional ThresholdOutcome outcome = 7;  // Unset: the test has no thresholds
+}
+
+message ComparisonRow {
+  uint32 value = 1;                  // DSCP or padding
+  RunSummary summary = 2;            // Unset: the row failed before it had results
+  RunError error = 3;                // Unset: it did not fail
+  DscpReceived dscp_received = 4;    // DSCP of the replies as they arrived. Unset: none is known
+}
+
+message DscpReceived {
+  uint64 count = 1;                  // Replies whose DSCP is known
+  uint32 mode = 2;                   // Most frequent DSCP
+  uint64 other = 3;                  // Replies with another one
 }
 ```
 
 - If `count` in `RunTest` is unspecified (0), `sender.defaults.count` is used. If the resolved value is not 1–100,000, InvalidArgument (continuous is not allowed. ADR 0005). Cancelling the RPC aborts the run and sends Stop-Sessions. Concurrency is limited to `max_concurrent_tests`, and WatchResults to `max_watchers`
 - A `TestSpec` without a `mode`, in `RunTest`, `ResolveTest`, `CreateSession` and `UpdateSession`, takes that of the peer profile that applies (its own, else the one of `sender.defaults`), else `sender.defaults.mode`, which is Full unless configured. If the request then asks for something that this mode does not have, the answer is InvalidArgument with the names of the fields and where the mode comes from: the client may not have known the mode, and the value would have no effect. In Light these are `control_port`, `security` other than unauthenticated, `key_id` without `stamp_authenticated` or `stamp_hmac_tlv`, `max_pbkdf2_count`, `extensions`, `require_extensions`, `octets_to_reflect` and `padding_to_reflect`, in Full `stamp`, `ssid` and every `stamp_…` field. Values that ask for nothing (0, false, empty) are accepted. This is not checked in a request that sets `mode`, which can be a resolved `TestSpec` with the parameters of both modes: the rules of §9.2 for a session that sets its mode apply to it
 - **Thresholds**: `RunTest` and `ResolveTest` do not take `thresholds` from `sender.defaults`, an exception to ADR 0005: they would change the exit code of a `gotwamp ping` that asks for none (ADR 0023). Monitoring sessions do, and `min_samples` and `accuracy_budget` are inherited by both. The resolved `spec` always has the three fields: a gotwampd that leaves them out does not know them, and would ignore them
+- **Comparisons** (`compare`, §7.7.1): the resolved `spec` of the whole has `compare`, and leaves the compared field (`dscp` or `padding`) unset. All events have the run ID of the test, with which `StopTest` stops every row. The stream has a `started` event for each row, whose `spec` is that of the row: its value, its share of `count`, `N × interval` and no `compare`. `packet` and `lost` events have the `row`. After the last row the event `comparison` comes in place of `summary`. An `error` event has the `row` that failed: without a `comparison` before it when a row could not be set up, and after it when a row failed later. A gotwampd that does not know `compare` would ignore it and run one test. It leaves it out of the `spec` of `ResolveTest` too, by which `gotwamp` recognizes it before it asks for a test
 - `ResolveTest` takes the `TestSpec` of a `RunTest` and refuses what `RunTest` refuses before it starts, with the same codes. `spec` in the response is the one that `RunStarted` would carry: `sender.defaults` and the built-in defaults filled in. `sources` lists every parameter that has not simply its built-in default, as `ParameterSource{parameter, origin}`. `parameter` is the field name (`compat.end_delay` for one in `compat`); `origin` is `REQUEST`, `DERIVED` (it follows from another parameter, as the padding from the security mode), `PROFILE` (the peer profile that `spec.profile` names, §11.4) or `SENDER_DEFAULTS`. The resolved `spec` always has `profile`, empty when none applies: a gotwampd that leaves it out does not know profiles, and would ignore one. It opens no socket, sends nothing and does not look the target up, so it does not count towards `max_concurrent_tests` and a read-only client may call it. It is an RPC of its own and not a field of `RunTestRequest`, because an older gotwampd would ignore the field and send the packets; it answers Unimplemented instead
 - `GetCapabilities` returns `Capabilities`: version, commit, Go version, platform (`os/arch`), API version (`gotwamp.v1`), and the lists below. They come from the tables that the code itself works with, and asking sends nothing
   - `roles`: `TwampRole` (`CONTROL_CLIENT`, `SERVER`, `SESSION_SENDER`, `SESSION_REFLECTOR`), its modes (Full, Light), and `enabled` by the configuration
@@ -1988,7 +2047,7 @@ One record per line. Common fields: `type`, `time` (RFC 3339 with nanoseconds), 
 - The outcome of the thresholds of a monitoring session (§7.7) is logged when it changes, and with the first run or window that completes after the session starts, is created or is redefined: `thresholds breached` and `thresholds not evaluated` at warn, with the values in `breached` and the reasons in `not_evaluated`, by condition, and `thresholds passed` at info. While a session stays breached or not evaluated, the record is repeated at most once per hour (fixed), with the values of the latest result. `results` is the number of results with that outcome since the record before, this one included. Every result is in the metrics, the events and the JSON Lines records. Aborted and invalid runs do not count: they have records of their own
 - Peer address, port, and SID are output as structured fields. Packet content dumps are debug only
 - Monitoring session logs carry session, run_id, and target (plus SID for Full); ad hoc measurement logs carry run_id, target, and mode. The startup log includes the actual timestamping mode
-- Delegated measurements (§9.5) leave audit records with `component` `audit`: `delegated test started` and `delegated test ended` at info, `delegated test refused` at warn. Each has `client` (the CN of the certificate, or `uid:N` over the UDS), `client_id` (`sha256:` and the fingerprint of the certificate, or `uid:N`), `remote` and `target`, with `source_address` if the request has one; unless the request is invalid, `run_id` and the parameters (`mode`, `control_port`, `receiver_port`, `packets`, `interval`, `interval_distribution`, `timeout`, `padding`, `interface`, `dscp`, `security`, `key_id`, `profile`); and `address`, once the target was looked up. The end has `outcome` (`completed`, `stopped`, `time_limit`, `failed`), `sent`, `received`, `lost`, `sid`, `error` and `budget_remaining`; a refusal has `reason`, as in the metric, and `error`
+- Delegated measurements (§9.5) leave audit records with `component` `audit`: `delegated test started` and `delegated test ended` at info, `delegated test refused` at warn. Each has `client` (the CN of the certificate, or `uid:N` over the UDS), `client_id` (`sha256:` and the fingerprint of the certificate, or `uid:N`), `remote` and `target`, with `source_address` if the request has one; unless the request is invalid, `run_id` and the parameters (`mode`, `control_port`, `receiver_port`, `packets`, `interval`, `interval_distribution`, `timeout`, `padding`, `interface`, `dscp`, `security`, `key_id`, `profile`; for a comparison also `compare`, such as `dscp=0,34,46`, with the largest padding of the rows in `padding`, the first DSCP in `dscp`, and an empty `sid`); and `address`, once the target was looked up. The end has `outcome` (`completed`, `stopped`, `time_limit`, `failed`), `sent`, `received`, `lost`, `sid`, `error` and `budget_remaining`; a refusal has `reason`, as in the metric, and `error`
 - Time values are output as strings of the form `43.5ms` in both JSON and text (not as nanosecond integers)
 - Failures to read the clock state are logged once at Warn when they begin and once at Info on recovery (even if the state itself does not change)
 - Secrets (keys, passphrases, pfs contents, OTLP header values) appear in neither logs nor errors
@@ -2136,9 +2195,10 @@ Follows twping's short options and adds long names alongside them.
 | `--stamp-hmac-tlv` | off | Protect the TLVs with an HMAC TLV of the key `--key-id` (§6.7). `--stamp-authenticated` with `--stamp-tlv` always does |
 | `--dry-run` | off | Check the test and print its parameters with every default resolved, and where each comes from. Nothing is sent |
 | `--timestamp-format ntp\|ptpv2` | ntp | Timestamp format of the test packets (RFC 8186, §8.7). Full: requested from the Server, NTP if it does not offer it. Light: the reflector answers as it is configured |
-| `--fail-on CONDITIONS` | (none) | Thresholds (§7.7), such as `'loss>1%,rtt.p95>20ms'`, quoted because of the shell's `>`. Repeatable, which adds conditions. A breach is exit code 5, a threshold that could not be evaluated 6 (§10.4) |
+| `--fail-on CONDITIONS` | (none) | Thresholds (§7.7), such as `'loss>1%,rtt.p95>20ms'`, quoted because of the shell's `>`. Repeatable, which adds conditions. With `--compare` they apply to every row, and `'rtt.p95>baseline+5ms'` compares each with the first (§7.7.1). A breach is exit code 5, a threshold that could not be evaluated 6 (§10.4) |
 | `--min-samples N` | 1 | Fewest samples a metric is usable with (§7.7) |
 | `--accuracy-budget D` | (none) | Largest clock error the one-way delays are usable with (§7.7) |
+| `--compare DIMENSION=VALUES` | (none) | Compare 2–8 values of one parameter in one test (§7.7.1): `dscp=be,af41,ef` (values or names) or `padding=0,500,1400`. The first is the baseline. `-c` and `-i` are those of the whole comparison, whose rows take turns. Excludes the flag of the same parameter, `-D` or `-s`, a `--sender-port` other than 0, and `-M` / `-R`. Not for monitoring sessions |
 | `--direct` | off | Measure in the CLI's own process, without gotwampd (§10.5) |
 | `--keys-file PATH` | (empty; environment variable `GOTWAMP_KEYS_FILE`) | With `--direct` only: keys file for A / E / M, `--stamp-authenticated` and `--stamp-hmac-tlv` (pfs format, §5.4), of mode 0600 or less |
 | `--timestamping auto\|kernel\|userspace` | auto | With `--direct` only: timestamping mode (§8.1). `hardware` is refused |
@@ -2193,6 +2253,19 @@ When one-way delay is invalid, both the forward and reverse lines get `(unsync: 
   threshold fwd_delay.p95>10ms: not evaluated (reflector not synchronized)
   ```
 - A gotwampd that does not know thresholds would leave them out and every result would pass. With `--fail-on`, `--min-samples` or `--accuracy-budget`, `ping`, `session add` and `session update` therefore first ask it with `ResolveTest`, and fail with exit code 4, before anything takes effect, when it does not
+- **Comparisons** (`--compare`): the first line is that of the whole comparison, with the control server in Full and the reflector in Light. Per-packet lines start with the value of their row. The summary has the totals, a table with a line per row, and the thresholds of each row. `DSCP AT` tells the most frequent DSCP that the test packets had at the reflector, with `--dscp-ecn` or the Class of Service TLV, and that of the replies here, `-` where it is not known; other DSCPs seen are in the NOTE column, as is why a row lacks samples. `P95 VS BASE` is the difference of the p95 to the baseline, `-` where either has no usable one. The baseline is marked `*`
+
+  ```
+  TWAMP full 192.0.2.10:862: comparison of dscp be,af41,ef, 300 packets in turn, interval 100ms, padding 27
+  --- 192.0.2.10 TWAMP comparison ---
+  300 sent, 131 lost (43.667%), 3 rows of dscp, compared with be
+  DSCP  SENT  LOST            MEDIAN  P95      P99      P95 VS BASE  DSCP AT REFLECTOR/SENDER  NOTE
+  be *  100   0 (0.000%)      8.29ms  8.61ms   9.02ms   -            be/be                     -
+  af41  100   31 (31.000%)    8.25ms  14.73ms  15.12ms  +6.12ms      be/be                     69 remarked on the way there
+  ef    100   100 (100.000%)  -       -        -        -            -/-                       no replies
+  af41: threshold rtt.p95>baseline+5ms: BREACHED (+6.12ms: 14.73ms against 8.61ms)
+  ef: threshold rtt.p95>baseline+5ms: not evaluated (no replies)
+  ```
 - A run error reads `error in STAGE: MESSAGE [REASON]`, the reason being a lower-case name of §9.5, left out when the failure is not classified
 - **`-i` and twping**: the suffixes are those of twping, in either case. Without one, the distribution is that of `sender.defaults` (fixed unless configured), where twping takes a plain number as the mean of an exponential distribution: `twping -i 0.1` is `gotwamp ping -i 0.1e`. twping's lists of several slots (`0.1e,1f`) are refused with exit code 2
 - **`--dry-run`** resolves the test as the run would: the flags, `sender.defaults` of gotwampd (with `--direct`, the built-in defaults), and the same validation with the same exit codes. It opens no control connection and no test socket, sends no packet and **does not look the target up**, as a DNS query is traffic too; the output says so. Through gotwampd it uses `ResolveTest` (§9.5). A gotwampd that does not know the RPC makes it fail with exit code 4 and runs nothing. JSON output is the `ResolveTestResponse`
@@ -2252,7 +2325,7 @@ These are the Sender Sequence Number; T1 and T2, each with its synchronized flag
 | 6 | ping: no threshold was breached, but at least one could not be evaluated |
 | 130 | Interrupted (SIGINT). ping prints the summary up to the point of interruption |
 
-Codes 5 and 6 occur only with `--fail-on`. A failed or interrupted run keeps its own code whatever the thresholds say (2, 3, 4, 130), and when all packets were lost and no condition is breached, the code is 1. The exit codes are the same with `ping --direct`, where 3 does not occur. Those of `selftest` and `doctor` are in §10.6 and §10.7. `gotwamp capabilities` lists them.
+Codes 5 and 6 occur only with `--fail-on`. A failed or interrupted run keeps its own code whatever the thresholds say (2, 3, 4, 130), and when all packets were lost and no condition is breached, the code is 1. For a comparison (`--compare`), 5 means that a condition of any row was breached, 6 that none was and that at least one could not be evaluated, 1 that no row got a reply, and a row that failed gives the code of its failure. The exit codes are the same with `ping --direct`, where 3 does not occur. Those of `selftest` and `doctor` are in §10.6 and §10.7. `gotwamp capabilities` lists them.
 
 ### 10.5 `gotwamp ping --direct`
 
@@ -2334,12 +2407,12 @@ A server of the Model Context Protocol (MCP): an MCP client, such as an AI agent
 | `resolve_test` | The fields of `TestSpec`, `target`* | `ResolveTestResponse` |
 | `get_reflector_status` | | `GetReflectorStatusResponse` |
 | `list_reflector_sessions` | `kind`, `limit` (50, at most 1000), `page_token` | `ListReflectorSessionsResponse` |
-| `run_test` (only with `--allow-tests`) | The fields of `TestSpec`, `target`* | `run_id`, `summary` (`RunSummary`), `error` (`RunError`, if the test failed after it had results) |
+| `run_test` (only with `--allow-tests`) | The fields of `TestSpec`, `target`* | `run_id`, `summary` (`RunSummary`), or `comparison` (`ComparisonSummary`) for a test with `compare`, `error` (`RunError`, if the test failed after it had results) |
 
 - **Arguments** are the request in the JSON form of Protocol Buffers. The input schema of a tool describes each of them and refuses others. A value above its maximum is an error, not cut
 - **Results** have the shapes of [docs/ops/output.md](ops/output.md), as `structuredContent` and as the first text block. Further text blocks are notes for the model: that there are more entries, with the page token that leads to them, that there are older summaries, or that events were dropped
 - `watch_results` ends after `max_events` events or `max_seconds` seconds (`ended_by`), with an empty list if nothing came. If the stream breaks after the first event, the result has the events up to then, `ended_by: error` and the reason. It has no per-packet events. While it runs it counts towards `max_watchers`
-- `run_test` answers when the test is over. It first asks for `GetStatus` and `ResolveTest`, and refuses a test that can take more than 5 minutes, and any test if gotwampd does not report the delegated level: an older one would not bound it. A test that `ResolveTest` refuses is asked for all the same, so that `RunTest` refuses it and leaves an audit record. A test does not outlive its call: canceling the call, or the end of the process, stops it, so there is no tool to stop one. A test that ended early has its aborted summary and a note; one without a summary is an error with the stage, the reason and the message. Per-packet events are not returned
+- `run_test` answers when the test is over. It first asks for `GetStatus` and `ResolveTest`, and refuses a test that can take more than 5 minutes, and any test if gotwampd does not report the delegated level: an older one would not bound it. A test that `ResolveTest` refuses is asked for all the same, so that `RunTest` refuses it and leaves an audit record. A test does not outlive its call: canceling the call, or the end of the process, stops it, so there is no tool to stop one. A test that ended early has its aborted summary and a note; one without a summary is an error with the stage, the reason and the message. Per-packet events are not returned. A test with `compare` is refused if the resolved test does not have it, as that of an older gotwampd: one stream would be measured
 - **Annotations**: `run_test` has `readOnlyHint: false`, `destructiveHint: false`, `idempotentHint: false` and `openWorldHint: true`; the other tools have `readOnlyHint: true` and `openWorldHint: false`
 - **Errors**: wrong arguments, a gotwampd that cannot be reached or that refuses, and an RPC that an older gotwampd does not know are results with `isError` and the reason, so that the model sees them. The server goes on. Each call has its own connection to gotwampd, so a gotwampd that comes back, and a renewed client certificate, need no restart. `--rpc-timeout` applies to each RPC other than `WatchResults` and `RunTest`
 - **Access**: the read-only tools can reach the RPCs that a client in `read_only_names` may call, and no others; `run_test` can reach `RunTest` as well. Every call also asks gotwampd for no more than the read-only level, or the delegated level with `--allow-tests` (§9.5), so the bounds and the audit records hold over the UDS too, where the connection itself has full access
@@ -2589,6 +2662,7 @@ A peer profile holds what §11.1 and §11.2 say of one kind of peer, for the tes
 | CLI | `mcp`: message length / calls in progress / time to finish after the end of stdin | 1 MiB / 8 / 2s (constants) |
 | CLI | `mcp` tools: sessions, summaries, events per call / reflector sessions per call / `watch_results` time | 5 (at most 100) / 50 (at most 1000) / 30s (at most 300s) |
 | CLI | `mcp`: `--allow-tests` / longest test of `run_test` | false / 5 min (constant) |
+| CLI, daemon | Comparison: rows / time from the last row that is ready to `t0` | 2–8 / 10 ms (constants) |
 | CLI | `ping --direct`: timestamping / TAI offset / keys file / other test parameters | auto / auto / (empty) / the Sender rows above |
 
 ### Appendix B. Packet Size Quick Reference (Unauthenticated / Mixed)

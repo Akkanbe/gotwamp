@@ -102,6 +102,7 @@ func fillSession(t *testing.T, m protoreflect.Message) {
 			for v := 1; v < f.Enum().Values().Len(); v++ {
 				list.Append(protoreflect.ValueOfEnum(f.Enum().Values().Get(v).Number()))
 			}
+		case f.Name() == "compare": // refused in a session (TestCheckSessionRequest)
 		case f.Message() != nil:
 			fillSession(t, m.Mutable(f).Message())
 		default:

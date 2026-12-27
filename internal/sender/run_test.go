@@ -330,6 +330,34 @@ func TestCountRun(t *testing.T) {
 	})
 }
 
+// TestWithStart: the schedule starts at the time that start returns, once it
+// returns; its error ends the run without a packet or a summary.
+func TestWithStart(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		l := newLink()
+		asked := time.Now()
+		t0 := asked.Add(3*time.Second + 25*time.Millisecond)
+		sum, _, err := startRun(t.Context(), t, testConfig(3), l, WithStart(func(context.Context) (time.Time, error) {
+			time.Sleep(3 * time.Second)
+			return t0, nil
+		}))
+		if err != nil || sum.Received != 3 || !sum.StartedAt.Equal(t0) {
+			t.Fatalf("summary = %+v, %v", sum, err)
+		}
+		for i, p := range l.sentPackets() {
+			if want := t0.Add(time.Duration(i) * defaultInterval); !p.at.Equal(want) {
+				t.Errorf("packet %d left at %v, want %v", i, p.at.Sub(asked), want.Sub(asked))
+			}
+		}
+
+		l, no := newLink(), errors.New("no start")
+		_, rec, err := startRun(t.Context(), t, testConfig(3), l, WithStart(func(context.Context) (time.Time, error) { return time.Time{}, no }))
+		if !errors.Is(err, no) || len(rec.summaries) != 0 || len(l.sentPackets()) != 0 {
+			t.Errorf("Run = %v with %d summaries and %d packets", err, len(rec.summaries), len(l.sentPackets()))
+		}
+	})
+}
+
 // TestExponentialRun checks the send times of an exponential schedule: those
 // of the generator of RFC 4656 §5 with the SID as its seed, the first packet
 // included, and that the timeout and the summary go by them.
@@ -972,7 +1000,7 @@ func TestSequenceWrap(t *testing.T) {
 		r.seqBase = 1<<32 - 3
 		ctx, cancel := context.WithCancel(t.Context())
 		time.AfterFunc(650*time.Millisecond, cancel)
-		if _, err := r.execute(ctx); !errors.Is(err, context.Canceled) {
+		if _, err := r.execute(ctx, time.Now()); !errors.Is(err, context.Canceled) {
 			t.Fatalf("execute: %v", err)
 		}
 		if len(rec.summaries) != 2 {

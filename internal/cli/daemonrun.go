@@ -77,6 +77,9 @@ func (g *globals) resolveTest(ctx context.Context, spec *gotwampv1.TestSpec) (*g
 		if spec.GetProfile() != "" {
 			return nil, errProfileUnknown()
 		}
+		if spec.GetCompare() != nil {
+			return nil, errComparisonUnknown()
+		}
 		if asksForQuality(spec) {
 			return nil, errQualityUnknown()
 		}
@@ -92,24 +95,32 @@ func (g *globals) resolveTest(ctx context.Context, spec *gotwampv1.TestSpec) (*g
 	if asksForQuality(spec) && resp.GetSpec().Thresholds == nil {
 		return nil, errQualityUnknown()
 	}
+	if spec.GetCompare() != nil && resp.GetSpec().GetCompare() == nil {
+		return nil, errComparisonUnknown()
+	}
 	return resp, nil
 }
 
-// checkKnown makes sure that gotwampd applies the peer profile and the
-// thresholds of spec, before a request that takes effect. A gotwampd that does
-// not know the fields would leave them out: it would measure with other
-// settings, and pass every result.
+// checkKnown makes sure that gotwampd applies the peer profile, the thresholds
+// and the comparison of spec, before a request that takes effect. A gotwampd
+// that does not know the fields would leave them out: it would measure with
+// other settings, and pass every result.
 //
 //declscope:shared // session add and update check their test with it
 func (g *globals) checkKnown(ctx context.Context, spec *gotwampv1.TestSpec) error {
-	if spec.GetProfile() == "" && !asksForQuality(spec) {
+	if spec.GetProfile() == "" && !asksForQuality(spec) && spec.GetCompare() == nil {
 		return nil
 	}
 	// A session may have a count that an ad hoc test may not.
 	probe := proto.CloneOf(spec)
-	probe.Count = proto.Uint32(1)
+	probe.Count = proto.Uint32(uint32(max(1, len(spec.GetCompare().GetValues())))) //nolint:gosec // G115: from the command line
 	if asksForQuality(spec) {
 		probe.MinSamples = proto.Uint32(1) // more would never arrive
+	}
+	if spec.GetCompare() != nil && spec.GetThresholds() != "" {
+		// One without comparisons would refuse the conditions against the
+		// baseline before it could be told that it is too old.
+		probe.Thresholds = proto.String("loss>0")
 	}
 	_, err := g.resolveTest(ctx, probe)
 	return err
@@ -135,7 +146,11 @@ func (r *daemonRun) recv() (*gotwampv1.TestEvent, error) {
 		return nil, r.g.rpcError(err)
 	}
 	if s := ev.GetStarted(); s != nil {
-		r.deadline.Reset(runDeadline(s.GetSpec(), r.g.timeout))
+		slack := r.g.timeout
+		if ev.Row != nil {
+			slack += 2 * r.g.timeout // the other rows can still be setting up
+		}
+		r.deadline.Reset(runDeadline(s.GetSpec(), slack))
 	}
 	if id := ev.GetRunId(); id != "" && r.runID.Load() == nil {
 		r.runID.Store(&id)
@@ -182,13 +197,17 @@ func (e overdueError) Error() string {
 // runDeadline is how long a run of the resolved spec may take from its
 // start: count × interval + timeout + end_delay, plus slack for the
 // summary and the Stop-Sessions exchange. An exponential schedule may take
-// longer than count × interval.
+// longer than count × interval, and more so the few packets of a row of a
+// comparison.
 //
 //declscope:shared // run_test of "gotwamp mcp" bounds its runs with it
 func runDeadline(spec *gotwampv1.TestSpec, slack time.Duration) time.Duration {
 	sending := time.Duration(spec.GetCount()) * spec.GetInterval().AsDuration()
 	if spec.GetIntervalDistribution() == gotwampv1.IntervalDistribution_INTERVAL_DISTRIBUTION_EXPONENTIAL {
 		sending = deviate.Budget(int(spec.GetCount()), spec.GetInterval().AsDuration())
+		if n := len(spec.GetCompare().GetValues()); n > 0 {
+			sending = max(sending, deviate.Budget((int(spec.GetCount())+n-1)/n, time.Duration(n)*spec.GetInterval().AsDuration()))
+		}
 	}
 	run := sending +
 		spec.GetTimeout().AsDuration() + spec.GetCompat().GetEndDelay().AsDuration()

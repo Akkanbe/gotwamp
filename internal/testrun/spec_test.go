@@ -75,7 +75,9 @@ func roundTrip(t *testing.T, want *gotwampv1.TestSpec) {
 	for _, m := range []proto.Message{want, want.GetCompat()} {
 		r := m.ProtoReflect()
 		for i := range r.Descriptor().Fields().Len() {
-			if f := r.Descriptor().Fields().Get(i); !r.Has(f) {
+			// compare is no parameter of a run: it makes several
+			// (TestComparisonResolved).
+			if f := r.Descriptor().Fields().Get(i); !r.Has(f) && f.Name() != "compare" {
 				t.Errorf("the request does not set %s", f.FullName())
 			}
 		}

@@ -49,6 +49,7 @@ func CheckSpec(s *gotwampv1.TestSpec) error {
 		{"padding_fill", s.GetPaddingFill()},
 		{"security", s.GetSecurity()},
 		{"stamp_zero_ssid", s.GetStampZeroSsid()},
+		{"compare.dimension", s.GetCompare().GetDimension()},
 		{"compat.start_time", s.GetCompat().GetStartTime()},
 		{"compat.reflector_sequence", s.GetCompat().GetReflectorSequence()},
 	}
@@ -201,34 +202,50 @@ func checkOpenMode(spec *gotwampv1.TestSpec, p *config.TestParams) error {
 
 // checkRequest validates an ad hoc test request against the sender defaults
 // and settings of cfg and plans it, without touching the network: the target
-// is resolved afterwards.
+// is resolved afterwards. It does not look at compare (newComparison).
 //
 //declscope:shared // NewAdHoc checks its request with it
 func checkRequest(cfg *config.Config, keys keystore.Store, spec *gotwampv1.TestSpec) (Plan, config.TestParams, error) {
+	params, err := requestParams(cfg, spec)
+	if err != nil {
+		return Plan{}, config.TestParams{}, err
+	}
+	plan, err := planRequest(cfg, keys, spec, &params)
+	if err != nil {
+		return Plan{}, config.TestParams{}, err
+	}
+	return plan, params, nil
+}
+
+// requestParams returns the parameters of an ad hoc test request over the
+// sender defaults of cfg. They are not validated yet (planRequest).
+//
+//declscope:shared // a comparison derives those of its rows
+func requestParams(cfg *config.Config, spec *gotwampv1.TestSpec) (config.TestParams, error) {
 	if spec == nil {
-		return Plan{}, config.TestParams{}, errors.New("spec is required")
+		return config.TestParams{}, errors.New("spec is required")
 	}
 	if err := CheckSpec(spec); err != nil {
-		return Plan{}, config.TestParams{}, err
+		return config.TestParams{}, err
 	}
 	// The thresholds of sender.defaults are for the monitoring sessions: they
 	// must not change the exit status of a ping that asks for none (ADR 0023).
 	defaults := cfg.Sender.Defaults
 	defaults.Thresholds = ""
-	params, err := Params(defaults, spec)
-	if err != nil {
-		return Plan{}, config.TestParams{}, err
-	}
+	return Params(defaults, spec)
+}
+
+// planRequest validates an ad hoc test of spec with the parameters params and
+// plans it, without touching the network.
+//
+//declscope:shared // a comparison plans each row with it
+func planRequest(cfg *config.Config, keys keystore.Store, spec *gotwampv1.TestSpec, params *config.TestParams) (Plan, error) {
 	target, ipv, source := spec.GetTarget(), IPVName(spec.GetIpv()), spec.GetSourceAddress()
-	if err := config.ValidateTest(target, ipv, source, &params); err != nil {
-		return Plan{}, config.TestParams{}, err
+	if err := config.ValidateTest(target, ipv, source, params); err != nil {
+		return Plan{}, err
 	}
 	if params.Count > maxAdHocCount {
-		return Plan{}, config.TestParams{}, fmt.Errorf("count %d exceeds %d, the limit of an ad hoc test", params.Count, maxAdHocCount)
+		return Plan{}, fmt.Errorf("count %d exceeds %d, the limit of an ad hoc test", params.Count, maxAdHocCount)
 	}
-	plan, err := NewPlan(target, ipv, source, params, cfg.Daemon, keys)
-	if err != nil {
-		return Plan{}, config.TestParams{}, err
-	}
-	return plan, params, nil
+	return NewPlan(target, ipv, source, *params, cfg.Daemon, keys)
 }

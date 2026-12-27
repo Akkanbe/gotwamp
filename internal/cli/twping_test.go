@@ -222,6 +222,8 @@ func TestTwpingFlagConflicts(t *testing.T) {
 		{"-M", "--json"},
 		{"-R", "--output", "jsonl"},
 		{"-R", "-q"},
+		{"-M", "--compare", "dscp=0,46"},
+		{"-R", "--compare", "dscp=0,46"},
 	} {
 		h := newHarness(t)
 		h.fake.events = twpingRun(t)
