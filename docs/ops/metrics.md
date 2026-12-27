@@ -122,7 +122,7 @@ No session labels.
 | `gotwamp_reflector_control_connections_active` | gauge | | Open TWAMP-Control connections |
 | `gotwamp_reflector_control_connections_total` | counter | `result` = `accepted` / `rejected` | Control connections accepted, and control connections rejected (Modes=0) by the ACL or the connection limit |
 | `gotwamp_reflector_sessions_active` | gauge | `kind` | Stateful Full sessions / Light flows |
-| `gotwamp_reflector_light_flows_overflow_total` | counter | | Packets of new flows handled statelessly because `max_flows` was exceeded |
+| `gotwamp_reflector_light_flows_overflow_total` | counter | | Packets of new flows handled statelessly because `max_flows`, or `max_flows_per_source` for their source, was reached |
 
 Values of `reason`:
 

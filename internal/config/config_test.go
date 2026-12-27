@@ -445,3 +445,13 @@ func TestLoad(t *testing.T) {
 		t.Errorf("Load(missing) = %v, want os.ErrNotExist", err)
 	}
 }
+
+// TestYAMLErrorPrefix: the decoder's errors begin with "yaml: " themselves.
+func TestYAMLErrorPrefix(t *testing.T) {
+	for _, doc := range []string{"sender: [", "sender: {enabled: maybe}", "nosuchkey: 1"} {
+		_, err := Parse([]byte(doc))
+		if err == nil || !strings.HasPrefix(err.Error(), "yaml: ") || strings.Contains(err.Error(), "yaml: yaml:") {
+			t.Errorf("%q: %v", doc, err)
+		}
+	}
+}

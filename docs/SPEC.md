@@ -484,7 +484,7 @@ cmd/gotwampd, cmd/gotwamp
 | Comparison (§7.7.1), in RunTest and `ping --direct` | One runner per row, which start together | Those of the test: whatever ends it ends every row. A row that fails during the run leaves the others running. The control connection of the rows in Full (§5.6.2) opens before them and closes after the last |
 | `gotwamp ping --direct` | One goroutine runs the test and queues its events; another hands them to the printer, so that a slow terminal does not hold up the run | The process. The first interrupt cancels the run, and Stop-Sessions is sent |
 | control server | listener goroutine + 1 goroutine per connection (state machine) + 1 reflection goroutine per session | Connection context. On disconnect, the started sessions under it are released after Timeout, the others at once |
-| light reflector | 1 receive goroutine per listener. Replies are sent from the same goroutine | daemon context |
+| light reflector | 1 receive goroutine per listener. Replies are sent from the same goroutine. 1 goroutine forgets idle flows (§6.6) | daemon context |
 | clock monitor | 1 goroutine, 1-second period | daemon context |
 | exporter | Prometheus: HTTP server goroutine; JSONL: 1 writer goroutine + buffered channel; OTLP: 1 sending goroutine + buffered channel | daemon context |
 
@@ -1666,7 +1666,7 @@ Validation rules (excerpt):
 - continuous: `window / interval ≥ 10`
 - `interval_distribution` is `fixed` or `exponential`
 - `padding ≤ max_padding on the reflector side` cannot be verified, so a padding that makes a test packet, or its reply, longer than 1472 octets (the non-fragmenting limit for IPv4 with MTU 1500) produces a warning. It says that the packets are fragmented on such a path, or with `dont_fragment` that they are lost there or not sent
-- `dscp` is 0–63 or a name. `ttl` 1–255. `interval ≥ 1ms`. `count` 1–1,000,000 (periodic)
+- `dscp` is 0–63 or a name. `ttl` 1–255. `interval` 1ms–1h. `count` 1–1,000,000 (periodic)
 - An integer key takes a YAML integer. A number with a fraction or an exponent is an error that names the key and the value, also when it is whole (`99.9`, `10.0`, `1e3`): YAML makes all of them floating-point numbers
 - `labels` keys match `[a-zA-Z_][a-zA-Z0-9_]*`. The metric label names `session` / `target` / `mode` / `direction` / `stat` / `kind` / `result` / `stage` / `reason` / `le` are reserved. A key that begins with `__`, which Prometheus reserves, gives a warning in the configuration file: the label is missing from the Prometheus metrics (§9.6), but not from the other outputs
 - Free text has no control characters (U+0000–U+001F, U+007F–U+009F), which a terminal or a log viewer can act on: one is an error, which names its code point and does not repeat it. This holds for the values of `labels`, for `key_id`, the zone of an IPv6 address, interface names, the names and values of `export.otlp.resource_attributes`, the names in the lists of `daemon.api.tcp`, `socket_group`, `server_name`, `url_path`, `metrics.listen` and every path, except in a section that is disabled; the other texts have a pattern or a list of values. Sessions and tests of the API (§9.5) are checked alike

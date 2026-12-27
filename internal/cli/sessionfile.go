@@ -91,7 +91,7 @@ func parseSessionFile(b []byte) (*gotwampv1.SessionSpec, error) {
 		if errors.Is(err, io.EOF) {
 			return nil, errors.New("the file is empty")
 		}
-		return nil, fmt.Errorf("yaml: %w", err)
+		return nil, err // which begins with "yaml: "
 	}
 	if err := config.CheckIntegers(b, &f); err != nil {
 		return nil, err

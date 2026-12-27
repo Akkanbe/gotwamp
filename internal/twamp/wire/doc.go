@@ -16,6 +16,9 @@
 // requires, and never retain b except where a Padding field aliases it. The
 // test-packet paths, cryptography included, do not allocate.
 //
+// The STAMP formats are here as well (RFC 8762, RFC 8972): the test packets
+// with the Session-Sender Identifier, their TLVs, and the authenticated mode.
+//
 // The package uses no I/O, no clock and no global randomness: constructors
 // that need random octets take an io.Reader.
 package wire

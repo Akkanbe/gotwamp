@@ -60,7 +60,7 @@ var exitStatuses = []struct {
 	{ExitProtocol, "protocol", "protocol or control error: refused, timed out, no common mode, a required extension not offered, no SSID returned with --stamp-zero-ssid stop"},
 	{ExitBreached, "threshold_breached", "a threshold of a ping (--fail-on) was breached"},
 	{ExitNotEvaluated, "threshold_not_evaluated", "no threshold of a ping (--fail-on) was breached, and at least one could not be evaluated"},
-	{ExitInterrupted, "interrupted", "interrupted (SIGINT)"},
+	{ExitInterrupted, "interrupted", "interrupted (SIGINT or SIGTERM)"},
 }
 
 // outputFormats are the values of --output.

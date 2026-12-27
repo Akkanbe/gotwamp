@@ -671,7 +671,7 @@ func Parse(b []byte) (*Config, error) {
 	dec := yaml.NewDecoder(bytes.NewReader(b))
 	dec.KnownFields(true)
 	if err := dec.Decode(c); err != nil && !errors.Is(err, io.EOF) {
-		return nil, fmt.Errorf("yaml: %w", err)
+		return nil, err // which begins with "yaml: "
 	}
 	if err := CheckIntegers(b, c); err != nil {
 		return nil, err
@@ -684,7 +684,7 @@ func Parse(b []byte) (*Config, error) {
 		} `yaml:"sender"`
 	}
 	if err := yaml.Unmarshal(b, &raw); err != nil {
-		return nil, fmt.Errorf("yaml: %w", err)
+		return nil, err
 	}
 	for i := range raw.Sender.Sessions {
 		// The strict decoding dropped an item without a value ("- "), so

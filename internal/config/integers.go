@@ -18,7 +18,7 @@ import (
 func CheckIntegers(doc []byte, into any) error {
 	var n yaml.Node
 	if err := yaml.Unmarshal(doc, &n); err != nil {
-		return fmt.Errorf("yaml: %w", err)
+		return err
 	}
 	if problems := noIntegers("", &n, reflect.TypeOf(into)); len(problems) > 0 {
 		return &Error{Problems: problems}

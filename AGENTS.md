@@ -24,7 +24,7 @@ make tools                               # once: installs the pinned tools into 
 make build                               # bin/gotwampd, bin/gotwamp
 go test -race ./internal/<package>/...   # while you work
 make test                                # before you finish: every test, with the race detector
-make lint                                # before you finish: gofumpt, vet, golangci-lint, declscope, buf
+make lint                                # before you finish: gofumpt, vet, golangci-lint, declscope, buf, pinned actions
 ```
 
 The Makefile finds the tools in GOBIN by itself. To call them directly:

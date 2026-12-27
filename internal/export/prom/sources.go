@@ -34,7 +34,7 @@ type ReflectorSnapshot struct {
 	// flows ("light").
 	SessionsActive map[string]int
 	// LightFlowsOverflow counts packets of new Light flows handled
-	// statelessly because the flow table was full.
+	// statelessly because the flow table, or the share of their source, was full.
 	LightFlowsOverflow uint64
 }
 

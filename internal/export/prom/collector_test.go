@@ -345,7 +345,7 @@ gotwamp_clock_max_error_seconds 0.00025
 # HELP gotwamp_clock_synchronized 1 when the local clock is synchronized.
 # TYPE gotwamp_clock_synchronized gauge
 gotwamp_clock_synchronized 1
-# HELP gotwamp_jsonl_dropped_total JSON Lines records dropped because the writer fell behind.
+# HELP gotwamp_jsonl_dropped_total JSON Lines records dropped: the writer fell behind, could not write, or was stopped with records waiting.
 # TYPE gotwamp_jsonl_dropped_total counter
 gotwamp_jsonl_dropped_total 3
 # HELP gotwamp_reflector_control_connections_active Open TWAMP-Control connections.
@@ -355,7 +355,7 @@ gotwamp_reflector_control_connections_active 2
 # TYPE gotwamp_reflector_control_connections_total counter
 gotwamp_reflector_control_connections_total{result="accepted"} 5
 gotwamp_reflector_control_connections_total{result="rejected"} 1
-# HELP gotwamp_reflector_light_flows_overflow_total Packets of new Light flows handled statelessly because the flow table was full.
+# HELP gotwamp_reflector_light_flows_overflow_total Packets of new Light flows handled statelessly because the flow table, or the share of their source, was full.
 # TYPE gotwamp_reflector_light_flows_overflow_total counter
 gotwamp_reflector_light_flows_overflow_total 7
 # HELP gotwamp_reflector_packets_dropped_total Test packets dropped by the reflector, by reason.
