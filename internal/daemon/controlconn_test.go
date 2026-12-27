@@ -168,9 +168,11 @@ func TestControlGroupSessions(t *testing.T) {
 		active, _ := controlConnections(t, refl)
 		return active == 0
 	})
-	if !strings.Contains(s.logs.String(), "no session uses it any more") {
-		t.Error("the log does not tell why the connection closed")
-	}
+	// The client closes the connection and then says why, so the record can
+	// come after the reflector has seen the connection go.
+	waitFor(t, "the log to tell why the connection closed", func() bool {
+		return strings.Contains(s.logs.String(), "no session uses it any more")
+	})
 }
 
 // TestControlGroupSeparate: without RFC 5938 on the server, and with settings
