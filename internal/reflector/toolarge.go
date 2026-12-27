@@ -33,12 +33,12 @@ type tooLargeReplies struct {
 }
 
 // refused reports whether err is such a refusal of a reply of size octets to
-// to. It logs the first at once and later ones at most once per
-// tooLargeLogEvery, with how many it left out, and the MTU where the kernel
-// tells it.
+// to, which sendReply sent from the address from and with the TOS tos. It
+// logs the first at once and later ones at most once per tooLargeLogEvery,
+// with how many it left out, and the MTU where the kernel tells it.
 //
 //declscope:shared // the Light and Full reflectors ask it about a failed send
-func (r *tooLargeReplies) refused(conn tstamp.Conn, err error, size int, to netip.AddrPort) bool {
+func (r *tooLargeReplies) refused(conn tstamp.Conn, err error, size int, to netip.AddrPort, from netip.Addr, tos int) bool {
 	if !r.enabled || !errors.Is(err, syscall.EMSGSIZE) {
 		return false
 	}
@@ -54,7 +54,7 @@ func (r *tooLargeReplies) refused(conn tstamp.Conn, err error, size int, to neti
 	r.mu.Unlock()
 	mtu := 0 // not known
 	if m, ok := conn.(tstamp.MTUReporter); ok {
-		mtu, _ = m.RefusingMTU(to, size)
+		mtu, _ = m.RefusingMTU(to, from, tos, size)
 	}
 	r.log.Warn("reply not sent: larger than the MTU, and reflector.dont_fragment is set",
 		"to", to, "local", conn.LocalAddr(), "udp_payload", size, "mtu", mtu, "suppressed", skipped)

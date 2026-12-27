@@ -404,7 +404,7 @@ func (r *run) refused(w *window, size int) {
 	}
 	if m, ok := r.conn.(tstamp.MTUReporter); ok {
 		// Without an answer the MTU stays 0, not known.
-		w.notSentMTU, _ = m.RefusingMTU(r.cfg.Target, size)
+		w.notSentMTU, _ = m.RefusingMTU(r.cfg.Target, netip.Addr{}, -1, size)
 	}
 }
 

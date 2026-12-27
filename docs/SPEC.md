@@ -1292,7 +1292,7 @@ An ad hoc test can compare 2 to 8 values of one parameter, DSCP or padding: whet
 ### 8.2 Handling TX Timestamps
 
 - The Timestamp in the packet (T1) must be fixed before sending, so the user-space time is written
-- The kernel TX timestamp T1' arrives asynchronously in the errqueue after sending. On each iteration of the send loop, the Sender reads the errqueue non-blocking (`MSG_ERRQUEUE | MSG_DONTWAIT`), maps `sock_extended_err.ee_data` (the send counter from OPT_ID) to the seq, and records T1'
+- The kernel TX timestamp T1' arrives asynchronously in the errqueue after sending. On each iteration of the send loop, the Sender reads the errqueue non-blocking (`MSG_ERRQUEUE | MSG_DONTWAIT`), maps `sock_extended_err.ee_data` (the send counter from OPT_ID) to the seq, and records T1'. After a packet refused for its size (§6.1.2) the counter starts anew: kernels before Linux 6.8 count such a packet and later ones do not, so the socket sets OPT_ID again, which makes the kernel count from 0 on all of them
 - If T1' has not been obtained when the reflected packet arrives, wait at most `tx_timestamp_wait` (default 1ms); if still absent, use the user-space T1 and increment `tx_timestamp_missing_total`
 - RTT computation prefers T1'. If there is an inconsistency, such as T1' being 100µs or more older than the user-space T1, fall back to the user-space value (the same sanity check as the DoubleZero implementation)
 - The Reflector must write T3 into the packet, so it cannot use TX timestamps. The Reflector's Error Estimate includes the user-space error of T3

@@ -35,6 +35,8 @@ type udpConn struct {
 	onRejected func(ifname string)
 	// bound is Options.BindInterface.
 	bound string
+	// tos is Options.TOS, the TOS of the packets that set none.
+	tos int
 
 	rxMu  sync.Mutex
 	rxOOB []byte
@@ -82,6 +84,7 @@ func Listen(network string, local netip.AddrPort, opts Options) (Conn, error) {
 
 		onRejected: opts.OnHardwareRejected,
 		bound:      opts.BindInterface,
+		tos:        opts.TOS,
 	}
 	u.srcOOB, u.srcTOSLen = newSourceCmsgs(v6)
 	if err := u.setup(ttl, rbuf, opts); err != nil {
@@ -219,7 +222,7 @@ func (u *udpConn) setup(ttl, rbuf int, o Options) error {
 		u.hw.Err = errors.New("tstamp: the kernel refused SO_TIMESTAMPING with hardware flags")
 	}
 	if txOn {
-		u.txq = newTxQueue(rc)
+		u.txq = newTxQueue(rc, hwOn)
 	}
 	return nil
 }
@@ -259,11 +262,18 @@ func (u *udpConn) Hardware() HardwareStatus { return u.hw }
 
 func (u *udpConn) ReadBuffer() int { return u.rbuf }
 
-func (u *udpConn) RefusingMTU(to netip.AddrPort, size int) (int, error) {
+func (u *udpConn) RefusingMTU(to netip.AddrPort, from netip.Addr, tos, size int) (int, error) {
 	if !u.v6 {
 		to = netip.AddrPortFrom(to.Addr().Unmap(), to.Port())
+		from = from.Unmap()
 	}
-	return refusingMTU(to, u.local.Addr(), u.bound, size)
+	if !from.IsValid() {
+		from = u.local.Addr()
+	}
+	if tos < 0 {
+		tos = u.tos
+	}
+	return refusingMTU(to, from, u.bound, tos, size)
 }
 
 func (u *udpConn) WriteTo(b []byte, to netip.AddrPort, tos int) (time.Time, error) {
@@ -341,9 +351,19 @@ func (u *udpConn) write(b []byte, to netip.AddrPort, from netip.Addr, tos int) (
 	id := u.txNext
 	// The kernel numbers every packet it accepted, including one a full
 	// device queue then dropped (ENOBUFS); it takes the number back on the
-	// earlier errors.
-	if u.txq != nil && (err == nil || errors.Is(err, unix.ENOBUFS)) {
+	// earlier errors. A packet refused for its size is the exception:
+	// kernels differ in whether they have numbered it, and DontFragment
+	// makes it an ordinary result, so the numbering starts anew. Should that
+	// fail, the timestamps after it may find no packet, and the sender falls
+	// back to its own send times.
+	switch {
+	case u.txq == nil:
+	case err == nil || errors.Is(err, unix.ENOBUFS):
 		u.txNext++
+	case errors.Is(err, unix.EMSGSIZE):
+		u.eqMu.Lock()
+		_ = u.txq.renumber(u.txNext)
+		u.eqMu.Unlock()
 	}
 	if err != nil {
 		return at, id, fmt.Errorf("tstamp: send to %s: %w", to, err)

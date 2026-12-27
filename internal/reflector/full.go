@@ -316,7 +316,7 @@ func (s *fullSession) serve() {
 		seq++
 		// The session socket is bound to one address: no source to set.
 		if _, err := sendReply(s.conn, buf[:m], from, netip.Addr{}, -1, clk, s.sealer); err != nil {
-			if s.f.tooLarge.refused(s.conn, err, m, from) {
+			if s.f.tooLarge.refused(s.conn, err, m, from, netip.Addr{}, -1) {
 				s.f.counters.dropped[DropReplyTooLarge].Add(1)
 				continue
 			}

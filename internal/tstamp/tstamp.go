@@ -207,9 +207,12 @@ type TxTimestamper interface {
 type MTUReporter interface {
 	// RefusingMTU returns the MTU, in octets of the IP packet, that made a
 	// Conn with Options.DontFragment refuse a payload of size octets to to.
-	// It asks the kernel, with a socket of its own that is refused in the
-	// same way, and fails when that one is not.
-	RefusingMTU(to netip.AddrPort, size int) (int, error)
+	// from and tos are those the refused packet was sent with, as WriteTo
+	// and SourceWriter.WriteToFrom take them: an invalid from is the
+	// socket's own address, a negative tos its own TOS. Both can choose the
+	// route, and so the MTU. It asks the kernel, with a socket of its own
+	// that is refused in the same way, and fails when that one is not.
+	RefusingMTU(to netip.AddrPort, from netip.Addr, tos, size int) (int, error)
 }
 
 // ReadBufferReporter is implemented by every Conn of Listen. It is separate

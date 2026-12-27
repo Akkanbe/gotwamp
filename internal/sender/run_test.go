@@ -803,9 +803,9 @@ func newMTULink(refuse func(seq uint32) bool) *mtuLink {
 	return l
 }
 
-func (l *mtuLink) RefusingMTU(to netip.AddrPort, size int) (int, error) {
+func (l *mtuLink) RefusingMTU(to netip.AddrPort, from netip.Addr, tos, size int) (int, error) {
 	l.asked++
-	if to != reflectorAddr || size != wire.SenderHeaderSize+DefaultPadding {
+	if to != reflectorAddr || from.IsValid() || tos >= 0 || size != wire.SenderHeaderSize+DefaultPadding {
 		return 0, errors.New("asked for another packet")
 	}
 	if l.mtu == 0 {

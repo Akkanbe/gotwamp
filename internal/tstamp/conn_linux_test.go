@@ -577,7 +577,8 @@ func TestMTUDiscovery(t *testing.T) {
 
 // TestRefusedForSize: with DontFragment a packet above the MTU is refused with
 // EMSGSIZE and the socket goes on. Its transmit timestamps stay paired with
-// the packets: the kernel takes the number of a refused one back.
+// the packets, whether the kernel numbered the refused ones or not: the
+// numbering starts anew after each of them.
 func TestRefusedForSize(t *testing.T) {
 	lo, err := net.InterfaceByName("lo")
 	if err != nil {
@@ -603,10 +604,14 @@ func TestRefusedForSize(t *testing.T) {
 					t.Fatalf("WriteTo of %d octets: %v, want EMSGSIZE", size, err)
 				}
 			}
-			if mtu, err := tx.(MTUReporter).RefusingMTU(rx.LocalAddr(), size); err != nil || mtu != lo.MTU {
+			if mtu, err := tx.(MTUReporter).RefusingMTU(rx.LocalAddr(), netip.Addr{}, -1, size); err != nil || mtu != lo.MTU {
 				t.Errorf("RefusingMTU = %d, %v; want %d", mtu, err, lo.MTU)
 			}
-			if mtu, err := tx.(MTUReporter).RefusingMTU(rx.LocalAddr(), 100); err == nil {
+			// The source and the TOS of a packet that sets its own.
+			if mtu, err := tx.(MTUReporter).RefusingMTU(rx.LocalAddr(), f.loopback, 0xb8, size); err != nil || mtu != lo.MTU {
+				t.Errorf("RefusingMTU from %v with TOS 0xb8 = %d, %v; want %d", f.loopback, mtu, err, lo.MTU)
+			}
+			if mtu, err := tx.(MTUReporter).RefusingMTU(rx.LocalAddr(), netip.Addr{}, -1, 100); err == nil {
 				t.Errorf("RefusingMTU of a small packet = %d, want an error", mtu)
 			}
 			if _, _, _, err := readUntil(tx, 10*time.Millisecond); !errors.Is(err, os.ErrDeadlineExceeded) {
@@ -616,25 +621,37 @@ func TestRefusedForSize(t *testing.T) {
 			if !tt.TxTimestamps() {
 				t.Skip("no transmit timestamps")
 			}
-			_, id, err := tt.WriteToID([]byte{1}, rx.LocalAddr(), -1)
-			if err != nil || id != 0 {
-				t.Fatalf("WriteToID = %d, %v; want identifier 0", id, err)
+			// Two packets, a refused one, and a third: the kernel counts
+			// from 0 again for the third, which is packet 2 all the same.
+			var want []uint32
+			send := func() {
+				t.Helper()
+				_, id, err := tt.WriteToID([]byte{1}, rx.LocalAddr(), -1)
+				if err != nil || id != uint32(len(want)) {
+					t.Fatalf("WriteToID = %d, %v; want identifier %d", id, err, len(want))
+				}
+				want = append(want, id)
 			}
-			for deadline := time.Now().Add(2 * time.Second); ; time.Sleep(time.Millisecond) {
-				got := uint32(1 << 31)
-				n, err := tt.ReadTxTimestamps(func(id uint32, _ time.Time) { got = id })
-				if err != nil {
+			send()
+			send()
+			if _, _, err := tt.WriteToID(make([]byte, size), rx.LocalAddr(), -1); !errors.Is(err, syscall.EMSGSIZE) {
+				t.Fatalf("WriteToID of %d octets: %v, want EMSGSIZE", size, err)
+			}
+			if q := tx.(*udpConn).txq; q.base != 2 {
+				t.Errorf("the kernel's number 0 is packet %d, want 2", q.base)
+			}
+			send()
+			var got []uint32
+			for deadline := time.Now().Add(2 * time.Second); len(got) < len(want); time.Sleep(time.Millisecond) {
+				if _, err := tt.ReadTxTimestamps(func(id uint32, _ time.Time) { got = append(got, id) }); err != nil {
 					t.Fatal(err)
 				}
-				if n > 0 {
-					if got != id {
-						t.Errorf("transmit timestamp of packet %d, want %d", got, id)
-					}
-					return
-				}
 				if time.Now().After(deadline) {
-					t.Fatal("no transmit timestamp")
+					break
 				}
+			}
+			if !slices.Equal(got, want) {
+				t.Errorf("transmit timestamps of packets %v, want %v", got, want)
 			}
 		})
 	}

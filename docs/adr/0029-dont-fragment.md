@@ -52,7 +52,8 @@ of the path, and is not in `sent`.
 **The MTU comes from the error queue of a socket of its own.** `getsockopt(IP_MTU)` returns the MTU of the path as the host believes it, 1400 in
 the example while the packets are compared with 1500. The kernel tells the value it compared with only to a socket with `IP_RECVERR`, and that
 option on the test socket would make its reads fail with every ICMP error on the way. So when a run or window sees its first refusal, a
-second socket sends one packet of that size, is refused as well and reads the MTU.
+second socket sends one packet of that size, from the same address and with the same TOS, since policy routing may choose the route by
+either, is refused as well and reads the MTU.
 
 **The reflector drops a reply that is refused**, with the reason `reply_too_large` in its counters, and logs the first at once and later ones at
 most once a minute. One key, `reflector.dont_fragment`, holds for Full and Light, as `ttl` and `max_packet_size` do: it describes the host's
@@ -85,4 +86,11 @@ with exit status 4, as for comparisons and thresholds.
 - With another vendor's reflector only the forward direction is tested, unless it has such a setting.
 - A route with an `mtu` below that of the interface is not respected by these packets: they are sent, and it is up to the path to drop them.
 - The test packets of a run with refused ones still take their time: the run ends after the timeout.
+- Kernel transmit timestamps are paired with their packets by a counter of the kernel (`SOF_TIMESTAMPING_OPT_ID`). Before Linux 6.8
+  the kernel counts a packet before it compares its size with the MTU, since then after. A socket therefore sets `OPT_ID` anew
+  after a refused packet, which starts the counter at 0 on every kernel, and keeps the timestamps that were in the queue for the
+  packets before. Without this, a monitoring session on an older kernel would lose every transmit timestamp after its first
+  refused packet and fall back to user-space send times. A timestamp of an earlier packet that arrives only after a refused
+  send has been made would be taken for a later packet; with software and hardware timestamps that arrive within the interval
+  of the packets this does not occur.
 - What ADR 0028 says of fragments holds for a comparison without the option.

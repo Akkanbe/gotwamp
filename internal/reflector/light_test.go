@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net"
 	"net/netip"
@@ -68,6 +69,12 @@ type fakeConn struct {
 	//declscope:private
 	writes    int
 	writeErrs []error // returned by successive WriteTo calls before succeeding
+	// refusedSrc and refusedTOS are those of the last write that failed.
+	//
+	//declscope:private
+	refusedSrc netip.Addr
+	//declscope:private
+	refusedTOS int
 }
 
 func (c *fakeConn) ReadFrom(b []byte) (int, netip.AddrPort, tstamp.RxMeta, error) {
@@ -94,6 +101,7 @@ func (c *fakeConn) WriteToFrom(b []byte, to netip.AddrPort, from netip.Addr, tos
 	if len(c.writeErrs) > 0 {
 		err := c.writeErrs[0]
 		c.writeErrs = c.writeErrs[1:]
+		c.refusedSrc, c.refusedTOS = from, tos
 		return time.Time{}, err
 	}
 	now := time.Now()
@@ -101,8 +109,16 @@ func (c *fakeConn) WriteToFrom(b []byte, to netip.AddrPort, from netip.Addr, tos
 	return now, nil
 }
 
-// RefusingMTU implements tstamp.MTUReporter.
-func (c *fakeConn) RefusingMTU(netip.AddrPort, int) (int, error) { return 1500, nil }
+// RefusingMTU implements tstamp.MTUReporter. As the kernel routes by them, it
+// knows the MTU only of a packet sent the way the refused one was.
+func (c *fakeConn) RefusingMTU(_ netip.AddrPort, from netip.Addr, tos, _ int) (int, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if from != c.refusedSrc || tos != c.refusedTOS {
+		return 0, fmt.Errorf("asked from %v with TOS %d, refused from %v with TOS %d", from, tos, c.refusedSrc, c.refusedTOS)
+	}
+	return 1500, nil
+}
 
 func (c *fakeConn) LocalAddr() netip.AddrPort       { return c.local }
 func (c *fakeConn) SetReadDeadline(time.Time) error { return nil }
@@ -914,15 +930,18 @@ func TestConfigValidation(t *testing.T) {
 
 // TestLightRepliesTooLarge: with DontFragment, a reply that the kernel refuses for
 // its size is dropped with a reason of its own and logged at most once a
-// minute, and the reflector goes on.
+// minute, and the reflector goes on. The MTU is asked for a packet from the
+// source and with the TOS of the reply, which a listener on the wildcard
+// address and the DSCP of the request set for each packet.
 func TestLightRepliesTooLarge(t *testing.T) {
 	for _, dontFragment := range []bool{false, true} {
 		synctest.Test(t, func(t *testing.T) {
 			var logs bytes.Buffer
-			h := start(t, reflector.Config{DontFragment: dontFragment}, reflector.Deps{Logger: slog.New(slog.NewTextHandler(&logs, nil))})
+			cfg := reflector.Config{DontFragment: dontFragment, Listeners: []netip.AddrPort{netip.MustParseAddrPort("0.0.0.0:862")}}
+			h := start(t, cfg, reflector.Deps{Logger: slog.New(slog.NewTextHandler(&logs, nil))})
 			// Only a reply that was sent uses up a number (RFC 8762 §4.3.1).
 			repliesTooLarge(t, dontFragment, 0, h.conns[0], &logs, func() reflector.Counters { return h.light.Status().Counters }, func(seq uint32) []txPacket {
-				return h.send(0, senderPacket(seq, 1473), senderA, tstamp.RxMeta{TTL: 64, TOS: -1})
+				return h.send(0, senderPacket(seq, 1473), senderA, tstamp.RxMeta{TTL: 64, TOS: 0xb8, Dst: listenerA.Addr()})
 			})
 		})
 	}

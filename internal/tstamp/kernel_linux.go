@@ -90,6 +90,15 @@ type txQueue struct {
 	oob   []byte
 	msg   unix.Msghdr
 	drain func(fd uintptr)
+	reset func(fd uintptr)
+
+	// flags are those of SO_TIMESTAMPING on the socket. base is the
+	// identifier of the packet that the kernel numbers 0: the kernel counts
+	// from 0 again after renumber. held are the timestamps that renumber
+	// found in the queue, for the next read.
+	flags int
+	base  uint32
+	held  []heldTimestamp
 
 	// Set for the duration of one read.
 	fn  func(id uint32, at time.Time)
@@ -98,17 +107,71 @@ type txQueue struct {
 }
 
 //declscope:shared // Listen creates one for a Conn with transmit timestamps
-func newTxQueue(rc syscall.RawConn) *txQueue {
-	q := &txQueue{rc: rc, oob: make([]byte, errQueueOOBSize)}
+func newTxQueue(rc syscall.RawConn, hw bool) *txQueue {
+	q := &txQueue{rc: rc, oob: make([]byte, errQueueOOBSize), flags: rxTimestamping | txTimestamping}
+	if hw {
+		q.flags |= rxHardware | txHardware
+	}
 	q.drain = q.drainFD
+	q.reset = q.resetFD
 	return q
+}
+
+// heldTimestamp is a transmit timestamp with the identifier of its packet.
+type heldTimestamp struct {
+	id uint32
+	at time.Time
+}
+
+// renumber makes the kernel number the next packet it accepts 0, and takes
+// that packet for next. After a send that the kernel refused, its counter may
+// or may not have advanced: before Linux 6.8 it numbers a packet before it
+// compares the size with the MTU, since then after. Setting OPT_ID anew
+// starts the counter at 0 on every kernel. The timestamps in the queue belong
+// to packets from before; they are kept for the next read. One that comes
+// after this, for a packet sent before, would be taken for a later packet:
+// that needs a timestamp later than a whole send that was refused in between.
+//
+//declscope:shared // the write of a Conn calls it after a send refused for its size
+func (q *txQueue) renumber(next uint32) error {
+	q.fn, q.n, q.err = q.hold, 0, nil
+	cerr := q.rc.Control(q.reset)
+	q.fn = nil
+	if cerr == nil {
+		cerr = q.err
+	}
+	if cerr != nil {
+		return fmt.Errorf("tstamp: renumber transmit timestamps: %w", cerr)
+	}
+	q.base = next
+	return nil
+}
+
+func (q *txQueue) hold(id uint32, at time.Time) {
+	q.held = append(q.held, heldTimestamp{id, at})
+}
+
+func (q *txQueue) resetFD(fd uintptr) {
+	q.drainFD(fd)
+	if q.err != nil {
+		return
+	}
+	s := int(fd)
+	if q.err = setsockoptInt(s, unix.SOL_SOCKET, unix.SO_TIMESTAMPING, q.flags&^unix.SOF_TIMESTAMPING_OPT_ID); q.err != nil {
+		return
+	}
+	q.err = setsockoptInt(s, unix.SOL_SOCKET, unix.SO_TIMESTAMPING, q.flags)
 }
 
 // read drains the error queue without waiting.
 //
 //declscope:shared // ReadTxTimestamps delegates to it
 func (q *txQueue) read(fn func(id uint32, at time.Time)) (int, error) {
-	q.fn, q.n, q.err = fn, 0, nil
+	q.fn, q.n, q.err = fn, len(q.held), nil
+	for _, h := range q.held {
+		fn(h.id, h.at)
+	}
+	q.held = q.held[:0]
 	cerr := q.rc.Control(q.drain)
 	q.fn = nil
 	if cerr != nil {
@@ -141,7 +204,7 @@ func (q *txQueue) drainFD(fd uintptr) {
 			continue
 		}
 		if id, at, ok := parseTxTimestamp(q.oob[:q.msg.Controllen]); ok {
-			q.fn(id, at)
+			q.fn(q.base+id, at)
 			q.n++
 		}
 	}

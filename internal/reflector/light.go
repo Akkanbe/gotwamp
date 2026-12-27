@@ -355,7 +355,7 @@ func (l *Light) handle(ln *listener, est *estimator, keys *stampKeyring, buf []b
 	}
 	t3, err := sendReply(ln.conn, buf[:m], from, replyFrom, tos, clk, sealer)
 	if err != nil {
-		if l.tooLarge.refused(ln.conn, err, m, from) {
+		if l.tooLarge.refused(ln.conn, err, m, from, replyFrom, tos) {
 			ln.counters.dropped[DropReplyTooLarge].Add(1)
 			return
 		}

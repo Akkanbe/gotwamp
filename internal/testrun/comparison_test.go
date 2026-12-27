@@ -173,7 +173,9 @@ func (c *compareConn) SetReadDeadline(t time.Time) error {
 }
 
 // RefusingMTU implements tstamp.MTUReporter.
-func (c *compareConn) RefusingMTU(netip.AddrPort, int) (int, error) { return c.path.mtu, nil }
+func (c *compareConn) RefusingMTU(netip.AddrPort, netip.Addr, int, int) (int, error) {
+	return c.path.mtu, nil
+}
 
 func (c *compareConn) LocalAddr() netip.AddrPort { return c.local }
 func (*compareConn) Mode() tstamp.Mode           { return tstamp.ModeUserspace }
