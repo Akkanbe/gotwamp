@@ -214,6 +214,9 @@ func (s *session) skip() {
 // run carries out one run and publishes its events. A panic in the runner
 // fails the run, not the daemon (SPEC §12.2).
 func (s *session) run(ctx context.Context, continuous bool) {
+	if ctx.Err() != nil {
+		return // stopped at the moment the run was due: there is no run to report
+	}
 	s.running.Store(true)
 	defer s.running.Store(false)
 	runID := ulid.New(time.Now(), s.deps.rand)
