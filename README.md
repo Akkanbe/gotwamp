@@ -25,7 +25,7 @@ and reflects the test packets of other TWAMP implementations.
   (RFC 4656 / 5357 / 5618). Keys files are compatible with perfSONAR's pfs format.
 - **Extensions**: Individual Session Control (RFC 5938), Reflect Octets / Symmetrical Size (RFC 6038),
   DSCP / ECN monitoring (RFC 7750), PTPv2 timestamps (RFC 8186), and STAMP with the SSID and the TLVs
-  of RFC 8972 (RFC 8762, unauthenticated; Light).
+  of RFC 8972 (RFC 8762, unauthenticated and authenticated; Light).
 - **Accurate timestamps**: kernel timestamps (SO_TIMESTAMPING, the transmit time T1' included) by default, and
   hardware timestamps on NICs that support them (with the PHC synchronized to CLOCK_REALTIME).
 - **Interfaces and VRFs**: senders and reflector listeners can be bound to an interface or a VRF
@@ -340,6 +340,7 @@ gotwamp ping --symmetrical --reflect-octets 0xbeef --padding-to-reflect 8 -s 64 
 gotwamp ping --symmetrical --require-extension symmetrical_size -s 64 192.0.2.10   # fail, not fall back, when it is not
 gotwamp ping --light --stamp --ssid 7 192.0.2.10               # as a STAMP (RFC 8762) sender
 gotwamp ping --light --stamp --stamp-tlv location,class_of_service 192.0.2.10   # with TLVs of RFC 8972
+gotwamp ping --light --stamp --stamp-authenticated --key-id lab 192.0.2.10      # STAMP authenticated mode
 gotwamp ping --fail-on 'loss>1%,rtt.p95>20ms' 192.0.2.10       # exit status 5 when a threshold is breached
 gotwamp ping --timestamp-format ptpv2 192.0.2.10               # PTPv2 timestamps (RFC 8186), NTP when not offered
 gotwamp ping -B vrf-blue 192.0.2.10                            # through an interface or a VRF

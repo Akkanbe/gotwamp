@@ -2,10 +2,10 @@
 
 | Item | Value |
 |------|------|
-| Version | 0.13 |
+| Version | 0.14 |
 | Created | 2026-10-03 |
 | Updated | 2026-12-27 |
-| Target specification | [docs/SPEC.md](SPEC.md) v0.13 |
+| Target specification | [docs/SPEC.md](SPEC.md) v0.14 |
 | Research notes | [docs/research/](research/) (RFC review / OSS implementation survey / vendor implementation survey) |
 
 Version history:
@@ -25,6 +25,7 @@ Version history:
 | 0.11 | 2026-12-26 | Second pass over the value phase. §11: #34–#38 are decided (a rate limit for Full sessions, off by default; the passphrase and Reflect Octets checks stay; a key for the maximum Count; the JSON output is additive from v0.1.0 on, ADR 0022). §6: the read-only MCP server (P3 item 2, ADR 0020), peer profiles (P2, ADR 0021), and interoperability suites for nokia/twampy, stamp-suite and teaparty (P2: four independent peers). §8.5: new totals. The finished milestones M0–M7 and N1–N7 moved to [PLAN-history.md](PLAN-history.md). Target specification v0.12 |
 | 0.12 | 2026-12-26 | Third pass over the value phase. §11: #25, #28 and #30 are decided (the per-packet records follow the latest summary; STAMP TLVs and sessions by SSID now, the authenticated mode later; thresholds with exit statuses of their own). §6: P3 item 1 (thresholds, without the comparisons) and the quality per metric are done; in P4 the STAMP TLVs and the sessions by SSID are done. Also since 0.11: `ping` takes its mode from the profile or `sender.defaults` (`--full`), and a Light test reports `unauthenticated` where it inherits a security mode |
 | 0.13 | 2026-12-27 | §8.5: RFC 8762 and 8972 are in the requirement inventory, with a profile and totals of their own, and the STAMP runs are linked to the requirements they verify. §5: the interop suites share `test/interop/interoptest` |
+| 0.14 | 2026-12-27 | Second pass of the day. §11: #31 is decided (ADR 0026) and the rest of #28 (ADR 0025). §6 P3 item 2: delegated measurements and `gotwamp mcp --allow-tests`. §6 P4: the STAMP authenticated mode, the HMAC TLV and `stamp_zero_ssid`; eight of the nine STAMP gaps of the inventory are closed or named as a deviation. §8.5: new STAMP totals. Target SPEC v0.14 |
 
 Status as of 2026-12-26 in one paragraph: M0–M7 are implemented, OTLP export and `gotwamp ping --direct` included (they were the two
 open M7 items). On `main`, the scheduled `ci.yml` has passed 14 times in a row since 2026-12-12 and `interop.yml` every night since
@@ -331,8 +332,8 @@ Facts:
 | 5357, 8545 | TWAMP, TWAMP Light, port 862 | Implemented; perfSONAR in both directions (Full) |
 | 4656 (the parts TWAMP uses), 5618 | Authenticated, Encrypted, Mixed | Implemented; perfSONAR in both directions. TWAMP Light is unauthenticated only |
 | 5938, 6038, 7750 | Individual Session Control, Reflect Octets and Symmetrical Size, DSCP and ECN monitoring | Implemented; untested against another implementation |
-| 8762 | STAMP | The unauthenticated base packet, with sessions by SSID. No authenticated mode (HMAC-SHA-256) |
-| 8972 | STAMP optional extensions | The SSID and the TLVs Extra Padding, Location, Timestamp Information, Class of Service, Direct Measurement and Follow-Up Telemetry, in the reflector and the sender (2026-12-26, ADR 0024). Access Report and HMAC are returned with the U flag. Not done: a setting for a zero SSID in the reply (RFC 8972 §3), and the fields a user-space reflector cannot fill (SPEC §6.7) |
+| 8762 | STAMP | The base packet in the unauthenticated and the authenticated mode (HMAC-SHA-256, keys by SSID; 2026-12-27, ADR 0025), with sessions by SSID |
+| 8972 | STAMP optional extensions | The SSID and the TLVs Extra Padding, Location, Timestamp Information, Class of Service, Direct Measurement and Follow-Up Telemetry, in the reflector and the sender (2026-12-26, ADR 0024). Access Report is returned with the U flag. The HMAC TLV and `stamp_zero_ssid` since 2026-12-27 (ADR 0025). Not done: the fields a user-space reflector cannot fill (SPEC §6.7) |
 | 8186 | PTPv2 timestamp format | Not implemented: the Z bit is decoded, and that is all (CMP-24). SR OS and SONiC can use the format (SPEC §11.1, §11.2) |
 | 7717 | IKEv2-derived key | Not implemented. The vendor research names no implementation |
 | 8913, 9533; 9503, 9534 | The TWAMP YANG model, LAG micro-sessions; STAMP for segment routing and for LAG | Not implemented |
@@ -436,7 +437,8 @@ equipment, that table decides whether to try gotwamp.
     nightly job. I-13 passes with both: base packet, SSID, Extra Padding TLV, PTPv2, and the loss split with a stateful reflector.
     I-12 passes with stamp-suite; teaparty accepts gotwampd's replies but computes no RTT. Recorded as observed: teaparty answers
     no packet of the TWAMP Light format except one with 30 zero octets of padding, refuses a reply in TWAMP mode when it sent an
-    SSID, and both peers lose every packet in STAMP's authenticated mode, which gotwamp does not have (§11 #28). One deviation of
+    SSID. Both peers lost every packet in STAMP's authenticated mode until gotwamp had it (2026-12-27, ADR 0025); they now exchange
+    authenticated packets with gotwamp in both directions. One deviation of
     gotwamp is recorded: a TLV that a sender sends without the U flag comes back without it (SPEC §6.7; RFC 8972 §4 has the
     reflector set it), because gotwampd tells TLVs from TWAMP padding by that flag. The maintainer confirmed it on 2026-12-26:
     only a sender that breaks its own MUST is affected, and TWAMP Light senders with padding keep working on the same port
@@ -448,11 +450,14 @@ equipment, that table decides whether to try gotwamp.
   - Done (2026-12-27): requirement files for STAMP. RFC 8762 and 8972 are in the inventory with a profile of their own (179
     requirements, 234 applicable requirement-role pairs: 170 implemented, 18 partial, 46 not implemented); the runs with stamp-suite
     and teaparty verify 67 of them. Most of the open ones are the authenticated mode and the HMAC TLV, which gotwamp does not
-    have. The reading of the RFCs against the code found nine gaps that no document recorded; they are in the files as partial or
-    not implemented, and the code is unchanged
+    have. The reading of the RFCs against the code found nine gaps that no document recorded
+  - Done (2026-12-27, second pass): the authenticated mode and the HMAC TLV (P4), and the nine gaps: seven are fixed, the SSID /
+    MBZ rule is named as a deviation in SPEC §6.7, and one stays partial (the sender validates every TLV that answers one of its
+    own, but does not look at octets behind the reply to a packet that had no TLV). STAMP now has 215 of 234 pairs implemented,
+    12 partial, 7 not implemented, and 97 verified with stamp-suite and teaparty
   - Unverified: the Docker images and nightly jobs of the three new suites; every IPv6 case; twampy's TWAMP-Control tests need port
     862, and the job skips them without a failure if the `sysctl` step that opens the port does not work
-  - Open: a Go peer for RFC 5938/6038; SR Linux in CI; vJunos; captures of the perfSONAR runs; the nine STAMP gaps of the inventory
+  - Open: a Go peer for RFC 5938/6038; SR Linux in CI; vJunos; captures of the perfSONAR runs
 
 #### P3: Wider use
 
@@ -545,8 +550,14 @@ inputs are available. New configuration keys, flags and API fields go to SPEC fi
     nine read-only tools over stdio, on a protocol layer written with the standard library; a test shows that every tool calls
     read-only RPCs only, and another runs them with a read-only certificate, lists sessions over several pages and finds no packet
     sent. Checked with the official Python SDK (2.4.1 and 1.30.0) against the real binaries; no AI application was tried. The JSON
-    output has its stability rule (ADR 0022, §11 #38), and the finished milestones of this plan are in PLAN-history.md. Open: the
-    active tools (§11 #31)
+    output has its stability rule (ADR 0022, §11 #38), and the finished milestones of this plan are in PLAN-history.md
+  - Item 2, the active tools (2026-12-27, ADR 0026, §11 #31): a delegated access level between read-only and full. gotwampd
+    enforces `daemon.delegation` for all clients together (destinations after the lookup, rate, packets, duration, padding, tests
+    at once, a packet budget) and writes an audit record for every test, also a refused one; nothing is delegated until
+    `destinations` is set. `gotwamp mcp --allow-tests` offers `run_test` at that level, also over the socket. Checked with the
+    Python SDK 2.4.1 against the real binaries: every bound refuses with a reason, and no packet is sent on a refusal. Known
+    limits (ADR 0026): any port of an allowed address can be reached, a refused name has still been looked up, and one client
+    can use up the shared budget. Unverified: IPv6, network namespaces and VRFs, an AI application
   - Item 3, the public library: not started (§11 #27)
   - Item 4, interface binding: done for the sender (control connection and test socket), the Full reflector and each Light
     listener, with `--interface` / `-B` and the `interface` keys. The component test with two VRFs passes on Ubuntu kernels 6.8 and
@@ -590,14 +601,20 @@ source separately in the P3 results. The STAMP work needs the peers of P2 and an
     Error Estimate
   - Two SIDs start and stop independently. Losing a shared connection invalidates the affected runs and releases all sockets
   - The DoD of N6 is met
-- **Status (2026-12-26)**: RFC 8186, the STAMP TLVs and the sessions by SSID are done; connection reuse awaits §11 #32, and the
-  STAMP authenticated mode an ADR of its own
+- **Status (2026-12-27)**: RFC 8186, the STAMP TLVs, the sessions by SSID and the STAMP authenticated mode are done; connection
+  reuse awaits §11 #32
+  - STAMP authentication (ADR 0025, SPEC §6.7): the authenticated base packets and the HMAC TLV, HMAC-SHA-256 truncated to 128
+    bits; the sender takes the key of `key_id` from its keys file, the reflector finds it by the SSID in
+    `reflector.light.stamp_keys_file`; a packet that fails is dropped and counted, never reflected. Exchanged in both directions
+    with stamp-suite and teaparty, IPv4, peers built natively. `stamp_zero_ssid` (continue, stop) is the sender's control of a
+    reply with a zero SSID. Limits: `stamp_authenticated` belongs to the reflector role, so one gotwampd does not serve TWAMP
+    Light and authenticated STAMP together; the keys file is read at startup. Unverified: the Docker images, IPv6, any device
   - STAMP (ADR 0024, SPEC §6.7): a TLV codec with golden sequences and fuzz tests; the reflector processes Extra Padding, Location,
     Timestamp Information, Class of Service, Direct Measurement and Follow-Up Telemetry and tells sessions apart by SSID; the sender
     asks with `stamp_tlvs` and reports the answers. Exchanged in both directions with stamp-suite (every TLV) and teaparty (all but
-    Direct Measurement, which it does not have), IPv4, with the peers built natively. Unverified: the Docker images, IPv6, the I
-    flag from a peer, any device. Not done: a setting for a zero SSID in the reply, and the fields a user-space reflector cannot
-    fill (source MAC, the synchronization source, the kernel transmit time in Follow-Up Telemetry)
+    Direct Measurement, which it does not have), IPv4, with the peers built natively. Unverified: the Docker images, IPv6, any
+    device. Not done: the fields a user-space reflector cannot fill (source MAC, the synchronization source, the kernel transmit
+    time in Follow-Up Telemetry)
   - RFC 8186: `internal/twamp/ptptime`; Modes bit 9 negotiated in Full and offered by gotwampd by default, with fallback to NTP
     and `ptpv2_timestamp` in `require_extensions`; `timestamp_format` for the sender; the Light and STAMP reflector answers in
     kind by default (CMP-24). The TAI offset comes from the kernel or from `daemon.clock.tai_offset` / `--tai-offset`; when it is
@@ -743,7 +760,7 @@ against other software.
 |---------|-----------:|------------:|--------:|----------------:|-------:|---------:|
 | TWAMP Full | 348 | 322 | 16 | 10 | 294 | 73 (perfSONAR, twampy) |
 | TWAMP Light | 65 | 62 | 2 | 1 | 55 | 26 (twamp-light, twampy, stamp-suite, teaparty) |
-| STAMP | 234 | 170 | 18 | 46 | 167 | 67 (stamp-suite, teaparty) |
+| STAMP | 234 | 215 | 12 | 7 | 212 | 97 (stamp-suite, teaparty) |
 
 - The first version of the inventory listed eight open requirements at MUST level and places where SPEC disagreed with an RFC or
   with itself. Each was checked against the RFC text. Fixed: the Server ignores Mode bits other than the security modes
@@ -754,7 +771,7 @@ against other software.
 - Checked by hand against perfSONAR's twampd and twping 5.2.6 built from source, IPv4, four security modes, both directions: no
   loss in 36 runs. The Docker suite of CI has not run on these changes
 - RFC 5938, 6038 and 7750 have no independent verification. STAMP has run against stamp-suite and teaparty (§6 P2), and those runs
-  verify 67 requirement-role pairs of RFC 8762 and 8972: 36 of 112 for the Session-Sender and 31 of 122 for the
+  verify 97 requirement-role pairs of RFC 8762 and 8972: 52 of 112 for the Session-Sender and 45 of 122 for the
   Session-Reflector. Unverified there: IPv6, and a TWAMP Light sender against `light.stamp`. No run against a network OS or
   hardware has passed
 - The two IANA counts above held when they were written; with RFC 8186, Full now supports 9 of the 10 assigned Modes bits (0–6, 8
@@ -832,10 +849,10 @@ and rows 30–33 in v0.9.
 | 25 | The per-packet records when no reply arrives | The store keeps the records of "the latest run or window", but three cases disagree: a run that fails before sending keeps the records of the run before, a run that loses every packet leaves none, and a continuous run aborted just after a window opened discards the records of the window before. Nothing reads them through the API today (the store's `Packets` has no caller outside the tests and the SQLite store). Found by the review of #13 | Decided and implemented 2026-12-26 (SPEC §9.4): the records are always those of the run or window of the latest summary in the history. A run that fails before it sends has a run_error and no summary, so it changes nothing. Records are not persisted: after a restart a session has none until its next summary, which an API that exposes them must tell apart from "nothing sent" |
 | 26 | When to push `v0.1.0-rc.1` | Proposed: now, before P2. The release workflow, the signing and the ghcr.io package can only be verified by running them on a tag, and a release candidate promises nothing about interoperability. The alternative is to wait for the compatibility table of P2, so that the first release carries it | Open; the maintainer (P1) |
 | 27 | The scope of a public Go library | Proposed: the protocol layer first (`wire`, `ntptime`, `errest`, `stats`), which uses the standard library only and does no I/O; the sender and the reflector stay internal until their interfaces have settled, because a public API of them has to be kept stable through every refactoring of the daemon | Open; before P3 item 3 |
-| 28 | STAMP beyond the base packet | ADR 0012 limits STAMP to the base packet and the SSID. P4 proposes TLV processing, the authenticated mode and sessions by SSID, which reverses that decision and needs a new ADR. The reason to reconsider: STAMP is what SR Linux and Junos OS Evolved implement beside TWAMP, and where most new extensions go | Decided 2026-12-26 (ADR 0024): TLV processing and sessions by SSID now; the authenticated mode and the HMAC TLV get an ADR of their own. The rule that tells TLVs from TWAMP padding by the U flag stays |
+| 28 | STAMP beyond the base packet | ADR 0012 limits STAMP to the base packet and the SSID. P4 proposes TLV processing, the authenticated mode and sessions by SSID, which reverses that decision and needs a new ADR. The reason to reconsider: STAMP is what SR Linux and Junos OS Evolved implement beside TWAMP, and where most new extensions go | Decided 2026-12-26 (ADR 0024): TLV processing and sessions by SSID. Decided 2026-12-27 (ADR 0025): the authenticated mode and the HMAC TLV, with the keys of the keys files and the reflector's key chosen by the SSID. The rule that tells TLVs from TWAMP padding by the U flag stays |
 | 29 | Other OSes | A non-goal since v0.1 (§1.3). For macOS and Windows, decide whether to start with remote access to Linux or also support local `ping --direct` with user-space timestamps | Open on demand (P5) |
 | 30 | Result quality and thresholds | Decide how callers specify an accuracy budget and minimum sample count. Define how unavailable observations, unknown clock bounds, partial runs and threshold breaches appear in the API and CLI. Preserve the current exit statuses for invocations without thresholds | Decided 2026-12-26 (ADR 0023): without thresholds nothing changes; a breach has exit status 5 and a threshold that cannot be evaluated 6, and neither passes. `min_samples` and `accuracy_budget` say which results count; a one-way delay with an unknown error bound is never usable |
-| 31 | Delegating measurements | ADR 0010 already separates read-only and full clients. Decide how to authorize bounded measurements without granting session writes or reloads. Enforce allowed destinations after resolution and limit rate, concurrency and duration at the daemon across clients | Open before active MCP tools |
+| 31 | Delegating measurements | ADR 0010 already separates read-only and full clients. Decide how to authorize bounded measurements without granting session writes or reloads. Enforce allowed destinations after resolution and limit rate, concurrency and duration at the daemon across clients | Decided 2026-12-27 (ADR 0026): a delegated access level; off by default on both sides; gotwampd enforces destinations, rate, packets, duration, concurrency and a packet budget for all clients together and audits every test |
 | 32 | Sharing Full connections | Define which peer, source, security identity and negotiated features must match. Specify cancellation, reconnect and failure handling per SID before sharing a connection across runs | Open before P4 reuse |
 | 33 | Multi-site monitoring | Before building a mesh controller, test a small site matrix over existing mTLS APIs. Budget aggregate packets per second, ports, history and exporter capacity. Distinguish the 10,000 configured sessions of #23 from sustained concurrent measurements. Record drops, timing error and memory over a 72-hour follow-up to N7 | On demand after P3 |
 | 34 | A capacity limit for Full sessions | RFC 4656 §6.5 wants a limit on the network capacity a Server lets clients use, on by default. Connections, sessions and sizes are limited; the packet rate of a Full session is not (SPEC §5.10). Proposed: a packets-per-second key under `reflector.control`, off by default, which keeps the requirement at "partial"; on by default would comply and could break high-rate users | Decided 2026-12-26: `reflector.control.rate_limit_pps`, a token bucket for each Full session, off by default. Implemented; the requirement stays partial |

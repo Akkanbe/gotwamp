@@ -2,9 +2,9 @@
 
 | Item | Value |
 |------|------|
-| Version | 0.13 (draft) |
+| Version | 0.14 (draft) |
 | Created | 2026-10-03 |
-| Updated | 2026-12-26 (0.13) |
+| Updated | 2026-12-27 (0.14) |
 | Subject | gotwamp (a TWAMP Sender / Reflector implementation in Go) |
 | Related documents | [docs/PLAN.md](PLAN.md) implementation plan, [docs/research/](research/) research notes |
 
@@ -35,6 +35,7 @@ Version history:
 | 0.11 | 2026-12-26 | (Sixth update of the day.) Reflects the first items of the value phase of the plan (P3): runs report what was negotiated (`Negotiation`), extensions can be required (`require_extensions`, `--require-extension`), run errors have a reason code (`RunErrorReason`); `gotwamp config schema` prints a JSON Schema of the configuration file; the gRPC API offers server reflection, classified as read-only; compatibility notes for getCUJO/twamp-light (§11); the corrections that followed the RFC inventory (§5, §6); discarded replies in summaries, `gotwamp selftest` and `gotwamp doctor`; the exponential send schedule and twping's output formats; `gotwamp capabilities`, `config resolve` and `ping --dry-run`; binding to an interface or VRF; PTPv2 timestamps (RFC 8186). The changes are listed under "Changes in 0.11" |
 | 0.12 | 2026-12-26 | (Seventh update of the day.) Reflects the decisions on PLAN §11 #34–#38 and further items of the value phase: a packet-rate limit for each Full session (off by default), a configurable maximum Count, the stability rule of the JSON output (ADR 0022); `gotwamp mcp`, a read-only MCP server (new §10.8, ADR 0020); peer profiles (new §11.4, ADR 0021); nokia/twampy, stamp-suite and teaparty as peers in §11, with the knobs verified against them. Corrections: the sections of RFC 8972 cited in §6.7, and what offsets 41–43 hold for a STAMP sender with an SSID |
 | 0.13 | 2026-12-26 | (Eighth update of the day.) Reflects the decisions on PLAN §11 #25, #28 and #30: quality per metric in every summary and thresholds on the results (`--fail-on`, `thresholds`, exit statuses 5 and 6), the per-packet records of the store follow the latest summary, and STAMP TLVs and sessions by SSID (RFC 8972, without the authenticated mode). See the table of changes below |
+| 0.14 | 2026-12-27 | Reflects the decision on PLAN §11 #31 and the rest of #28: delegated measurements with `gotwamp mcp --allow-tests` (ADR 0026), the STAMP authenticated mode and HMAC TLV with keys by SSID (ADR 0025), `stamp_zero_ssid`, and the gaps the requirement inventory found. The threshold log tells changes; `jitter_rfc3550` is undefined below two samples in every output. Details in "Changes in 0.14" |
 
 Changes in 0.2:
 
@@ -178,6 +179,14 @@ Changes in 0.11 (2026-12-26, the sixth update of the day. Reflects the first ite
 | §5.4 / §6.4 / §6.6 / §7.6 / §8.3 / §8.4 / §8.7 (new) / §9 / §10 / §11.2 / §13 / Appendix A | PTPv2 timestamps (RFC 8186): Modes bit 9, `timestamp_format`, reply in kind (CMP-24), the TAI offset (`daemon.clock.tai_offset`), the format reported for each end | PLAN P4 |
 | §11.2 / §11.3 | Each compatibility knob names the peers it was verified against, or "from documentation". The perfSONAR items of §11.3 are closed, and the RFC 5938 / 6038 / 7750 / STAMP, IPv4-mapped and SR Linux items are narrowed | PLAN P2, docs/conformance |
 
+
+Changes in 0.14 (2026-12-27. Reflects the decision on docs/PLAN.md §11 #31 and the rest of #28. What is implemented is taken as authoritative):
+
+| Section | Summary of changes | Source |
+|----|----------|------|
+| §9.2 / §9.3 / §9.5 / §9.6 / §9.8 / §9.10 / §10.2 / §10.8 / §12.3 / Appendix A | Delegated measurements: the delegated access level (`daemon.api.tcp.delegated_names`), the bounds of `daemon.delegation` enforced by gotwampd for all clients together, audit records, the `gotwamp-access` metadata, `gotwamp_delegated_*` metrics, and `gotwamp mcp --allow-tests` with the tool `run_test` | ADR 0026, PLAN §6 P3 item 2, §11 #31 |
+| §6.2 / §6.7 / §9.2 / §9.5–§9.7 / §10.2 / §10.3 / §11.2 / §11.3 / §13 / Appendices A and B | STAMP: the authenticated mode and the HMAC TLV with keys by SSID (`stamp_authenticated`, `stamp_hmac_tlv`, `reflector.light.stamp_keys_file`, `reflector.light.stamp_authenticated`), `stamp_zero_ssid`, validation of every TLV that answers one of the sender's, a stricter M flag, pseudorandom Extra Padding, `ecn_received` and `reply_ce`, numbering on transmission in the Light reflector, a warning for a repeated `ssid`, and the SSID / MBZ rule named as a deviation | ADR 0025, PLAN §6 P4, §11 #28, docs/conformance |
+| §7.3 / §7.5 / §9.8 | The threshold outcome of a monitoring session is logged when it changes and then at most once per hour, with the number of results. `jitter_rfc3550` is undefined below two samples in every output, also in the API | ADR 0022, ADR 0023 |
 
 Changes in 0.13 (2026-12-26, the eighth update of the day. Reflects the decisions on docs/PLAN.md §11 #25, #28 and #30. What is implemented is taken as authoritative):
 
