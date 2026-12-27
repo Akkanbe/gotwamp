@@ -49,8 +49,8 @@ var defaultSenderPorts = PortRange{Low: 49152, High: 57343}
 // set from Accept-Session.
 type FullConfig struct {
 	// Control, when set, is an open control connection to Server that
-	// carries the run, made by ConnectShared with the same settings. The run
-	// leaves it open. Nil: the run opens one of its own.
+	// carries the run, made by ConnectShared or ConnectJoint with the same
+	// settings. The run leaves it open. Nil: the run opens one of its own.
 	Control *Control
 	// Server is the TWAMP-Control server. Port 0 means 862.
 	Server netip.AddrPort
@@ -342,22 +342,9 @@ func RunFull(ctx context.Context, cfg Config, fc FullConfig, opts ...Option) (Su
 //
 //declscope:shared // ConnectShared (control.go) prepares the settings as a run does
 func (fc FullConfig) prepare(cfg Config) (Config, FullConfig, error) {
-	fc = fc.withDefaults()
-	if err := fc.validate(); err != nil {
+	fc, err := fc.prepareControl(cfg)
+	if err != nil {
 		return cfg, fc, err
-	}
-	fc.Features |= fc.Required
-	if cfg.DSCPECNMonitoring {
-		fc.Features |= wire.ModeDSCPECNMonitoring
-	}
-	if cfg.PTPv2Timestamps {
-		fc.Features |= wire.ModePTPv2Timestamp
-	}
-	// The security settings fail here rather than after connecting, with
-	// the stage Handshake gives them; the reflection settings below keep
-	// the stage of the session request.
-	if err := (client.Config{Modes: fc.Modes, KeyID: fc.KeyID, Passphrase: fc.Passphrase, Features: fc.Features}).Validate(); err != nil {
-		return cfg, fc, &client.Error{Stage: client.StageSetup, Err: err}
 	}
 	check := cfg
 	check.Target = fc.Server
@@ -369,6 +356,30 @@ func (fc FullConfig) prepare(cfg Config) (Config, FullConfig, error) {
 	}
 	cfg.Timeout, cfg.Source = check.Timeout, check.Source
 	return cfg, fc, nil
+}
+
+// prepareControl is prepare for what belongs to the control connection.
+//
+//declscope:shared // ConnectJoint (control.go) connects before it knows the test packets of each run
+func (fc FullConfig) prepareControl(cfg Config) (FullConfig, error) {
+	fc = fc.withDefaults()
+	if err := fc.validate(); err != nil {
+		return fc, err
+	}
+	fc.Features |= fc.Required
+	if cfg.DSCPECNMonitoring {
+		fc.Features |= wire.ModeDSCPECNMonitoring
+	}
+	if cfg.PTPv2Timestamps {
+		fc.Features |= wire.ModePTPv2Timestamp
+	}
+	// The security settings fail here rather than after connecting, with
+	// the stage Handshake gives them; the reflection settings (prepare) keep
+	// the stage of the session request.
+	if err := (client.Config{Modes: fc.Modes, KeyID: fc.KeyID, Passphrase: fc.Passphrase, Features: fc.Features}).Validate(); err != nil {
+		return fc, &client.Error{Stage: client.StageSetup, Err: err}
+	}
+	return fc, nil
 }
 
 // dial opens the control connection, from local when it is valid and through

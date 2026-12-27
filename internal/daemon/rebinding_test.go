@@ -27,8 +27,8 @@ import (
 func TestDelegationRebinding(t *testing.T) {
 	s, _ := testService(t)
 	d, err := newDelegation(config.Delegation{
-		Destinations: []string{"192.0.2.0/24"}, MaxRatePPS: 1000, MaxPackets: 10, MaxDuration: time.Minute, MaxPadding: 100, MaxConcurrent: 1, BudgetPackets: 100, BudgetPeriod: time.Hour,
-	}, slog.New(slog.DiscardHandler))
+		Destinations: []string{"192.0.2.0/24"}, ControlPorts: []string{"862"}, LightPorts: []string{"862"}, SenderPorts: []string{"1024-65535"}, MaxRatePPS: 1000, MaxPackets: 10, MaxDuration: time.Minute, MaxPadding: 100, MaxConcurrent: 1, BudgetPackets: 100, BudgetPeriod: time.Hour,
+	}, nil, slog.New(slog.DiscardHandler))
 	if err != nil {
 		t.Fatal(err)
 	}

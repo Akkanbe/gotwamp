@@ -104,9 +104,17 @@ type stampSuiteSummary struct {
 //declscope:shared // the tests of gotwamp's reflector and binaries measure with it
 func runStampSuite(t *testing.T, addr netip.AddrPort, count int, args ...string) (stampSuiteSummary, string) {
 	t.Helper()
+	return runStampSuiteFrom(t, peerSenderPort, addr, count, args...)
+}
+
+// runStampSuiteFrom is runStampSuite from port.
+//
+//declscope:shared // the test of two senders at a time gives each its port
+func runStampSuiteFrom(t *testing.T, port uint16, addr netip.AddrPort, count int, args ...string) (stampSuiteSummary, string) {
+	t.Helper()
 	cmd := stampSuite.command(append([]string{
 		"--remote-addr", addr.Addr().String(), "--remote-port", strconv.Itoa(int(addr.Port())),
-		"--local-addr", addr.Addr().String(), "--local-port", strconv.Itoa(peerSenderPort),
+		"--local-addr", addr.Addr().String(), "--local-port", strconv.Itoa(int(port)),
 		"--count", strconv.Itoa(count), "--send-delay", "10", "--timeout", "1", "--output-format", "json", "-R",
 	}, args...)...)
 	var stderr bytes.Buffer

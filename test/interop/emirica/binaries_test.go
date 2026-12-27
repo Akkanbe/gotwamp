@@ -25,9 +25,17 @@ type pingSummary struct {
 	} `json:"negotiation"`
 }
 
+// comparison is the part of the result of gotwamp ping --compare the test
+// checks.
+type comparison struct {
+	Sent               int `json:"sent"`
+	Lost               int `json:"lost"`
+	ControlConnections int `json:"control_connections"`
+}
+
 // I-15 with the released binaries: gotwamp ping, by itself and through
-// gotwampd, → server, and client → gotwampd with its extensions as configured
-// by default.
+// gotwampd, → server, also with a comparison, and client → gotwampd with its
+// extensions as configured by default.
 func TestBinaries(t *testing.T) {
 	requirePeer(t)
 	const count = 50
@@ -62,6 +70,13 @@ func TestBinaries(t *testing.T) {
 				want.Reflected.Count, want.Reflected.Mode, want.Negotiation.Offered = fmt.Sprint(count), 46, int(allModes)
 				if sum != want || exit != 0 {
 					t.Errorf("summary %+v, exit status %d, want %+v", sum, exit, want)
+				}
+				// The server takes several sessions on a connection.
+				all, exit := interoptest.Ping[comparison](t, dir, controlAddr, append([]string{
+					"-c", fmt.Sprint(count), "--compare", "dscp=0,8,10,18,26,34,46,48",
+				}, by...)...)
+				if all != (comparison{count, 0, 1}) || exit != 0 {
+					t.Errorf("comparison %+v, exit status %d", all, exit)
 				}
 			})
 		}

@@ -121,11 +121,7 @@ func (r *Runner) Run(ctx context.Context, p *Plan, cfg sender.Config, hooks send
 }
 
 func (r *Runner) runFull(ctx context.Context, p *Plan, cfg sender.Config, addr netip.Addr, opts []sender.Option, obs Observer) (sender.Summary, error) {
-	fc := p.fc
-	fc.Server = netip.AddrPortFrom(addr, p.ControlPort)
-	if p.source.IsValid() {
-		cfg.Source = netip.AddrPortFrom(p.source, 0)
-	}
+	cfg, fc := fullSettings(p, cfg, addr)
 	var local netip.AddrPort
 	fc.Listen = func(network string, l netip.AddrPort, o tstamp.Options) (tstamp.Conn, error) {
 		c, err := r.listen(network, l, o, netip.Addr{})
@@ -145,17 +141,51 @@ func (r *Runner) runFull(ctx context.Context, p *Plan, cfg sender.Config, addr n
 		}
 	}
 	sum, err := r.runShared(ctx, p, cfg, fc, opts)
-	var ce *client.Error
-	if errors.As(err, &ce) {
-		// The stage is a field of its own; the cause keeps the sentinels.
-		err = &schedule.StageError{Stage: ce.Stage.String(), Accept: int(ce.Accept), Err: ce.Err}
-	}
-	return sum, err
+	return sum, stageError(err)
 }
 
-// runShared carries out a Full run on the control connection of the group of
-// p, if it has one and shares it, else on one of its own.
+// fullSettings returns the settings of a Full run of p with the parameters
+// cfg and the Server at addr.
+func fullSettings(p *Plan, cfg sender.Config, addr netip.Addr) (sender.Config, sender.FullConfig) {
+	fc := p.fc
+	fc.Server = netip.AddrPortFrom(addr, p.ControlPort)
+	if p.source.IsValid() {
+		cfg.Source = netip.AddrPortFrom(p.source, 0)
+	}
+	return cfg, fc
+}
+
+// stageError makes a failure of the control protocol a *schedule.StageError.
+// The stage is a field of its own; the cause keeps the sentinels.
+func stageError(err error) error {
+	var ce *client.Error
+	if errors.As(err, &ce) {
+		return &schedule.StageError{Stage: ce.Stage.String(), Accept: int(ce.Accept), Err: ce.Err}
+	}
+	return err
+}
+
+// connectJoint opens the control connection of n Full runs that start and stop
+// together. p, whose target is resolved, is the plan of any of them.
+//
+//declscope:shared // the rows of a comparison run on one
+func (r *Runner) connectJoint(ctx context.Context, p *Plan, n int) (*sender.Control, error) {
+	addr, err := tstamp.BoundTarget(p.addr, p.Test.Interface)
+	if err != nil {
+		return nil, &schedule.StageError{Stage: "connect", Err: err}
+	}
+	cfg, fc := fullSettings(p, p.Test, addr)
+	c, err := sender.ConnectJoint(ctx, cfg, fc, n)
+	return c, stageError(err)
+}
+
+// runShared carries out a Full run on the control connection of p, on that of
+// its group, if it has one and shares it, or else on one of its own.
 func (r *Runner) runShared(ctx context.Context, p *Plan, cfg sender.Config, fc sender.FullConfig, opts []sender.Option) (sender.Summary, error) {
+	if p.control != nil {
+		fc.Control = p.control
+		return sender.RunFull(ctx, cfg, fc, opts...)
+	}
 	if p.group == "" || r.Controls == nil {
 		return sender.RunFull(ctx, cfg, fc, opts...)
 	}
@@ -201,6 +231,8 @@ func (r *Runner) runShared(ctx context.Context, p *Plan, cfg sender.Config, fc s
 // the connection told so, or the exchange of the run itself met its end, as on
 // one that a middlebox dropped while it was idle. A Server that did not answer
 // in time is not one of them, and neither is one that broke the protocol.
+//
+//declscope:shared // a comparison tells with it that a server takes one session only
 func connectionEnded(err error) bool {
 	switch {
 	case errors.Is(err, client.ErrTimeout):

@@ -32,32 +32,32 @@ the security modes the requirement applies to.
 
 | Profile, role | Applicable | Implemented | Partial | Not implemented | Unreviewed | Tested | Verified | NOS | Hardware | Not applicable |
 |---|--:|--:|--:|--:|--:|--:|--:|--:|--:|--:|
-| full, Control-Client | 103 | 96 | 4 | 3 | 0 | 90 | 20 | 0 | 0 | 0 |
-| full, Server | 120 | 107 | 7 | 6 | 0 | 106 | 22 | 0 | 0 | 2 |
-| full, Session-Sender | 64 | 61 | 3 | 0 | 0 | 52 | 19 | 0 | 0 | 0 |
-| full, Session-Reflector | 98 | 93 | 4 | 1 | 0 | 83 | 33 | 0 | 0 | 3 |
-| **All of full** | 385 | 357 | 18 | 10 | 0 | 331 | 94 | 0 | 0 | 5 |
-| light, Session-Sender | 28 | 26 | 2 | 0 | 0 | 24 | 8 | 0 | 0 | 0 |
-| light, Session-Reflector | 50 | 49 | 0 | 1 | 0 | 44 | 18 | 0 | 0 | 6 |
-| **All of light** | 78 | 75 | 2 | 1 | 0 | 68 | 26 | 0 | 0 | 6 |
-| stamp, Session-Sender | 116 | 111 | 3 | 2 | 0 | 111 | 52 | 0 | 0 | 15 |
-| stamp, Session-Reflector | 125 | 111 | 9 | 5 | 0 | 108 | 45 | 0 | 0 | 3 |
-| **All of stamp** | 241 | 222 | 12 | 7 | 0 | 219 | 97 | 0 | 0 | 18 |
+| full, Control-Client | 103 | 96 | 4 | 3 | 0 | 90 | 31 | 0 | 0 | 0 |
+| full, Server | 120 | 107 | 7 | 6 | 0 | 106 | 33 | 0 | 0 | 2 |
+| full, Session-Sender | 64 | 61 | 3 | 0 | 0 | 52 | 22 | 0 | 0 | 0 |
+| full, Session-Reflector | 98 | 93 | 4 | 1 | 0 | 83 | 36 | 0 | 0 | 3 |
+| **All of full** | 385 | 357 | 18 | 10 | 0 | 331 | 122 | 0 | 0 | 5 |
+| light, Session-Sender | 28 | 26 | 2 | 0 | 0 | 24 | 15 | 0 | 0 | 0 |
+| light, Session-Reflector | 50 | 49 | 0 | 1 | 0 | 44 | 24 | 0 | 0 | 6 |
+| **All of light** | 78 | 75 | 2 | 1 | 0 | 68 | 39 | 0 | 0 | 6 |
+| stamp, Session-Sender | 116 | 111 | 3 | 2 | 0 | 111 | 63 | 0 | 0 | 15 |
+| stamp, Session-Reflector | 125 | 111 | 9 | 5 | 0 | 108 | 50 | 0 | 0 | 3 |
+| **All of stamp** | 241 | 222 | 12 | 7 | 0 | 219 | 113 | 0 | 0 | 18 |
 
 ## TWAMP Full: totals by RFC and role
 
 | RFC, role | Applicable | Implemented | Partial | Not implemented | Unreviewed | Tested | Verified | NOS | Hardware | Not applicable |
 |---|--:|--:|--:|--:|--:|--:|--:|--:|--:|--:|
-| 4656, Control-Client | 29 | 28 | 1 | 0 | 0 | 28 | 6 | 0 | 0 | 0 |
-| 4656, Server | 45 | 39 | 3 | 3 | 0 | 39 | 8 | 0 | 0 | 0 |
+| 4656, Control-Client | 29 | 28 | 1 | 0 | 0 | 28 | 9 | 0 | 0 | 0 |
+| 4656, Server | 45 | 39 | 3 | 3 | 0 | 39 | 9 | 0 | 0 | 0 |
 | 4656, Session-Sender | 13 | 12 | 1 | 0 | 0 | 10 | 3 | 0 | 0 | 0 |
 | 4656, Session-Reflector | 11 | 9 | 1 | 1 | 0 | 8 | 2 | 0 | 0 | 0 |
 | 5357, Control-Client | 23 | 20 | 1 | 2 | 0 | 19 | 6 | 0 | 0 | 0 |
-| 5357, Server | 24 | 20 | 1 | 3 | 0 | 20 | 7 | 0 | 0 | 0 |
-| 5357, Session-Sender | 21 | 21 | 0 | 0 | 0 | 19 | 12 | 0 | 0 | 0 |
+| 5357, Server | 24 | 20 | 1 | 3 | 0 | 20 | 8 | 0 | 0 | 0 |
+| 5357, Session-Sender | 21 | 21 | 0 | 0 | 0 | 19 | 13 | 0 | 0 | 0 |
 | 5357, Session-Reflector | 46 | 45 | 1 | 0 | 0 | 41 | 19 | 0 | 0 | 0 |
-| 5618, Control-Client | 5 | 5 | 0 | 0 | 0 | 5 | 3 | 0 | 0 | 0 |
-| 5618, Server | 3 | 3 | 0 | 0 | 0 | 3 | 2 | 0 | 0 | 0 |
+| 5618, Control-Client | 5 | 5 | 0 | 0 | 0 | 5 | 4 | 0 | 0 | 0 |
+| 5618, Server | 3 | 3 | 0 | 0 | 0 | 3 | 3 | 0 | 0 | 0 |
 | 5618, Session-Sender | 3 | 3 | 0 | 0 | 0 | 0 | 3 | 0 | 0 | 0 |
 | 5618, Session-Reflector | 3 | 3 | 0 | 0 | 0 | 3 | 2 | 0 | 0 | 0 |
 | 5938, Control-Client | 21 | 20 | 0 | 1 | 0 | 19 | 0 | 0 | 0 | 0 |
@@ -72,14 +72,14 @@ the security modes the requirement applies to.
 | 7750, Server | 1 | 1 | 0 | 0 | 0 | 1 | 1 | 0 | 0 | 0 |
 | 7750, Session-Sender | 3 | 3 | 0 | 0 | 0 | 3 | 1 | 0 | 0 | 0 |
 | 7750, Session-Reflector | 8 | 8 | 0 | 0 | 0 | 8 | 7 | 0 | 0 | 1 |
-| 8186, Control-Client | 6 | 5 | 1 | 0 | 0 | 5 | 0 | 0 | 0 | 0 |
-| 8186, Server | 6 | 5 | 1 | 0 | 0 | 5 | 0 | 0 | 0 | 1 |
-| 8186, Session-Sender | 6 | 6 | 0 | 0 | 0 | 6 | 0 | 0 | 0 | 0 |
-| 8186, Session-Reflector | 4 | 4 | 0 | 0 | 0 | 4 | 0 | 0 | 0 | 0 |
-| 8545, Control-Client | 5 | 5 | 0 | 0 | 0 | 5 | 0 | 0 | 0 | 0 |
-| 8545, Server | 7 | 7 | 0 | 0 | 0 | 7 | 0 | 0 | 0 | 0 |
-| 8545, Session-Sender | 1 | 1 | 0 | 0 | 0 | 1 | 0 | 0 | 0 | 0 |
-| 8545, Session-Reflector | 2 | 2 | 0 | 0 | 0 | 2 | 0 | 0 | 0 | 1 |
+| 8186, Control-Client | 6 | 5 | 1 | 0 | 0 | 5 | 2 | 0 | 0 | 0 |
+| 8186, Server | 6 | 5 | 1 | 0 | 0 | 5 | 2 | 0 | 0 | 1 |
+| 8186, Session-Sender | 6 | 6 | 0 | 0 | 0 | 6 | 1 | 0 | 0 | 0 |
+| 8186, Session-Reflector | 4 | 4 | 0 | 0 | 0 | 4 | 1 | 0 | 0 | 0 |
+| 8545, Control-Client | 5 | 5 | 0 | 0 | 0 | 5 | 5 | 0 | 0 | 0 |
+| 8545, Server | 7 | 7 | 0 | 0 | 0 | 7 | 6 | 0 | 0 | 0 |
+| 8545, Session-Sender | 1 | 1 | 0 | 0 | 0 | 1 | 1 | 0 | 0 | 0 |
+| 8545, Session-Reflector | 2 | 2 | 0 | 0 | 0 | 2 | 2 | 0 | 0 | 1 |
 
 ## TWAMP Light: totals by RFC and role
 
@@ -91,21 +91,21 @@ the security modes the requirement applies to.
 | 5357, Session-Reflector | 29 | 29 | 0 | 0 | 0 | 25 | 16 | 0 | 0 | 4 |
 | 7750, Session-Sender | 1 | 1 | 0 | 0 | 0 | 1 | 0 | 0 | 0 | 0 |
 | 7750, Session-Reflector | 8 | 8 | 0 | 0 | 0 | 8 | 0 | 0 | 0 | 1 |
-| 8186, Session-Sender | 5 | 5 | 0 | 0 | 0 | 5 | 0 | 0 | 0 | 0 |
-| 8186, Session-Reflector | 3 | 3 | 0 | 0 | 0 | 3 | 0 | 0 | 0 | 0 |
-| 8545, Session-Sender | 2 | 2 | 0 | 0 | 0 | 2 | 0 | 0 | 0 | 0 |
-| 8545, Session-Reflector | 3 | 3 | 0 | 0 | 0 | 3 | 0 | 0 | 0 | 1 |
+| 8186, Session-Sender | 5 | 5 | 0 | 0 | 0 | 5 | 5 | 0 | 0 | 0 |
+| 8186, Session-Reflector | 3 | 3 | 0 | 0 | 0 | 3 | 3 | 0 | 0 | 0 |
+| 8545, Session-Sender | 2 | 2 | 0 | 0 | 0 | 2 | 2 | 0 | 0 | 0 |
+| 8545, Session-Reflector | 3 | 3 | 0 | 0 | 0 | 3 | 3 | 0 | 0 | 1 |
 
 ## STAMP: totals by RFC and role
 
 | RFC, role | Applicable | Implemented | Partial | Not implemented | Unreviewed | Tested | Verified | NOS | Hardware | Not applicable |
 |---|--:|--:|--:|--:|--:|--:|--:|--:|--:|--:|
-| 8186, Session-Sender | 3 | 3 | 0 | 0 | 0 | 3 | 0 | 0 | 0 | 0 |
-| 8186, Session-Reflector | 1 | 1 | 0 | 0 | 0 | 1 | 0 | 0 | 0 | 0 |
-| 8545, Session-Sender | 1 | 1 | 0 | 0 | 0 | 1 | 0 | 0 | 0 | 0 |
-| 8545, Session-Reflector | 2 | 2 | 0 | 0 | 0 | 2 | 0 | 0 | 0 | 1 |
-| 8762, Session-Sender | 30 | 30 | 0 | 0 | 0 | 30 | 16 | 0 | 0 | 5 |
-| 8762, Session-Reflector | 37 | 35 | 2 | 0 | 0 | 35 | 23 | 0 | 0 | 2 |
+| 8186, Session-Sender | 3 | 3 | 0 | 0 | 0 | 3 | 3 | 0 | 0 | 0 |
+| 8186, Session-Reflector | 1 | 1 | 0 | 0 | 0 | 1 | 1 | 0 | 0 | 0 |
+| 8545, Session-Sender | 1 | 1 | 0 | 0 | 0 | 1 | 1 | 0 | 0 | 0 |
+| 8545, Session-Reflector | 2 | 2 | 0 | 0 | 0 | 2 | 2 | 0 | 0 | 1 |
+| 8762, Session-Sender | 30 | 30 | 0 | 0 | 0 | 30 | 23 | 0 | 0 | 5 |
+| 8762, Session-Reflector | 37 | 35 | 2 | 0 | 0 | 35 | 25 | 0 | 0 | 2 |
 | 8972, Session-Sender | 82 | 77 | 3 | 2 | 0 | 77 | 36 | 0 | 0 | 10 |
 | 8972, Session-Reflector | 85 | 73 | 7 | 5 | 0 | 70 | 22 | 0 | 0 | 0 |
 
@@ -113,24 +113,24 @@ the security modes the requirement applies to.
 
 | Profile, level | Applicable | Implemented | Partial | Not implemented | Unreviewed | Tested | Verified | NOS | Hardware | Not applicable |
 |---|--:|--:|--:|--:|--:|--:|--:|--:|--:|--:|
-| full, MUST | 204 | 193 | 9 | 2 | 0 | 175 | 37 | 0 | 0 | 4 |
+| full, MUST | 204 | 193 | 9 | 2 | 0 | 175 | 51 | 0 | 0 | 4 |
 | full, MUST NOT | 22 | 18 | 4 | 0 | 0 | 18 | 6 | 0 | 0 | 0 |
-| full, SHOULD | 48 | 40 | 3 | 5 | 0 | 37 | 5 | 0 | 0 | 0 |
+| full, SHOULD | 48 | 40 | 3 | 5 | 0 | 37 | 6 | 0 | 0 | 0 |
 | full, SHOULD NOT | 6 | 4 | 0 | 2 | 0 | 4 | 0 | 0 | 0 | 0 |
-| full, MAY | 31 | 28 | 2 | 1 | 0 | 26 | 3 | 0 | 0 | 0 |
-| full, STATED | 74 | 74 | 0 | 0 | 0 | 71 | 43 | 0 | 0 | 1 |
-| light, MUST | 27 | 27 | 0 | 0 | 0 | 24 | 3 | 0 | 0 | 2 |
+| full, MAY | 31 | 28 | 2 | 1 | 0 | 26 | 8 | 0 | 0 | 0 |
+| full, STATED | 74 | 74 | 0 | 0 | 0 | 71 | 51 | 0 | 0 | 1 |
+| light, MUST | 27 | 27 | 0 | 0 | 0 | 24 | 8 | 0 | 0 | 2 |
 | light, MUST NOT | 4 | 4 | 0 | 0 | 0 | 4 | 4 | 0 | 0 | 0 |
 | light, SHOULD | 13 | 10 | 2 | 1 | 0 | 8 | 4 | 0 | 0 | 3 |
-| light, SHOULD NOT | 3 | 3 | 0 | 0 | 0 | 3 | 0 | 0 | 0 | 0 |
+| light, SHOULD NOT | 3 | 3 | 0 | 0 | 0 | 3 | 1 | 0 | 0 | 0 |
 | light, MAY | 7 | 7 | 0 | 0 | 0 | 7 | 1 | 0 | 0 | 0 |
-| light, STATED | 24 | 24 | 0 | 0 | 0 | 22 | 14 | 0 | 0 | 1 |
-| stamp, MUST | 132 | 119 | 8 | 5 | 0 | 117 | 36 | 0 | 0 | 15 |
+| light, STATED | 24 | 24 | 0 | 0 | 0 | 22 | 21 | 0 | 0 | 1 |
+| stamp, MUST | 132 | 119 | 8 | 5 | 0 | 117 | 41 | 0 | 0 | 15 |
 | stamp, MUST NOT | 2 | 1 | 1 | 0 | 0 | 1 | 0 | 0 | 0 | 0 |
 | stamp, SHOULD | 3 | 3 | 0 | 0 | 0 | 3 | 1 | 0 | 0 | 2 |
-| stamp, SHOULD NOT | 1 | 1 | 0 | 0 | 0 | 1 | 0 | 0 | 0 | 0 |
-| stamp, MAY | 26 | 23 | 1 | 2 | 0 | 22 | 13 | 0 | 0 | 0 |
-| stamp, STATED | 77 | 75 | 2 | 0 | 0 | 75 | 47 | 0 | 0 | 1 |
+| stamp, SHOULD NOT | 1 | 1 | 0 | 0 | 0 | 1 | 1 | 0 | 0 | 0 |
+| stamp, MAY | 26 | 23 | 1 | 2 | 0 | 22 | 16 | 0 | 0 | 0 |
+| stamp, STATED | 77 | 75 | 2 | 0 | 0 | 75 | 54 | 0 | 0 | 1 |
 
 ## Open requirements
 
@@ -288,14 +288,16 @@ Why a section is not reviewed, or only in part:
 | [perfsonar-encrypted-reflector](https://github.com/Akkanbe/gotwamp/actions/runs/51862457977) | independent-software | perfSONAR twping 5.2.6 | peer-to-gotwamp | full | encrypted | – | ipv4, ipv6 | 2026-12-25 | pass | 18 |
 | [perfsonar-mixed-reflector](https://github.com/Akkanbe/gotwamp/actions/runs/51862457977) | independent-software | perfSONAR twping 5.2.6 | peer-to-gotwamp | full | mixed | – | ipv4, ipv6 | 2026-12-25 | pass | 14 |
 | [perfsonar-wrong-secret-reflector](https://github.com/Akkanbe/gotwamp/actions/runs/51862457977) | independent-software | perfSONAR twping 5.2.6 | peer-to-gotwamp | full | encrypted | – | ipv4 | 2026-12-25 | pass | 0 |
-| twamplight-sender | independent-software | getCUJO twamp-light-server 1.4.4 | gotwamp-to-peer | light | unauthenticated | – | ipv4 | 2026-12-26 | pass | 5 |
-| twamplight-sender-short-padding | independent-software | getCUJO twamp-light-server 1.4.4 | gotwamp-to-peer | light | unauthenticated | – | ipv4 | 2026-12-26 | fail | 0 |
-| twamplight-sender-tos-octet | independent-software | getCUJO twamp-light-server 1.4.4 | gotwamp-to-peer | light | unauthenticated | – | ipv4 | 2026-12-26 | pass | 0 |
+| twamplight-sender | independent-software | getCUJO twamp-light-server 1.4.4 | gotwamp-to-peer | light | unauthenticated | – | ipv4, ipv6 | 2026-12-27 | pass | 5 |
+| twamplight-sender-short-padding | independent-software | getCUJO twamp-light-server 1.4.4 | gotwamp-to-peer | light | unauthenticated | – | ipv4, ipv6 | 2026-12-27 | fail | 0 |
+| twamplight-sender-tos-octet | independent-software | getCUJO twamp-light-server 1.4.4 | gotwamp-to-peer | light | unauthenticated | – | ipv4, ipv6 | 2026-12-27 | pass | 0 |
+| twamplight-sender-default-port | independent-software | getCUJO twamp-light-server 1.4.4 | gotwamp-to-peer | light | unauthenticated | – | ipv4, ipv6 | 2026-12-27 | pass | 1 |
 | twamplight-sender-routed | independent-software | getCUJO twamp-light-server 1.4.4 | gotwamp-to-peer | light | unauthenticated | – | ipv4 | 2026-12-26 | pass | 6 |
-| twamplight-reflector | independent-software | getCUJO twamp-light-client 1.4.4 | peer-to-gotwamp | light | unauthenticated | – | ipv4 | 2026-12-26 | pass | 9 |
-| twamplight-reflector-copy-sender | independent-software | getCUJO twamp-light-client 1.4.4 | peer-to-gotwamp | light | unauthenticated | – | ipv4 | 2026-12-26 | pass | 1 |
-| twamplight-reflector-same-port | independent-software | getCUJO twamp-light-client 1.4.4 | peer-to-gotwamp | light | unauthenticated | – | ipv4 | 2026-12-26 | fail | 0 |
-| twamplight-reflector-tos-octet | independent-software | getCUJO twamp-light-client 1.4.4 | peer-to-gotwamp | light | unauthenticated | – | ipv4 | 2026-12-26 | pass | 0 |
+| twamplight-reflector | independent-software | getCUJO twamp-light-client 1.4.4 | peer-to-gotwamp | light | unauthenticated | – | ipv4, ipv6 | 2026-12-27 | pass | 9 |
+| twamplight-reflector-copy-sender | independent-software | getCUJO twamp-light-client 1.4.4 | peer-to-gotwamp | light | unauthenticated | – | ipv4, ipv6 | 2026-12-27 | pass | 1 |
+| twamplight-reflector-same-port | independent-software | getCUJO twamp-light-client 1.4.4 | peer-to-gotwamp | light | unauthenticated | – | ipv4, ipv6 | 2026-12-27 | fail | 0 |
+| twamplight-reflector-tos-octet | independent-software | getCUJO twamp-light-client 1.4.4 | peer-to-gotwamp | light | unauthenticated | – | ipv4, ipv6 | 2026-12-27 | pass | 0 |
+| twamplight-reflector-default-port | independent-software | getCUJO twamp-light-client 1.4.4 | peer-to-gotwamp | light | unauthenticated | – | ipv4 | 2026-12-27 | pass | 1 |
 | twamplight-reflector-routed | independent-software | getCUJO twamp-light-client 1.4.4 | peer-to-gotwamp | light | unauthenticated | – | ipv4 | 2026-12-26 | pass | 13 |
 | twampy-responder-short-replies | independent-software | nokia twampy responder 1.3.2 | gotwamp-to-peer | light | unauthenticated | – | ipv4 | 2026-12-26 | fail | 0 |
 | twampy-responder | independent-software | nokia twampy responder 1.3.2 | gotwamp-to-peer | light | unauthenticated | – | ipv4 | 2026-12-26 | pass | 4 |
@@ -306,29 +308,48 @@ Why a section is not reviewed, or only in part:
 | twampy-controller-verify-none | independent-software | nokia twampy controller 1.3.2 | peer-to-gotwamp | full | unauthenticated | – | ipv4 | 2026-12-26 | pass | 0 |
 | twampy-controller-other-address | independent-software | nokia twampy controller 1.3.2 | peer-to-gotwamp | full | unauthenticated | – | ipv4 | 2026-12-26 | fail | 0 |
 | twampy-controller-alternate-port | independent-software | nokia twampy controller 1.3.2 | peer-to-gotwamp | full | unauthenticated | – | ipv4 | 2026-12-26 | fail | 0 |
+| twampy-controller-well-known-port | independent-software | nokia twampy controller 1.3.2 | peer-to-gotwamp | full | unauthenticated | – | ipv4 | 2026-12-27 | pass | 1 |
 | twampy-controlclient | independent-software | nokia twampy controlclient with sender 1.3.2 | peer-to-gotwamp | full | unauthenticated | – | ipv4 | 2026-12-26 | pass | 4 |
 | twampy-controlclient-family | independent-software | nokia twampy controlclient with sender 1.3.2 | peer-to-gotwamp | full | unauthenticated | – | ipv4 | 2026-12-26 | pass | 0 |
-| emirica-server | independent-software | emirica twamp-protocol server d682c7d | gotwamp-to-peer | full | unauthenticated | reflect-octets, symmetrical-size, dscp-ecn-monitoring | ipv4 | 2026-12-27 | pass | 12 |
+| emirica-server | independent-software | emirica twamp-protocol server d682c7d | gotwamp-to-peer | full | unauthenticated | reflect-octets, symmetrical-size, dscp-ecn-monitoring | ipv4 | 2026-12-27 | pass | 19 |
 | emirica-server-padding-to-reflect | independent-software | emirica twamp-protocol server d682c7d | gotwamp-to-peer | full | unauthenticated | reflect-octets, symmetrical-size, dscp-ecn-monitoring | ipv4 | 2026-12-27 | fail | 0 |
 | emirica-server-short-replies | independent-software | emirica twamp-protocol server d682c7d | gotwamp-to-peer | full | unauthenticated | symmetrical-size, dscp-ecn-monitoring | ipv4 | 2026-12-27 | fail | 0 |
 | emirica-server-start-n | independent-software | emirica twamp-protocol server d682c7d | gotwamp-to-peer | full | unauthenticated | – | ipv4 | 2026-12-27 | fail | 0 |
-| emirica-client | independent-software | emirica twamp-protocol client d682c7d | peer-to-gotwamp | full | unauthenticated | reflect-octets, symmetrical-size, dscp-ecn-monitoring | ipv4 | 2026-12-27 | pass | 27 |
+| emirica-server-ipv6 | independent-software | emirica twamp-protocol server d682c7d | gotwamp-to-peer | full | unauthenticated | reflect-octets, symmetrical-size, dscp-ecn-monitoring | ipv6 | 2026-12-27 | pass | 10 |
+| emirica-server-ptpv2 | independent-software | emirica twamp-protocol server d682c7d | gotwamp-to-peer | full | unauthenticated | – | ipv4 | 2026-12-27 | pass | 2 |
+| emirica-server-receiver-port | independent-software | emirica twamp-protocol server d682c7d | gotwamp-to-peer | full | unauthenticated | – | ipv4 | 2026-12-27 | pass | 3 |
+| emirica-server-default-ports | independent-software | emirica twamp-protocol server d682c7d | gotwamp-to-peer | full | unauthenticated | – | ipv4 | 2026-12-27 | pass | 3 |
+| emirica-server-security-modes | independent-software | emirica twamp-protocol server d682c7d | gotwamp-to-peer | full | authenticated, encrypted, mixed | reflect-octets, symmetrical-size, dscp-ecn-monitoring | ipv4 | 2026-12-27 | fail | 0 |
+| emirica-client | independent-software | emirica twamp-protocol client d682c7d | peer-to-gotwamp | full | unauthenticated | reflect-octets, symmetrical-size, dscp-ecn-monitoring | ipv4 | 2026-12-27 | pass | 32 |
 | emirica-client-start-sessions | independent-software | emirica twamp-protocol client d682c7d | peer-to-gotwamp | full | unauthenticated | – | ipv4 | 2026-12-27 | fail | 0 |
+| emirica-client-alternate-port | independent-software | emirica twamp-protocol client d682c7d | peer-to-gotwamp | full | unauthenticated | – | ipv4 | 2026-12-27 | pass | 2 |
+| emirica-client-access-list | independent-software | emirica twamp-protocol client d682c7d | peer-to-gotwamp | full | unauthenticated | – | ipv4 | 2026-12-27 | pass | 1 |
+| emirica-client-default-ports | independent-software | emirica twamp-protocol client d682c7d | peer-to-gotwamp | full | unauthenticated | – | ipv4 | 2026-12-27 | pass | 2 |
+| emirica-client-ipv6 | independent-software | emirica twamp-protocol client d682c7d | peer-to-gotwamp | full | unauthenticated | – | ipv6 | 2026-12-27 | fail | 0 |
+| emirica-client-security-modes | independent-software | emirica twamp-protocol client d682c7d | peer-to-gotwamp | full | authenticated, encrypted, mixed | reflect-octets, symmetrical-size, dscp-ecn-monitoring | ipv4 | 2026-12-27 | fail | 0 |
+| twampnc-client-receiver-port | independent-software | halacs twamp_nc client a9af155 | peer-to-gotwamp | full | unauthenticated | – | ipv4 | 2026-12-27 | pass | 5 |
 | srlinux-start | virtual-nos | Nokia SR Linux 26.7.2-519 | gotwamp-to-peer | full | unauthenticated | – | ipv4 | 2026-12-26 | no-peer | 0 |
-| stampsuite-sender | independent-software | stamp-suite reflector 1.1.0 | gotwamp-to-peer | light | unauthenticated | – | ipv4 | 2026-12-26 | pass | 15 |
-| stampsuite-sender-tlvs | independent-software | stamp-suite reflector 1.1.0 | gotwamp-to-peer | light | unauthenticated | – | ipv4 | 2026-12-26 | pass | 19 |
-| stampsuite-sender-loss | independent-software | stamp-suite reflector 1.1.0 | gotwamp-to-peer | light | unauthenticated | – | ipv4 | 2026-12-26 | pass | 1 |
-| stampsuite-sender-light | independent-software | stamp-suite reflector 1.1.0 | gotwamp-to-peer | light | unauthenticated | – | ipv4 | 2026-12-26 | pass | 6 |
-| stampsuite-sender-authenticated | independent-software | stamp-suite reflector 1.1.0 | gotwamp-to-peer | light | authenticated | – | ipv4 | 2026-12-27 | pass | 11 |
-| stampsuite-sender-hmac-tlv | independent-software | stamp-suite reflector 1.1.0 | gotwamp-to-peer | light | unauthenticated | – | ipv4 | 2026-12-27 | pass | 7 |
+| stampsuite-sender | independent-software | stamp-suite reflector 1.1.0 | gotwamp-to-peer | light | unauthenticated | – | ipv4, ipv6 | 2026-12-27 | pass | 15 |
+| stampsuite-sender-tlvs | independent-software | stamp-suite reflector 1.1.0 | gotwamp-to-peer | light | unauthenticated | – | ipv4, ipv6 | 2026-12-27 | pass | 19 |
+| stampsuite-sender-loss | independent-software | stamp-suite reflector 1.1.0 | gotwamp-to-peer | light | unauthenticated | – | ipv4, ipv6 | 2026-12-27 | pass | 1 |
+| stampsuite-sender-light | independent-software | stamp-suite reflector 1.1.0 | gotwamp-to-peer | light | unauthenticated | – | ipv4, ipv6 | 2026-12-27 | pass | 6 |
+| stampsuite-sender-authenticated | independent-software | stamp-suite reflector 1.1.0 | gotwamp-to-peer | light | authenticated | – | ipv4, ipv6 | 2026-12-27 | pass | 11 |
+| stampsuite-sender-hmac-tlv | independent-software | stamp-suite reflector 1.1.0 | gotwamp-to-peer | light | unauthenticated | – | ipv4, ipv6 | 2026-12-27 | pass | 7 |
+| stampsuite-sender-ptpv2-reflector | independent-software | stamp-suite reflector 1.1.0 | gotwamp-to-peer | light | unauthenticated | – | ipv4, ipv6 | 2026-12-27 | pass | 4 |
+| stampsuite-sender-source-ports | independent-software | stamp-suite reflector 1.1.0 | gotwamp-to-peer | light | unauthenticated | – | ipv4, ipv6 | 2026-12-27 | pass | 1 |
+| stampsuite-sender-default-port | independent-software | stamp-suite reflector 1.1.0 | gotwamp-to-peer | light | unauthenticated | – | ipv4, ipv6 | 2026-12-27 | pass | 1 |
 | stampsuite-sender-routed | independent-software | stamp-suite reflector 1.1.0 | gotwamp-to-peer | light | unauthenticated | – | ipv4 | 2026-12-26 | pass | 3 |
-| stampsuite-reflector | independent-software | stamp-suite sender 1.1.0 | peer-to-gotwamp | light | unauthenticated | – | ipv4 | 2026-12-26 | pass | 12 |
-| stampsuite-reflector-tlvs | independent-software | stamp-suite sender 1.1.0 | peer-to-gotwamp | light | unauthenticated | – | ipv4 | 2026-12-26 | pass | 6 |
-| stampsuite-reflector-ssids | independent-software | stamp-suite sender 1.1.0 | peer-to-gotwamp | light | unauthenticated | – | ipv4 | 2026-12-26 | pass | 3 |
-| stampsuite-reflector-tlv-malformed | independent-software | stamp-suite sender 1.1.0 | peer-to-gotwamp | light | unauthenticated | – | ipv4 | 2026-12-26 | pass | 1 |
-| stampsuite-reflector-light | independent-software | stamp-suite sender 1.1.0 | peer-to-gotwamp | light | unauthenticated | – | ipv4 | 2026-12-26 | pass | 9 |
-| stampsuite-reflector-authenticated | independent-software | stamp-suite sender 1.1.0 | peer-to-gotwamp | light | authenticated | – | ipv4 | 2026-12-27 | pass | 10 |
-| stampsuite-reflector-hmac-tlv | independent-software | stamp-suite sender 1.1.0 | peer-to-gotwamp | light | unauthenticated | – | ipv4 | 2026-12-27 | pass | 5 |
+| stampsuite-reflector | independent-software | stamp-suite sender 1.1.0 | peer-to-gotwamp | light | unauthenticated | – | ipv4, ipv6 | 2026-12-27 | pass | 12 |
+| stampsuite-reflector-tlvs | independent-software | stamp-suite sender 1.1.0 | peer-to-gotwamp | light | unauthenticated | – | ipv4, ipv6 | 2026-12-27 | pass | 6 |
+| stampsuite-reflector-ssids | independent-software | stamp-suite sender 1.1.0 | peer-to-gotwamp | light | unauthenticated | – | ipv4, ipv6 | 2026-12-27 | pass | 3 |
+| stampsuite-reflector-tlv-malformed | independent-software | stamp-suite sender 1.1.0 | peer-to-gotwamp | light | unauthenticated | – | ipv4, ipv6 | 2026-12-27 | pass | 1 |
+| stampsuite-reflector-light | independent-software | stamp-suite sender 1.1.0 | peer-to-gotwamp | light | unauthenticated | – | ipv4, ipv6 | 2026-12-27 | pass | 9 |
+| stampsuite-reflector-authenticated | independent-software | stamp-suite sender 1.1.0 | peer-to-gotwamp | light | authenticated | – | ipv4, ipv6 | 2026-12-27 | pass | 10 |
+| stampsuite-reflector-hmac-tlv | independent-software | stamp-suite sender 1.1.0 | peer-to-gotwamp | light | unauthenticated | – | ipv4, ipv6 | 2026-12-27 | pass | 5 |
+| stampsuite-reflector-timestamp-format | independent-software | stamp-suite sender 1.1.0 | peer-to-gotwamp | light | unauthenticated | – | ipv4, ipv6 | 2026-12-27 | pass | 4 |
+| stampsuite-reflector-source-ports | independent-software | stamp-suite sender 1.1.0 | peer-to-gotwamp | light | unauthenticated | – | ipv4, ipv6 | 2026-12-27 | pass | 1 |
+| stampsuite-reflector-access-list | independent-software | stamp-suite sender 1.1.0 | peer-to-gotwamp | light | unauthenticated | – | ipv4, ipv6 | 2026-12-27 | pass | 1 |
+| stampsuite-reflector-default-port | independent-software | stamp-suite sender 1.1.0 | peer-to-gotwamp | light | unauthenticated | – | ipv4, ipv6 | 2026-12-27 | pass | 1 |
 | stampsuite-reflector-routed | independent-software | stamp-suite sender 1.1.0 | peer-to-gotwamp | light | unauthenticated | – | ipv4 | 2026-12-26 | pass | 1 |
 | teaparty-sender | independent-software | teaparty reflector 0.1.0 | gotwamp-to-peer | light | unauthenticated | – | ipv4 | 2026-12-26 | pass | 16 |
 | teaparty-sender-tlvs | independent-software | teaparty reflector 0.1.0 | gotwamp-to-peer | light | unauthenticated | – | ipv4 | 2026-12-26 | pass | 12 |
@@ -337,13 +358,16 @@ Why a section is not reviewed, or only in part:
 | teaparty-sender-refused | independent-software | teaparty reflector 0.1.0 | gotwamp-to-peer | light | unauthenticated | – | ipv4 | 2026-12-26 | fail | 0 |
 | teaparty-sender-authenticated | independent-software | teaparty reflector 0.1.0 | gotwamp-to-peer | light | authenticated | – | ipv4 | 2026-12-27 | pass | 11 |
 | teaparty-sender-hmac-tlv | independent-software | teaparty reflector 0.1.0 | gotwamp-to-peer | light | unauthenticated | – | ipv4 | 2026-12-27 | pass | 6 |
+| teaparty-sender-error-estimate | independent-software | teaparty reflector 0.1.0 | gotwamp-to-peer | light | unauthenticated | – | ipv4, ipv6 | 2026-12-27 | pass | 7 |
+| teaparty-sender-defaults | independent-software | teaparty reflector 0.1.0 | gotwamp-to-peer | light | unauthenticated | – | ipv4, ipv6 | 2026-12-27 | pass | 2 |
+| teaparty-sender-location-ipv6 | independent-software | teaparty reflector 0.1.0 | gotwamp-to-peer | light | unauthenticated | – | ipv6 | 2026-12-27 | fail | 0 |
 | teaparty-sender-routed | independent-software | teaparty reflector 0.1.0 | gotwamp-to-peer | light | unauthenticated | – | ipv4 | 2026-12-26 | pass | 1 |
-| teaparty-reflector | independent-software | teaparty sender 0.1.0 | peer-to-gotwamp | light | unauthenticated | – | ipv4 | 2026-12-26 | pass | 13 |
-| teaparty-reflector-tlvs | independent-software | teaparty sender 0.1.0 | peer-to-gotwamp | light | unauthenticated | – | ipv4 | 2026-12-26 | pass | 7 |
-| teaparty-reflector-light | independent-software | teaparty sender 0.1.0 | peer-to-gotwamp | light | unauthenticated | – | ipv4 | 2026-12-26 | pass | 10 |
-| teaparty-reflector-light-ssid | independent-software | teaparty sender 0.1.0 | peer-to-gotwamp | light | unauthenticated | – | ipv4 | 2026-12-26 | fail | 0 |
-| teaparty-reflector-tlv-no-u-flag | independent-software | teaparty sender 0.1.0 | peer-to-gotwamp | light | unauthenticated | – | ipv4 | 2026-12-26 | fail | 0 |
-| teaparty-reflector-authenticated | independent-software | teaparty sender 0.1.0 | peer-to-gotwamp | light | authenticated | – | ipv4 | 2026-12-27 | pass | 10 |
+| teaparty-reflector | independent-software | teaparty sender 0.1.0 | peer-to-gotwamp | light | unauthenticated | – | ipv4, ipv6 | 2026-12-27 | pass | 13 |
+| teaparty-reflector-tlvs | independent-software | teaparty sender 0.1.0 | peer-to-gotwamp | light | unauthenticated | – | ipv4, ipv6 | 2026-12-27 | pass | 7 |
+| teaparty-reflector-light | independent-software | teaparty sender 0.1.0 | peer-to-gotwamp | light | unauthenticated | – | ipv4, ipv6 | 2026-12-27 | pass | 10 |
+| teaparty-reflector-light-ssid | independent-software | teaparty sender 0.1.0 | peer-to-gotwamp | light | unauthenticated | – | ipv4, ipv6 | 2026-12-27 | fail | 0 |
+| teaparty-reflector-tlv-no-u-flag | independent-software | teaparty sender 0.1.0 | peer-to-gotwamp | light | unauthenticated | – | ipv4, ipv6 | 2026-12-27 | fail | 0 |
+| teaparty-reflector-authenticated | independent-software | teaparty sender 0.1.0 | peer-to-gotwamp | light | authenticated | – | ipv4, ipv6 | 2026-12-27 | pass | 10 |
 | teaparty-reflector-routed | independent-software | teaparty sender 0.1.0 | peer-to-gotwamp | light | unauthenticated | – | ipv4 | 2026-12-26 | pass | 3 |
 | loopback-extensions | loopback | gotwamp | both | full | unauthenticated, authenticated, encrypted | individual-session-control, reflect-octets, symmetrical-size, dscp-ecn-monitoring | ipv4 | 2026-12-26 | pass | 0 |
 | loopback-dscp-ecn-reflect-octets | loopback | gotwamp | both | full | unauthenticated, mixed | reflect-octets, dscp-ecn-monitoring | ipv4 | 2026-12-26 | pass | 0 |

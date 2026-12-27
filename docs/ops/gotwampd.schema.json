@@ -173,11 +173,33 @@
               "minimum": 1,
               "maximum": 1000000000
             },
+            "budget_packets_per_client": {
+              "type": "integer",
+              "default": 0,
+              "minimum": 0,
+              "maximum": 1000000000
+            },
             "budget_period": {
               "description": "A duration such as 100ms, 2s or 15m. Must be positive. At most 24h.",
               "type": "string",
               "default": "1h",
               "pattern": "^\\+?(?:0|(?:(?:[0-9]+(?:\\.[0-9]*)?|\\.[0-9]+)(?:ns|us|µs|μs|ms|s|m|h))+)$"
+            },
+            "control_ports": {
+              "type": [
+                "array",
+                "null"
+              ],
+              "default": [
+                "862"
+              ],
+              "items": {
+                "description": "Must be a port or first-last with 1 \u003c= first \u003c= last \u003c= 65535.",
+                "type": [
+                  "string",
+                  "number"
+                ]
+              }
             },
             "destinations": {
               "type": [
@@ -190,10 +212,32 @@
                 "type": "string"
               }
             },
+            "light_ports": {
+              "type": [
+                "array",
+                "null"
+              ],
+              "default": [
+                "862"
+              ],
+              "items": {
+                "description": "Must be a port or first-last with 1 \u003c= first \u003c= last \u003c= 65535.",
+                "type": [
+                  "string",
+                  "number"
+                ]
+              }
+            },
             "max_concurrent": {
               "type": "integer",
               "default": 2,
               "minimum": 1,
+              "maximum": 1024
+            },
+            "max_concurrent_per_client": {
+              "type": "integer",
+              "default": 0,
+              "minimum": 0,
               "maximum": 1024
             },
             "max_duration": {
@@ -219,6 +263,22 @@
               "default": 50,
               "minimum": 1,
               "maximum": 1000
+            },
+            "sender_ports": {
+              "type": [
+                "array",
+                "null"
+              ],
+              "default": [
+                "1024-65535"
+              ],
+              "items": {
+                "description": "Must be a port or first-last with 1 \u003c= first \u003c= last \u003c= 65535.",
+                "type": [
+                  "string",
+                  "number"
+                ]
+              }
             }
           },
           "additionalProperties": false
@@ -765,7 +825,7 @@
               "pattern": "^\\+?(?:0|(?:(?:[0-9]+(?:\\.[0-9]*)?|\\.[0-9]+)(?:ns|us|µs|μs|ms|s|m|h))+)$"
             },
             "test_port_range": {
-              "description": "Must be first-last with 1 \u003c= first \u003c= last \u003c= 65535.",
+              "description": "Must be a port or first-last with 1 \u003c= first \u003c= last \u003c= 65535.",
               "type": [
                 "string",
                 "number"
@@ -1282,7 +1342,7 @@
               "maximum": 65535
             },
             "sender_port_range": {
-              "description": "Must be first-last with 1 \u003c= first \u003c= last \u003c= 65535.",
+              "description": "Must be a port or first-last with 1 \u003c= first \u003c= last \u003c= 65535.",
               "type": [
                 "string",
                 "number"
@@ -1777,7 +1837,7 @@
                 "maximum": 65535
               },
               "sender_port_range": {
-                "description": "Must be first-last with 1 \u003c= first \u003c= last \u003c= 65535. Inherited from sender.defaults when left out.",
+                "description": "Must be a port or first-last with 1 \u003c= first \u003c= last \u003c= 65535. Inherited from sender.defaults when left out.",
                 "type": [
                   "string",
                   "number"

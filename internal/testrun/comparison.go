@@ -15,9 +15,12 @@ import (
 
 	gotwampv1 "github.com/Akkanbe/gotwamp/internal/api/gen/gotwamp/v1"
 	"github.com/Akkanbe/gotwamp/internal/config"
+	"github.com/Akkanbe/gotwamp/internal/control/client"
 	"github.com/Akkanbe/gotwamp/internal/control/keystore"
+	"github.com/Akkanbe/gotwamp/internal/schedule"
 	"github.com/Akkanbe/gotwamp/internal/sender"
 	"github.com/Akkanbe/gotwamp/internal/stats"
+	"github.com/Akkanbe/gotwamp/internal/twamp/wire"
 )
 
 const (
@@ -39,6 +42,12 @@ type comparison struct {
 	rows []*comparisonRow
 	//declscope:private
 	thresholds []stats.Threshold
+	// connections is how many control connections the rows were measured on,
+	// 0 in Light, and separate why they were more than one.
+	//declscope:private
+	connections int
+	//declscope:private
+	separate string
 }
 
 // comparisonRow is one row, with its results once it has run.
@@ -207,42 +216,32 @@ func (c *comparison) length() time.Duration {
 //
 // A row that cannot be set up ends the test before any row sends. Once they
 // have started, a row that fails leaves the others running. The error is that
-// of the first row that failed, as a rowError.
+// of the first row that failed, as a rowError, or one of the control
+// connection that they share.
 //
 //declscope:shared // AdHoc.Run hands over to it
 func (c *comparison) run(ctx context.Context, r *Runner, addr netip.Addr, runID string, offer, put func(*gotwampv1.TestEvent)) (sender.Summary, error) {
-	ctx, cancel := context.WithCancelCause(ctx)
-	defer cancel(nil)
-	gate := &startGate{missing: len(c.rows), open: make(chan struct{})}
-	var wg sync.WaitGroup
-	for i, row := range c.rows {
-		index := uint32(i) //nolint:gosec // G115: at most maxRows
-		mark := func(to func(*gotwampv1.TestEvent)) func(*gotwampv1.TestEvent) {
-			return func(ev *gotwampv1.TestEvent) { ev.Row = &index; to(ev) }
-		}
+	for _, row := range c.rows {
 		row.plan.addr = addr
-		wg.Go(func() {
-			_, row.err = row.run(ctx, r, streamEvents{
-				offer: mark(offer), put: mark(put),
-				packet: func(p sender.PacketResult) {
-					if p.TOS >= 0 {
-						row.replies[p.TOS>>2&63]++
-					}
-				},
-				summary: func(s sender.Summary) { row.summary = &s },
-				ready: func(ctx context.Context) (time.Time, error) {
-					t0, err := gate.wait(ctx)
-					return t0.Add(row.offset), err
-				},
-			})
-			if row.err != nil && !gate.passed() {
-				cancel(rowError{index, row.err})
-			}
-		})
 	}
-	wg.Wait()
-	if !gate.passed() {
-		return sender.Summary{}, context.Cause(ctx)
+	var err error
+	if c.rows[0].plan.Full {
+		c.connections = 1
+		if err = c.runJoint(ctx, r, offer, put); c.refusedSecond(err) {
+			one := err
+			if row, ok := errors.AsType[rowError](err); ok {
+				one = row.err // which row it was is chance
+			}
+			c.connections, c.separate = len(c.rows), one.Error()
+			if err = c.runRows(ctx, r, nil, offer, put); err != nil {
+				err = bothFailed(err, one)
+			}
+		}
+	} else {
+		err = c.runRows(ctx, r, nil, offer, put)
+	}
+	if err != nil {
+		return sender.Summary{}, err
 	}
 
 	var total sender.Summary
@@ -266,10 +265,131 @@ func (c *comparison) run(ctx context.Context, r *Runner, addr netip.Addr, runID 
 	return total, failed
 }
 
+// runJoint is runRows for Full rows on one control connection.
+func (c *comparison) runJoint(ctx context.Context, r *Runner, offer, put func(*gotwampv1.TestEvent)) error {
+	control, err := r.connectJoint(ctx, &c.rows[0].plan, len(c.rows))
+	if err != nil {
+		if ctx.Err() != nil {
+			return context.Cause(ctx)
+		}
+		return err
+	}
+	defer control.Close()
+	return c.runRows(ctx, r, control, offer, put)
+}
+
+// runRows carries out all rows, on control if it is not nil, and otherwise
+// each by itself. Its error tells that they did not start; the results of rows
+// that did are in them. With control the started events wait until all rows are
+// ready, because they may have to be set up again without it.
+func (c *comparison) runRows(ctx context.Context, r *Runner, control *sender.Control, offer, put func(*gotwampv1.TestEvent)) error {
+	ctx, cancel := context.WithCancelCause(ctx)
+	defer cancel(nil)
+	started := make([]*gotwampv1.TestEvent, len(c.rows))
+	gate := &startGate{missing: len(c.rows), open: make(chan struct{}), opening: func() {
+		for _, ev := range started {
+			if ev != nil {
+				put(ev)
+			}
+		}
+	}}
+	var wg sync.WaitGroup
+	for i, row := range c.rows {
+		index := uint32(i) //nolint:gosec // G115: at most maxRows
+		mark := func(to func(*gotwampv1.TestEvent)) func(*gotwampv1.TestEvent) {
+			return func(ev *gotwampv1.TestEvent) { ev.Row = &index; to(ev) }
+		}
+		tell := put
+		if control != nil {
+			tell = func(ev *gotwampv1.TestEvent) {
+				if ev.GetStarted() != nil {
+					started[i] = ev
+				} else {
+					put(ev)
+				}
+			}
+		}
+		row.plan.control = control
+		wg.Go(func() {
+			_, row.err = row.run(ctx, r, streamEvents{
+				offer: mark(offer), put: mark(tell),
+				packet: func(p sender.PacketResult) {
+					if p.TOS >= 0 {
+						row.replies[p.TOS>>2&63]++
+					}
+				},
+				summary: func(s sender.Summary) { row.summary = &s },
+				ready: func(ctx context.Context) (time.Time, error) {
+					t0, err := gate.wait(ctx)
+					return t0.Add(row.offset), err
+				},
+			})
+			switch {
+			case row.err == nil || gate.passed() || errors.Is(row.err, client.ErrAbandoned): // another row has the cause
+			case control != nil && failedStage(row.err) == "start": // one command started all
+				cancel(row.err)
+			default:
+				cancel(rowError{index, row.err})
+			}
+		})
+	}
+	wg.Wait()
+	if !gate.passed() {
+		return context.Cause(ctx)
+	}
+	return nil
+}
+
+// failedStage is the stage of err, or empty if it has none.
+func failedStage(err error) string {
+	if se, ok := errors.AsType[*schedule.StageError](err); ok {
+		return se.Stage
+	}
+	return ""
+}
+
+// refusedSecond reports whether err, with which the rows failed on one control
+// connection, may be due to their number: the Server took one of them, and then
+// refused another one or closed the connection. Accept 3 is about the request
+// itself (RFC 4656 §3.3), which would be the same on another connection.
+func (c *comparison) refusedSecond(err error) bool {
+	se, ok := errors.AsType[*schedule.StageError](err)
+	if !ok || se.Stage != "request" || !slices.ContainsFunc(c.rows, func(r *comparisonRow) bool { return r.sid != nil }) {
+		return false
+	}
+	if se.Accept != 0 {
+		return wire.Accept(se.Accept) != wire.AcceptNotSupported //nolint:gosec // G115: an octet of the message
+	}
+	return connectionEnded(err)
+}
+
+// bothFailed is err, with which the rows failed on control connections of
+// their own, with the reason one why they were not on a single one.
+func bothFailed(err, one error) error {
+	if errors.Is(err, context.Canceled) {
+		return err
+	}
+	note := func(err error) error { return fmt.Errorf("%w (before, on one control connection: %v)", err, one) } //nolint:errorlint // only err is the cause
+	row, inRow := errors.AsType[rowError](err)
+	if inRow {
+		err = row.err
+	}
+	if se, ok := errors.AsType[*schedule.StageError](err); ok {
+		err = &schedule.StageError{Stage: se.Stage, Accept: se.Accept, Err: note(se.Err)}
+	} else {
+		err = note(err)
+	}
+	if inRow {
+		return rowError{row.row, err}
+	}
+	return err
+}
+
 // summaryProto returns the results of the rows, judged by the thresholds.
 func (c *comparison) summaryProto(total *sender.Summary, runID string) *gotwampv1.ComparisonSummary {
 	sum := &gotwampv1.ComparisonSummary{
 		Spec: c.spec, Sent: clamp32(total.Sent), Received: clamp32(total.Received), Lost: clamp32(total.Lost), Aborted: total.Aborted,
+		ControlConnections: u32(c.connections), ControlSeparate: c.separate,
 	}
 	var base *stats.Baseline
 	if s := c.rows[0].summary; s != nil {
@@ -331,6 +451,8 @@ type startGate struct {
 	// open is closed when all are ready, and at is then their common start.
 	open chan struct{}
 	at   time.Time
+	// opening, when set, is called before open is closed.
+	opening func()
 }
 
 // wait returns the common start once every row waits for it, or the cause of
@@ -339,6 +461,9 @@ func (g *startGate) wait(ctx context.Context) (time.Time, error) {
 	g.mu.Lock()
 	g.missing--
 	if g.missing == 0 && !g.broken {
+		if g.opening != nil {
+			g.opening()
+		}
 		g.at = time.Now().Add(startLead)
 		close(g.open)
 	}

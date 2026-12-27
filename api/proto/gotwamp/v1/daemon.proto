@@ -104,11 +104,21 @@ message ClientAccess {
   DelegationStatus delegation = 2;
 }
 
-// DelegationStatus is daemon.delegation and how much of it is in use. The
-// bounds hold for every delegated caller together.
+// DelegationStatus is daemon.delegation and how much of it is in use. What
+// is in use, and its limits, are those of all delegated callers together;
+// client has those of the caller. A test needs room in both.
 message DelegationStatus {
   // The addresses that may be measured, as CIDR prefixes.
   repeated string destinations = 1;
+  // The ports of them that a test may use: TCP ports for the TWAMP-Control
+  // connection of a Full test, and UDP ports of the reflector of a Light or
+  // STAMP test. Each is a port or a range such as "8620-8629". Without any,
+  // no test of that kind is delegated; if sender_ports is empty too, an older
+  // gotwampd answered, which does not bound ports.
+  repeated string control_ports = 11;
+  repeated string light_ports = 12;
+  // The UDP ports that a test may send from, in the same form.
+  repeated string sender_ports = 13;
   // Bounds of one test: packets per second, packets, how long it can take,
   // and octets of padding.
   uint32 max_rate_pps = 2;
@@ -123,6 +133,29 @@ message DelegationStatus {
   uint32 budget_packets = 8;
   google.protobuf.Duration budget_period = 9;
   uint32 budget_remaining = 10;
+  // The limits and the use of the caller alone. Unset by an older gotwampd,
+  // which has none per client.
+  DelegationShare client = 14;
+}
+
+// DelegationShare is what one client may have of the tests at once and of the
+// budget of DelegationStatus, and what it has. For a caller with full access,
+// it is what holds if it asks for delegated access.
+message DelegationShare {
+  // Whose share it is: the entry of daemon.api.tcp.delegated_names (or
+  // allowed_names) that the certificate matches, its name where there are no
+  // lists, or the user over the Unix domain socket, such as "uid:1000". All
+  // callers with the same name share.
+  string name = 1;
+  // Tests of this client at once, and those running now. The limit is that of
+  // all clients if there is none per client.
+  uint32 max_concurrent = 2;
+  uint32 running = 3;
+  // The packets that the tests of this client may send within any
+  // budget_period, and how many of them are left now. All clients together
+  // can have fewer left.
+  uint32 budget_packets = 4;
+  uint32 budget_remaining = 5;
 }
 
 // StoreStatus describes the result store (store.backend).

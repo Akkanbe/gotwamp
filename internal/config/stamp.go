@@ -51,6 +51,41 @@ func stampPacketSize(p *TestParams) int {
 	return size + wire.TLVRequest{Types: STAMPTLVs(p.STAMPTLVs), HMAC: p.STAMPHMAC()}.Size()
 }
 
+// testMode is the protection of the test packets, unauthenticated in the
+// mixed mode.
+func (p *TestParams) testMode() wire.SecurityMode {
+	switch p.Security {
+	case "authenticated":
+		return wire.SecurityAuthenticated
+	case "encrypted":
+		return wire.SecurityEncrypted
+	default:
+		return wire.SecurityUnauthenticated
+	}
+}
+
+// header returns the octets of a test packet before its padding (SPEC
+// Appendix B), without those that Symmetrical Size adds.
+//
+//declscope:shared // params (validate.go) tells large packets with it
+func (p *TestParams) header() int {
+	if p.STAMP {
+		return stampPacketSize(p)
+	}
+	return p.testMode().SenderHeaderSize()
+}
+
+// PacketSize returns the octets of the largest test packet, without the IP
+// and UDP headers. A Full test that asks for Symmetrical Size has its octets
+// only if the server offers it; they count here.
+func (p *TestParams) PacketSize() int {
+	header := p.header()
+	if p.Mode == "full" && slices.Contains(p.Extensions, "symmetrical_size") {
+		header = wire.PaddingLayout{SymmetricalSize: true, DSCPECN: p.DSCPECNMonitoring}.SenderHeaderSize(p.testMode())
+	}
+	return header + p.Padding
+}
+
 // stamp checks the STAMP parameters of a test at path.
 func (k *checker) stamp(path string, p *TestParams) {
 	k.between(path+".ssid", p.SSID, 0, 65535)

@@ -5403,9 +5403,16 @@ type ComparisonSummary struct {
 	Aborted bool `protobuf:"varint,6,opt,name=aborted,proto3" json:"aborted,omitempty"`
 	// Breached if a threshold of any row is, else not evaluated if any was not
 	// or a row has no results, else passed. Unset when the test has none.
-	Outcome       *ThresholdOutcome `protobuf:"varint,7,opt,name=outcome,proto3,enum=gotwamp.v1.ThresholdOutcome,oneof" json:"outcome,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	Outcome *ThresholdOutcome `protobuf:"varint,7,opt,name=outcome,proto3,enum=gotwamp.v1.ThresholdOutcome,oneof" json:"outcome,omitempty"`
+	// TWAMP-Control connections that the rows were measured on: 1, or one for
+	// each row if the server did not take them on one. 0 for TWAMP Light, and
+	// from a gotwampd that does not tell.
+	ControlConnections uint32 `protobuf:"varint,8,opt,name=control_connections,json=controlConnections,proto3" json:"control_connections,omitempty"`
+	// Why each row had a control connection of its own: what the server answered
+	// when they were set up on one. Empty otherwise.
+	ControlSeparate string `protobuf:"bytes,9,opt,name=control_separate,json=controlSeparate,proto3" json:"control_separate,omitempty"`
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
 }
 
 func (x *ComparisonSummary) Reset() {
@@ -5485,6 +5492,20 @@ func (x *ComparisonSummary) GetOutcome() ThresholdOutcome {
 		return *x.Outcome
 	}
 	return ThresholdOutcome_THRESHOLD_OUTCOME_UNSPECIFIED
+}
+
+func (x *ComparisonSummary) GetControlConnections() uint32 {
+	if x != nil {
+		return x.ControlConnections
+	}
+	return 0
+}
+
+func (x *ComparisonSummary) GetControlSeparate() string {
+	if x != nil {
+		return x.ControlSeparate
+	}
+	return ""
 }
 
 // ComparisonRow is the result of one row of a comparison.
@@ -6176,7 +6197,7 @@ const file_gotwamp_v1_types_proto_rawDesc = "" +
 	"\x06run_id\x18\v \x01(\tR\x05runId\x12\x15\n" +
 	"\x03row\x18\x16 \x01(\rH\x01R\x03row\x88\x01\x01B\a\n" +
 	"\x05eventB\x06\n" +
-	"\x04_row\"\x93\x02\n" +
+	"\x04_row\"\xef\x02\n" +
 	"\x11ComparisonSummary\x12(\n" +
 	"\x04spec\x18\x01 \x01(\v2\x14.gotwamp.v1.TestSpecR\x04spec\x12-\n" +
 	"\x04rows\x18\x02 \x03(\v2\x19.gotwamp.v1.ComparisonRowR\x04rows\x12\x12\n" +
@@ -6184,7 +6205,9 @@ const file_gotwamp_v1_types_proto_rawDesc = "" +
 	"\breceived\x18\x04 \x01(\rR\breceived\x12\x12\n" +
 	"\x04lost\x18\x05 \x01(\rR\x04lost\x12\x18\n" +
 	"\aaborted\x18\x06 \x01(\bR\aaborted\x12;\n" +
-	"\aoutcome\x18\a \x01(\x0e2\x1c.gotwamp.v1.ThresholdOutcomeH\x00R\aoutcome\x88\x01\x01B\n" +
+	"\aoutcome\x18\a \x01(\x0e2\x1c.gotwamp.v1.ThresholdOutcomeH\x00R\aoutcome\x88\x01\x01\x12/\n" +
+	"\x13control_connections\x18\b \x01(\rR\x12controlConnections\x12)\n" +
+	"\x10control_separate\x18\t \x01(\tR\x0fcontrolSeparateB\n" +
 	"\n" +
 	"\b_outcome\"\xc2\x01\n" +
 	"\rComparisonRow\x12\x14\n" +

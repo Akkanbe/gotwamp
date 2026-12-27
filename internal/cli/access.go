@@ -23,10 +23,29 @@ func accessRows(a *gotwampv1.ClientAccess) [][2]string {
 		}
 		return [][2]string{{"access", level}}
 	}
-	return [][2]string{
+	rows := [][2]string{
 		{"access", level},
 		{"delegation", "to " + strings.Join(d.GetDestinations(), ", ")},
-		{"", fmt.Sprintf("per test: %d packets, %d packets/s, %v, %d octets of padding", d.GetMaxPackets(), d.GetMaxRatePps(), d.GetMaxDuration().AsDuration(), d.GetMaxPadding())},
-		{"", fmt.Sprintf("now: %d of %d tests running, %d of %d packets left in %v", d.GetRunning(), d.GetMaxConcurrent(), d.GetBudgetRemaining(), d.GetBudgetPackets(), d.GetBudgetPeriod().AsDuration())},
 	}
+	if len(d.GetSenderPorts()) > 0 { // an older gotwampd does not bound ports
+		rows = append(rows, [2]string{"", fmt.Sprintf("ports: %s for Full (TCP), %s for Light and STAMP (UDP); from %s",
+			portList(d.GetControlPorts()), portList(d.GetLightPorts()), portList(d.GetSenderPorts()))})
+	}
+	period := d.GetBudgetPeriod().AsDuration()
+	rows = append(rows, [][2]string{
+		{"", fmt.Sprintf("per test: %d packets, %d packets/s, %v, %d octets of padding", d.GetMaxPackets(), d.GetMaxRatePps(), d.GetMaxDuration().AsDuration(), d.GetMaxPadding())},
+		{"", fmt.Sprintf("now: %d of %d tests running, %d of %d packets left in %v", d.GetRunning(), d.GetMaxConcurrent(), d.GetBudgetRemaining(), d.GetBudgetPackets(), period)},
+	}...)
+	if c := d.GetClient(); c != nil {
+		rows = append(rows, [2]string{"", fmt.Sprintf("this client (%s): %d of %d tests running, %d of %d packets left in %v",
+			c.GetName(), c.GetRunning(), c.GetMaxConcurrent(), c.GetBudgetRemaining(), c.GetBudgetPackets(), period)})
+	}
+	return rows
+}
+
+func portList(ports []string) string {
+	if len(ports) == 0 {
+		return "none"
+	}
+	return strings.Join(ports, ", ")
 }

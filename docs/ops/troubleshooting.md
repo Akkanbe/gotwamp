@@ -340,7 +340,8 @@ Exit status 5 means that a value is worse than allowed, 6 that none is but one c
 - **Fragments**: unless told otherwise, gotwamp lets its test packets be fragmented, and all sizes pass where fragments do. `--dont-fragment` forbids it. `gotwamp ping` warns when a packet exceeds 1500 octets with its headers
 - **Enough packets**: each value gets `-c` divided by the number of values. Set `--min-samples` so that a p95 over a handful of packets does not decide
 - **One replies, the others do not, in Light**: a peer that accepts one source port only cannot be compared against, since each value has a source port of its own
-- **`connect` or `greeting` fails in Full only with `--compare`**: each value has a control connection of its own, up to 8 at a time. Raise the peer's limit of connections by client, or compare fewer values
+- **`N control connections, one for each value` in Full**: the values normally share one control connection. This server took a first session and then refused another one or closed the connection, so each value got its own; the results are as good. If the message of a failed comparison has `before, on one control connection`, the server allows neither: raise its limit of sessions by connection or of connections by client, or compare fewer values
+- **One value loses everything in Full, and alone it does not**: a server may accept several sessions on one control connection and answer only one. Run the values as separate tests to tell
 - **A difference that comes and goes**: with so few packets, chance plays a part. Repeat the test, or compare all the time with [a session for each class](metrics.md#comparing-traffic-classes-or-packet-sizes)
 
 ### Finding the path MTU
@@ -431,7 +432,7 @@ If the Light Sequence Number resets to 0 mid-run, the sender is sending at inter
 - `/healthz`: 200 while the daemon is running.
 - If you cannot connect over remote management (`daemon.api.tcp`), check the reason in gotwampd's Warn `API client refused`. The common reasons are: no client certificate, a different CA, in none of `allowed_names`, `delegated_names` and `read_only_names`, or the handshake deadline (10 seconds) expired. The CLI exits with code 3 (connection or authentication failure), or 2 for a malformed `--server` or missing TLS file options.
 - `PermissionDenied` ("... needs full access", "... needs delegated access") over remote management: the client certificate matches `read_only_names` or `delegated_names`. gotwampd logs `API call refused` ([config.md](config.md#read-only-clients)).
-- `PermissionDenied` or `ResourceExhausted` with a key of `daemon.delegation` in the message: the test of a delegated client exceeds that bound. The first needs another test or another configuration, the second passes with time. gotwampd logs `delegated test refused` ([config.md](config.md#delegated-tests)).
+- `PermissionDenied` or `ResourceExhausted` with a key of `daemon.delegation` in the message: the test of a delegated client exceeds that bound. The first needs another test or another configuration, the second passes with time, which the message tells if it is known. A key that ends in `_per_client` is the limit of that client; `max_concurrent` and `budget_packets` are those of all, and `used_by` in the log has the clients that use the most. A key that ends in `_ports` lacks the port of the reflector. gotwampd logs `delegated test refused` ([config.md](config.md#delegated-tests)).
 - A renewed certificate is not served: gotwampd re-reads the files on a reload only. If the reload failed, the log has the reason, and the old certificate stays in use ([config.md](config.md#renewing-certificates)).
 
 ## 7. Result persistence (SQLite)

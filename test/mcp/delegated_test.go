@@ -13,6 +13,7 @@ import (
 
 	gotwampv1 "github.com/Akkanbe/gotwamp/internal/api/gen/gotwamp/v1"
 	"github.com/Akkanbe/gotwamp/internal/cli"
+	"github.com/Akkanbe/gotwamp/internal/config"
 	"github.com/Akkanbe/gotwamp/internal/testpki"
 )
 
@@ -191,6 +192,42 @@ func TestDelegatedClient(t *testing.T) {
 	errs.Reset()
 	if code := cli.Main(t.Context(), append(s.flags(s.delegated), "ping", "-c", "30", "-i", "20ms", "127.0.0.1"), cli.BuildInfo{}, cli.Env{Stdout: &out, Stderr: &errs}); code == cli.ExitOK || !strings.Contains(errs.String(), "daemon.delegation.max_packets") {
 		t.Errorf("ping beyond the bounds: exit %d %s", code, errs.String())
+	}
+}
+
+// TestAgentsWithShares: an agent that has used up its share learns that it is
+// its own and not that of all, and another one still measures. Each sees both.
+func TestAgentsWithShares(t *testing.T) {
+	s := startSite(t, func(c *config.Config) {
+		c.Daemon.Delegation.BudgetPacketsPerClient, c.Daemon.Delegation.BudgetPackets = 20, 30
+	})
+	agent := startMCP(t, cli.Env{}, append(s.flags(s.delegated), "--allow-tests")...)
+	local := startMCP(t, cli.Env{}, "--allow-tests", "--socket", s.socket)
+	agent.call("run_test", s.lightTest("127.0.0.1", 20), new(ran))
+	if got := agent.refuse(s.lightTest("127.0.0.1", 1)); !strings.Contains(got, "0 of 20 in 1h0m0s for this client (daemon.delegation.budget_packets_per_client); there is room for it in 1h0m") {
+		t.Errorf("beyond the share: %q", got)
+	}
+	local.call("run_test", s.lightTest("127.0.0.1", 5), new(ran))
+	if got := local.refuse(s.lightTest("127.0.0.1", 6)); !strings.Contains(got, "5 of 30 in 1h0m0s for all clients together (daemon.delegation.budget_packets); there is room for it in ") {
+		t.Errorf("beyond the budget of all: %q", got)
+	}
+	for c, want := range map[*client][2]string{agent: {"tester", "0"}, local: {"uid:", "15"}} {
+		var status struct {
+			Access struct {
+				Delegation struct {
+					Remaining int `json:"budget_remaining"`
+					Client    struct {
+						Name      string `json:"name"`
+						Remaining int    `json:"budget_remaining"`
+					} `json:"client"`
+				} `json:"delegation"`
+			} `json:"access"`
+		}
+		c.call("get_status", `{}`, &status)
+		d := status.Access.Delegation
+		if d.Remaining != 5 || !strings.HasPrefix(d.Client.Name, want[0]) || fmt.Sprint(d.Client.Remaining) != want[1] {
+			t.Errorf("get_status: %+v, want 5 for all and %v", d, want)
+		}
 	}
 }
 

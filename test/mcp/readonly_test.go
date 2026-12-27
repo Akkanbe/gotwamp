@@ -70,7 +70,7 @@ func (l *lockedBuffer) String() string {
 }
 
 //declscope:shared // delegated_test.go runs tests against one
-func startSite(t *testing.T) *site {
+func startSite(t *testing.T, change ...func(*config.Config)) *site {
 	t.Helper()
 	ca := testpki.NewCA(t, "test")
 	server := ca.Server("gotwampd")
@@ -82,11 +82,16 @@ func startSite(t *testing.T) *site {
 		AllowedNames: []string{"admin"}, DelegatedNames: []string{"tester"}, ReadOnlyNames: []string{"agent"},
 	}
 	c.Daemon.Delegation.Destinations = []string{"127.0.0.1"}
+	// The reflectors of the site have any free port.
+	c.Daemon.Delegation.ControlPorts, c.Daemon.Delegation.LightPorts = []string{"1-65535"}, []string{"1-65535"}
 	c.Daemon.Delegation.MaxPackets, c.Daemon.Delegation.BudgetPackets = 20, 60
 	c.Daemon.Metrics.Listen = ""
 	c.Sender.Enabled = true
 	c.Reflector.Control.Listen = []string{"127.0.0.1:0"}
 	c.Reflector.Light.Listeners = []config.LightListener{{Listen: "127.0.0.1:0"}}
+	for _, f := range change {
+		f(c)
+	}
 	ctx, cancel := context.WithCancel(t.Context())
 	d, err := daemon.Start(ctx, c, daemon.Options{Logger: slog.New(slog.NewTextHandler(&s.logs, nil))})
 	if err != nil {

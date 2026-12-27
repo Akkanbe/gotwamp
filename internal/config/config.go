@@ -154,22 +154,34 @@ type Limits struct {
 
 // Delegation bounds the ad hoc tests of delegated clients: those of
 // APITCP.DelegatedNames, and those with more access that ask for no more
-// (SPEC §9.5). The bounds hold for all of these clients together.
+// (SPEC §9.5).
 type Delegation struct {
 	// Destinations are the addresses that may be measured, as CIDR prefixes
 	// or single addresses. Without any, nothing is delegated.
 	Destinations []string `yaml:"destinations"`
+	// ControlPorts and LightPorts are the ports of them that Full tests may
+	// connect to, and that Light and STAMP tests may send to: ports, or
+	// ranges first-last (ParsePortRanges). An empty list delegates no such
+	// test.
+	ControlPorts []string `yaml:"control_ports"`
+	LightPorts   []string `yaml:"light_ports"`
+	// SenderPorts are the ports of this host that tests may send from.
+	SenderPorts []string `yaml:"sender_ports"`
 	// MaxRatePPS, MaxPackets, MaxDuration and MaxPadding bound one run.
 	MaxRatePPS  int           `yaml:"max_rate_pps"`
 	MaxPackets  int           `yaml:"max_packets"`
 	MaxDuration time.Duration `yaml:"max_duration"`
 	MaxPadding  int           `yaml:"max_padding"`
-	// MaxConcurrent caps the runs going on at once.
-	MaxConcurrent int `yaml:"max_concurrent"`
-	// BudgetPackets is the most packets that all runs together may send
-	// within any BudgetPeriod.
-	BudgetPackets int           `yaml:"budget_packets"`
-	BudgetPeriod  time.Duration `yaml:"budget_period"`
+	// MaxConcurrent caps the runs of all clients going on at once, and
+	// MaxConcurrentPerClient those of one. 0 leaves a client the total.
+	MaxConcurrent          int `yaml:"max_concurrent"`
+	MaxConcurrentPerClient int `yaml:"max_concurrent_per_client"`
+	// BudgetPackets is the most packets that the runs of all clients
+	// together may send within any BudgetPeriod, and BudgetPacketsPerClient
+	// that of the runs of one. 0 leaves a client the total.
+	BudgetPackets          int           `yaml:"budget_packets"`
+	BudgetPacketsPerClient int           `yaml:"budget_packets_per_client"`
+	BudgetPeriod           time.Duration `yaml:"budget_period"`
 }
 
 // Sender configures the sender role.
@@ -531,6 +543,7 @@ func Default() *Config {
 			},
 			Limits: Limits{MaxSamplesPerRun: 100_000, ResultHistory: 1440, MaxConcurrentTests: 16, MaxWatchers: 32, MaxSessions: 10_000},
 			Delegation: Delegation{
+				ControlPorts: []string{"862"}, LightPorts: []string{"862"}, SenderPorts: []string{"1024-65535"},
 				MaxRatePPS: 50, MaxPackets: 1000, MaxDuration: time.Minute, MaxPadding: 1400, MaxConcurrent: 2,
 				BudgetPackets: 10_000, BudgetPeriod: time.Hour,
 			},

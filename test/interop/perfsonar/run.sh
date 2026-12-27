@@ -6,7 +6,8 @@
 #   I-05  gotwamp ping --security authenticated|encrypted|mixed -> twampd
 # over IPv4 and IPv6 loopback. gotwamp ping runs twice, through gotwampd and
 # by itself (--direct); I-01 runs again with the peer profile perfsonar
-# (SPEC §11.4), and I-05 only with it. The perfSONAR container from compose.yaml must
+# (SPEC §11.4), and I-05 only with it. Both also run a comparison, whose rows
+# twampd has to take on one control connection. The perfSONAR container from compose.yaml must
 # be running (make interop starts it). Exits non-zero on the first failure.
 #
 # Environment:
@@ -88,10 +89,13 @@ ping_twampd() {
 	((rc == 0)) || { cat "$json" >&2; fail "gotwamp ping $* exited with $rc"; }
 	if command -v jq >/dev/null; then
 		local summary sent lost
-		summary="$(jq -c 'select(.summary != null) | .summary' "$json" | tail -n 1)"
+		summary="$(jq -c '.comparison // .summary // empty' "$json" | tail -n 1)"
 		sent="$(jq -r '.sent // empty' <<<"$summary")" lost="$(jq -r '.lost // 0' <<<"$summary")"
 		echo "   sent=$sent lost=$lost security=$(jq -r '.spec.security // empty' <<<"$summary") rtt median=$(jq -r '.rtt.median // empty' <<<"$summary")"
 		[[ "$sent" == "$count" && "$lost" == "0" ]] || fail "gotwamp ping $* -> twampd: sent=$sent lost=$lost"
+		# The rows of a comparison share one control connection (SPEC §5.6.2).
+		[[ "$(jq -r '.control_connections // 1' <<<"$summary")" == 1 ]] ||
+			fail "gotwamp ping $* -> twampd: $(jq -r '.control_separate' <<<"$summary")"
 	fi
 }
 
@@ -132,6 +136,8 @@ for addr in 127.0.0.1 ::1; do
 		ping_twampd --profile perfsonar
 		echo "== I-01 gotwamp ping --direct --profile perfsonar -> twampd $target:$twampd_port"
 		ping_twampd --direct --profile perfsonar
+		echo "== I-01 gotwamp ping --compare -> twampd $target:$twampd_port"
+		ping_twampd --compare padding=0,50,100,200,400,800,1000,1200
 	fi
 	if [[ " $cases " == *" I-05 "* ]]; then
 		for security in authenticated encrypted mixed; do
@@ -139,6 +145,8 @@ for addr in 127.0.0.1 ::1; do
 			ping_twampd --profile perfsonar --security "$security" --key-id "$identity"
 			echo "== I-05 gotwamp ping --direct --profile perfsonar --security $security -> twampd $target:$twampd_port"
 			ping_twampd --direct --profile perfsonar --keys-file "$work/keys.pfs" --security "$security" --key-id "$identity"
+			echo "== I-05 gotwamp ping --compare --security $security -> twampd $target:$twampd_port"
+			ping_twampd --compare dscp=be,ef --security "$security" --key-id "$identity"
 		done
 	fi
 done

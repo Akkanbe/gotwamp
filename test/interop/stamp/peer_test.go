@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"sync"
 	"syscall"
 	"testing"
 	"time"
@@ -83,12 +84,33 @@ func (p peer) run(options []string, args ...string) *exec.Cmd {
 	return exec.Command("docker", append(append(docker, os.Getenv(p.image), p.name), args...)...)
 }
 
+// peerOutput is what a peer that is still running has printed.
+type peerOutput struct {
+	mu  sync.Mutex
+	buf bytes.Buffer
+}
+
+// Write implements io.Writer.
+func (o *peerOutput) Write(b []byte) (int, error) {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	return o.buf.Write(b)
+}
+
+// String returns what the peer has printed so far.
+func (o *peerOutput) String() string {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	return o.buf.String()
+}
+
 // startReflector runs p as a reflector on addr until the test ends, which
 // stops it with SIGTERM, or kills it when kill is set. probe is a packet p
-// answers when it is ready. files are the host paths among the args.
+// answers when it is ready. files are the host paths among the args. It
+// returns what p prints.
 //
 //declscope:shared // the drivers of the peers start their reflectors with it
-func (p peer) startReflector(t *testing.T, addr netip.AddrPort, probe []byte, kill bool, files []string, args ...string) {
+func (p peer) startReflector(t *testing.T, addr netip.AddrPort, probe []byte, kill bool, files []string, args ...string) fmt.Stringer {
 	t.Helper()
 	container := fmt.Sprintf("gotwamp-interop-%s-%d", p.name, os.Getpid())
 	options := []string{"--name", container}
@@ -96,8 +118,8 @@ func (p peer) startReflector(t *testing.T, addr netip.AddrPort, probe []byte, ki
 		options = append(options, "--volume", f+":"+f+":ro")
 	}
 	cmd := p.run(options, args...)
-	var out bytes.Buffer
-	cmd.Stdout, cmd.Stderr = &out, &out
+	out := &peerOutput{}
+	cmd.Stdout, cmd.Stderr = out, out
 	if err := cmd.Start(); err != nil {
 		t.Fatalf("start %s: %v", p.name, err)
 	}
@@ -138,4 +160,5 @@ func (p peer) startReflector(t *testing.T, addr netip.AddrPort, probe []byte, ki
 		}
 	})
 	interoptest.AwaitReply(t, p.name, addr, probe, exited)
+	return out
 }

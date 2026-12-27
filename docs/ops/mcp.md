@@ -66,7 +66,7 @@ The environment variables of the CLI (`GOTWAMP_SOCKET`, `GOTWAMP_SERVER`, `GOTWA
 <a id="letting-the-agent-run-tests"></a>
 ### Letting the Agent Run Tests
 
-With `--allow-tests` the agent also gets `run_test`, with which gotwampd sends test packets to a target that the agent chooses. gotwampd bounds these tests for all agents together, and refuses all of them until you list the destinations:
+With `--allow-tests` the agent also gets `run_test`, with which gotwampd sends test packets to a target that the agent chooses. gotwampd bounds these tests, and refuses all of them until you list the destinations:
 
 1. In gotwampd's configuration, set the destinations and, if the defaults do not suit, the other bounds ([config.md](config.md#delegated-tests)). For an agent on another host, put its name in `delegated_names` instead of `read_only_names`. Then restart gotwampd:
 
@@ -78,11 +78,13 @@ With `--allow-tests` the agent also gets `run_test`, with which gotwampd sends t
          allowed_names: [noc-admin]
          delegated_names: [ai-agent]
      delegation:
-       destinations: [192.0.2.0/24]   # the reflectors that may be measured
+       destinations: [192.0.2.0/24]   # the reflectors that may be measured, on port 862
    ```
 
 2. Add `--allow-tests` to the arguments: `"args": ["mcp", "--allow-tests", ...]`
 
+- For reflectors on other ports than 862, add `control_ports` (TWAMP Full) or `light_ports` (Light and STAMP)
+- With several agents, set `max_concurrent_per_client` and `budget_packets_per_client`, so that none uses up what the others need, and give each a certificate of its own. Agents that share a name, or a user over the socket, count as one
 - The bounds hold over the socket too: with every call, `gotwamp mcp` asks gotwampd to treat it as a delegated client. That binds `gotwamp mcp`, not an agent that can run other commands as that user. With a certificate in `delegated_names`, gotwampd holds every program that uses it to the bounds
 - `run_test` answers when the test is over, at most 5 minutes and the setup later. It reports progress to clients that ask for it. Canceling the call, or closing the client, stops the test
 - Clients show that `run_test` is not a read-only tool, and most ask you before they call it
@@ -138,7 +140,10 @@ The log of the server is on stderr, which most clients keep in a log file. It ha
 | `Unknown tool` | The agent asked for something that there is no tool for, such as starting a session, or a test without `--allow-tests` |
 | `this gotwampd delegates no tests` | `daemon.delegation.destinations` is empty, or gotwampd was not restarted since it was set |
 | `this client may only read` | The certificate is in `read_only_names`. Move its name to `delegated_names` |
-| `... (daemon.delegation.max_packets)` or another key of `daemon.delegation` | The test exceeds that bound. The agent can ask for a smaller one; `get_status` shows it the bounds |
+| `... (daemon.delegation.max_packets)` or another key of `daemon.delegation` but those below | The test exceeds that bound. The agent can ask for a smaller one; `get_status` shows it the bounds |
+| `... (daemon.delegation.max_concurrent_per_client)` or `budget_packets_per_client` | This agent has used up its own share. The message says when there is room again |
+| `... (daemon.delegation.max_concurrent)` or `budget_packets` | All delegated clients together have used up what there is. The message says when there is room, and gotwampd's log which clients used it (`used_by`) |
+| `... (daemon.delegation.control_ports: ...)`, `light_ports` or `sender_ports` | The port is not in the list. Add it if a reflector is there |
 | `this gotwampd is too old for run_test` | It does not know delegated tests. Upgrade it |
 | `this gotwampd is too old for compare` | It would measure one value only. Upgrade it |
 | `this gotwampd is too old for dont_fragment` | It would fragment the test packets. Upgrade it |

@@ -1,15 +1,15 @@
 package daemon
 
 import (
+	"cmp"
 	"context"
 	"encoding/hex"
 	"errors"
 	"fmt"
 	"log/slog"
-	"maps"
 	"net/netip"
+	"slices"
 	"strings"
-	"sync"
 	"sync/atomic"
 	"time"
 
@@ -25,8 +25,8 @@ import (
 )
 
 // delegation holds the ad hoc tests of delegated clients within
-// daemon.delegation, for all of them together, and records them in the log
-// (SPEC §9.5, ADR 0026).
+// daemon.delegation, each client and all of them together, and records them
+// in the log (SPEC §9.5, ADR 0026, ADR 0030).
 //
 //declscope:shared // Start builds it; the RPCs of ad hoc tests go through it
 type delegation struct {
@@ -34,33 +34,22 @@ type delegation struct {
 	limits config.Delegation
 	//declscope:private
 	destinations []netip.Prefix
+	//declscope:private
+	controlPorts, lightPorts, senderPorts config.PortRanges
 	// log takes the audit records.
 	//
 	//declscope:private
 	log *slog.Logger
-
 	//declscope:private
-	mu sync.Mutex
-	//declscope:private
-	running int
-	//declscope:private
-	budget packetBudget
-	// tests, refusals and sent are the counters of stats.
-	//
-	//declscope:private
-	tests, refusals map[string]uint64
-	//declscope:private
-	sent uint64
+	use *delegationUse
 }
 
-// newDelegation returns the delegation that a valid configuration describes.
+// newDelegation returns the delegation that a valid configuration describes,
+// with the clients of daemon.api.tcp.delegated_names.
 //
 //declscope:shared // Start builds it
-func newDelegation(c config.Delegation, log *slog.Logger) (*delegation, error) {
-	d := &delegation{
-		limits: c, log: log, budget: packetBudget{limit: c.BudgetPackets, period: c.BudgetPeriod},
-		tests: map[string]uint64{}, refusals: map[string]uint64{},
-	}
+func newDelegation(c config.Delegation, clients []string, log *slog.Logger) (*delegation, error) {
+	d := &delegation{limits: c, log: log, use: newDelegationUse(c, clients)}
 	for _, s := range c.Destinations {
 		p, err := config.ParsePrefix(s)
 		if err != nil {
@@ -68,11 +57,20 @@ func newDelegation(c config.Delegation, log *slog.Logger) (*delegation, error) {
 		}
 		d.destinations = append(d.destinations, p)
 	}
-	for _, r := range refusalReasons {
-		d.refusals[r] = 0
-	}
-	for _, o := range testOutcomes {
-		d.tests[o] = 0
+	for _, p := range []struct {
+		key  string
+		list []string
+		to   *config.PortRanges
+	}{
+		{"control_ports", c.ControlPorts, &d.controlPorts},
+		{"light_ports", c.LightPorts, &d.lightPorts},
+		{"sender_ports", c.SenderPorts, &d.senderPorts},
+	} {
+		ports, err := config.ParsePortRanges(p.list)
+		if err != nil {
+			return nil, fmt.Errorf("daemon.delegation.%s: %w", p.key, err)
+		}
+		*p.to = ports
 	}
 	return d, nil
 }
@@ -82,18 +80,23 @@ const (
 	refusedInvalid     = "invalid"     // as the test of any client
 	refusedDisabled    = "disabled"    // nothing is delegated, or there is no sender
 	refusedDestination = "destination" // outside destinations
+	refusedPort        = "port"        // outside control_ports, light_ports or sender_ports
 	refusedPath        = "path"        // another source address or interface
 	refusedRate        = "rate"
 	refusedPackets     = "packets"
 	refusedDuration    = "duration"
 	refusedPadding     = "padding"
-	refusedConcurrency = "concurrency"
-	refusedBudget      = "budget"
+	// The limits of one client, and those of all together.
+	refusedClientConcurrency = "client_concurrency"
+	refusedConcurrency       = "concurrency"
+	refusedClientBudget      = "client_budget"
+	refusedBudget            = "budget"
 )
 
+//declscope:shared // delegationuse.go counts by them
 var refusalReasons = []string{
-	refusedInvalid, refusedDisabled, refusedDestination, refusedPath, refusedRate, refusedPackets,
-	refusedDuration, refusedPadding, refusedConcurrency, refusedBudget,
+	refusedInvalid, refusedDisabled, refusedDestination, refusedPort, refusedPath, refusedRate, refusedPackets,
+	refusedDuration, refusedPadding, refusedClientConcurrency, refusedConcurrency, refusedClientBudget, refusedBudget,
 }
 
 // How a delegated test ended, in the audit records and the metrics.
@@ -104,6 +107,7 @@ const (
 	outcomeFailed    = "failed"
 )
 
+//declscope:shared // delegationuse.go counts by them
 var testOutcomes = []string{outcomeCompleted, outcomeStopped, outcomeTimeLimit, outcomeFailed}
 
 // refusal is the error of a test that exceeds a bound.
@@ -111,6 +115,9 @@ type refusal struct {
 	reason  string
 	code    codes.Code
 	message string
+	// usedBy are the clients that use the most of what is exhausted. It is
+	// for the audit records only: a client is not told of the others.
+	usedBy string
 }
 
 func (r *refusal) Error() string { return r.message }
@@ -124,21 +131,26 @@ func forbidden(reason, format string, args ...any) error {
 }
 
 // exhausted refuses a test that can be accepted later.
-func exhausted(reason, format string, args ...any) error {
+func exhausted(reason, format string, args ...any) *refusal {
 	return &refusal{reason: reason, code: codes.ResourceExhausted, message: fmt.Sprintf(format, args...)}
 }
 
 // check returns an error for a test that exceeds a bound of one test. It
 // needs no network: a target that is a name passes, and its address is
 // checked before the test starts. defaults are sender.defaults. A comparison
-// counts as the one test whose traffic it has. dont_fragment needs no bound: a
-// test with it sends no more and no larger packets than one without, and no
-// fragments.
+// counts as the one test whose traffic it has. ADR 0030 says for each field of
+// TestSpec what bounds it, or why nothing has to; a new one needs a row there.
 //
 //declscope:shared // RunTest and ResolveTest check a request with it
 func (d *delegation) check(test *testrun.AdHoc, defaults *config.TestParams, spec *gotwampv1.TestSpec) error {
 	l, p := &d.limits, &test.Params
 	length := test.Length()
+	lightPort := cmp.Or(p.ReceiverPort, config.LightPort)
+	from := config.SinglePort(p.SenderPort)
+	if p.SenderPort == 0 {
+		// A valid test has a valid range; the zero one is in no list.
+		from, _ = config.ParsePortRange(p.SenderPortRange)
+	}
 	switch {
 	case len(d.destinations) == 0:
 		return forbidden(refusedDisabled, "this gotwampd delegates no tests (daemon.delegation.destinations is empty)")
@@ -148,6 +160,12 @@ func (d *delegation) check(test *testrun.AdHoc, defaults *config.TestParams, spe
 		return forbidden(refusedPath, "a delegated test cannot choose its source address")
 	case p.Interface != defaults.Interface:
 		return forbidden(refusedPath, "a delegated test cannot choose its interface; it uses that of sender.defaults, %q", defaults.Interface)
+	case p.Mode == "full" && !d.controlPorts.Contain(config.SinglePort(p.ControlPort)):
+		return forbidden(refusedPort, "TCP port %d is not one that a delegated TWAMP Full test may connect to (daemon.delegation.control_ports: %s)", p.ControlPort, portText(d.controlPorts))
+	case p.Mode != "full" && !d.lightPorts.Contain(config.SinglePort(lightPort)):
+		return forbidden(refusedPort, "UDP port %d is not one that a delegated TWAMP Light or STAMP test may send to (daemon.delegation.light_ports: %s)", lightPort, portText(d.lightPorts))
+	case !d.senderPorts.Contain(from):
+		return forbidden(refusedPort, "the sender port %s is not one that a delegated test may send from (daemon.delegation.sender_ports: %s)", from, portText(d.senderPorts))
 	case p.Count < 1 || p.Count > l.MaxPackets:
 		return forbidden(refusedPackets, "%d packets are more than a delegated test may have, %d (daemon.delegation.max_packets)", p.Count, l.MaxPackets)
 	case time.Duration(l.MaxRatePPS)*p.Interval < time.Second:
@@ -157,11 +175,31 @@ func (d *delegation) check(test *testrun.AdHoc, defaults *config.TestParams, spe
 		return forbidden(refusedDuration, "the test can take %v, more than the %v of a delegated test (daemon.delegation.max_duration): packets × interval + timeout + 1s count", length, l.MaxDuration)
 	case p.Padding > l.MaxPadding:
 		return forbidden(refusedPadding, "%d octets of padding are more than a delegated test may have, %d (daemon.delegation.max_padding)", p.Padding, l.MaxPadding)
+	case p.PacketSize() > max(unfragmentedPayload, l.MaxPadding+headerRoom):
+		return forbidden(refusedPadding, "a test packet has %d octets with its header, more than the %d of a delegated test (daemon.delegation.max_padding is %d); use less padding, or fewer extensions or STAMP TLVs",
+			p.PacketSize(), max(unfragmentedPayload, l.MaxPadding+headerRoom), l.MaxPadding)
 	}
 	if a, err := netip.ParseAddr(spec.GetTarget()); err == nil {
 		return d.checkAddress(spec.GetTarget(), a)
 	}
 	return nil
+}
+
+// The largest test packet that is one Ethernet frame over IPv4 and IPv6, and
+// what a packet with max_padding may have besides, which makes the two equal
+// for the default. Larger packets are sent as several fragments, which the
+// bounds on packets would not see.
+const (
+	unfragmentedPayload = 1500 - 40 - 8
+	headerRoom          = 52
+)
+
+// portText lists ports for a message.
+func portText(p config.PortRanges) string {
+	if len(p) == 0 {
+		return "none"
+	}
+	return listText(p.Strings())
 }
 
 // checkAddress returns an error for a target whose address a is not one of
@@ -187,14 +225,18 @@ func (d *delegation) checkAddress(target string, a netip.Addr) error {
 
 // destinationText lists the destinations, or the first of many.
 func (d *delegation) destinationText() string {
-	const most = 10
 	var list []string
-	for i, p := range d.destinations {
-		if i == most {
-			list = append(list, fmt.Sprintf("and %d more", len(d.destinations)-most))
-			break
-		}
+	for _, p := range d.destinations {
 		list = append(list, p.String())
+	}
+	return listText(list)
+}
+
+// listText joins list, or the first of many.
+func listText(list []string) string {
+	const most = 10
+	if n := len(list); n > most {
+		list = append(slices.Clone(list[:most]), fmt.Sprintf("and %d more", n-most))
 	}
 	return strings.Join(list, ", ")
 }
@@ -209,15 +251,17 @@ type delegatedTest struct {
 	d *delegation
 	//declscope:private
 	target string
+	//declscope:private
+	share clientKey
 	// log is the audit log with what is known of the test.
 	//
 	//declscope:private
 	log *slog.Logger
-	// slot tells that the test counts as running, charged with how many
-	// packets.
+	// place is the use of its client where the test counts as running, nil
+	// as long as it does not, and charged the packets it was charged.
 	//
 	//declscope:private
-	slot bool
+	place *clientUse
 	//declscope:private
 	charged int
 	//declscope:private
@@ -235,6 +279,8 @@ type delegatedTest struct {
 
 // auditText cuts what a client wrote for an audit record. Valid names and
 // addresses are shorter.
+//
+//declscope:shared // delegationuse.go lists clients
 func auditText(s string) string { return s[:min(len(s), 300)] }
 
 // request notes that c asks for a test.
@@ -244,8 +290,8 @@ func (d *delegation) request(c caller, spec *gotwampv1.TestSpec) *delegatedTest 
 	if c.level >= accessFull {
 		return nil
 	}
-	t := &delegatedTest{d: d, target: spec.GetTarget()}
-	t.log = d.log.With("client", c.name, "client_id", c.id, "remote", c.remote, "target", auditText(t.target))
+	t := &delegatedTest{d: d, target: spec.GetTarget(), share: c.share}
+	t.log = d.log.With("client", c.name, "client_id", c.id, "share", c.share.name, "remote", c.remote, "target", auditText(t.target))
 	if a := spec.GetSourceAddress(); a != "" {
 		t.log = t.log.With("source_address", auditText(a))
 	}
@@ -285,14 +331,17 @@ func (t *delegatedTest) admit(ctx context.Context, test *testrun.AdHoc, r *testr
 		return nil
 	}
 	d := t.d
-	d.mu.Lock()
-	if d.running >= d.limits.MaxConcurrent {
-		d.mu.Unlock()
-		return exhausted(refusedConcurrency, "%d delegated tests are running, the limit for all clients together (daemon.delegation.max_concurrent); try again when one has ended", d.limits.MaxConcurrent)
+	place, full, usedBy := d.use.take(t.share)
+	switch full {
+	case hasRoom:
+		t.place = place
+	case clientFull:
+		return exhausted(refusedClientConcurrency, "%d delegated tests of this client are running, its limit (daemon.delegation.max_concurrent_per_client); try again when one of them has ended", d.limits.MaxConcurrentPerClient)
+	default:
+		r := exhausted(refusedConcurrency, "%d delegated tests are running, the limit for all clients together (daemon.delegation.max_concurrent); try again when one has ended", d.limits.MaxConcurrent)
+		r.usedBy = usedBy
+		return r
 	}
-	d.running++
-	t.slot = true
-	d.mu.Unlock()
 
 	ctx, cancel := context.WithTimeout(ctx, lookupTimeout)
 	defer cancel()
@@ -304,19 +353,27 @@ func (t *delegatedTest) admit(ctx context.Context, test *testrun.AdHoc, r *testr
 		return err
 	}
 
-	d.mu.Lock()
-	defer d.mu.Unlock()
-	now, n := time.Now(), test.Params.Count
-	if d.budget.charge(n, now) {
+	n := test.Params.Count
+	b := d.use.charge(t.place, n)
+	if b.full == hasRoom {
 		t.charged = n
 		return nil
 	}
-	when := ""
-	if w := d.budget.wait(n, now); w > 0 {
-		when = fmt.Sprintf("; there is room for it in %v", w.Truncate(time.Second)+time.Second)
+	reason, limit, whose := refusedBudget, d.limits.BudgetPackets, "for all clients together (daemon.delegation.budget_packets)"
+	if b.full == clientFull {
+		reason, limit, whose = refusedClientBudget, d.limits.BudgetPacketsPerClient, "for this client (daemon.delegation.budget_packets_per_client)"
 	}
-	return exhausted(refusedBudget, "%d packets are more than is left of the budget of delegated tests, %d of %d in %v for all clients together (daemon.delegation.budget_packets)%s",
-		n, max(d.budget.remaining(now), 0), d.limits.BudgetPackets, d.limits.BudgetPeriod, when)
+	when := ""
+	switch {
+	case b.never:
+		when = "; it is larger than the whole budget, so waiting does not help: ask for fewer packets"
+	case b.wait > 0:
+		when = fmt.Sprintf("; there is room for it in %v", b.wait.Truncate(time.Second)+time.Second)
+	}
+	refusal := exhausted(reason, "%d packets are more than is left of the budget of delegated tests, %d of %d in %v %s%s",
+		n, max(b.left, 0), limit, d.limits.BudgetPeriod, whose, when)
+	refusal.usedBy = b.usedBy
+	return refusal
 }
 
 // refused records that the test did not start because of err, gives back
@@ -327,23 +384,19 @@ func (t *delegatedTest) refused(err error) error {
 	if t == nil {
 		return err
 	}
-	reason := refusedInvalid
+	reason, log := refusedInvalid, t.log
 	if r, ok := errors.AsType[*refusal](err); ok {
 		reason = r.reason
+		if r.usedBy != "" {
+			log = log.With("used_by", r.usedBy)
+		}
 	} else if c := status.Code(err); c == codes.ResourceExhausted {
 		reason = refusedConcurrency // daemon.limits.max_concurrent_tests
 	} else if c == codes.FailedPrecondition {
 		reason = refusedDisabled // sender.enabled
 	}
-	d := t.d
-	d.mu.Lock()
-	if t.slot {
-		d.running--
-	}
-	d.budget.giveBack(t.charged)
-	d.refusals[reason]++
-	d.mu.Unlock()
-	t.log.Warn("delegated test refused", "reason", reason, "error", status.Convert(err).Message())
+	t.d.use.refuse(t.share, t.place, t.charged, reason)
+	log.Warn("delegated test refused", "reason", reason, "error", status.Convert(err).Message())
 	return err
 }
 
@@ -382,17 +435,9 @@ func (t *delegatedTest) ended(sum *sender.Summary, sid []byte, err error) {
 	case err != nil:
 		outcome = outcomeFailed
 	}
-	d := t.d
-	now := time.Now()
-	d.mu.Lock()
-	d.running--
-	d.budget.end(t.charged, now)
-	left := d.budget.remaining(now)
-	d.tests[outcome]++
-	d.sent += sum.Sent
-	d.mu.Unlock()
-	t.log.Info("delegated test ended", "outcome", outcome, "took", now.Sub(t.begun), "remote_endpoint", sum.Remote, "sid", hex.EncodeToString(sid),
-		"sent", sum.Sent, "received", sum.Received, "lost", sum.Lost, "error", err, "budget_remaining", left)
+	own, left := t.d.use.end(t.share, t.place, t.charged, outcome, sum.Sent)
+	t.log.Info("delegated test ended", "outcome", outcome, "took", time.Since(t.begun), "remote_endpoint", sum.Remote, "sid", hex.EncodeToString(sid),
+		"sent", sum.Sent, "received", sum.Received, "lost", sum.Lost, "error", err, "budget_remaining", left, "client_budget_remaining", own)
 }
 
 // overtime is the status of a test that was stopped at max_duration, after
@@ -423,12 +468,19 @@ func (d *delegation) access(c caller) *gotwampv1.ClientAccess {
 	if len(d.destinations) == 0 {
 		return a
 	}
-	s := d.stats()
+	s := d.use.stats()
 	l := &d.limits
+	tests, packets := d.use.clientLimits()
+	running, left := d.use.of(c.share)
 	a.Delegation = &gotwampv1.DelegationStatus{
 		MaxRatePps: count32(l.MaxRatePPS), MaxPackets: count32(l.MaxPackets), MaxDuration: durationpb.New(l.MaxDuration), MaxPadding: count32(l.MaxPadding),
 		MaxConcurrent: count32(l.MaxConcurrent), Running: count32(s.Running),
 		BudgetPackets: count32(l.BudgetPackets), BudgetPeriod: durationpb.New(l.BudgetPeriod), BudgetRemaining: count32(s.BudgetRemaining),
+		ControlPorts: d.controlPorts.Strings(), LightPorts: d.lightPorts.Strings(), SenderPorts: d.senderPorts.Strings(),
+		Client: &gotwampv1.DelegationShare{
+			Name: c.share.name, MaxConcurrent: count32(tests), Running: count32(running),
+			BudgetPackets: count32(packets), BudgetRemaining: count32(left),
+		},
 	}
 	for _, p := range d.destinations {
 		a.Delegation.Destinations = append(a.Delegation.Destinations, p.String())
@@ -444,14 +496,5 @@ func (d *delegation) metrics() func() prom.DelegationStats {
 	if len(d.destinations) == 0 {
 		return nil
 	}
-	return d.stats
-}
-
-func (d *delegation) stats() prom.DelegationStats {
-	d.mu.Lock()
-	defer d.mu.Unlock()
-	return prom.DelegationStats{
-		Tests: maps.Clone(d.tests), Refused: maps.Clone(d.refusals), Running: d.running, PacketsSent: d.sent,
-		BudgetRemaining: d.budget.remaining(time.Now()),
-	}
+	return d.use.stats
 }

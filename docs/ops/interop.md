@@ -23,37 +23,40 @@ A row joins the runs with one peer that had the same direction, profile and outc
 |---|---|---|---|---|---|---|---|---|---|---|---|
 | perfSONAR twampd 5.2.6 | `perfsonar/testpoint:latest`, digest not recorded | Control-Client and Session-Sender | TWAMP Full | unauthenticated, authenticated, encrypted, mixed | – | IPv4, IPv6 | padding, padding-none, padding-1000, dscp-46, zero-addresses, alternate-port, alternate-port-refused, wrong-secret | Pass | independent software | 2026-12-25 | perfsonar-open-sender, perfsonar-alternate-port-refused, perfsonar-authenticated-sender, perfsonar-encrypted-sender, perfsonar-mixed-sender, perfsonar-wrong-secret-sender |
 | perfSONAR twping 5.2.6 | `perfsonar/testpoint:latest`, digest not recorded | Server and Session-Reflector | TWAMP Full | unauthenticated, authenticated, encrypted, mixed | – | IPv4, IPv6 | padding, padding-none, padding-1000, dscp-46, zero-addresses, wrong-secret | Pass | independent software | 2026-12-25 | perfsonar-open-reflector, perfsonar-authenticated-reflector, perfsonar-encrypted-reflector, perfsonar-mixed-reflector, perfsonar-wrong-secret-reflector |
-| getCUJO twamp-light-server 1.4.4 | `commit fcda9cb58eb9d63a229b62f2e81df54e1bc4a116` | Session-Sender | TWAMP Light | unauthenticated | – | IPv4 | padding, padding-1458, dscp-46, packets-dropped, tos-at-octet-41, routed-path | Pass | independent software | 2026-12-26 | twamplight-sender, twamplight-sender-tos-octet, twamplight-sender-routed |
-| getCUJO twamp-light-server 1.4.4 | `commit fcda9cb58eb9d63a229b62f2e81df54e1bc4a116` | Session-Sender | TWAMP Light | unauthenticated | – | IPv4 | padding-none, padding-short | **Fail** | independent software | 2026-12-26 | twamplight-sender-short-padding |
-| getCUJO twamp-light-client 1.4.4 | `commit fcda9cb58eb9d63a229b62f2e81df54e1bc4a116` | Session-Reflector | TWAMP Light | unauthenticated | – | IPv4 | padding, padding-1458, dscp-46, light-dscp-fixed, light-copy-sender, light-same-port, client-raw-format, tos-at-octet-41, routed-path | Pass | independent software | 2026-12-26 | twamplight-reflector, twamplight-reflector-copy-sender, twamplight-reflector-tos-octet, twamplight-reflector-routed |
-| getCUJO twamp-light-client 1.4.4 | `commit fcda9cb58eb9d63a229b62f2e81df54e1bc4a116` | Session-Reflector | TWAMP Light | unauthenticated | – | IPv4 | padding, light-same-port, client-raw-format | **Fail** | independent software | 2026-12-26 | twamplight-reflector-same-port |
+| getCUJO twamp-light-server 1.4.4 | `commit fcda9cb58eb9d63a229b62f2e81df54e1bc4a116` | Session-Sender | TWAMP Light | unauthenticated | – | IPv4, IPv6 | padding, padding-1458, dscp-46, packets-dropped, tos-at-octet-41, default-ports, routed-path | Pass | independent software | 2026-12-27, 2026-12-26 | twamplight-sender, twamplight-sender-tos-octet, twamplight-sender-default-port, twamplight-sender-routed |
+| getCUJO twamp-light-server 1.4.4 | `commit fcda9cb58eb9d63a229b62f2e81df54e1bc4a116` | Session-Sender | TWAMP Light | unauthenticated | – | IPv4, IPv6 | padding-none, padding-short | **Fail** | independent software | 2026-12-27 | twamplight-sender-short-padding |
+| getCUJO twamp-light-client 1.4.4 | `commit fcda9cb58eb9d63a229b62f2e81df54e1bc4a116` | Session-Reflector | TWAMP Light | unauthenticated | – | IPv4, IPv6 | padding, padding-1458, dscp-46, light-dscp-fixed, light-copy-sender, light-same-port, client-raw-format, tos-at-octet-41, default-ports, routed-path | Pass | independent software | 2026-12-27, 2026-12-26 | twamplight-reflector, twamplight-reflector-copy-sender, twamplight-reflector-tos-octet, twamplight-reflector-default-port, twamplight-reflector-routed |
+| getCUJO twamp-light-client 1.4.4 | `commit fcda9cb58eb9d63a229b62f2e81df54e1bc4a116` | Session-Reflector | TWAMP Light | unauthenticated | – | IPv4, IPv6 | padding, light-same-port, client-raw-format | **Fail** | independent software | 2026-12-27 | twamplight-reflector-same-port |
 | nokia twampy responder 1.3.2 | `commit 885b986d277bfcd7dac2954f96fc9f4d18779b11` | Session-Sender | TWAMP Light | unauthenticated | – | IPv4 | padding, padding-none, padding-1000, peer-padding-short | **Fail** | independent software | 2026-12-26 | twampy-responder-short-replies |
 | nokia twampy responder 1.3.2 | `commit 885b986d277bfcd7dac2954f96fc9f4d18779b11` | Session-Sender | TWAMP Light | unauthenticated | – | IPv4 | padding, padding-none, padding-1000, dscp-46, peer-padding, packets-dropped, replies-dropped | Pass | independent software | 2026-12-26 | twampy-responder |
 | nokia twampy sender 1.3.2 | `commit 885b986d277bfcd7dac2954f96fc9f4d18779b11` | Session-Reflector | TWAMP Light | unauthenticated | – | IPv4 | padding-none, padding, padding-1000, packets-dropped, replies-dropped, light-copy-sender, light-same-port | Pass | independent software | 2026-12-26 | twampy-sender, twampy-sender-copy-sender |
 | nokia twampy sender 1.3.2 | `commit 885b986d277bfcd7dac2954f96fc9f4d18779b11` | Session-Reflector | TWAMP Light | unauthenticated | – | IPv4 | padding-none, light-same-port | **Fail** | independent software | 2026-12-26 | twampy-sender-same-port |
-| nokia twampy controller 1.3.2 | `commit 885b986d277bfcd7dac2954f96fc9f4d18779b11` | Server and Session-Reflector | TWAMP Full | unauthenticated | – | IPv4 | padding-none, padding, padding-1000, zero-addresses, requested-port, packets-dropped, replies-dropped, other-address, verify-sender-none | Pass | independent software | 2026-12-26 | twampy-controller, twampy-controller-verify-none |
+| nokia twampy controller 1.3.2 | `commit 885b986d277bfcd7dac2954f96fc9f4d18779b11` | Server and Session-Reflector | TWAMP Full | unauthenticated | – | IPv4 | padding-none, padding, padding-1000, zero-addresses, requested-port, packets-dropped, replies-dropped, other-address, verify-sender-none, receiver-port-862 | Pass | independent software | 2026-12-26, 2026-12-27 | twampy-controller, twampy-controller-verify-none, twampy-controller-well-known-port |
 | nokia twampy controller 1.3.2 | `commit 885b986d277bfcd7dac2954f96fc9f4d18779b11` | Server and Session-Reflector | TWAMP Full | unauthenticated | – | IPv4 | padding-none, zero-addresses, other-address, alternate-port-ignored | **Fail** | independent software | 2026-12-26 | twampy-controller-other-address, twampy-controller-alternate-port |
 | nokia twampy controlclient with sender 1.3.2 | `commit 885b986d277bfcd7dac2954f96fc9f4d18779b11` | Server and Session-Reflector | TWAMP Full | unauthenticated | – | IPv4 | padding-none, zero-addresses, family-mismatch | Pass | independent software | 2026-12-26 | twampy-controlclient, twampy-controlclient-family |
-| emirica twamp-protocol server d682c7d | `commit d682c7d40d67362edc112d68e3ecbd4a84ed654a` | Control-Client and Session-Sender | TWAMP Full | unauthenticated | reflect-octets, symmetrical-size, dscp-ecn-monitoring | IPv4 | padding, padding-none, dscp-46, extensions-required | Pass | independent software | 2026-12-27 | emirica-server |
-| emirica twamp-protocol server d682c7d | `commit d682c7d40d67362edc112d68e3ecbd4a84ed654a` | Control-Client and Session-Sender | TWAMP Full | unauthenticated | reflect-octets, symmetrical-size, dscp-ecn-monitoring | IPv4 | padding, padding-to-reflect, padding-none, dscp-ecn-short-replies, start-n-ignored | **Fail** | independent software | 2026-12-27 | emirica-server-padding-to-reflect, emirica-server-short-replies, emirica-server-start-n |
-| emirica twamp-protocol client d682c7d | `commit d682c7d40d67362edc112d68e3ecbd4a84ed654a` | Server and Session-Reflector | TWAMP Full | unauthenticated | reflect-octets, symmetrical-size, dscp-ecn-monitoring | IPv4 | padding, padding-none, dscp-46 | Pass | independent software | 2026-12-27 | emirica-client |
-| emirica twamp-protocol client d682c7d | `commit d682c7d40d67362edc112d68e3ecbd4a84ed654a` | Server and Session-Reflector | TWAMP Full | unauthenticated | – | IPv4 | padding, start-sessions-under-bit-4 | **Fail** | independent software | 2026-12-27 | emirica-client-start-sessions |
+| emirica twamp-protocol server d682c7d | `commit d682c7d40d67362edc112d68e3ecbd4a84ed654a` | Control-Client and Session-Sender | TWAMP Full | unauthenticated | reflect-octets, symmetrical-size, dscp-ecn-monitoring | IPv4, IPv6 | padding, padding-none, dscp-46, extensions-required, padding-to-reflect, ptpv2-not-offered, receiver-port-862, alternate-port, default-ports | Pass | independent software | 2026-12-27 | emirica-server, emirica-server-ipv6, emirica-server-ptpv2, emirica-server-receiver-port, emirica-server-default-ports |
+| emirica twamp-protocol server d682c7d | `commit d682c7d40d67362edc112d68e3ecbd4a84ed654a` | Control-Client and Session-Sender | TWAMP Full | unauthenticated, authenticated, encrypted, mixed | reflect-octets, symmetrical-size, dscp-ecn-monitoring | IPv4 | padding, padding-to-reflect, padding-none, dscp-ecn-short-replies, start-n-ignored, security-mode-unsupported | **Fail** | independent software | 2026-12-27 | emirica-server-padding-to-reflect, emirica-server-short-replies, emirica-server-start-n, emirica-server-security-modes |
+| emirica twamp-protocol client d682c7d | `commit d682c7d40d67362edc112d68e3ecbd4a84ed654a` | Server and Session-Reflector | TWAMP Full | unauthenticated | reflect-octets, symmetrical-size, dscp-ecn-monitoring | IPv4 | padding, padding-none, dscp-46, alternate-port, access-list, default-ports | Pass | independent software | 2026-12-27 | emirica-client, emirica-client-alternate-port, emirica-client-access-list, emirica-client-default-ports |
+| emirica twamp-protocol client d682c7d | `commit d682c7d40d67362edc112d68e3ecbd4a84ed654a` | Server and Session-Reflector | TWAMP Full | unauthenticated, authenticated, encrypted, mixed | reflect-octets, symmetrical-size, dscp-ecn-monitoring | IPv4, IPv6 | padding, start-sessions-under-bit-4, security-mode-unsupported | **Fail** | independent software | 2026-12-27 | emirica-client-start-sessions, emirica-client-ipv6, emirica-client-security-modes |
+| halacs twamp_nc client a9af155 | `commit a9af155b949e2d5322797bc3e8643fcb2ee88645` | Server and Session-Reflector | TWAMP Full | unauthenticated | – | IPv4 | receiver-port-862, source-ports, alternate-port, padding | Pass | independent software | 2026-12-27 | twampnc-client-receiver-port |
 | Nokia SR Linux 26.7.2-519 | `ghcr.io/nokia/srlinux`, digest not recorded | Control-Client and Session-Sender | TWAMP Full | unauthenticated | – | IPv4 | – | **Not tested**: attempted, no usable peer | virtual network OS | 2026-12-26 | srlinux-start |
-| stamp-suite reflector 1.1.0 | `commit b609e5b2853cdc4b11d4f92bb942fd19d0d15a24` | Session-Sender | TWAMP Light | unauthenticated, authenticated | – | IPv4 | stamp, stamp-ssid, stamp-extra-padding, stamp-extra-padding-empty, stamp-stateful, stamp-stateless, timestamps-ptpv2, dscp-46, stamp-tlvs, packets-dropped-both-ways, light-sender-to-stamp, padding, padding-none, stamp-authenticated, stamp-hmac-tlv, stamp-hmac-tlv-no-key, routed-path | Pass | independent software | 2026-12-26, 2026-12-27 | stampsuite-sender, stampsuite-sender-tlvs, stampsuite-sender-loss, stampsuite-sender-light, stampsuite-sender-authenticated, stampsuite-sender-hmac-tlv, stampsuite-sender-routed |
-| stamp-suite sender 1.1.0 | `commit b609e5b2853cdc4b11d4f92bb942fd19d0d15a24` | Session-Reflector | TWAMP Light | unauthenticated, authenticated | – | IPv4 | stamp, stamp-ssid, stamp-extra-padding, timestamps-ptpv2, light-copy-sender, stamp-tlvs, dscp-46, light-same-port, stamp-tlv-malformed, stamp-sender-to-light, stamp-authenticated, stamp-hmac-tlv, routed-path | Pass | independent software | 2026-12-26, 2026-12-27 | stampsuite-reflector, stampsuite-reflector-tlvs, stampsuite-reflector-ssids, stampsuite-reflector-tlv-malformed, stampsuite-reflector-light, stampsuite-reflector-authenticated, stampsuite-reflector-hmac-tlv, stampsuite-reflector-routed |
-| teaparty reflector 0.1.0 | `commit 7fb2bdea48d42875e3237b97718f3c2149995b40` | Session-Sender | TWAMP Light | unauthenticated, authenticated | – | IPv4 | stamp, stamp-ssid, stamp-extra-padding, stamp-stateful, stamp-stateless, timestamps-ptpv2, dscp-46, stamp-tlvs, packets-dropped-both-ways, light-sender-to-stamp, padding, stamp-authenticated, stamp-hmac-tlv, stamp-hmac-tlv-no-key, routed-path | Pass | independent software | 2026-12-26, 2026-12-27 | teaparty-sender, teaparty-sender-tlvs, teaparty-sender-loss, teaparty-sender-light, teaparty-sender-authenticated, teaparty-sender-hmac-tlv, teaparty-sender-routed |
-| teaparty reflector 0.1.0 | `commit 7fb2bdea48d42875e3237b97718f3c2149995b40` | Session-Sender | TWAMP Light | unauthenticated | – | IPv4 | light-sender-to-stamp, stamp-extra-padding-empty, padding, padding-none | **Fail** | independent software | 2026-12-26 | teaparty-sender-refused |
-| teaparty sender 0.1.0 | `commit 7fb2bdea48d42875e3237b97718f3c2149995b40` | Session-Reflector | TWAMP Light | unauthenticated, authenticated | – | IPv4 | stamp, stamp-ssid, stamp-extra-padding, light-copy-sender, dscp-46, stamp-tlvs, stamp-other-tlvs, stamp-sender-to-light, stamp-authenticated, stamp-hmac-tlv, routed-path | Pass | independent software | 2026-12-26, 2026-12-27 | teaparty-reflector, teaparty-reflector-tlvs, teaparty-reflector-light, teaparty-reflector-authenticated, teaparty-reflector-routed |
-| teaparty sender 0.1.0 | `commit 7fb2bdea48d42875e3237b97718f3c2149995b40` | Session-Reflector | TWAMP Light | unauthenticated | – | IPv4 | stamp-sender-to-light, stamp-ssid, stamp, stamp-tlv-malformed | **Fail** | independent software | 2026-12-26 | teaparty-reflector-light-ssid, teaparty-reflector-tlv-no-u-flag |
+| stamp-suite reflector 1.1.0 | `commit b609e5b2853cdc4b11d4f92bb942fd19d0d15a24` | Session-Sender | TWAMP Light | unauthenticated, authenticated | – | IPv4, IPv6 | stamp, stamp-ssid, stamp-extra-padding, stamp-extra-padding-empty, stamp-stateful, stamp-stateless, timestamps-ptpv2, dscp-46, stamp-tlvs, packets-dropped-both-ways, light-sender-to-stamp, padding, padding-none, stamp-authenticated, stamp-hmac-tlv, stamp-hmac-tlv-no-key, timestamps-ptpv2-reflector, source-ports, default-ports, routed-path | Pass | independent software | 2026-12-27, 2026-12-26 | stampsuite-sender, stampsuite-sender-tlvs, stampsuite-sender-loss, stampsuite-sender-light, stampsuite-sender-authenticated, stampsuite-sender-hmac-tlv, stampsuite-sender-ptpv2-reflector, stampsuite-sender-source-ports, stampsuite-sender-default-port, stampsuite-sender-routed |
+| stamp-suite sender 1.1.0 | `commit b609e5b2853cdc4b11d4f92bb942fd19d0d15a24` | Session-Reflector | TWAMP Light | unauthenticated, authenticated | – | IPv4, IPv6 | stamp, stamp-ssid, stamp-extra-padding, timestamps-ptpv2, light-copy-sender, stamp-tlvs, dscp-46, light-same-port, stamp-tlv-malformed, stamp-sender-to-light, stamp-authenticated, stamp-hmac-tlv, light-timestamp-format-fixed, source-ports, access-list, default-ports, routed-path | Pass | independent software | 2026-12-27, 2026-12-26 | stampsuite-reflector, stampsuite-reflector-tlvs, stampsuite-reflector-ssids, stampsuite-reflector-tlv-malformed, stampsuite-reflector-light, stampsuite-reflector-authenticated, stampsuite-reflector-hmac-tlv, stampsuite-reflector-timestamp-format, stampsuite-reflector-source-ports, stampsuite-reflector-access-list, stampsuite-reflector-default-port, stampsuite-reflector-routed |
+| teaparty reflector 0.1.0 | `commit 7fb2bdea48d42875e3237b97718f3c2149995b40` | Session-Sender | TWAMP Light | unauthenticated, authenticated | – | IPv4, IPv6 | stamp, stamp-ssid, stamp-extra-padding, stamp-stateful, stamp-stateless, timestamps-ptpv2, dscp-46, stamp-tlvs, packets-dropped-both-ways, light-sender-to-stamp, padding, stamp-authenticated, stamp-hmac-tlv, stamp-hmac-tlv-no-key, default-ports, routed-path | Pass | independent software | 2026-12-26, 2026-12-27 | teaparty-sender, teaparty-sender-tlvs, teaparty-sender-loss, teaparty-sender-light, teaparty-sender-authenticated, teaparty-sender-hmac-tlv, teaparty-sender-error-estimate, teaparty-sender-defaults, teaparty-sender-routed |
+| teaparty reflector 0.1.0 | `commit 7fb2bdea48d42875e3237b97718f3c2149995b40` | Session-Sender | TWAMP Light | unauthenticated | – | IPv4, IPv6 | light-sender-to-stamp, stamp-extra-padding-empty, padding, padding-none, stamp, stamp-ssid, stamp-tlvs | **Fail** | independent software | 2026-12-26, 2026-12-27 | teaparty-sender-refused, teaparty-sender-location-ipv6 |
+| teaparty sender 0.1.0 | `commit 7fb2bdea48d42875e3237b97718f3c2149995b40` | Session-Reflector | TWAMP Light | unauthenticated, authenticated | – | IPv4, IPv6 | stamp, stamp-ssid, stamp-extra-padding, light-copy-sender, dscp-46, stamp-tlvs, stamp-other-tlvs, stamp-sender-to-light, stamp-authenticated, stamp-hmac-tlv, routed-path | Pass | independent software | 2026-12-27, 2026-12-26 | teaparty-reflector, teaparty-reflector-tlvs, teaparty-reflector-light, teaparty-reflector-authenticated, teaparty-reflector-routed |
+| teaparty sender 0.1.0 | `commit 7fb2bdea48d42875e3237b97718f3c2149995b40` | Session-Reflector | TWAMP Light | unauthenticated | – | IPv4, IPv6 | stamp-sender-to-light, stamp-ssid, stamp, stamp-tlv-malformed | **Fail** | independent software | 2026-12-27 | teaparty-reflector-light-ssid, teaparty-reflector-tlv-no-u-flag |
 | gotwamp | commit `5d15731` | both ends | TWAMP Full | unauthenticated, authenticated, encrypted, mixed | individual-session-control, reflect-octets, symmetrical-size, dscp-ecn-monitoring | IPv4 | padding, padding-none, dscp-46 | Pass | gotwamp against itself | 2026-12-26 | loopback-extensions, loopback-dscp-ecn-reflect-octets, loopback-security |
 | gotwamp | commit `5d15731` | both ends | TWAMP Light | unauthenticated | – | IPv4 | padding | Pass | gotwamp against itself | 2026-12-26 | loopback-light |
 
 Tested with:
 
+- `access-list`: control.acl or light.acl lists the sources to answer: in one run the peer is on it, in the other it is not.
 - `alternate-port`: The Server answered with another port than the one requested, and the session used it.
 - `alternate-port-ignored`: The Server answered with another port, and the client sent to the one it had asked for.
 - `alternate-port-refused`: The Server answered with another port, and the client was set to refuse it.
 - `client-raw-format`: twamp-light-client with --print-format raw, which takes the Sequence Number of a reply for that of its request.
+- `default-ports`: gotwamp's side was given no port and no listen address: the defaults of gotwampd or gotwamp ping.
 - `dscp-46`: A test session with DSCP 46.
 - `dscp-ecn-short-replies`: DSCP and ECN Monitoring with test packets below the 44 octets that the header of the reply needs.
 - `extensions-required`: The client was set to fail when the Server does not offer an extension.
@@ -62,6 +65,7 @@ Tested with:
 - `light-dscp-fixed`: light.dscp_policy fixed: the Light reflector answers with a configured DSCP instead of the one received.
 - `light-same-port`: Two runs of the client from one source port within light.flow_timeout.
 - `light-sender-to-stamp`: gotwamp's TWAMP Light sender without --stamp, and a STAMP reflector.
+- `light-timestamp-format-fixed`: light.timestamp_format is the format that the sender does not use.
 - `other-address`: The test packets came from another local address than the control connection, and the request named none.
 - `packets-dropped`: 2 of 20 test packets were lost on the way to the reflector.
 - `packets-dropped-both-ways`: 2 of 20 test packets were lost on the way to the reflector, and the reply to another one on the way back.
@@ -73,9 +77,13 @@ Tested with:
 - `padding-to-reflect`: Reflect Octets with a Length of padding to reflect above 0.
 - `peer-padding`: twampy responder with a --padding of 3 or more, which makes its replies as long as the header of RFC 5357 or longer.
 - `peer-padding-short`: twampy responder with --padding 0, its default, or 2: replies of 38 or 40 octets.
+- `ptpv2-not-offered`: gotwamp was told to use PTPv2 timestamps, and the Server does not offer the mode (RFC 8186, Modes bit 9).
+- `receiver-port-862`: The client asks for the Receiver Port 862, the well-known port of TWAMP-Test.
 - `replies-dropped`: 1 of 20 replies was lost on the way back.
 - `requested-port`: The client asked for a Receiver Port outside test_port_range, and honor_requested_port gave it.
 - `routed-path`: At least one hop decrements the TTL between the two hosts.
+- `security-mode-unsupported`: The peer offers or chooses a mode with cryptography, and has none.
+- `source-ports`: Two sessions at the same time between the same two addresses, which differ in the source port.
 - `stamp`: STAMP base packets of RFC 8762, 44 octets, on both sides: light.stamp or --stamp on gotwamp's.
 - `stamp-authenticated`: The authenticated mode of STAMP (RFC 8762 Section 4.4) on both sides, with one key.
 - `stamp-extra-padding`: STAMP packets with an Extra Padding TLV that has a value (RFC 8972 Section 4.1).
@@ -92,6 +100,7 @@ Tested with:
 - `start-n-ignored`: The Server took Modes bit 4 and did not answer Start-N-Sessions.
 - `start-sessions-under-bit-4`: The client chose Modes bit 4 and started its sessions with Start-Sessions.
 - `timestamps-ptpv2`: The sender writes its timestamps in the PTPv2 format.
+- `timestamps-ptpv2-reflector`: The reflector writes its timestamps in the PTPv2 format, whatever that of the request.
 - `tos-at-octet-41`: dscp_ecn_monitoring on gotwamp's side, and a peer that has the received TOS at octet 41 as an extension of its own. The octet is where RFC 7750 puts S-DSCP-ECN, but the peer does not implement that RFC.
 - `verify-sender-none`: control.verify_sender none: the Full reflector takes the first source that sends to the session.
 - `wrong-secret`: The two sides have different passphrases.
@@ -101,8 +110,8 @@ Tested with:
 
 | Record | Peer | Outcome | What happened |
 |---|---|---|---|
-| twamplight-sender-short-padding | getCUJO twamp-light-server 1.4.4 | **Fail** | Paddings 0 and 26: a defect of the peer. It cuts its reply to the length of the request, 14 and 40 octets, where RFC 5357 Section 4.2.1 needs 41. gotwamp discarded every reply as malformed and reported 100% loss. |
-| twamplight-reflector-same-port | getCUJO twamp-light-client 1.4.4 | **Fail** | The client with --print-format raw: the second run from one source port paired no reply and reports 100% loss, although gotwampd answered every packet. With light.sequence per_flow, the default, gotwampd goes on counting within the flow, and the client takes the Sequence Number of a reply for that of its request. light.sequence copy_sender avoids it, and so does the client's default format. |
+| twamplight-sender-short-padding | getCUJO twamp-light-server 1.4.4 | **Fail** | Paddings 0 and 26: a defect of the peer. It cuts its reply to the length of the request, 14 and 40 octets, where RFC 5357 Section 4.2.1 needs 41. gotwamp discarded every reply as malformed and reported 100% loss. The tests gave the same over IPv6, in a QEMU guest with Linux 7.0. |
+| twamplight-reflector-same-port | getCUJO twamp-light-client 1.4.4 | **Fail** | The client with --print-format raw: the second run from one source port paired no reply and reports 100% loss, although gotwampd answered every packet. With light.sequence per_flow, the default, gotwampd goes on counting within the flow, and the client takes the Sequence Number of a reply for that of its request. light.sequence copy_sender avoids it, and so does the client's default format. The tests gave the same over IPv6, in a QEMU guest with Linux 7.0. |
 | twampy-responder-short-replies | nokia twampy responder 1.3.2 | **Fail** | The defaults of both sides: a defect of the peer. Its reply ends after the Sender Error Estimate, at 38 octets, where RFC 5357 Section 4.2.1 needs 41, whatever the length of the request. gotwamp discarded every reply as malformed and reported 100% loss. With --padding 2 on the responder the replies have 40 octets, with the same result. |
 | twampy-sender-same-port | nokia twampy sender 1.3.2 | **Fail** | The second run from one source port, which is what twampy does by default: it reported -100.0% loss outbound and 100.0% inbound, although gotwampd answered every packet. The round trip was right, 0.0%. With light.sequence per_flow, the default, gotwampd goes on counting within the flow, and twampy expects numbers from 0. light.sequence copy_sender avoids it. |
 | twampy-controller-other-address | nokia twampy controller 1.3.2 | **Fail** | Test packets from another local address than the control connection: a defect of the peer, which names no Sender Address in its request. gotwampd takes the address of the control connection, as RFC 5357 Section 3.5 asks, and with control.verify_sender address, the default, dropped all 10 packets as unknown_session. twampy reported 100% loss. verify_sender none avoids it. |
@@ -110,11 +119,15 @@ Tested with:
 | emirica-server-padding-to-reflect | emirica twamp-protocol server d682c7d | **Fail** | A defect of the peer: the padding of its replies is all zeros, although RFC 6038 Section 5.2.1 asks for the octets to be reflected. That goes for the Server octets it sends itself, which gotwamp had put at the start of the padding. gotwamp measured, and counted every reply in reflected_mismatch. |
 | emirica-server-short-replies | emirica twamp-protocol server d682c7d | **Fail** | A defect of the peer: it answered packets of 14 to 43 octets with 41 to 43 octets, less than the 44 of the header in RFC 7750 Section 2.2.1. gotwamp discarded all of them as malformed and reported 100% loss. A padding of 30, or of 2 with Symmetrical Size, avoids it. |
 | emirica-server-start-n | emirica twamp-protocol server d682c7d | **Fail** | A server told to offer Modes bit 4 does so, but its source has none of the commands of RFC 5938. It did not answer Start-N-Sessions, and gotwamp ended the run in the start stage. This is no evidence for RFC 5938. |
+| emirica-server-security-modes | emirica twamp-protocol server d682c7d | **Fail** | The peer has no cryptography. Told to offer the authenticated, encrypted or mixed mode with the three extensions, the server offered it, printed the Mode gotwamp chose, and did not understand the encrypted Request-TW-Session. gotwamp ended the run in the request stage, before it sent a test packet. This is no evidence for the extensions with a security mode. |
 | emirica-client-start-sessions | emirica twamp-protocol client d682c7d | **Fail** | Told to choose Modes bit 4, the client does so and then sends Start-Sessions, which RFC 5938 replaces with Start-N-Sessions. gotwampd closed the connection, and the client reported 100% loss. This is no evidence for RFC 5938. |
+| emirica-client-ipv6 | emirica twamp-protocol client d682c7d | **Fail** | In a QEMU guest with Linux 7.0, over ::1. A defect of the peer: it opens its test sockets for IPv4 whatever it was told, cannot bind them to an IPv6 address, and stops after Server-Start with "Couldn't find a port to bind". It requested no session. |
+| emirica-client-security-modes | emirica twamp-protocol client d682c7d | **Fail** | The peer has no cryptography. Told to use the authenticated, encrypted or mixed mode with the three extensions, the client chose it without a Key ID or a Token. gotwampd refused the set-up, and no session was opened. This is no evidence for the extensions with a security mode. |
 | srlinux-start | Nokia SR Linux 26.7.2-519 | **Not tested**: attempted, no usable peer | SR Linux did not start: the container cannot grant CAP_SYS_RESOURCE, which sr_app_mgr requires. Nothing was measured. |
 | teaparty-sender-refused | teaparty reflector 0.1.0 | **Fail** | A defect of the peer: it answers none of these packets, and gotwamp reports 100% loss. An Extra Padding TLV of Length 0 (gotwamp's padding 4), which RFC 8972 Section 4 would have it return with the M flag if it takes it for malformed. Without --stamp: paddings 0 and 27, shorter than the base packet, which RFC 8762 Section 4.6 has the reflector answer; 30 random octets, where RFC 8762 Section 4.2.1 has it ignore what is in the MBZ field; and 100 zeros. |
-| teaparty-reflector-light-ssid | teaparty sender 0.1.0 | **Fail** | gotwampd without light.stamp, packets with an SSID: the peer refused every reply. In the format of TWAMP Light the octets after the header, at 41 to 43, are the first of the request after its Error Estimate, so the SSID is among them. The peer requires zeros there, although RFC 8762 has it ignore an MBZ field. light.stamp avoids it. |
-| teaparty-reflector-tlv-no-u-flag | teaparty sender 0.1.0 | **Fail** | A TLV sent without the U flag (--malformed bad-flags), which RFC 8972 Section 4 forbids: gotwampd returned it without the flag, as if it had understood the TLV, where the RFC has the reflector set it. gotwampd takes octets for TLVs only when the first one has the flags of a sender, a deviation that SPEC 6.7 records. The peer accepted the reply. |
+| teaparty-sender-location-ipv6 | teaparty reflector 0.1.0 | **Fail** | A defect of the peer: over IPv6 its handler of the Location TLV panics with "Ipv6 is not yet supported", and it answers no packet that has one. The other TLVs were answered. In a QEMU guest with Linux 7.0. |
+| teaparty-reflector-light-ssid | teaparty sender 0.1.0 | **Fail** | gotwampd without light.stamp, packets with an SSID: the peer refused every reply. In the format of TWAMP Light the octets after the header, at 41 to 43, are the first of the request after its Error Estimate, so the SSID is among them. The peer requires zeros there, although RFC 8762 has it ignore an MBZ field. light.stamp avoids it. The tests gave the same over IPv6, in a QEMU guest with Linux 7.0. |
+| teaparty-reflector-tlv-no-u-flag | teaparty sender 0.1.0 | **Fail** | A TLV sent without the U flag (--malformed bad-flags), which RFC 8972 Section 4 forbids: gotwampd returned it without the flag, as if it had understood the TLV, where the RFC has the reflector set it. gotwampd takes octets for TLVs only when the first one has the flags of a sender, a deviation that SPEC 6.7 records. The peer accepted the reply. The tests gave the same over IPv6, in a QEMU guest with Linux 7.0. |
 
 ### Evidence for each RFC
 
@@ -123,15 +136,15 @@ How many of the requirements that apply to gotwamp a run with other software has
 
 | RFC | TWAMP Full | TWAMP Light | STAMP | Strongest evidence |
 |---|---|---|---|---|
-| 4656, A One-way Active Measurement Protocol (OWAMP) | 19 of 98 | 5 of 16 | – | independent software |
-| 5357, A Two-Way Active Measurement Protocol (TWAMP) | 44 of 114 | 21 of 40 | – | independent software |
-| 5618, Mixed Security Mode for the Two-Way Active Measurement Protocol (TWAMP) | 10 of 14 | – | – | independent software |
+| 4656, A One-way Active Measurement Protocol (OWAMP) | 23 of 98 | 5 of 16 | – | independent software |
+| 5357, A Two-Way Active Measurement Protocol (TWAMP) | 46 of 114 | 21 of 40 | – | independent software |
+| 5618, Mixed Security Mode for the Two-Way Active Measurement Protocol (TWAMP) | 12 of 14 | – | – | independent software |
 | 5938, Individual Session Control Feature for the Two-Way Active Measurement Protocol (TWAMP) | 0 of 56 | – | – | **None with other software**: gotwamp against itself only |
 | 6038, Two-Way Active Measurement Protocol (TWAMP) Reflect Octets and Symmetrical Size Features | 11 of 52 | – | – | independent software |
 | 7750, Differentiated Service Code Point and Explicit Congestion Notification Monitoring in the Two-Way Active Measurement Protocol (TWAMP) | 10 of 14 | 0 of 9 | – | independent software |
-| 8186, Support of the IEEE 1588 Timestamp Format in a Two-Way Active Measurement Protocol (TWAMP) | 0 of 22 | 0 of 8 | 0 of 4 | **None** |
-| 8545, Well-Known Port Assignments for the One-Way Active Measurement Protocol (OWAMP) and the Two-Way Active Measurement Protocol (TWAMP) | 0 of 15 | 0 of 5 | 0 of 3 | **None** |
-| 8762, Simple Two-Way Active Measurement Protocol | – | – | 39 of 67 | independent software |
+| 8186, Support of the IEEE 1588 Timestamp Format in a Two-Way Active Measurement Protocol (TWAMP) | 6 of 22 | 8 of 8 | 4 of 4 | independent software |
+| 8545, Well-Known Port Assignments for the One-Way Active Measurement Protocol (OWAMP) and the Two-Way Active Measurement Protocol (TWAMP) | 14 of 15 | 5 of 5 | 3 of 3 | independent software |
+| 8762, Simple Two-Way Active Measurement Protocol | – | – | 48 of 67 | independent software |
 | 8972, Simple Two-Way Active Measurement Protocol Optional Extensions | – | – | 58 of 167 | independent software |
 | 7717, IKEv2-Derived Shared Secret Key for the One-Way Active Measurement Protocol (OWAMP) and Two-Way Active Measurement Protocol (TWAMP) | – | – | – | **None**. Not implemented. Not read beyond a keyword scan. |
 | 8913, Two-Way Active Measurement Protocol (TWAMP) YANG Data Model | – | – | – | **None**. Not implemented. |
@@ -147,7 +160,7 @@ A [peer profile](../SPEC.md#114-peer-profiles) turns what is known of a peer int
 
 - The table above says what has run. A profile cites the same records, and counts them for the release and direction they were made with only: `perfsonar` is verified with 5.2.6 and `twamp-light` with 1.4.4
 - The other profiles (`srlinux`, `srlinux-stamp`, `junos*`, `cisco-*`) are taken from the documentation of the vendor (docs/research). No test with these peers has run, and a profile does not change that. `profile show` lists what is not verified
-- The interoperability suites run cases through the profile: `make interop` with `--profile perfsonar`, `make interop-twamplight` with `--profile twamp-light`. The latter gave the results of the runs without a profile (2026-12-26, IPv4 loopback)
+- The interoperability suites run cases through the profile: `make interop` with `--profile perfsonar`, `make interop-twamplight` with `--profile twamp-light`. The latter gave the results of the runs without a profile (2026-12-26 over IPv4, 2026-12-27 over IPv6)
 - After a run against a new peer or release: add the evidence record (docs/conformance), then the record to the profile in `internal/profile/data`, and raise its `version` if a setting or a constraint changes. `go test ./internal/profile` compares the two
 
 ## Targets
@@ -155,11 +168,11 @@ A [peer profile](../SPEC.md#114-peer-profiles) turns what is known of a peer int
 | Target | How to obtain | Direction | Mode | Status |
 |------|----------|------|--------|------|
 | perfSONAR `twampd` / `twping` 5.2.6 | Docker `perfsonar/testpoint` (free, no account needed) | gotwamp → twampd, twping → gotwampd | Full only (perfSONAR does not support TWAMP Light) | **Automated** (`make interop`, nightly) |
-| [getCUJO/twamp-light](https://github.com/getCUJO/twamp-light) 1.4.4 | Built from the pinned commit (MIT) | gotwamp → `twamp-light-server`, `twamp-light-client` → gotwampd | Light only (the peer has no TWAMP-Control) | **Automated** (`make interop-twamplight`, nightly). The Docker image, the nightly job and IPv6 have not run yet |
-| [nokia/twampy](https://github.com/nokia/twampy) 1.3.2 | Source of the pinned commit (BSD-3-Clause) | gotwamp → `twampy responder`, `twampy sender` / `controller` / `controlclient` → gotwampd | Light both ways. Full only with twampy as the client (it has no TWAMP-Control server) | **Automated** (`make interop-twampy`, nightly). The Docker image, the nightly job and IPv6 have not run yet |
-| [emirica/twamp-protocol](https://github.com/emirica/twamp-protocol), no releases | Built from the pinned commit (GPL-2.0: programs of its own, used in tests only) | gotwamp → its `server`, its `client` → gotwampd | Full only, unauthenticated, with RFC 6038 and RFC 7750 | **Automated** (`make interop-emirica`, nightly). The Docker image, the nightly job and IPv6 have not run yet |
+| [getCUJO/twamp-light](https://github.com/getCUJO/twamp-light) 1.4.4 | Built from the pinned commit (MIT) | gotwamp → `twamp-light-server`, `twamp-light-client` → gotwampd | Light only (the peer has no TWAMP-Control) | **Automated** (`make interop-twamplight`, nightly). The Docker image and the nightly job have not run yet. IPv6 has run in a QEMU guest |
+| [nokia/twampy](https://github.com/nokia/twampy) 1.3.2 | Source of the pinned commit (BSD-3-Clause) | gotwamp → `twampy responder`, `twampy sender` / `controller` / `controlclient` → gotwampd | Light both ways. Full only with twampy as the client (it has no TWAMP-Control server) | **Automated** (`make interop-twampy`, nightly). IPv6 has run in the nightly job and in a QEMU guest ([below](#nokiatwampy-interoperability-tests)) |
+| [emirica/twamp-protocol](https://github.com/emirica/twamp-protocol), no releases | Built from the pinned commit (GPL-2.0: programs of its own, used in tests only) | gotwamp → its `server`, its `client` → gotwampd | Full only, unauthenticated, with RFC 6038 and RFC 7750 | **Automated** (`make interop-emirica`, nightly). The Docker image and the nightly job have not run yet. Over IPv6 only its server is usable, and that has run in a QEMU guest |
 | gotwamp ⇄ gotwamp | — | Both directions | Full / Light | `go test ./test/component/...` (loopback), `make test-component` (netns + netem, requires root) |
-| [asmie/stamp-suite](https://github.com/asmie/stamp-suite) 1.1.0 | Built from the pinned commit (MIT) | gotwamp → stamp-suite reflector, stamp-suite sender → gotwampd | STAMP, on the Light side of gotwamp | **Automated** (`make interop-stamp`, nightly). The Docker image, the nightly job and IPv6 have not run yet |
+| [asmie/stamp-suite](https://github.com/asmie/stamp-suite) 1.1.0 | Built from the pinned commit (MIT) | gotwamp → stamp-suite reflector, stamp-suite sender → gotwampd | STAMP, on the Light side of gotwamp | **Automated** (`make interop-stamp`, nightly). The Docker image and the nightly job have not run yet. IPv6 has run in a QEMU guest |
 | [cerfcast/teaparty](https://github.com/cerfcast/teaparty), no release | Built from the pinned commit (GPL-3.0: a program of its own, used in tests only) | gotwamp → teaparty reflector, teaparty sender → gotwampd | STAMP, on the Light side of gotwamp | As stamp-suite, in the same suite |
 | Juniper vJunos-router | juniper.net (free download) + vrnetlab | Both directions | Full / Light | containerlab topology and configuration prepared (not run yet) |
 | Nokia SR Linux | `ghcr.io/nokia/srlinux` | gotwamp → SR Linux (Full server / STAMP reflector), STAMP sender → gotwampd (Light) | Full / Light (STAMP) | containerlab topology and configuration prepared (not run yet). Has limitations described below |
@@ -215,6 +228,7 @@ The authenticated cases (I-05 / I-06) check all of the following against perfSON
 - It starts gotwampd and runs twping against it (`twping -A A|E|M -u gotwamp -k ...`), and measures twampd with `gotwamp ping --output jsonl [--security ... --key-id gotwamp]`.
 - I-01 and I-05 run twice, through gotwampd and with `gotwamp ping --direct` (`--keys-file` for I-05).
 - I-01 runs again with `--profile perfsonar`, and I-05 only with it. These runs are new: none has been made against twampd yet. The profile sets what the default is (`accept_alternate_port: true`).
+- I-01 and I-05 end with a comparison (`--compare`, 8 paddings and 2 DSCPs), whose rows twampd has to take on one control connection
 - It can be tuned with the environment variables `CASES` (`"I-01 I-02 I-05 I-06"`), `COUNT`, and `GOTWAMPD` / `GOTWAMP` (to use existing binaries).
 
 ### Trying authenticated interoperability manually
@@ -257,7 +271,7 @@ make interop-twamplight TWAMPLIGHT_BIN=DIR
 
 ### Results
 
-The run of 2026-12-26 on the loopback interface (Ubuntu 24.04, g++ 13.3, amd64), IPv4 only: the host has no IPv6. gotwamp ran both as packages and as the binaries `gotwampd` and `gotwamp`.
+The run of 2026-12-26, repeated on 2026-12-27, on the loopback interface (Ubuntu 24.04, g++ 13.3, amd64) over IPv4: the host has no IPv6. On 2026-12-27 the whole suite also ran in a QEMU guest (Linux 7.0) over IPv4 and IPv6, with the same results. gotwamp ran both as packages and as the binaries `gotwampd` and `gotwamp`.
 
 | Case | Direction | Settings | Observed | Outcome |
 |------|-----------|----------|----------|---------|
@@ -300,6 +314,8 @@ ip netns exec a twamp-light-client -P 28865 -n 100 -i 10 --constant-inter-packet
 
 - The server printed the Sequence Numbers 0 to 99, 41 octets and `FW_TTL` 254. gotwamp reported 100 of 100 answered and 1 hop each way.
 - The client printed `FW_TTL` 254, which gotwampd had read, `SW_TTL` 254 and `SW_TOS` 184. `Rcv#` ran from 0 to 99 in the first run and from 100 to 199 in the second, `Snd#` from 0 to 99 in both.
+
+On 2026-12-27 both directions ran on the default port (records `twamplight-sender-default-port` and `twamplight-reflector-default-port`): `gotwamp ping --direct --light ADDRESS` without a port to `twamp-light-server -P 862`, 20 of 20 over IPv4 and IPv6, and `twamp-light-client` to 127.0.0.1:862 of a gotwampd with nothing but `reflector.enabled: true`, 5 of 5. The client did not take `[::1]:862` for an address.
 
 ### The 42-octet reply header and RFC 7750
 
@@ -368,6 +384,7 @@ The run of 2026-12-26 on the loopback interface (amd64, Python 3.13.18), IPv4 on
 | `twampy/I-14` | `sender` → gotwampd (Light) | Two runs from one source port | `per_flow`: the second run reports -100% outbound, 100% inbound, 0% round trip. `copy_sender`: 0% three times | Pass with `copy_sender` (see [below](#behavior-of-twampy)) |
 | `twampy/I-14` | `controller` → gotwampd (Full) | Defaults, `--padding` 27 and 1000; the losses above | 0.0% loss on each way; 10%, 5% and 15% with the losses | Pass |
 | `twampy/I-14` | `controller` → gotwampd (Full) | gotwampd gives another port than the one requested | twampy sends to the port it requested: 100% loss | **Fail (defect of the peer)** |
+| `twampy/I-14` | `controller` → gotwampd (Full) | The Receiver Port 862, outside `test_port_range` | gotwampd gives it that port: 0.0% loss on each way | Pass |
 | `twampy/I-14` | `controller` → gotwampd (Full) | A second run right after the first | -100% outbound, 100% inbound, 0% round trip: the packets reach the session of the first run | **Fail (defect of the peer)** |
 | `twampy/I-14` | `controller` → gotwampd (Full) | Test packets from another local address than the control connection | `verify_sender: address`: all dropped as `unknown_session`, 100% loss. `none`: 0% | Pass with `none` |
 | `twampy/I-14` | `controlclient` and `sender` → gotwampd (Full) | A session requested for a sender that runs apart | 0.0% loss on each way | Pass |
@@ -428,12 +445,12 @@ make interop-emirica EMIRICA_BIN=DIR
 
 - `test/interop/emirica/build.sh` builds the `client` and the `server` from commit `d682c7d40d67362edc112d68e3ecbd4a84ed654a` (2022-09-13; the project has no releases). The `Dockerfile` runs the same script.
 - The peer has no option for the control port, so the tests need **port 862/tcp free, and allowed without root**: `sysctl -w net.ipv4.ip_unprivileged_port_start=862`. The peer refuses to run as root. Tests that run as root start it as `nobody`, who must be able to read DIR.
-- The tests also use 28961/udp for a Light listener that nothing talks to. The peer's client picks its ports from 20000 to 20999 and from 30000 to 30999.
+- The tests also use 28961/udp for a Light listener that nothing talks to, 862/udp, and 28962/udp to 28969/udp. The peer's client picks its ports from 20000 to 20999 and from 30000 to 30999.
 - Most tests run gotwamp's packages on sockets that record the control messages and every datagram. `TestBinaries` repeats the case with all extensions with `gotwampd` and `gotwamp ping`, with and without `--direct`.
 
 ### Results
 
-The run of 2026-12-27 on the loopback interface (Ubuntu 24.04, gcc 13.3, amd64), IPv4 only: the host has no IPv6. "Padding" is the Padding Length of the request.
+The run of 2026-12-27 on the loopback interface (Ubuntu 24.04, gcc 13.3, amd64) over IPv4: the host has no IPv6. On the same day the whole suite ran in a QEMU guest (Linux 7.0) over IPv4, with the same results, and over IPv6 as the table says. "Padding" is the Padding Length of the request.
 
 | Case | Direction | Settings | Observed | Outcome |
 |------|-----------|----------|----------|---------|
@@ -442,10 +459,20 @@ The run of 2026-12-27 on the loopback interface (Ubuntu 24.04, gcc 13.3, amd64),
 | `emirica/I-15` | gotwamp → server | `--dscp-ecn`, padding 0, 27 and 29, and 0 and 1 with `--symmetrical` | Replies of 41 to 43 octets, shorter than the 44 of RFC 7750. gotwamp discards them as malformed and reports 100% loss | **Fail (defect of the peer)** |
 | `emirica/I-15` | gotwamp → server | `--padding-to-reflect` above 0 | The padding of the replies is zero. gotwamp measures, and `reflected_mismatch` counts every reply | **Fail (defect of the peer)** |
 | `emirica/I-15` | gotwamp → server | An extension required that the server does not offer | gotwamp ends the run before it sends a test packet | Pass |
+| `emirica/I-15` | gotwamp → server | `--compare` with 8 DSCPs, with and without `--direct` | One control connection with 8 sessions, no loss | Pass |
 | `emirica/I-15` | client → gotwampd | Each extension alone, in combination, and none asked or none offered. Payload from the least allowed to 1472 | All answered. The client printed the Modes offered and its own octets as Reflected octets | Pass |
 | `emirica/I-15` | client → gotwampd | DSCP and ECN Monitoring, TOS 185 (DSCP 46, ECT(1)) | The client read 185 in S-DSCP-ECN. The replies had DSCP 46, Not-ECT | Pass |
 | `emirica/I-15` | client → gotwampd | Reflect Octets, one octet less than the least padding | Accept 3, no test packets | Pass |
 | `emirica/I-15` | client → gotwampd | Two sessions on one control connection | All answered in both | Pass |
+| `emirica/I-15` | gotwamp → server | `--timestamp-format ptpv2`, which the server does not offer | gotwamp does not choose the mode and sends NTP timestamps: the server computed forward delays below 100 ms from them | Pass |
+| `emirica/I-15` | gotwamp → server | The Receiver Port 862, and a port that is taken | The server gives 862, and another port than the taken one. gotwamp sends there: 20 of 20 each | Pass |
+| `emirica/I-15` | client → gotwampd | `honor_requested_port: false` | The client sends to the port gotwampd gives it: all answered | Pass |
+| `emirica/I-15` | client → gotwampd | `control.acl` with and without the address of the client | All answered with it. Without it the client reads Modes 0 and stops | Pass |
+| `emirica/I-15` | gotwamp → server | IPv6: Symmetrical Size, Reflect Octets, both, all three extensions, none | All answered, as over IPv4 | Pass |
+| `emirica/I-15` | gotwamp → server | IPv6: Sender TTL and S-DSCP-ECN of the replies | Both 0, whatever was sent: gotwamp reports 255 hops, and a DSCP remarked to 0 | **Fail (defect of the peer)** |
+| `emirica/I-15` | client → gotwampd | IPv6 | The client stops after Server-Start (`Couldn't find a port to bind`) | **Fail (defect of the peer)** |
+| `emirica/I-15` | gotwamp → server | The server offers authenticated, encrypted or mixed mode, with the three extensions | The server does not understand the encrypted request. gotwamp ends the run in the `request` stage, before a test packet | Not usable: the peer has no cryptography |
+| `emirica/I-15` | client → gotwampd | The client chooses authenticated, encrypted or mixed mode, with the three extensions | It sends no Key ID and no Token. gotwampd refuses the set-up | Not usable: the peer has no cryptography |
 | – | gotwamp → server | Individual Session Control | The server takes the mode, then ignores Start-N-Sessions. gotwamp times out in the `start` stage | Not usable: the peer does not implement RFC 5938 |
 | – | client → gotwampd | Individual Session Control | The client chooses the mode, then sends Start-Sessions. gotwampd closes the connection | Not usable: the peer does not implement RFC 5938 |
 
@@ -464,14 +491,41 @@ Server:
 - **It does not return padding.** Every reply is zero from the end of its header on, also where Reflect Octets asks for the first octets back (RFC 6038 §5.2.1).
 - **With `--dscp-ecn`, use a padding of 30 or more, or of 2 or more with `--symmetrical`.** It makes no reply longer than the request beyond the 41 octets of RFC 5357, and with DSCP and ECN Monitoring the header has 44.
 - `-a` sets the Modes it offers. Only the unauthenticated mode works; its README says so.
+- `-6` has it listen on IPv6. It then reads neither the Hop Limit nor the Traffic Class of a test packet, and answers with 0 for both. Do not use `--dscp-ecn` with it over IPv6.
 - It does not answer payloads above 1472 octets.
+- It takes every timestamp for NTP and does not look at Error Estimates.
 
 Client:
 
 - `-l` is the payload of a test packet, not the padding. The Padding Length it asks for is what remains after the header of the mode.
 - `-a` selects the Modes. It uses those of them that the server offers, as gotwamp does.
+- `-6` connects over IPv6, but the test sockets are for IPv4 all the same, so it measures nothing.
 - With Reflect Octets it always asks for 2 octets of padding to be reflected. `-o` is the value of the Octets to be reflected.
 - It waits for each reply before it sends the next packet, and runs the sessions one after the other.
+
+### Runs by hand on the default ports
+
+On 2026-12-27, IPv4, gotwamp was given no port (records `emirica-server-default-ports` and `emirica-client-default-ports`):
+
+- `gotwamp ping --direct -c 20 ADDRESS`, between two network namespaces: 20 of 20. It connected to 862/tcp and asked for a Receiver Port from the Dynamic Ports, the same as its Sender Port.
+- The client to a gotwampd with nothing but `reflector.enabled: true`: it read Modes 881, chose 1, and got every reply, with delays below 3 ms.
+
+### No peer for RFC 6038 or RFC 7750 with a security mode
+
+As of 2026-12-27 no open-source implementation was found that has RFC 7750 together with the authenticated, encrypted or mixed mode, and none that has RFC 6038 with one of them and can set up a session. The two RFCs are verified in the unauthenticated mode only.
+
+- emirica/twamp-protocol has no cryptography (above).
+- halacs/twamp_nc has the three modes and RFC 6038, and not RFC 7750. It uses the Challenge as the AES key of the Token. With the Token corrected on the way, the set-up still ends at Server-Start, so there is no control connection, and it refuses the mixed mode.
+
+As twamp_nc has the packet formats, its test packets were compared with gotwamp's without a control connection: programs written for that gave both sides the same session keys, and the packets went over loopback (2026-12-27, authenticated and encrypted mode, 3 packets for each setting):
+
+| Direction | Settings | Observed |
+|------|----------|----------|
+| twamp_nc's sender → gotwamp's Full reflector | Neither extension, Symmetrical Size, or Reflect Octets. Padding 64 to 200 | All answered. twamp_nc verified the HMAC of every reply |
+| gotwamp's packets → twamp_nc's reflector | The same | gotwamp verified the HMAC of every reply. With Symmetrical Size they are as long as the request, and with Reflect Octets the octets to be reflected are at the start of the padding |
+| gotwamp's packets → twamp_nc's reflector | Both extensions | The wrong octets come back, and the reply is 64 octets longer than the request: a defect of twamp_nc |
+
+**This is not a verification.** No session was set up, and programs of gotwamp's own handed the keys to both sides. It shows that two readings of the test packet formats agree, and there is no evidence record for it.
 
 ### No peer for RFC 5938
 
@@ -481,7 +535,9 @@ As of 2026-12-27 no usable open-source peer for Individual Session Control was f
 - emirica/twamp-protocol has a constant for the mode and none of the commands (above).
 - gotwamp's own tests are what remains: byte sequences from the figures of the RFC (`test/golden`), and `TestControlGroupRFC5938Server`, which runs the sessions of a `control_group` against a server written from the RFC without gotwamp's code. The same people read the RFC for both sides, so **this is not independent verification**.
 
-By hand on the same day, halacs/twamp_nc (commit `a9af155b949e2d5322797bc3e8643fcb2ee88645`) also answered `gotwamp ping` with `--symmetrical`, with Reflect Octets and with both, unauthenticated, 3 of 3 packets each. It refuses a request with `--padding-to-reflect` above 0 by closing the connection. In authenticated and encrypted mode the setup fails: from its source, it decrypts the Token with the Challenge as the key, where RFC 4656 §3.1 has the key derived from the shared secret. It is a library and needs a program around it, so it is not part of the suite, and there is no evidence record.
+By hand on the same day, halacs/twamp_nc (commit `a9af155b949e2d5322797bc3e8643fcb2ee88645`) also answered `gotwamp ping` with `--symmetrical`, with Reflect Octets and with both, unauthenticated, 3 of 3 packets each. It refuses a request with `--padding-to-reflect` above 0 by closing the connection. In authenticated and encrypted mode the setup fails: from its source, it decrypts the Token with the Challenge as the key, where RFC 4656 §3.1 has the key derived from the shared secret. It is a library and needs a program around it, so it is not part of the suite, and there is no evidence record for these runs.
+
+Its client ran against gotwampd as well, unauthenticated (record `twampnc-client-receiver-port`): two sessions at the same time from two source ports, both asking for the Receiver Port 862. With gotwampd's Light listener on 862/udp both got another port, without it the first got 862 and the second another one. All replies arrived, 3 for each session.
 
 ## containerlab lab (perfSONAR / SR Linux / vJunos-router)
 
@@ -592,7 +648,9 @@ make interop-stamp STAMP_BIN=DIR
 
 ### Results
 
-The runs of 2026-12-26, and of 2026-12-27 for the authenticated mode and the HMAC TLV, on the loopback interface (Ubuntu 24.04, rustc 1.100.1, amd64), IPv4 only: the host has no IPv6.
+The runs of 2026-12-26, and of 2026-12-27 for the authenticated mode and the HMAC TLV, on the loopback interface (Ubuntu 24.04, rustc 1.100.1, amd64) over IPv4: the host has no IPv6. The whole suite ran again on 2026-12-27, with the same results.
+
+Also on 2026-12-27 the suite ran in a QEMU guest (Linux 7.0, emulated CPU) over IPv4 and IPv6. stamp-suite in both directions and teaparty's sender gave the same results as over IPv4. **teaparty's reflector failed tests there, over IPv4 too**: it reads one packet each time it is woken, so packets that arrive together wait in its queue until the next one, and some replies came too late or out of order. gotwamp received every reply that teaparty logged. So most cases with that reflector are not recorded for IPv6. One failure is of IPv6 itself: a Location TLV (below).
 
 gotwamp's sender with `--stamp`, 50 packets each, against each reflector in its stateful and its stateless mode:
 
@@ -602,6 +660,8 @@ gotwamp's sender with `--stamp`, 50 packets each, against each reflector in its 
 | `stamp/I-13` | `--ssid 65535 -s 30`, random padding; `-s 1428` (the largest, 1472 octets) | 50 of 50, as long as the request. The TLV comes back with its padding and the U flag cleared | The same |
 | `stamp/I-13` | `-D ef --ttl 64` | 50 of 50, Sender TTL 64. Reply DSCP 0 | The same |
 | `stamp/I-13` | `--timestamp-format ptpv2` | 50 of 50, RTT obtained. The replies are in NTP | The same |
+| `stamp/I-13` | `--timestamp-format ntp` and `ptpv2`, with and without `--stamp` | A reflector that writes PTPv2 (`-K PTP`): 50 of 50, and gotwamp reads each timestamp by the Z bit beside it | The reflector logs the Error Estimate it read: the Z bit, S, Scale and Multiplier are those gotwamp wrote |
+| `stamp/I-13` | Two runs at the same time, with and without `--stamp` | Stateful: 30 of 30 each, both numbered from 0 | Not tested |
 | `stamp/I-13` | `-s 4`: an Extra Padding TLV without a value | Answered | **No reply (defect of the peer)** |
 | `stamp/I-13` | A continuous session, 2 packets lost on the way there and 1 reply on the way back | Stateful: 2 lost forward, 1 reverse. Stateless: 3 lost, no split | The same |
 | `stamp/I-13` | `--stamp-tlv` with each TLV, and with all of them and padding, 20 packets each | Every TLV answered in all replies | The same, except Direct Measurement: **not understood** (U flag), and the measurement goes on |
@@ -621,6 +681,9 @@ The peers' senders against gotwampd's Light reflector:
 | `stamp/I-12` | `light.stamp: true`: base packet; with an SSID | 50 of 50, **RTT obtained**, TTL 255, SSID returned | Reply accepted, SSID and Sender TTL as sent. The peer computes no RTT |
 | `stamp/I-12` | `light.stamp: true`: Extra Padding | 68 and 1428 octets: 50 of 50, as long as the request. The TLV comes back with its padding and the U flag cleared | 68 octets: the same |
 | `stamp/I-12` | `light.stamp: true`: PTPv2 timestamps (`-K PTP`) | 50 of 50, answered in PTPv2 (`light.timestamp_format: match_sender`), and the peer read them so | Not possible: the peer sends NTP only |
+| `stamp/I-12` | `light.timestamp_format` `ntp` to a PTPv2 sender and `ptpv2` to an NTP sender, `light.stamp` on and off | 20 of 20 each. The peer read the configured format, and one-way delays below 20 ms | Not tested |
+| `stamp/I-12` | Two senders at the same time, `light.stamp` on and off | 30 of 30 each, both numbered from 0 | Not tested |
+| `stamp/I-12` | `light.acl` with and without the address of the sender | 10 of 10 with it, none without it, `acl` counted | Not tested |
 | `stamp/I-12` | `light.stamp: true`, `light.sequence: copy_sender` | The Sequence Number of the request comes back | The same |
 | `stamp/I-12` | `light.stamp: false`: base packet | 50 of 50, RTT obtained | Reply accepted |
 | `stamp/I-12` | `light.stamp: false`: with an SSID | 50 of 50, RTT obtained. The peer warns that the SSID came back as zero | **Reply refused** (see [below](#what-the-peers-do-differently)). Use `light.stamp: true` |
@@ -659,6 +722,8 @@ teaparty -d sender --ttl 255 --ssid 0x1234 --src-port 28898 10.99.2.1 862
 - stamp-suite reported 100 of 100 in both runs and a TTL of 254 on every reply. The last Sequence Number of gotwampd was 99, then 199.
 - teaparty accepted the reply and printed a Sender TTL of 254 (`0xfe`).
 
+On 2026-12-27 both directions ran in the QEMU guest on the default port, 862/udp, over IPv4 and IPv6 (records `stampsuite-*-default-port` and `teaparty-sender-defaults`): `gotwamp ping --direct --light --stamp ADDRESS` to each of the reflectors, and stamp-suite without `-p` to a gotwampd with only `reflector.enabled` and `light.stamp`. 20 of 20 each time. teaparty logged NTP timestamps for every packet.
+
 ### What the peers do differently
 
 stamp-suite:
@@ -678,6 +743,7 @@ teaparty:
 - It requires zeros in the MBZ fields of requests and replies. RFC 8762 §4.2.1 and §4.3.1 have the receiver ignore them. This is why it refuses gotwampd's replies to packets with an SSID when `light.stamp` is off: in the format of TWAMP Light, octets 41 to 43 are the first ones of the request's padding, and the SSID is part of that.
 - It takes a TLV of Length 0 for malformed, and drops the packet. RFC 8972 §4 has the reflector return it with the M flag.
 - It answers the Location TLV with the source address only: the ports and the destination address are zero, as RFC 8972 §4.2.2 allows. It does not have the Direct Measurement TLV.
+- Over IPv6 its handler of the Location TLV panics (`Ipv6 is not yet supported`), and the packet gets no reply. The tests assert it.
 - Its reflector has a key only for sessions it was told of before, over its REST API (IPv4 only, with the address and the port of the sender: use `--sender-port`). For the others the key is a single zero octet, `00` in a keys file.
 - The key of `--authenticated KEY` is the text itself. In a keys file it stands in hexadecimal: `printf %s KEY | xxd -p`.
 - The sender adds an HMAC TLV only when told to (`tlvs hmac`), also in the authenticated mode, where RFC 8972 §4.8 requires one. In the unauthenticated mode it sends one with zeros. It does not verify the HMAC TLV of a reply.

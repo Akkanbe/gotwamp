@@ -21,6 +21,7 @@ The maintainer decided the frame:
    that count and interval sends. Bounds hold for the comparison as a whole, which is refused as a whole before anything is sent. A delegated
    client gets no more out of it than out of a single test.
 4. **Rows have sockets of their own, and in Full control connections of their own.** Sharing one is a matter of the monitoring sessions.
+   (Superseded by [ADR 0031](0031-comparison-on-one-control-connection.md): the rows share one control connection where the server allows it.)
 5. **Each row has the quality of ADR 0023.** One that lacks samples says so and is not compared as if it had them.
 6. **Conditions apply to each row, and can compare a row with the first one**, the baseline. A difference with a row that lacks samples is not
    evaluated, never passed. The exit statuses are those of ADR 0023.
@@ -70,7 +71,7 @@ itself: a condition that always passes would only look like evidence.
 - One command answers the question, with a status for scripts.
 - A row has the N-th part of the packets. For percentiles the count has to grow with the number of values; `--min-samples` catches the case.
 - In Full, a comparison opens up to 8 control connections, which the server may limit. That is more than a single test of a delegated client,
-  which the bounds do not count: they are about test packets.
+  which the bounds do not count: they are about test packets. (Since ADR 0031 only where the server does not take the rows on one connection.)
 - A fixed Sender Port cannot be used, so peers that define a session by it cannot be compared against. A fixed Receiver Port in Full is asked for
   by every row: the server may take it once and offer others or refuse.
 - Test packets may be fragmented, so a comparison of sizes shows an MTU problem only where fragments are lost.

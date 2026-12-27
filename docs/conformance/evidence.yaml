@@ -11,6 +11,10 @@ settings:
   dscp-46: "A test session with DSCP 46."
   zero-addresses: "Sender Address and Receiver Address are zero in the Request-TW-Session."
   alternate-port: "The Server answered with another port than the one requested, and the session used it."
+  receiver-port-862: "The client asks for the Receiver Port 862, the well-known port of TWAMP-Test."
+  default-ports: "gotwamp's side was given no port and no listen address: the defaults of gotwampd or gotwamp ping."
+  source-ports: "Two sessions at the same time between the same two addresses, which differ in the source port."
+  access-list: "control.acl or light.acl lists the sources to answer: in one run the peer is on it, in the other it is not."
   alternate-port-refused: "The Server answered with another port, and the client was set to refuse it."
   wrong-secret: "The two sides have different passphrases."
   routed-path: "At least one hop decrements the TTL between the two hosts."
@@ -35,6 +39,10 @@ settings:
   stamp-sender-to-light: "A STAMP sender, and gotwampd's Light reflector without light.stamp."
   light-sender-to-stamp: "gotwamp's TWAMP Light sender without --stamp, and a STAMP reflector."
   timestamps-ptpv2: "The sender writes its timestamps in the PTPv2 format."
+  timestamps-ptpv2-reflector: "The reflector writes its timestamps in the PTPv2 format, whatever that of the request."
+  light-timestamp-format-fixed: "light.timestamp_format is the format that the sender does not use."
+  ptpv2-not-offered: >-
+    gotwamp was told to use PTPv2 timestamps, and the Server does not offer the mode (RFC 8186, Modes bit 9).
   light-dscp-fixed: "light.dscp_policy fixed: the Light reflector answers with a configured DSCP instead of the one received."
   light-copy-sender: "light.sequence copy_sender: the Light reflector copies the Sequence Number of the request."
   light-same-port: "Two runs of the client from one source port within light.flow_timeout."
@@ -57,6 +65,7 @@ settings:
     DSCP and ECN Monitoring with test packets below the 44 octets that the header of the reply needs.
   start-n-ignored: "The Server took Modes bit 4 and did not answer Start-N-Sessions."
   start-sessions-under-bit-4: "The client chose Modes bit 4 and started its sessions with Start-Sessions."
+  security-mode-unsupported: "The peer offers or chooses a mode with cryptography, and has none."
   family-mismatch: "The request has another IPVN than the address family of the control connection."
 records:
   - id: perfsonar-open-sender
@@ -460,8 +469,8 @@ records:
     case: I-16
     level: independent-software
     outcome: pass
-    date: "2026-12-26"
-    commit: "5d15731"
+    date: "2026-12-27"
+    commit: "94cfa1e9489bfd64eb8f2246450e245c149e2520"
     peer: &twamplight-server
       name: "getCUJO twamp-light-server"
       version: "1.4.4"
@@ -469,7 +478,7 @@ records:
       digest: "commit fcda9cb58eb9d63a229b62f2e81df54e1bc4a116"
     direction: gotwamp-to-peer
     profile: light
-    families: [ipv4]
+    families: [ipv4, ipv6]
     security: [unauthenticated]
     settings: [padding, padding-1458, dscp-46, packets-dropped]
     tests:
@@ -479,13 +488,13 @@ records:
     links: [docs/ops/interop.md, test/interop/fixtures/README.md]
     observed: >-
       Paddings 27, 64, 1400 and 1458, 100 packets each: 100 replies, each as long as its request, with the Sequence
-      Number, Timestamp and Error Estimate of the request in the fields of RFC 5357. The peer read a TTL of 255, and
-      of 64 when gotwamp sent with 64. Of 20 packets with 2 dropped on the way there, gotwamp counted 2 lost and
-      gave no split of the loss, because the peer copies the Sequence Number. Its replies carry the DSCP of its own
-      option, not the one received.
-    unrecorded: &twamplight-commit >-
-      The exact source of gotwamp: the commit given is the base, and the working tree had uncommitted changes. IPv6,
-      the Docker image of the peer and CI were not run.
+      Number, Timestamp and Error Estimate of the request in the fields of RFC 5357. The peer read a TTL of 255, and of
+      64 when gotwamp sent with 64. Of 20 packets with 2 dropped on the way there, gotwamp counted 2 lost and gave no
+      split of the loss, because the peer copies the Sequence Number. Its replies carry the DSCP of its own option, not
+      the one received. The tests gave the same over IPv6, in a QEMU guest with Linux 7.0.
+    unrecorded: &ipv6-commit >-
+      The exact source of gotwamp: the commit given is the base, and the working tree had uncommitted changes. The
+      Docker images of the peers and CI were not run.
     verifies:
       - RFC4656-4.1.2-01
       - RFC4656-4.1.2-02
@@ -497,40 +506,62 @@ records:
     case: I-16
     level: independent-software
     outcome: fail
-    date: "2026-12-26"
-    commit: "5d15731"
+    date: "2026-12-27"
+    commit: "94cfa1e9489bfd64eb8f2246450e245c149e2520"
     peer: *twamplight-server
     direction: gotwamp-to-peer
     profile: light
-    families: [ipv4]
+    families: [ipv4, ipv6]
     security: [unauthenticated]
     settings: [padding-none, padding-short]
     tests: [test/interop/twamplight.TestServerCutsShortReplies, test/interop/twamplight.TestBinaries]
     links: [docs/ops/interop.md, test/interop/fixtures/README.md]
     observed: >-
       Paddings 0 and 26: a defect of the peer. It cuts its reply to the length of the request, 14 and 40 octets, where
-      RFC 5357 Section 4.2.1 needs 41. gotwamp discarded every reply as malformed and reported 100% loss.
-    unrecorded: *twamplight-commit
+      RFC 5357 Section 4.2.1 needs 41. gotwamp discarded every reply as malformed and reported 100% loss. The tests gave
+      the same over IPv6, in a QEMU guest with Linux 7.0.
+    unrecorded: *ipv6-commit
 
   - id: twamplight-sender-tos-octet
     case: I-16
     level: independent-software
     outcome: pass
-    date: "2026-12-26"
-    commit: "5d15731"
+    date: "2026-12-27"
+    commit: "94cfa1e9489bfd64eb8f2246450e245c149e2520"
     peer: *twamplight-server
     direction: gotwamp-to-peer
     profile: light
-    families: [ipv4]
+    families: [ipv4, ipv6]
     security: [unauthenticated]
     settings: [padding, dscp-46, tos-at-octet-41]
     tests: [test/interop/twamplight.TestServerSenderTOS, test/interop/twamplight.TestBinaries]
     links: [docs/ops/interop.md, test/interop/fixtures/README.md]
     observed: >-
       Paddings 30 and 1400: gotwamp reported the DSCP and ECN with which the packets had arrived, also when they were
-      sent with others than it was set to. With paddings 27 and 29 the replies are shorter than the 44 octets of
-      RFC 7750, and gotwamp discarded them all. Not evidence for RFC 7750, which the peer does not implement.
-    unrecorded: *twamplight-commit
+      sent with others than it was set to. With paddings 27 and 29 the replies are shorter than the 44 octets of RFC
+      7750, and gotwamp discarded them all. Not evidence for RFC 7750, which the peer does not implement. The tests gave
+      the same over IPv6, in a QEMU guest with Linux 7.0.
+    unrecorded: *ipv6-commit
+
+  - id: twamplight-sender-default-port
+    level: independent-software
+    outcome: pass
+    date: "2026-12-27"
+    commit: "94cfa1e9489bfd64eb8f2246450e245c149e2520"
+    peer: *twamplight-server
+    direction: gotwamp-to-peer
+    profile: light
+    families: [ipv4, ipv6]
+    security: [unauthenticated]
+    settings: [padding, default-ports]
+    links: [docs/ops/interop.md]
+    observed: >-
+      gotwamp ping --direct --light with an address and no port, to twamp-light-server on 862/udp: 20 of 20 packets
+      answered, over IPv4 between two network namespaces, and over IPv4 and IPv6 loopback in a QEMU guest with Linux
+      7.0.
+    unrecorded: *ipv6-commit
+    verifies:
+      - RFC8545-4-02
 
   - id: twamplight-sender-routed
     level: independent-software
@@ -550,7 +581,9 @@ records:
       Run by hand between network namespaces with one router, gotwamp ping --direct --light with its default padding:
       100 of 100 answered. The peer printed Sequence Numbers 0 to 99, a payload of 41 octets, one source port, a TTL
       of 254 and a delay from gotwamp's timestamps of 0.02 to 0.08 ms. gotwamp reported 1 hop each way.
-    unrecorded: *twamplight-commit
+    unrecorded: &twamplight-commit >-
+      The exact source of gotwamp: the commit given is the base, and the working tree had uncommitted changes. IPv6,
+      the Docker image of the peer and CI were not run.
     verifies:
       - RFC4656-4.1.2-01
       - RFC4656-4.1.2-02
@@ -563,8 +596,8 @@ records:
     case: I-16
     level: independent-software
     outcome: pass
-    date: "2026-12-26"
-    commit: "5d15731"
+    date: "2026-12-27"
+    commit: "94cfa1e9489bfd64eb8f2246450e245c149e2520"
     peer: &twamplight-client
       name: "getCUJO twamp-light-client"
       version: "1.4.4"
@@ -572,7 +605,7 @@ records:
       digest: "commit fcda9cb58eb9d63a229b62f2e81df54e1bc4a116"
     direction: peer-to-gotwamp
     profile: light
-    families: [ipv4]
+    families: [ipv4, ipv6]
     security: [unauthenticated]
     settings: [padding, padding-1458, dscp-46, light-dscp-fixed]
     tests: [test/interop/twamplight.TestClientToGotwampd, test/interop/twamplight.TestBinaries]
@@ -580,9 +613,10 @@ records:
     observed: >-
       Payloads of 42, 1414 and 1472 octets and the client's default mix, 100 packets each: the client printed 100
       replies, each as long as its request, from the port it had sent to, with its own Sequence Numbers in the Sender
-      field and the Reflector's from 0. It measured TOS 184 on the replies to its TOS 184, and 40 with a fixed DSCP
-      of 10. The client sends no padding below 28 octets.
-    unrecorded: *twamplight-commit
+      field and the Reflector's from 0. It measured TOS 184 on the replies to its TOS 184, and 40 with a fixed DSCP of
+      10. The client sends no padding below 28 octets. The tests gave the same over IPv6, in a QEMU guest with Linux
+      7.0.
+    unrecorded: *ipv6-commit
     verifies:
       - RFC4656-4.1.2-02
       - RFC5357-3.5-07
@@ -598,20 +632,21 @@ records:
     case: I-16
     level: independent-software
     outcome: pass
-    date: "2026-12-26"
-    commit: "5d15731"
+    date: "2026-12-27"
+    commit: "94cfa1e9489bfd64eb8f2246450e245c149e2520"
     peer: *twamplight-client
     direction: peer-to-gotwamp
     profile: light
-    families: [ipv4]
+    families: [ipv4, ipv6]
     security: [unauthenticated]
     settings: [padding, light-copy-sender, light-same-port, client-raw-format]
     tests: [test/interop/twamplight.TestClientSequencePolicy, test/interop/twamplight.TestClientToGotwampd]
     links: [docs/ops/interop.md, test/interop/fixtures/README.md]
     observed: >-
       Two runs of 10 packets from one source port with --print-format raw, which takes the Sequence Number of a reply
-      for that of its request: the client paired all replies of both runs.
-    unrecorded: *twamplight-commit
+      for that of its request: the client paired all replies of both runs. The tests gave the same over IPv6, in a QEMU
+      guest with Linux 7.0.
+    unrecorded: *ipv6-commit
     verifies:
       - RFC5357-I-01
 
@@ -619,12 +654,12 @@ records:
     case: I-16
     level: independent-software
     outcome: fail
-    date: "2026-12-26"
-    commit: "5d15731"
+    date: "2026-12-27"
+    commit: "94cfa1e9489bfd64eb8f2246450e245c149e2520"
     peer: *twamplight-client
     direction: peer-to-gotwamp
     profile: light
-    families: [ipv4]
+    families: [ipv4, ipv6]
     security: [unauthenticated]
     settings: [padding, light-same-port, client-raw-format]
     tests: [test/interop/twamplight.TestClientSequencePolicy]
@@ -633,27 +668,47 @@ records:
       The client with --print-format raw: the second run from one source port paired no reply and reports 100% loss,
       although gotwampd answered every packet. With light.sequence per_flow, the default, gotwampd goes on counting
       within the flow, and the client takes the Sequence Number of a reply for that of its request. light.sequence
-      copy_sender avoids it, and so does the client's default format.
-    unrecorded: *twamplight-commit
+      copy_sender avoids it, and so does the client's default format. The tests gave the same over IPv6, in a QEMU guest
+      with Linux 7.0.
+    unrecorded: *ipv6-commit
 
   - id: twamplight-reflector-tos-octet
     case: I-16
     level: independent-software
     outcome: pass
-    date: "2026-12-26"
-    commit: "5d15731"
+    date: "2026-12-27"
+    commit: "94cfa1e9489bfd64eb8f2246450e245c149e2520"
     peer: *twamplight-client
     direction: peer-to-gotwamp
     profile: light
-    families: [ipv4]
+    families: [ipv4, ipv6]
     security: [unauthenticated]
     settings: [padding, dscp-46, tos-at-octet-41]
     tests: [test/interop/twamplight.TestClientToGotwampd]
     links: [docs/ops/interop.md, test/interop/fixtures/README.md]
     observed: >-
       Payload of 42 octets: replies of 44, in which the client read the TOS it had sent at octet 41. Not evidence for
-      RFC 7750, which the peer does not implement.
-    unrecorded: *twamplight-commit
+      RFC 7750, which the peer does not implement. The tests gave the same over IPv6, in a QEMU guest with Linux 7.0.
+    unrecorded: *ipv6-commit
+
+  - id: twamplight-reflector-default-port
+    level: independent-software
+    outcome: pass
+    date: "2026-12-27"
+    commit: "94cfa1e9489bfd64eb8f2246450e245c149e2520"
+    peer: *twamplight-client
+    direction: peer-to-gotwamp
+    profile: light
+    families: [ipv4]
+    security: [unauthenticated]
+    settings: [padding, default-ports]
+    links: [docs/ops/interop.md]
+    observed: >-
+      gotwampd with reflector.enabled and no listen address, in a QEMU guest with Linux 7.0. twamp-light-client sent to
+      862/udp and printed a reply from there to each of its 5 packets.
+    unrecorded: *ipv6-commit
+    verifies:
+      - RFC8545-4-02
 
   - id: twamplight-reflector-routed
     level: independent-software
@@ -940,6 +995,27 @@ records:
       twampy reported -100.0% outbound, 100.0% inbound and 0.0% round trip.
     unrecorded: *twampy-commit
 
+  - id: twampy-controller-well-known-port
+    case: I-14
+    level: independent-software
+    outcome: pass
+    date: "2026-12-27"
+    commit: "94cfa1e9489bfd64eb8f2246450e245c149e2520"
+    peer: *twampy-controller
+    direction: peer-to-gotwamp
+    profile: full
+    families: [ipv4]
+    security: [unauthenticated]
+    settings: [padding, receiver-port-862]
+    tests: [test/interop/twampy.TestControllerWellKnownPort]
+    links: [docs/ops/interop.md]
+    observed: >-
+      twampy asked for the Receiver Port 862, outside test_port_range. gotwampd bound it, and twampy sent there and
+      reported 0.0% loss on each way.
+    unrecorded: *twampy-commit
+    verifies:
+      - RFC8545-5-01
+
   - id: twampy-controlclient
     case: I-14
     level: independent-software
@@ -993,7 +1069,7 @@ records:
     level: independent-software
     outcome: pass
     date: "2026-12-27"
-    commit: "3ea0aff14ebb923bd9c2f14d104cb6cfd9a5c6d0"
+    commit: "94cfa1e9489bfd64eb8f2246450e245c149e2520"
     peer: &emirica-server
       name: "emirica twamp-protocol server"
       version: "d682c7d"
@@ -1011,35 +1087,43 @@ records:
       - test/interop/emirica.TestBinaries
     links: [docs/ops/interop.md]
     observed: >-
-      Each of the three extensions, their combinations and none of them, with paddings from the least that each allows to
-      1472 octets of UDP payload. The server printed the Modes gotwamp chose, returned the Octets to be reflected in
-      Accept-Session, and answered every packet with as many octets as it received. gotwamp read DSCP 46 from the
-      S-DSCP-ECN octet of every reply. The server does not look at the MBZ octets, the padding or the Length of padding to
-      reflect, so where gotwamp puts them was seen in the capture only and is not verified. Without an extension that was
-      required, gotwamp ended the run before it sent a test packet.
+      Each of the three extensions, their combinations and none of them, with paddings from the least that each allows
+      to 1472 octets of UDP payload. The server printed the whole value of the Mode gotwamp chose, which is 1 where
+      nothing was asked or nothing was offered, returned the Octets to be reflected in Accept-Session, and answered
+      every packet with as many octets as it received. gotwamp read DSCP 46 from the S-DSCP-ECN octet of every reply.
+      The server does not look at the MBZ octets, the padding or the Length of padding to reflect, so where gotwamp puts
+      them was seen in the capture only and is not verified. Without an extension that was required, gotwamp ended the
+      run before it sent a test packet.
     unrecorded: &emirica-commit >-
-      The exact source of gotwamp: the commit given is the base, and the working tree had uncommitted changes. IPv6,
-      the Docker image of the peer and CI were not run.
+      The exact source of gotwamp: the commit given is the base, and the working tree had uncommitted changes. The
+      Docker image of the peer and CI were not run.
     verifies:
       - RFC4656-3.1-10
+      - RFC4656-3.1-11
+      - RFC4656-3.1-12
+      - RFC4656-3.1-13
       - RFC4656-4.1.2-02
       - RFC5357-3.1-01
       - RFC5357-3.5-06
+      - RFC5357-4.1.2-01
       - RFC5357-4.2.1-04
       - RFC5357-4.2.1-21
+      - RFC5618-3.1-03
       - RFC6038-4.1-01
       - RFC6038-4.1-02
       - RFC6038-4.2-01
       - RFC6038-4.4-01
       - RFC7750-2.1-02
       - RFC7750-2.2.1-03
+      - RFC8186-2-02
+      - RFC8545-4-01
 
   - id: emirica-server-padding-to-reflect
     case: I-15
     level: independent-software
     outcome: fail
     date: "2026-12-27"
-    commit: "3ea0aff14ebb923bd9c2f14d104cb6cfd9a5c6d0"
+    commit: "94cfa1e9489bfd64eb8f2246450e245c149e2520"
     peer: *emirica-server
     direction: gotwamp-to-peer
     profile: full
@@ -1060,7 +1144,7 @@ records:
     level: independent-software
     outcome: fail
     date: "2026-12-27"
-    commit: "3ea0aff14ebb923bd9c2f14d104cb6cfd9a5c6d0"
+    commit: "94cfa1e9489bfd64eb8f2246450e245c149e2520"
     peer: *emirica-server
     direction: gotwamp-to-peer
     profile: full
@@ -1081,7 +1165,7 @@ records:
     level: independent-software
     outcome: fail
     date: "2026-12-27"
-    commit: "3ea0aff14ebb923bd9c2f14d104cb6cfd9a5c6d0"
+    commit: "94cfa1e9489bfd64eb8f2246450e245c149e2520"
     peer: *emirica-server
     direction: gotwamp-to-peer
     profile: full
@@ -1095,12 +1179,137 @@ records:
       Start-N-Sessions, and gotwamp ended the run in the start stage. This is no evidence for RFC 5938.
     unrecorded: *emirica-commit
 
+  - id: emirica-server-ipv6
+    case: I-15
+    level: independent-software
+    outcome: pass
+    date: "2026-12-27"
+    commit: "94cfa1e9489bfd64eb8f2246450e245c149e2520"
+    peer: *emirica-server
+    direction: gotwamp-to-peer
+    profile: full
+    families: [ipv6]
+    security: [unauthenticated]
+    features: [reflect-octets, symmetrical-size, dscp-ecn-monitoring]
+    settings: [padding, padding-none, dscp-46, padding-to-reflect]
+    tests: [test/interop/emirica.TestGotwampToServerIPv6]
+    links: [docs/ops/interop.md]
+    observed: >-
+      In a QEMU guest with Linux 7.0, over ::1: Symmetrical Size, Reflect Octets, both, all three extensions and none,
+      with paddings from the least to 1472 octets of UDP payload. As over IPv4, the server printed the Mode gotwamp
+      chose, returned the Octets to be reflected, answered every packet with as many octets as it received, and returned
+      no padding. It reads neither the Hop Limit nor the Traffic Class over IPv6 and answers with 0 for both, which is a
+      defect of the peer: gotwamp reported 255 hops, and with DSCP and ECN Monitoring a DSCP remarked to 0. So this is
+      no evidence for RFC 7750.
+    unrecorded: *emirica-commit
+    verifies:
+      - RFC4656-3.1-10
+      - RFC4656-4.1.2-02
+      - RFC5357-3.1-01
+      - RFC5357-3.5-06
+      - RFC5357-4.2.1-04
+      - RFC5357-4.2.1-21
+      - RFC6038-4.1-01
+      - RFC6038-4.1-02
+      - RFC6038-4.2-01
+      - RFC6038-4.4-01
+
+  - id: emirica-server-ptpv2
+    case: I-15
+    level: independent-software
+    outcome: pass
+    date: "2026-12-27"
+    commit: "94cfa1e9489bfd64eb8f2246450e245c149e2520"
+    peer: *emirica-server
+    direction: gotwamp-to-peer
+    profile: full
+    families: [ipv4]
+    security: [unauthenticated]
+    settings: [padding, ptpv2-not-offered]
+    tests: [test/interop/emirica.TestServerWithoutPTPv2Timestamp]
+    links: [docs/ops/interop.md]
+    observed: >-
+      The server does not know the PTPv2 Timestamp mode and did not offer it. It printed the Mode gotwamp chose as 1, so
+      without the flag, and computed forward delays of less than 100 ms from the NTP timestamps gotwamp sent, although
+      gotwamp was told to use PTPv2 ones. 20 of 20 packets were answered.
+    unrecorded: *emirica-commit
+    verifies:
+      - RFC8186-2-03
+      - RFC8186-2.2-03
+
+  - id: emirica-server-receiver-port
+    case: I-15
+    level: independent-software
+    outcome: pass
+    date: "2026-12-27"
+    commit: "94cfa1e9489bfd64eb8f2246450e245c149e2520"
+    peer: *emirica-server
+    direction: gotwamp-to-peer
+    profile: full
+    families: [ipv4]
+    security: [unauthenticated]
+    settings: [padding, receiver-port-862, alternate-port]
+    tests: [test/interop/emirica.TestServerReceiverPort]
+    links: [docs/ops/interop.md]
+    observed: >-
+      The server gave gotwamp the Receiver Port 862 it had asked for, and answered 20 of 20 packets there. For a port
+      that another socket had, the server accepted the session with an alternate port, which gotwamp used: 20 of 20.
+    unrecorded: *emirica-commit
+    verifies:
+      - RFC5357-3.5-17
+      - RFC8545-5.1-03
+      - RFC8545-5.1-05
+
+  - id: emirica-server-default-ports
+    level: independent-software
+    outcome: pass
+    date: "2026-12-27"
+    commit: "94cfa1e9489bfd64eb8f2246450e245c149e2520"
+    peer: *emirica-server
+    direction: gotwamp-to-peer
+    profile: full
+    families: [ipv4]
+    security: [unauthenticated]
+    settings: [padding, default-ports]
+    links: [docs/ops/interop.md]
+    observed: >-
+      gotwamp ping --direct with an address and no port, between two network namespaces: it connected to 862/tcp and
+      proposed its Sender Port as the Receiver Port, one of the Dynamic Ports from 49152 to 57343. The server bound that
+      port, printed it as RcvPt, and answered 20 of 20 packets.
+    unrecorded: *emirica-commit
+    verifies:
+      - RFC5357-3.1-01
+      - RFC8545-5.1-01
+      - RFC8545-7-01
+
+  - id: emirica-server-security-modes
+    case: I-15
+    level: independent-software
+    outcome: fail
+    date: "2026-12-27"
+    commit: "94cfa1e9489bfd64eb8f2246450e245c149e2520"
+    peer: *emirica-server
+    direction: gotwamp-to-peer
+    profile: full
+    families: [ipv4]
+    security: [authenticated, encrypted, mixed]
+    features: [reflect-octets, symmetrical-size, dscp-ecn-monitoring]
+    settings: [padding, security-mode-unsupported]
+    tests: [test/interop/emirica.TestServerSecurityModes]
+    links: [docs/ops/interop.md]
+    observed: >-
+      The peer has no cryptography. Told to offer the authenticated, encrypted or mixed mode with the three extensions,
+      the server offered it, printed the Mode gotwamp chose, and did not understand the encrypted Request-TW-Session.
+      gotwamp ended the run in the request stage, before it sent a test packet. This is no evidence for the extensions
+      with a security mode.
+    unrecorded: *emirica-commit
+
   - id: emirica-client
     case: I-15
     level: independent-software
     outcome: pass
     date: "2026-12-27"
-    commit: "3ea0aff14ebb923bd9c2f14d104cb6cfd9a5c6d0"
+    commit: "94cfa1e9489bfd64eb8f2246450e245c149e2520"
     peer: &emirica-client
       name: "emirica twamp-protocol client"
       version: "d682c7d"
@@ -1119,16 +1328,19 @@ records:
       - test/interop/emirica.TestBinaries
     links: [docs/ops/interop.md]
     observed: >-
-      Each of the three extensions, their combinations and none of them, with payloads from the least that each allows to
-      1472 octets. The client printed the Modes gotwampd offered, the Reflected octets it had asked for and Server octets 0,
-      and for every packet a reply with its own Sequence Number, the Reflector's from 0, a Sender TTL of 255 and DSCP 46.
-      With DSCP and ECN Monitoring it read back the TOS octet 185 it had sent (DSCP 46, ECT(1)). One octet less than the
-      least gave Accept 3. The client puts the Server octets at the start of the padding but looks at neither the padding nor
-      the length of a reply. That gotwampd returned them, where the RFC says, was seen in the capture only, with Server
-      octets that the test wrote into Accept-Session, and is not verified.
+      Each of the three extensions, their combinations and none of them, with payloads from the least that each allows
+      to 1472 octets. The client printed the whole value of the Modes gotwampd offered, from 1 to the 881 of the default
+      configuration, the Reflected octets it had asked for and Server octets 0, and for every packet a reply with its
+      own Sequence Number, the Reflector's from 0, a Sender TTL of 255 and DSCP 46. It takes every timestamp for NTP,
+      and computed delays of less than 100 ms in both directions from those of every reply. With DSCP and ECN Monitoring
+      it read back the TOS octet 185 it had sent (DSCP 46, ECT(1)). One octet less than the least gave Accept 3. The
+      client puts the Server octets at the start of the padding but looks at neither the padding nor the length of a
+      reply. That gotwampd returned them, where the RFC says, was seen in the capture only, with Server octets that the
+      test wrote into Accept-Session, and is not verified.
     unrecorded: *emirica-commit
     verifies:
       - RFC4656-2-01
+      - RFC4656-3.1-01
       - RFC4656-3.5-01
       - RFC4656-3.7-01
       - RFC4656-4.1.2-02
@@ -1140,6 +1352,7 @@ records:
       - RFC5357-4.2.1-04
       - RFC5357-4.2.1-06
       - RFC5357-4.2.1-21
+      - RFC5618-3.1-03
       - RFC6038-4.2-01
       - RFC6038-4.3-01
       - RFC6038-4.3-02
@@ -1155,13 +1368,16 @@ records:
       - RFC7750-2.2.1-06
       - RFC7750-2.2.1-09
       - RFC7750-2.2.2-02
+      - RFC8186-2-02
+      - RFC8186-2.2-07
+      - RFC8545-4-01
 
   - id: emirica-client-start-sessions
     case: I-15
     level: independent-software
     outcome: fail
     date: "2026-12-27"
-    commit: "3ea0aff14ebb923bd9c2f14d104cb6cfd9a5c6d0"
+    commit: "94cfa1e9489bfd64eb8f2246450e245c149e2520"
     peer: *emirica-client
     direction: peer-to-gotwamp
     profile: full
@@ -1175,6 +1391,143 @@ records:
       Start-N-Sessions. gotwampd closed the connection, and the client reported 100% loss. This is no evidence for
       RFC 5938.
     unrecorded: *emirica-commit
+
+  - id: emirica-client-alternate-port
+    case: I-15
+    level: independent-software
+    outcome: pass
+    date: "2026-12-27"
+    commit: "94cfa1e9489bfd64eb8f2246450e245c149e2520"
+    peer: *emirica-client
+    direction: peer-to-gotwamp
+    profile: full
+    families: [ipv4]
+    security: [unauthenticated]
+    settings: [padding, alternate-port]
+    tests: [test/interop/emirica.TestClientAlternatePort]
+    links: [docs/ops/interop.md]
+    observed: >-
+      gotwampd, set to not honor a requested port, accepted the session with a port of its own range. The client printed
+      that port, sent there, and got a reply to every packet.
+    unrecorded: *emirica-commit
+    verifies:
+      - RFC5357-3.5-16
+      - RFC8545-5.1-02
+
+  - id: emirica-client-access-list
+    case: I-15
+    level: independent-software
+    outcome: pass
+    date: "2026-12-27"
+    commit: "94cfa1e9489bfd64eb8f2246450e245c149e2520"
+    peer: *emirica-client
+    direction: peer-to-gotwamp
+    profile: full
+    families: [ipv4]
+    security: [unauthenticated]
+    settings: [padding, access-list]
+    tests: [test/interop/emirica.TestClientAccessList]
+    links: [docs/ops/interop.md]
+    observed: >-
+      With its address in control.acl, the client set up a session and got a reply to every packet. With another prefix
+      in it, the client read Modes 0 in the Server Greeting and stopped: no session, and so no Receiver Port, was
+      opened.
+    unrecorded: *emirica-commit
+    verifies:
+      - RFC8545-6-01
+
+  - id: emirica-client-default-ports
+    level: independent-software
+    outcome: pass
+    date: "2026-12-27"
+    commit: "94cfa1e9489bfd64eb8f2246450e245c149e2520"
+    peer: *emirica-client
+    direction: peer-to-gotwamp
+    profile: full
+    families: [ipv4]
+    security: [unauthenticated]
+    settings: [padding, default-ports]
+    links: [docs/ops/interop.md]
+    observed: >-
+      gotwampd with reflector.enabled and no listen address, in a QEMU guest with Linux 7.0. The client, which knows no
+      other port than 862/tcp, connected to 127.0.0.1, printed the Modes 881, chose 1, and got a reply to every packet.
+      The delays it computed were below 3 ms.
+    unrecorded: *emirica-commit
+    verifies:
+      - RFC8186-2.2-07
+      - RFC8545-7-01
+
+  - id: emirica-client-ipv6
+    case: I-15
+    level: independent-software
+    outcome: fail
+    date: "2026-12-27"
+    commit: "94cfa1e9489bfd64eb8f2246450e245c149e2520"
+    peer: *emirica-client
+    direction: peer-to-gotwamp
+    profile: full
+    families: [ipv6]
+    security: [unauthenticated]
+    settings: [padding]
+    tests: [test/interop/emirica.TestClientIPv6]
+    links: [docs/ops/interop.md]
+    observed: >-
+      In a QEMU guest with Linux 7.0, over ::1. A defect of the peer: it opens its test sockets for IPv4 whatever it was
+      told, cannot bind them to an IPv6 address, and stops after Server-Start with "Couldn't find a port to bind". It
+      requested no session.
+    unrecorded: *emirica-commit
+
+  - id: emirica-client-security-modes
+    case: I-15
+    level: independent-software
+    outcome: fail
+    date: "2026-12-27"
+    commit: "94cfa1e9489bfd64eb8f2246450e245c149e2520"
+    peer: *emirica-client
+    direction: peer-to-gotwamp
+    profile: full
+    families: [ipv4]
+    security: [authenticated, encrypted, mixed]
+    features: [reflect-octets, symmetrical-size, dscp-ecn-monitoring]
+    settings: [padding, security-mode-unsupported]
+    tests: [test/interop/emirica.TestClientSecurityModes]
+    links: [docs/ops/interop.md]
+    observed: >-
+      The peer has no cryptography. Told to use the authenticated, encrypted or mixed mode with the three extensions,
+      the client chose it without a Key ID or a Token. gotwampd refused the set-up, and no session was opened. This is
+      no evidence for the extensions with a security mode.
+    unrecorded: *emirica-commit
+
+  - id: twampnc-client-receiver-port
+    level: independent-software
+    outcome: pass
+    date: "2026-12-27"
+    commit: "94cfa1e9489bfd64eb8f2246450e245c149e2520"
+    peer:
+      name: "halacs twamp_nc client"
+      version: "a9af155"
+      platform: "linux/amd64, development container, two network namespaces, built from source with Go 1.27, not CI"
+      digest: "commit a9af155b949e2d5322797bc3e8643fcb2ee88645"
+    direction: peer-to-gotwamp
+    profile: full
+    families: [ipv4]
+    security: [unauthenticated]
+    settings: [receiver-port-862, source-ports, alternate-port, padding]
+    links: [docs/ops/interop.md]
+    observed: >-
+      A library, called by a program of about 100 lines for this run. Two sessions of one control connection, from two
+      source ports and at the same time, both asked for the Receiver Port 862. With gotwampd's Light listener on 862/udp
+      both got an alternate port; without it the first got 862 and the second an alternate port. The client sent to the
+      port it was given, and every session had 3 of 3 replies.
+    unrecorded: >-
+      The exact source of gotwamp: the commit given is the base, and the working tree had uncommitted changes. The
+      program that called the library is not in this repository. IPv6 and CI were not run.
+    verifies:
+      - RFC5357-3.5-16
+      - RFC8545-5-01
+      - RFC8545-5.1-02
+      - RFC8545-5.1-06
+      - RFC8545-5.3-01
 
   - id: srlinux-start
     level: virtual-nos
@@ -1198,8 +1551,8 @@ records:
     case: I-13
     level: independent-software
     outcome: pass
-    date: "2026-12-26"
-    commit: "eb52f48"
+    date: "2026-12-27"
+    commit: "94cfa1e9489bfd64eb8f2246450e245c149e2520"
     peer: &stamp-suite-reflector
       name: "stamp-suite reflector"
       version: "1.1.0"
@@ -1207,7 +1560,7 @@ records:
       digest: "commit b609e5b2853cdc4b11d4f92bb942fd19d0d15a24"
     direction: gotwamp-to-peer
     profile: light
-    families: [ipv4]
+    families: [ipv4, ipv6]
     security: [unauthenticated]
     settings:
       - stamp
@@ -1228,10 +1581,9 @@ records:
       each, with the reflector stateless and stateful: 50 replies, each as long as its request, with its SSID and its
       padding, and an RTT. The peer cleared the U flag of the Extra Padding TLV, which says that it understood it. It
       read a TTL of 255, and of 64 when gotwamp sent with 64. It answers in NTP whatever the format of the request, and
-      with DSCP 0 whatever that of the request. An Extra Padding TLV without a value is answered too.
-    unrecorded: &stamp-commit >-
-      The exact source of gotwamp: the commit given is the base, and the working tree had uncommitted changes. IPv6, the
-      Docker images of the peers and CI were not run.
+      with DSCP 0 whatever that of the request. An Extra Padding TLV without a value is answered too. The tests gave the
+      same over IPv6, in a QEMU guest with Linux 7.0.
+    unrecorded: *ipv6-commit
     verifies:
       - RFC8762-4.1-02
       - RFC8762-4.2-01
@@ -1253,12 +1605,12 @@ records:
     case: I-13
     level: independent-software
     outcome: pass
-    date: "2026-12-26"
-    commit: "468c355"
+    date: "2026-12-27"
+    commit: "94cfa1e9489bfd64eb8f2246450e245c149e2520"
     peer: *stamp-suite-reflector
     direction: gotwamp-to-peer
     profile: light
-    families: [ipv4]
+    families: [ipv4, ipv6]
     security: [unauthenticated]
     settings: [stamp, stamp-ssid, stamp-tlvs, stamp-extra-padding, stamp-stateful, stamp-stateless, dscp-46]
     tests: [test/interop/stamp.TestGotwampTLVs]
@@ -1268,8 +1620,9 @@ records:
       one by one and all together with Extra Padding, 20 packets each, with the reflector stateful and stateless: the
       peer answered each of them in every reply. gotwamp read both addresses and ports, software timestamps, and the
       DSCP 46 it had sent, and the replies came with the DSCP 10 it had asked for. Stateful, the follow-up named the
-      reply before and its time. The peer's transmit counter does not include the reply that carries it.
-    unrecorded: *stamp-commit
+      reply before and its time. The peer's transmit counter does not include the reply that carries it. The tests gave
+      the same over IPv6, in a QEMU guest with Linux 7.0.
+    unrecorded: *ipv6-commit
     verifies:
       - RFC8972-4-01
       - RFC8972-4-02
@@ -1295,12 +1648,12 @@ records:
     case: I-13
     level: independent-software
     outcome: pass
-    date: "2026-12-26"
-    commit: "eb52f48"
+    date: "2026-12-27"
+    commit: "94cfa1e9489bfd64eb8f2246450e245c149e2520"
     peer: *stamp-suite-reflector
     direction: gotwamp-to-peer
     profile: light
-    families: [ipv4]
+    families: [ipv4, ipv6]
     security: [unauthenticated]
     settings: [stamp, stamp-stateful, stamp-stateless, packets-dropped-both-ways]
     tests: [test/interop/stamp.TestLossDirections]
@@ -1308,20 +1661,20 @@ records:
     observed: >-
       A continuous session with windows of 20 packets. With the reflector stateful, gotwamp reported 2 packets lost
       forward and 1 in reverse, as they had been dropped, in the window after one without loss. With the reflector
-      stateless it reported 3 lost and gave no split.
-    unrecorded: *stamp-commit
+      stateless it reported 3 lost and gave no split. The tests gave the same over IPv6, in a QEMU guest with Linux 7.0.
+    unrecorded: *ipv6-commit
     verifies:
       - RFC8762-4-02
 
   - id: stampsuite-sender-light
     level: independent-software
     outcome: pass
-    date: "2026-12-26"
-    commit: "eb52f48"
+    date: "2026-12-27"
+    commit: "94cfa1e9489bfd64eb8f2246450e245c149e2520"
     peer: *stamp-suite-reflector
     direction: gotwamp-to-peer
     profile: light
-    families: [ipv4]
+    families: [ipv4, ipv6]
     security: [unauthenticated]
     settings: [light-sender-to-stamp, padding, padding-none]
     tests: [test/interop/stamp.TestLightToReflector]
@@ -1329,7 +1682,8 @@ records:
     observed: >-
       gotwamp ping --light without --stamp, paddings 0, 27, 30 and 100: all answered. The replies to paddings 0 and 27
       have 44 octets, the base packet RFC 8762 Section 4.6 asks for, and those to 30 and 100 the length of the request.
-    unrecorded: *stamp-commit
+      The tests gave the same over IPv6, in a QEMU guest with Linux 7.0.
+    unrecorded: *ipv6-commit
     verifies:
       - RFC4656-4.1.2-01
       - RFC4656-4.1.2-02
@@ -1343,11 +1697,11 @@ records:
     level: independent-software
     outcome: pass
     date: "2026-12-27"
-    commit: "e7e67ea"
+    commit: "94cfa1e9489bfd64eb8f2246450e245c149e2520"
     peer: *stamp-suite-reflector
     direction: gotwamp-to-peer
     profile: light
-    families: [ipv4]
+    families: [ipv4, ipv6]
     security: [authenticated]
     settings:
       - stamp
@@ -1364,12 +1718,12 @@ records:
       - test/interop/stamp.TestBinariesAuthenticated
     links: [docs/ops/interop.md, test/interop/fixtures/README.md]
     observed: >-
-      The peer in its authenticated mode, stateless and stateful, with SSID 0x1234 and 20 packets each: base
-      packets of 112 octets, Extra Padding, the HMAC TLV alone, and all TLVs of stampsuite-sender-tlvs with it.
-      All answered with an HMAC that verifies, and with every TLV answered. The peer puts the Extra Padding TLV of
-      its reply in front of the HMAC TLV, whatever the order of the request. With another key it answered none of
-      10 packets.
-    unrecorded: *stamp-commit
+      The peer in its authenticated mode, stateless and stateful, with SSID 0x1234 and 20 packets each: base packets of
+      112 octets, Extra Padding, the HMAC TLV alone, and all TLVs of stampsuite-sender-tlvs with it. All answered with
+      an HMAC that verifies, and with every TLV answered. The peer puts the Extra Padding TLV of its reply in front of
+      the HMAC TLV, whatever the order of the request. With another key it answered none of 10 packets. The tests gave
+      the same over IPv6, in a QEMU guest with Linux 7.0.
+    unrecorded: *ipv6-commit
     verifies:
       - RFC8762-4-04
       - RFC8762-4.2-02
@@ -1388,11 +1742,11 @@ records:
     level: independent-software
     outcome: pass
     date: "2026-12-27"
-    commit: "e7e67ea"
+    commit: "94cfa1e9489bfd64eb8f2246450e245c149e2520"
     peer: *stamp-suite-reflector
     direction: gotwamp-to-peer
     profile: light
-    families: [ipv4]
+    families: [ipv4, ipv6]
     security: [unauthenticated]
     settings:
       - stamp
@@ -1409,11 +1763,11 @@ records:
       - test/interop/stamp.TestGotwampHMACWithoutKey
     links: [docs/ops/interop.md, test/interop/fixtures/README.md]
     observed: >-
-      Unauthenticated base packets with an HMAC TLV, alone and behind the TLVs of stampsuite-sender-tlvs. A peer
-      with the key verified it and answered every TLV, and the HMAC of its replies verified. A peer with another
-      key, or with none, answered the base packets and returned the TLVs with the I flag; gotwamp counted the
-      replies and used none of the TLVs.
-    unrecorded: *stamp-commit
+      Unauthenticated base packets with an HMAC TLV, alone and behind the TLVs of stampsuite-sender-tlvs. A peer with
+      the key verified it and answered every TLV, and the HMAC of its replies verified. A peer with another key, or with
+      none, answered the base packets and returned the TLVs with the I flag; gotwamp counted the replies and used none
+      of the TLVs. The tests gave the same over IPv6, in a QEMU guest with Linux 7.0.
+    unrecorded: *ipv6-commit
     verifies:
       - RFC8762-4-04
       - RFC8972-4-18
@@ -1422,6 +1776,72 @@ records:
       - RFC8972-4.8-05
       - RFC8972-4.8-06
       - RFC8972-4.8-09
+
+  - id: stampsuite-sender-ptpv2-reflector
+    case: I-13
+    level: independent-software
+    outcome: pass
+    date: "2026-12-27"
+    commit: "94cfa1e9489bfd64eb8f2246450e245c149e2520"
+    peer: *stamp-suite-reflector
+    direction: gotwamp-to-peer
+    profile: light
+    families: [ipv4, ipv6]
+    security: [unauthenticated]
+    settings: [stamp, light-sender-to-stamp, timestamps-ptpv2, timestamps-ptpv2-reflector, padding]
+    tests: [test/interop/stamp.TestGotwampToPTPv2Reflector]
+    links: [docs/ops/interop.md]
+    observed: >-
+      The reflector was told to write PTPv2 timestamps. gotwamp sent NTP and PTPv2 ones, with STAMP and without it, 50
+      packets each: all were answered, with Z = 1 and the reflector's own timestamps in PTPv2. gotwamp read each
+      timestamp by the Z bit beside it: both ends have one clock, and the one-way delays and the delay in the reflector
+      were between 0 and 20 ms, also where the two formats differ.
+    unrecorded: *ipv6-commit
+    verifies:
+      - RFC8186-2-01
+      - RFC8186-2.3-02
+      - RFC8186-2.3-03
+      - RFC8186-2.3.1-01
+
+  - id: stampsuite-sender-source-ports
+    case: I-13
+    level: independent-software
+    outcome: pass
+    date: "2026-12-27"
+    commit: "94cfa1e9489bfd64eb8f2246450e245c149e2520"
+    peer: *stamp-suite-reflector
+    direction: gotwamp-to-peer
+    profile: light
+    families: [ipv4, ipv6]
+    security: [unauthenticated]
+    settings: [stamp, light-sender-to-stamp, padding, stamp-stateful, source-ports]
+    tests: [test/interop/stamp.TestSourcePorts]
+    links: [docs/ops/interop.md]
+    observed: >-
+      Two runs of gotwamp at the same time, with STAMP and without it: the reflector answered all 30 packets of each,
+      and numbered the replies of each from 0.
+    unrecorded: *ipv6-commit
+    verifies:
+      - RFC8545-5.3-01
+
+  - id: stampsuite-sender-default-port
+    level: independent-software
+    outcome: pass
+    date: "2026-12-27"
+    commit: "94cfa1e9489bfd64eb8f2246450e245c149e2520"
+    peer: *stamp-suite-reflector
+    direction: gotwamp-to-peer
+    profile: light
+    families: [ipv4, ipv6]
+    security: [unauthenticated]
+    settings: [stamp, default-ports]
+    links: [docs/ops/interop.md]
+    observed: >-
+      gotwamp ping --direct --light --stamp with an address and no port, to a reflector on its default port, which is
+      862/udp: 20 of 20 packets answered from there, in a QEMU guest with Linux 7.0.
+    unrecorded: *ipv6-commit
+    verifies:
+      - RFC8762-4.1-01
 
   - id: stampsuite-sender-routed
     level: independent-software
@@ -1441,7 +1861,9 @@ records:
       Run by hand between network namespaces with one router, gotwamp ping --direct --light --stamp --ssid 4660 -s 30:
       100 of 100 answered. gotwamp read a Sender TTL of 254 and a TTL of 254 on the replies, and reported 1 hop each
       way. The peer listed one session with SSID 4660 and 100 packets.
-    unrecorded: *stamp-commit
+    unrecorded: &stamp-commit >-
+      The exact source of gotwamp: the commit given is the base, and the working tree had uncommitted changes. IPv6, the
+      Docker images of the peers and CI were not run.
     verifies:
       - RFC8762-4.3.1-01
       - RFC8972-3-05
@@ -1451,8 +1873,8 @@ records:
     case: I-12
     level: independent-software
     outcome: pass
-    date: "2026-12-26"
-    commit: "eb52f48"
+    date: "2026-12-27"
+    commit: "94cfa1e9489bfd64eb8f2246450e245c149e2520"
     peer: &stamp-suite-sender
       name: "stamp-suite sender"
       version: "1.1.0"
@@ -1460,7 +1882,7 @@ records:
       digest: "commit b609e5b2853cdc4b11d4f92bb942fd19d0d15a24"
     direction: peer-to-gotwamp
     profile: light
-    families: [ipv4]
+    families: [ipv4, ipv6]
     security: [unauthenticated]
     settings: [stamp, stamp-ssid, stamp-extra-padding, timestamps-ptpv2, light-copy-sender]
     tests:
@@ -1471,8 +1893,8 @@ records:
       gotwampd with light.stamp: base packets, SSID 4660, PTPv2 timestamps and Extra Padding TLVs of 68 and 1428 octets,
       50 packets each. The peer reported 50 of 50 received, an RTT, a TTL of 255, no mismatch with the timestamps it had
       sent, the format and the values of gotwampd's Error Estimate, and no complaint about the SSID. gotwampd answered
-      PTPv2 timestamps in PTPv2.
-    unrecorded: *stamp-commit
+      PTPv2 timestamps in PTPv2. The tests gave the same over IPv6, in a QEMU guest with Linux 7.0.
+    unrecorded: *ipv6-commit
     verifies:
       - RFC8762-4.1-05
       - RFC8762-4.2.1-01
@@ -1491,12 +1913,12 @@ records:
     case: I-12
     level: independent-software
     outcome: pass
-    date: "2026-12-26"
-    commit: "468c355"
+    date: "2026-12-27"
+    commit: "94cfa1e9489bfd64eb8f2246450e245c149e2520"
     peer: *stamp-suite-sender
     direction: peer-to-gotwamp
     profile: light
-    families: [ipv4]
+    families: [ipv4, ipv6]
     security: [unauthenticated]
     settings: [stamp, stamp-tlvs, dscp-46]
     tests: [test/interop/stamp.TestStampSuiteTLVs]
@@ -1506,8 +1928,9 @@ records:
       Timestamp Information, Class of Service, Direct Measurement and Follow-Up Telemetry of all replies, none with the
       U or M flag. Their contents, read from the datagrams, were the addresses and ports of the run, software
       timestamps, the TOS octet the packet had arrived with, counters that include the present packet and reply, and the
-      Sequence Number and Timestamp of the reply before.
-    unrecorded: *stamp-commit
+      Sequence Number and Timestamp of the reply before. The tests gave the same over IPv6, in a QEMU guest with Linux
+      7.0.
+    unrecorded: *ipv6-commit
     verifies:
       - RFC8972-4-01
       - RFC8972-4-02
@@ -1520,12 +1943,12 @@ records:
     case: I-12
     level: independent-software
     outcome: pass
-    date: "2026-12-26"
-    commit: "468c355"
+    date: "2026-12-27"
+    commit: "94cfa1e9489bfd64eb8f2246450e245c149e2520"
     peer: *stamp-suite-sender
     direction: peer-to-gotwamp
     profile: light
-    families: [ipv4]
+    families: [ipv4, ipv6]
     security: [unauthenticated]
     settings: [stamp, stamp-ssid, stamp-tlvs, light-same-port]
     tests: [test/interop/stamp.TestSessionsBySSID]
@@ -1533,8 +1956,8 @@ records:
     observed: >-
       Two runs of the peer from one source port, with the SSIDs 1 and 2: gotwampd listed two sessions of 10 packets, and
       the peer read 9 as the last Sequence Number of the reflector in both, so the second did not go on counting from
-      the first.
-    unrecorded: *stamp-commit
+      the first. The tests gave the same over IPv6, in a QEMU guest with Linux 7.0.
+    unrecorded: *ipv6-commit
     verifies:
       - RFC8762-4-03
       - RFC8762-4.3.1-03
@@ -1543,20 +1966,21 @@ records:
   - id: stampsuite-reflector-tlv-malformed
     level: independent-software
     outcome: pass
-    date: "2026-12-26"
-    commit: "eb52f48"
+    date: "2026-12-27"
+    commit: "94cfa1e9489bfd64eb8f2246450e245c149e2520"
     peer: *stamp-suite-sender
     direction: peer-to-gotwamp
     profile: light
-    families: [ipv4]
+    families: [ipv4, ipv6]
     security: [unauthenticated]
     settings: [stamp, stamp-tlv-malformed]
     tests: [test/interop/stamp.TestStampSuiteTLVs]
     links: [docs/ops/interop.md, test/interop/fixtures/README.md]
     observed: >-
       A TLV whose Length runs past the packet (--malformed bad-length): gotwampd answered all 10 packets with the U and
-      M flags set, and the peer counted 10 malformed TLVs and an RTT for each packet.
-    unrecorded: *stamp-commit
+      M flags set, and the peer counted 10 malformed TLVs and an RTT for each packet. The tests gave the same over IPv6,
+      in a QEMU guest with Linux 7.0.
+    unrecorded: *ipv6-commit
     verifies:
       - RFC8972-6-02
 
@@ -1564,12 +1988,12 @@ records:
     case: I-12
     level: independent-software
     outcome: pass
-    date: "2026-12-26"
-    commit: "eb52f48"
+    date: "2026-12-27"
+    commit: "94cfa1e9489bfd64eb8f2246450e245c149e2520"
     peer: *stamp-suite-sender
     direction: peer-to-gotwamp
     profile: light
-    families: [ipv4]
+    families: [ipv4, ipv6]
     security: [unauthenticated]
     settings: [stamp-sender-to-light, stamp-ssid, timestamps-ptpv2]
     tests: [test/interop/stamp.TestStampSuiteToGotwampd]
@@ -1577,8 +2001,9 @@ records:
     observed: >-
       gotwampd without light.stamp: 50 of 50 received with an RTT, and no mismatch with the timestamps the peer had
       sent. It read the Error Estimate as gotwampd had written it, in NTP and in PTPv2. With an SSID the peer warned
-      that the reflector returned zero for it, and went on, which is its default.
-    unrecorded: *stamp-commit
+      that the reflector returned zero for it, and went on, which is its default. The tests gave the same over IPv6, in
+      a QEMU guest with Linux 7.0.
+    unrecorded: *ipv6-commit
     verifies:
       - RFC4656-4.1.2-02
       - RFC5357-3.5-07
@@ -1595,11 +2020,11 @@ records:
     level: independent-software
     outcome: pass
     date: "2026-12-27"
-    commit: "e7e67ea"
+    commit: "94cfa1e9489bfd64eb8f2246450e245c149e2520"
     peer: *stamp-suite-sender
     direction: peer-to-gotwamp
     profile: light
-    families: [ipv4]
+    families: [ipv4, ipv6]
     security: [authenticated]
     settings: [stamp, stamp-ssid, stamp-authenticated, stamp-hmac-tlv, stamp-tlvs, stamp-extra-padding]
     tests:
@@ -1608,13 +2033,13 @@ records:
       - test/interop/stamp.TestModesApart
     links: [docs/ops/interop.md, test/interop/fixtures/README.md]
     observed: >-
-      gotwampd with light.stamp_authenticated and a key for SSID 4660, 20 packets each: base packets, an Extra
-      Padding TLV of 64 octets, and all TLVs of stampsuite-reflector-tlvs, both with an HMAC TLV. The peer
-      verified the HMAC of every base packet and of every HMAC TLV. With another key, or with an SSID whose key is
-      another one, gotwampd answered nothing and counted the packets under auth. When only one side has the
-      authenticated mode nothing is measured: gotwampd without it answers in the unauthenticated format, which the
-      peer refuses, and with it drops unauthenticated packets.
-    unrecorded: *stamp-commit
+      gotwampd with light.stamp_authenticated and a key for SSID 4660, 20 packets each: base packets, an Extra Padding
+      TLV of 64 octets, and all TLVs of stampsuite-reflector-tlvs, both with an HMAC TLV. The peer verified the HMAC of
+      every base packet and of every HMAC TLV. With another key, or with an SSID whose key is another one, gotwampd
+      answered nothing and counted the packets under auth. When only one side has the authenticated mode nothing is
+      measured: gotwampd without it answers in the unauthenticated format, which the peer refuses, and with it drops
+      unauthenticated packets. The tests gave the same over IPv6, in a QEMU guest with Linux 7.0.
+    unrecorded: *ipv6-commit
     verifies:
       - RFC8762-4-04
       - RFC8762-4.2.2-01
@@ -1632,26 +2057,112 @@ records:
     level: independent-software
     outcome: pass
     date: "2026-12-27"
-    commit: "e7e67ea"
+    commit: "94cfa1e9489bfd64eb8f2246450e245c149e2520"
     peer: *stamp-suite-sender
     direction: peer-to-gotwamp
     profile: light
-    families: [ipv4]
+    families: [ipv4, ipv6]
     security: [unauthenticated]
     settings: [stamp, stamp-ssid, stamp-hmac-tlv, stamp-tlvs, stamp-extra-padding]
     tests: [test/interop/stamp.TestStampSuiteAuthenticated]
     links: [docs/ops/interop.md, test/interop/fixtures/README.md]
     observed: >-
       gotwampd with light.stamp_keys_file and without light.stamp_authenticated, 20 packets each: the peer sent
-      unauthenticated base packets with an HMAC TLV behind all its TLVs, and behind an Extra Padding TLV of 64
-      octets. It verified the HMAC TLV of every reply.
-    unrecorded: *stamp-commit
+      unauthenticated base packets with an HMAC TLV behind all its TLVs, and behind an Extra Padding TLV of 64 octets.
+      It verified the HMAC TLV of every reply. The tests gave the same over IPv6, in a QEMU guest with Linux 7.0.
+    unrecorded: *ipv6-commit
     verifies:
       - RFC8762-4-04
       - RFC8972-4.8-02
       - RFC8972-4.8-04
       - RFC8972-4.8-05
       - RFC8972-4.8-06
+
+  - id: stampsuite-reflector-timestamp-format
+    case: I-12
+    level: independent-software
+    outcome: pass
+    date: "2026-12-27"
+    commit: "94cfa1e9489bfd64eb8f2246450e245c149e2520"
+    peer: *stamp-suite-sender
+    direction: peer-to-gotwamp
+    profile: light
+    families: [ipv4, ipv6]
+    security: [unauthenticated]
+    settings: [stamp, stamp-sender-to-light, timestamps-ptpv2, light-timestamp-format-fixed]
+    tests: [test/interop/stamp.TestReflectorTimestampFormat]
+    links: [docs/ops/interop.md]
+    observed: >-
+      light.timestamp_format ntp to a sender that uses PTPv2, and ptpv2 to one that uses NTP, with light.stamp and
+      without it, 20 packets each: all answered. The sender read the format of the replies from the Z bit as configured,
+      and computed one-way delays of less than 20 ms from them.
+    unrecorded: *ipv6-commit
+    verifies:
+      - RFC8186-2-01
+      - RFC8186-2.3-01
+      - RFC8186-2.3.1-01
+      - RFC8762-4.2.1-09
+
+  - id: stampsuite-reflector-source-ports
+    case: I-12
+    level: independent-software
+    outcome: pass
+    date: "2026-12-27"
+    commit: "94cfa1e9489bfd64eb8f2246450e245c149e2520"
+    peer: *stamp-suite-sender
+    direction: peer-to-gotwamp
+    profile: light
+    families: [ipv4, ipv6]
+    security: [unauthenticated]
+    settings: [stamp, stamp-sender-to-light, source-ports]
+    tests: [test/interop/stamp.TestSourcePorts]
+    links: [docs/ops/interop.md]
+    observed: >-
+      Two senders at the same time, with light.stamp and without it: each had 30 of 30 replies, and read 29 as the last
+      Sequence Number of gotwampd, which counts for each source port.
+    unrecorded: *ipv6-commit
+    verifies:
+      - RFC8545-5.3-01
+
+  - id: stampsuite-reflector-access-list
+    case: I-12
+    level: independent-software
+    outcome: pass
+    date: "2026-12-27"
+    commit: "94cfa1e9489bfd64eb8f2246450e245c149e2520"
+    peer: *stamp-suite-sender
+    direction: peer-to-gotwamp
+    profile: light
+    families: [ipv4, ipv6]
+    security: [unauthenticated]
+    settings: [stamp, stamp-sender-to-light, access-list]
+    tests: [test/interop/stamp.TestAccessList]
+    links: [docs/ops/interop.md]
+    observed: >-
+      With its address in light.acl the sender had 10 of 10 replies, and with only other prefixes there none. gotwampd
+      counted the packets as dropped by the ACL. With light.stamp and without it.
+    unrecorded: *ipv6-commit
+    verifies:
+      - RFC8545-6-01
+
+  - id: stampsuite-reflector-default-port
+    level: independent-software
+    outcome: pass
+    date: "2026-12-27"
+    commit: "94cfa1e9489bfd64eb8f2246450e245c149e2520"
+    peer: *stamp-suite-sender
+    direction: peer-to-gotwamp
+    profile: light
+    families: [ipv4, ipv6]
+    security: [unauthenticated]
+    settings: [stamp, default-ports]
+    links: [docs/ops/interop.md]
+    observed: >-
+      gotwampd with light.stamp and no listen address, in a QEMU guest with Linux 7.0. The sender, on its default
+      destination port, which is 862/udp, had 20 of 20 replies.
+    unrecorded: *ipv6-commit
+    verifies:
+      - RFC8762-4.1-04
 
   - id: stampsuite-reflector-routed
     level: independent-software
@@ -1888,6 +2399,74 @@ records:
       - RFC8972-4.8-06
       - RFC8972-4.8-10
 
+  - id: teaparty-sender-error-estimate
+    case: I-13
+    level: independent-software
+    outcome: pass
+    date: "2026-12-27"
+    commit: "94cfa1e9489bfd64eb8f2246450e245c149e2520"
+    peer: *teaparty-reflector
+    direction: gotwamp-to-peer
+    profile: light
+    families: [ipv4, ipv6]
+    security: [unauthenticated]
+    settings: [stamp, light-sender-to-stamp, padding, timestamps-ptpv2]
+    tests: [test/interop/stamp.TestSenderTimestampFormatRead]
+    links: [docs/ops/interop.md]
+    observed: >-
+      The reflector logs the Error Estimate it read from each request. For NTP and PTPv2 timestamps, with STAMP and
+      without it, 10 packets each, it named the format gotwamp was told to use, and the S, Scale and Multiplier that
+      gotwamp had written.
+    unrecorded: *ipv6-commit
+    verifies:
+      - RFC8186-2.3-01
+      - RFC8186-2.3.1-01
+      - RFC8762-4.2.1-04
+      - RFC8762-4.2.1-05
+      - RFC8762-4.2.1-06
+      - RFC8762-4.2.1-07
+      - RFC8762-4.2.1-09
+
+  - id: teaparty-sender-defaults
+    level: independent-software
+    outcome: pass
+    date: "2026-12-27"
+    commit: "94cfa1e9489bfd64eb8f2246450e245c149e2520"
+    peer: *teaparty-reflector
+    direction: gotwamp-to-peer
+    profile: light
+    families: [ipv4, ipv6]
+    security: [unauthenticated]
+    settings: [stamp, default-ports]
+    links: [docs/ops/interop.md]
+    observed: >-
+      gotwamp ping --direct --light --stamp with an address and nothing else about the port or the timestamps, to a
+      reflector on 862/udp, in a QEMU guest with Linux 7.0: 20 of 20 packets answered. The reflector logged that every
+      one had NTP timestamps.
+    unrecorded: *ipv6-commit
+    verifies:
+      - RFC8762-4.1-01
+      - RFC8762-4.2.1-08
+
+  - id: teaparty-sender-location-ipv6
+    case: I-13
+    level: independent-software
+    outcome: fail
+    date: "2026-12-27"
+    commit: "94cfa1e9489bfd64eb8f2246450e245c149e2520"
+    peer: *teaparty-reflector
+    direction: gotwamp-to-peer
+    profile: light
+    families: [ipv6]
+    security: [unauthenticated]
+    settings: [stamp, stamp-ssid, stamp-tlvs]
+    tests: [test/interop/stamp.TestGotwampTLVs]
+    links: [docs/ops/interop.md]
+    observed: >-
+      A defect of the peer: over IPv6 its handler of the Location TLV panics with "Ipv6 is not yet supported", and it
+      answers no packet that has one. The other TLVs were answered. In a QEMU guest with Linux 7.0.
+    unrecorded: *ipv6-commit
+
   - id: teaparty-sender-routed
     level: independent-software
     outcome: pass
@@ -1914,8 +2493,8 @@ records:
     case: I-12
     level: independent-software
     outcome: pass
-    date: "2026-12-26"
-    commit: "eb52f48"
+    date: "2026-12-27"
+    commit: "94cfa1e9489bfd64eb8f2246450e245c149e2520"
     peer: &teaparty-sender
       name: "teaparty sender"
       version: "0.1.0"
@@ -1923,17 +2502,18 @@ records:
       digest: "commit 7fb2bdea48d42875e3237b97718f3c2149995b40"
     direction: peer-to-gotwamp
     profile: light
-    families: [ipv4]
+    families: [ipv4, ipv6]
     security: [unauthenticated]
     settings: [stamp, stamp-ssid, stamp-extra-padding, light-copy-sender, dscp-46]
     tests: [test/interop/stamp.TestTeapartyToGotwampd, test/interop/stamp.TestBinaries]
     links: [docs/ops/interop.md, test/interop/fixtures/README.md]
     observed: >-
-      gotwampd with light.stamp: base packets, SSID 0x1234, an Extra Padding TLV of 64 octets and a DSCP
-      of 46. The peer accepted every reply: it compares the Sequence Number, the Timestamp and the Error Estimate of its
-      packet with those reflected. It printed the SSID it had sent, and a Sender TTL of 64 or 255 as sent. The peer sends one packet for each process and computes no RTT, so this does not show that the sender
-      obtains one.
-    unrecorded: *stamp-commit
+      gotwampd with light.stamp: base packets, SSID 0x1234, an Extra Padding TLV of 64 octets and a DSCP of 46. The peer
+      accepted every reply: it compares the Sequence Number, the Timestamp and the Error Estimate of its packet with
+      those reflected. It printed the SSID it had sent, and a Sender TTL of 64 or 255 as sent. The peer sends one packet
+      for each process and computes no RTT, so this does not show that the sender obtains one. The tests gave the same
+      over IPv6, in a QEMU guest with Linux 7.0.
+    unrecorded: *ipv6-commit
     verifies:
       - RFC8762-4-01
       - RFC8762-4-05
@@ -1953,21 +2533,21 @@ records:
     case: I-12
     level: independent-software
     outcome: pass
-    date: "2026-12-26"
-    commit: "468c355"
+    date: "2026-12-27"
+    commit: "94cfa1e9489bfd64eb8f2246450e245c149e2520"
     peer: *teaparty-sender
     direction: peer-to-gotwamp
     profile: light
-    families: [ipv4]
+    families: [ipv4, ipv6]
     security: [unauthenticated]
     settings: [stamp, stamp-tlvs, stamp-other-tlvs]
     tests: [test/interop/stamp.TestTeapartyToGotwampd]
     links: [docs/ops/interop.md, test/interop/fixtures/README.md]
     observed: >-
       gotwampd with light.stamp: the peer accepted every reply, and printed the TLVs Extra Padding, Class of Service,
-      Timestamp Information, Location and Follow-Up Telemetry without the U flag, and Access Report, HMAC and one of type
-      255 with it.
-    unrecorded: *stamp-commit
+      Timestamp Information, Location and Follow-Up Telemetry without the U flag, and Access Report, HMAC and one of
+      type 255 with it. The tests gave the same over IPv6, in a QEMU guest with Linux 7.0.
+    unrecorded: *ipv6-commit
     verifies:
       - RFC8972-4-02
       - RFC8972-4-07
@@ -1981,21 +2561,22 @@ records:
     case: I-12
     level: independent-software
     outcome: pass
-    date: "2026-12-26"
-    commit: "eb52f48"
+    date: "2026-12-27"
+    commit: "94cfa1e9489bfd64eb8f2246450e245c149e2520"
     peer: *teaparty-sender
     direction: peer-to-gotwamp
     profile: light
-    families: [ipv4]
+    families: [ipv4, ipv6]
     security: [unauthenticated]
     settings: [stamp-sender-to-light, stamp-tlvs, stamp-other-tlvs, dscp-46]
     tests: [test/interop/stamp.TestTeapartyToGotwampd]
     links: [docs/ops/interop.md, test/interop/fixtures/README.md]
     observed: >-
       gotwampd without light.stamp, packets without an SSID: the peer accepted every reply, each as long as its request,
-      also with a TLV after the base packet, and compared the Sequence Number, the Timestamp and the Error Estimate
-      it had sent. It refuses an Error Estimate with a Multiplier of 0. The peer computes no RTT.
-    unrecorded: *stamp-commit
+      also with a TLV after the base packet, and compared the Sequence Number, the Timestamp and the Error Estimate it
+      had sent. It refuses an Error Estimate with a Multiplier of 0. The peer computes no RTT. The tests gave the same
+      over IPv6, in a QEMU guest with Linux 7.0.
+    unrecorded: *ipv6-commit
     verifies:
       - RFC4656-4.1.2-02
       - RFC4656-4.1.2-07
@@ -2012,12 +2593,12 @@ records:
     case: I-12
     level: independent-software
     outcome: fail
-    date: "2026-12-26"
-    commit: "eb52f48"
+    date: "2026-12-27"
+    commit: "94cfa1e9489bfd64eb8f2246450e245c149e2520"
     peer: *teaparty-sender
     direction: peer-to-gotwamp
     profile: light
-    families: [ipv4]
+    families: [ipv4, ipv6]
     security: [unauthenticated]
     settings: [stamp-sender-to-light, stamp-ssid]
     tests: [test/interop/stamp.TestTeapartyToGotwampd]
@@ -2025,18 +2606,19 @@ records:
     observed: >-
       gotwampd without light.stamp, packets with an SSID: the peer refused every reply. In the format of TWAMP Light the
       octets after the header, at 41 to 43, are the first of the request after its Error Estimate, so the SSID is among
-      them. The peer requires zeros there, although RFC 8762 has it ignore an MBZ field. light.stamp avoids it.
-    unrecorded: *stamp-commit
+      them. The peer requires zeros there, although RFC 8762 has it ignore an MBZ field. light.stamp avoids it. The
+      tests gave the same over IPv6, in a QEMU guest with Linux 7.0.
+    unrecorded: *ipv6-commit
 
   - id: teaparty-reflector-tlv-no-u-flag
     level: independent-software
     outcome: fail
-    date: "2026-12-26"
-    commit: "eb52f48"
+    date: "2026-12-27"
+    commit: "94cfa1e9489bfd64eb8f2246450e245c149e2520"
     peer: *teaparty-sender
     direction: peer-to-gotwamp
     profile: light
-    families: [ipv4]
+    families: [ipv4, ipv6]
     security: [unauthenticated]
     settings: [stamp, stamp-tlv-malformed]
     tests: [test/interop/stamp.TestTLVWithoutUFlag]
@@ -2044,30 +2626,32 @@ records:
     observed: >-
       A TLV sent without the U flag (--malformed bad-flags), which RFC 8972 Section 4 forbids: gotwampd returned it
       without the flag, as if it had understood the TLV, where the RFC has the reflector set it. gotwampd takes octets
-      for TLVs only when the first one has the flags of a sender, a deviation that SPEC 6.7 records. The peer accepted the reply.
-    unrecorded: *stamp-commit
+      for TLVs only when the first one has the flags of a sender, a deviation that SPEC 6.7 records. The peer accepted
+      the reply. The tests gave the same over IPv6, in a QEMU guest with Linux 7.0.
+    unrecorded: *ipv6-commit
 
   - id: teaparty-reflector-authenticated
     case: I-12
     level: independent-software
     outcome: pass
     date: "2026-12-27"
-    commit: "e7e67ea"
+    commit: "94cfa1e9489bfd64eb8f2246450e245c149e2520"
     peer: *teaparty-sender
     direction: peer-to-gotwamp
     profile: light
-    families: [ipv4]
+    families: [ipv4, ipv6]
     security: [authenticated]
     settings: [stamp, stamp-ssid, stamp-authenticated, stamp-hmac-tlv, stamp-tlvs, stamp-extra-padding]
     tests: [test/interop/stamp.TestTeapartyAuthenticated, test/interop/stamp.TestModesApart]
     links: [docs/ops/interop.md, test/interop/fixtures/README.md]
     observed: >-
-      gotwampd with light.stamp_authenticated and a key for SSID 4660: the peer accepted the replies to a base
-      packet, to one with an HMAC TLV, and to one with an Extra Padding TLV of 16 octets. It does not verify the
-      HMAC TLV of a reply; the test did. Its Class of Service TLV, which it sends without an HMAC TLV, came back
-      with the I flag, and it printed that the integrity check had failed. With another key it got no answer.
-      gotwampd without the authenticated mode answers in the unauthenticated format, which the peer refuses.
-    unrecorded: *stamp-commit
+      gotwampd with light.stamp_authenticated and a key for SSID 4660: the peer accepted the replies to a base packet,
+      to one with an HMAC TLV, and to one with an Extra Padding TLV of 16 octets. It does not verify the HMAC TLV of a
+      reply; the test did. Its Class of Service TLV, which it sends without an HMAC TLV, came back with the I flag, and
+      it printed that the integrity check had failed. With another key it got no answer. gotwampd without the
+      authenticated mode answers in the unauthenticated format, which the peer refuses. The tests gave the same over
+      IPv6, in a QEMU guest with Linux 7.0.
+    unrecorded: *ipv6-commit
     verifies:
       - RFC8762-4-04
       - RFC8762-4.2.2-01

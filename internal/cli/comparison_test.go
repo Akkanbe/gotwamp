@@ -11,6 +11,7 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	gotwampv1 "github.com/Akkanbe/gotwamp/internal/api/gen/gotwamp/v1"
+	"github.com/Akkanbe/gotwamp/internal/config"
 )
 
 // TestPingComparison: a comparison has the same output and exit status with
@@ -19,6 +20,7 @@ import (
 // octets, and every other one of more than 400.
 func TestPingComparison(t *testing.T) {
 	p := startPeer(t, nil)
+	single := startPeer(t, func(c *config.Config) { c.Reflector.Control.MaxSessionsPerConnection = 1 })
 	path := lossy(t, p.light, func(b []byte) bool {
 		return len(b) > 1000 || len(b) > 400 && binary.BigEndian.Uint32(b)%2 == 1
 	})
@@ -38,6 +40,9 @@ func TestPingComparison(t *testing.T) {
 		}},
 		{"full", []string{"-p", fmt.Sprint(p.control.Port()), "-q", "-c", "5", "-i", "5ms", "--dscp-ecn", "--compare", "DSCP = 0, 46", "127.0.0.1"}, ExitOK, []string{
 			fmt.Sprintf("TWAMP full 127.0.0.1:%d: comparison of dscp be,ef, 5 packets in turn", p.control.Port()), "be/be", "ef/ef",
+		}},
+		{"full, one session per connection", []string{"-p", fmt.Sprint(single.control.Port()), "-q", "-c", "6", "-i", "5ms", "--compare", "padding=0,50,100", "127.0.0.1"}, ExitOK, []string{
+			"3 rows of padding, compared with 0\n3 control connections, one for each value: the server did not take them on one (request: rejected by server: accept-session accept=4 (permanent resource limitation))\nPADDING ",
 		}},
 		{"loss without thresholds", light(bad, "--compare", "padding=0,500,1400"), ExitOK, []string{
 			"12 sent, 6 lost (50.000%), 3 rows of padding, compared with 0\n", "\n500      4     2 (50.000%)", "\n1400     4     4 (100.000%)", "no replies\n",
@@ -60,7 +65,7 @@ func TestPingComparison(t *testing.T) {
 		{"all lost", light(none, "--compare", "padding=0,500"), ExitFailure, []string{"12 sent, 12 lost"}},
 		{"all lost, not evaluated", light(none, "--compare", "padding=0,500", "--fail-on", "rtt.p95>baseline+5s"), ExitFailure, []string{"12 sent, 12 lost"}},
 		{"all lost, breached", light(none, "--compare", "padding=0,500", "--fail-on", "loss>1%"), ExitBreached, []string{"12 sent, 12 lost"}},
-		{"control refused", []string{"-p", refused(t), "--compare", "dscp=0,46", "--fail-on", "loss>1%", "127.0.0.1"}, ExitProtocol, []string{": error in connect"}},
+		{"control refused", []string{"-p", refused(t), "--compare", "dscp=0,46", "--fail-on", "loss>1%", "127.0.0.1"}, ExitProtocol, []string{"error in connect: dial"}},
 
 		{"one value", light(good, "--compare", "dscp=0"), ExitUsage, []string{"compare: 1 values; a comparison has 2 to 8"}},
 		{"a value twice", light(good, "--compare", "dscp=0,be"), ExitUsage, []string{"0 is there twice"}},

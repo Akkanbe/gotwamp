@@ -10,7 +10,8 @@ import (
 )
 
 // Control is an open control connection to a Server, for the sessions of one
-// run, or of several at once when it is Shared.
+// run, of several at once when it is Shared, or of those that ConnectJoint
+// opened it for.
 type Control struct {
 	// link carries the control commands of a run.
 	//
@@ -46,7 +47,27 @@ func ConnectShared(ctx context.Context, cfg Config, fc FullConfig) (*Control, er
 	return &Control{link: sharedLink{sh}, local: c.local, shared: sh, close: sh.Close}, nil
 }
 
-// Shared reports whether the connection can carry several runs at once.
+// ConnectJoint opens a control connection for n runs whose control settings
+// are those of fc and cfg, and which start and stop together (SPEC §7.7.1).
+// Every one of them must be carried out on it, at the same time: none sends a
+// packet before all have a session, and each ends when the last one has. When
+// one fails before that, the contexts of the others must be canceled. The
+// errors are those of RunFull.
+func ConnectJoint(ctx context.Context, cfg Config, fc FullConfig, n int) (*Control, error) {
+	fc, err := fc.prepareControl(cfg)
+	if err != nil {
+		return nil, err
+	}
+	c, err := fc.connect(ctx, cfg)
+	if err != nil {
+		return nil, err
+	}
+	c.link = client.NewJoint(c.link.(ownLink).Client, n)
+	return c, nil
+}
+
+// Shared reports whether the connection can carry several independent runs at
+// once.
 func (c *Control) Shared() bool { return c.shared != nil }
 
 // LocalAddr returns the local endpoint of the connection.

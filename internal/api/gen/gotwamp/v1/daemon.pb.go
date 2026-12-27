@@ -595,12 +595,22 @@ func (x *ClientAccess) GetDelegation() *DelegationStatus {
 	return nil
 }
 
-// DelegationStatus is daemon.delegation and how much of it is in use. The
-// bounds hold for every delegated caller together.
+// DelegationStatus is daemon.delegation and how much of it is in use. What
+// is in use, and its limits, are those of all delegated callers together;
+// client has those of the caller. A test needs room in both.
 type DelegationStatus struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// The addresses that may be measured, as CIDR prefixes.
 	Destinations []string `protobuf:"bytes,1,rep,name=destinations,proto3" json:"destinations,omitempty"`
+	// The ports of them that a test may use: TCP ports for the TWAMP-Control
+	// connection of a Full test, and UDP ports of the reflector of a Light or
+	// STAMP test. Each is a port or a range such as "8620-8629". Without any,
+	// no test of that kind is delegated; if sender_ports is empty too, an older
+	// gotwampd answered, which does not bound ports.
+	ControlPorts []string `protobuf:"bytes,11,rep,name=control_ports,json=controlPorts,proto3" json:"control_ports,omitempty"`
+	LightPorts   []string `protobuf:"bytes,12,rep,name=light_ports,json=lightPorts,proto3" json:"light_ports,omitempty"`
+	// The UDP ports that a test may send from, in the same form.
+	SenderPorts []string `protobuf:"bytes,13,rep,name=sender_ports,json=senderPorts,proto3" json:"sender_ports,omitempty"`
 	// Bounds of one test: packets per second, packets, how long it can take,
 	// and octets of padding.
 	MaxRatePps  uint32               `protobuf:"varint,2,opt,name=max_rate_pps,json=maxRatePps,proto3" json:"max_rate_pps,omitempty"`
@@ -615,8 +625,11 @@ type DelegationStatus struct {
 	BudgetPackets   uint32               `protobuf:"varint,8,opt,name=budget_packets,json=budgetPackets,proto3" json:"budget_packets,omitempty"`
 	BudgetPeriod    *durationpb.Duration `protobuf:"bytes,9,opt,name=budget_period,json=budgetPeriod,proto3" json:"budget_period,omitempty"`
 	BudgetRemaining uint32               `protobuf:"varint,10,opt,name=budget_remaining,json=budgetRemaining,proto3" json:"budget_remaining,omitempty"`
-	unknownFields   protoimpl.UnknownFields
-	sizeCache       protoimpl.SizeCache
+	// The limits and the use of the caller alone. Unset by an older gotwampd,
+	// which has none per client.
+	Client        *DelegationShare `protobuf:"bytes,14,opt,name=client,proto3" json:"client,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *DelegationStatus) Reset() {
@@ -652,6 +665,27 @@ func (*DelegationStatus) Descriptor() ([]byte, []int) {
 func (x *DelegationStatus) GetDestinations() []string {
 	if x != nil {
 		return x.Destinations
+	}
+	return nil
+}
+
+func (x *DelegationStatus) GetControlPorts() []string {
+	if x != nil {
+		return x.ControlPorts
+	}
+	return nil
+}
+
+func (x *DelegationStatus) GetLightPorts() []string {
+	if x != nil {
+		return x.LightPorts
+	}
+	return nil
+}
+
+func (x *DelegationStatus) GetSenderPorts() []string {
+	if x != nil {
+		return x.SenderPorts
 	}
 	return nil
 }
@@ -719,6 +753,101 @@ func (x *DelegationStatus) GetBudgetRemaining() uint32 {
 	return 0
 }
 
+func (x *DelegationStatus) GetClient() *DelegationShare {
+	if x != nil {
+		return x.Client
+	}
+	return nil
+}
+
+// DelegationShare is what one client may have of the tests at once and of the
+// budget of DelegationStatus, and what it has. For a caller with full access,
+// it is what holds if it asks for delegated access.
+type DelegationShare struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Whose share it is: the entry of daemon.api.tcp.delegated_names (or
+	// allowed_names) that the certificate matches, its name where there are no
+	// lists, or the user over the Unix domain socket, such as "uid:1000". All
+	// callers with the same name share.
+	Name string `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
+	// Tests of this client at once, and those running now. The limit is that of
+	// all clients if there is none per client.
+	MaxConcurrent uint32 `protobuf:"varint,2,opt,name=max_concurrent,json=maxConcurrent,proto3" json:"max_concurrent,omitempty"`
+	Running       uint32 `protobuf:"varint,3,opt,name=running,proto3" json:"running,omitempty"`
+	// The packets that the tests of this client may send within any
+	// budget_period, and how many of them are left now. All clients together
+	// can have fewer left.
+	BudgetPackets   uint32 `protobuf:"varint,4,opt,name=budget_packets,json=budgetPackets,proto3" json:"budget_packets,omitempty"`
+	BudgetRemaining uint32 `protobuf:"varint,5,opt,name=budget_remaining,json=budgetRemaining,proto3" json:"budget_remaining,omitempty"`
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
+}
+
+func (x *DelegationShare) Reset() {
+	*x = DelegationShare{}
+	mi := &file_gotwamp_v1_daemon_proto_msgTypes[5]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *DelegationShare) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*DelegationShare) ProtoMessage() {}
+
+func (x *DelegationShare) ProtoReflect() protoreflect.Message {
+	mi := &file_gotwamp_v1_daemon_proto_msgTypes[5]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use DelegationShare.ProtoReflect.Descriptor instead.
+func (*DelegationShare) Descriptor() ([]byte, []int) {
+	return file_gotwamp_v1_daemon_proto_rawDescGZIP(), []int{5}
+}
+
+func (x *DelegationShare) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+func (x *DelegationShare) GetMaxConcurrent() uint32 {
+	if x != nil {
+		return x.MaxConcurrent
+	}
+	return 0
+}
+
+func (x *DelegationShare) GetRunning() uint32 {
+	if x != nil {
+		return x.Running
+	}
+	return 0
+}
+
+func (x *DelegationShare) GetBudgetPackets() uint32 {
+	if x != nil {
+		return x.BudgetPackets
+	}
+	return 0
+}
+
+func (x *DelegationShare) GetBudgetRemaining() uint32 {
+	if x != nil {
+		return x.BudgetRemaining
+	}
+	return 0
+}
+
 // StoreStatus describes the result store (store.backend).
 type StoreStatus struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -737,7 +866,7 @@ type StoreStatus struct {
 
 func (x *StoreStatus) Reset() {
 	*x = StoreStatus{}
-	mi := &file_gotwamp_v1_daemon_proto_msgTypes[5]
+	mi := &file_gotwamp_v1_daemon_proto_msgTypes[6]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -749,7 +878,7 @@ func (x *StoreStatus) String() string {
 func (*StoreStatus) ProtoMessage() {}
 
 func (x *StoreStatus) ProtoReflect() protoreflect.Message {
-	mi := &file_gotwamp_v1_daemon_proto_msgTypes[5]
+	mi := &file_gotwamp_v1_daemon_proto_msgTypes[6]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -762,7 +891,7 @@ func (x *StoreStatus) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StoreStatus.ProtoReflect.Descriptor instead.
 func (*StoreStatus) Descriptor() ([]byte, []int) {
-	return file_gotwamp_v1_daemon_proto_rawDescGZIP(), []int{5}
+	return file_gotwamp_v1_daemon_proto_rawDescGZIP(), []int{6}
 }
 
 func (x *StoreStatus) GetBackend() string {
@@ -827,7 +956,7 @@ type OTLPStatus struct {
 
 func (x *OTLPStatus) Reset() {
 	*x = OTLPStatus{}
-	mi := &file_gotwamp_v1_daemon_proto_msgTypes[6]
+	mi := &file_gotwamp_v1_daemon_proto_msgTypes[7]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -839,7 +968,7 @@ func (x *OTLPStatus) String() string {
 func (*OTLPStatus) ProtoMessage() {}
 
 func (x *OTLPStatus) ProtoReflect() protoreflect.Message {
-	mi := &file_gotwamp_v1_daemon_proto_msgTypes[6]
+	mi := &file_gotwamp_v1_daemon_proto_msgTypes[7]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -852,7 +981,7 @@ func (x *OTLPStatus) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use OTLPStatus.ProtoReflect.Descriptor instead.
 func (*OTLPStatus) Descriptor() ([]byte, []int) {
-	return file_gotwamp_v1_daemon_proto_rawDescGZIP(), []int{6}
+	return file_gotwamp_v1_daemon_proto_rawDescGZIP(), []int{7}
 }
 
 func (x *OTLPStatus) GetEndpoint() string {
@@ -936,7 +1065,7 @@ type JSONLStatus struct {
 
 func (x *JSONLStatus) Reset() {
 	*x = JSONLStatus{}
-	mi := &file_gotwamp_v1_daemon_proto_msgTypes[7]
+	mi := &file_gotwamp_v1_daemon_proto_msgTypes[8]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -948,7 +1077,7 @@ func (x *JSONLStatus) String() string {
 func (*JSONLStatus) ProtoMessage() {}
 
 func (x *JSONLStatus) ProtoReflect() protoreflect.Message {
-	mi := &file_gotwamp_v1_daemon_proto_msgTypes[7]
+	mi := &file_gotwamp_v1_daemon_proto_msgTypes[8]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -961,7 +1090,7 @@ func (x *JSONLStatus) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use JSONLStatus.ProtoReflect.Descriptor instead.
 func (*JSONLStatus) Descriptor() ([]byte, []int) {
-	return file_gotwamp_v1_daemon_proto_rawDescGZIP(), []int{7}
+	return file_gotwamp_v1_daemon_proto_rawDescGZIP(), []int{8}
 }
 
 func (x *JSONLStatus) GetPath() string {
@@ -1001,7 +1130,7 @@ type GetCapabilitiesRequest struct {
 
 func (x *GetCapabilitiesRequest) Reset() {
 	*x = GetCapabilitiesRequest{}
-	mi := &file_gotwamp_v1_daemon_proto_msgTypes[8]
+	mi := &file_gotwamp_v1_daemon_proto_msgTypes[9]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1013,7 +1142,7 @@ func (x *GetCapabilitiesRequest) String() string {
 func (*GetCapabilitiesRequest) ProtoMessage() {}
 
 func (x *GetCapabilitiesRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_gotwamp_v1_daemon_proto_msgTypes[8]
+	mi := &file_gotwamp_v1_daemon_proto_msgTypes[9]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1026,7 +1155,7 @@ func (x *GetCapabilitiesRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetCapabilitiesRequest.ProtoReflect.Descriptor instead.
 func (*GetCapabilitiesRequest) Descriptor() ([]byte, []int) {
-	return file_gotwamp_v1_daemon_proto_rawDescGZIP(), []int{8}
+	return file_gotwamp_v1_daemon_proto_rawDescGZIP(), []int{9}
 }
 
 // GetCapabilitiesResponse is the response of GetCapabilities.
@@ -1040,7 +1169,7 @@ type GetCapabilitiesResponse struct {
 
 func (x *GetCapabilitiesResponse) Reset() {
 	*x = GetCapabilitiesResponse{}
-	mi := &file_gotwamp_v1_daemon_proto_msgTypes[9]
+	mi := &file_gotwamp_v1_daemon_proto_msgTypes[10]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1052,7 +1181,7 @@ func (x *GetCapabilitiesResponse) String() string {
 func (*GetCapabilitiesResponse) ProtoMessage() {}
 
 func (x *GetCapabilitiesResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_gotwamp_v1_daemon_proto_msgTypes[9]
+	mi := &file_gotwamp_v1_daemon_proto_msgTypes[10]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1065,7 +1194,7 @@ func (x *GetCapabilitiesResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetCapabilitiesResponse.ProtoReflect.Descriptor instead.
 func (*GetCapabilitiesResponse) Descriptor() ([]byte, []int) {
-	return file_gotwamp_v1_daemon_proto_rawDescGZIP(), []int{9}
+	return file_gotwamp_v1_daemon_proto_rawDescGZIP(), []int{10}
 }
 
 func (x *GetCapabilitiesResponse) GetCapabilities() *Capabilities {
@@ -1114,7 +1243,7 @@ type Capabilities struct {
 
 func (x *Capabilities) Reset() {
 	*x = Capabilities{}
-	mi := &file_gotwamp_v1_daemon_proto_msgTypes[10]
+	mi := &file_gotwamp_v1_daemon_proto_msgTypes[11]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1126,7 +1255,7 @@ func (x *Capabilities) String() string {
 func (*Capabilities) ProtoMessage() {}
 
 func (x *Capabilities) ProtoReflect() protoreflect.Message {
-	mi := &file_gotwamp_v1_daemon_proto_msgTypes[10]
+	mi := &file_gotwamp_v1_daemon_proto_msgTypes[11]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1139,7 +1268,7 @@ func (x *Capabilities) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Capabilities.ProtoReflect.Descriptor instead.
 func (*Capabilities) Descriptor() ([]byte, []int) {
-	return file_gotwamp_v1_daemon_proto_rawDescGZIP(), []int{10}
+	return file_gotwamp_v1_daemon_proto_rawDescGZIP(), []int{11}
 }
 
 func (x *Capabilities) GetVersion() string {
@@ -1256,7 +1385,7 @@ type RoleCapability struct {
 
 func (x *RoleCapability) Reset() {
 	*x = RoleCapability{}
-	mi := &file_gotwamp_v1_daemon_proto_msgTypes[11]
+	mi := &file_gotwamp_v1_daemon_proto_msgTypes[12]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1268,7 +1397,7 @@ func (x *RoleCapability) String() string {
 func (*RoleCapability) ProtoMessage() {}
 
 func (x *RoleCapability) ProtoReflect() protoreflect.Message {
-	mi := &file_gotwamp_v1_daemon_proto_msgTypes[11]
+	mi := &file_gotwamp_v1_daemon_proto_msgTypes[12]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1281,7 +1410,7 @@ func (x *RoleCapability) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RoleCapability.ProtoReflect.Descriptor instead.
 func (*RoleCapability) Descriptor() ([]byte, []int) {
-	return file_gotwamp_v1_daemon_proto_rawDescGZIP(), []int{11}
+	return file_gotwamp_v1_daemon_proto_rawDescGZIP(), []int{12}
 }
 
 func (x *RoleCapability) GetRole() TwampRole {
@@ -1325,7 +1454,7 @@ type SecurityModeCapability struct {
 
 func (x *SecurityModeCapability) Reset() {
 	*x = SecurityModeCapability{}
-	mi := &file_gotwamp_v1_daemon_proto_msgTypes[12]
+	mi := &file_gotwamp_v1_daemon_proto_msgTypes[13]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1337,7 +1466,7 @@ func (x *SecurityModeCapability) String() string {
 func (*SecurityModeCapability) ProtoMessage() {}
 
 func (x *SecurityModeCapability) ProtoReflect() protoreflect.Message {
-	mi := &file_gotwamp_v1_daemon_proto_msgTypes[12]
+	mi := &file_gotwamp_v1_daemon_proto_msgTypes[13]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1350,7 +1479,7 @@ func (x *SecurityModeCapability) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SecurityModeCapability.ProtoReflect.Descriptor instead.
 func (*SecurityModeCapability) Descriptor() ([]byte, []int) {
-	return file_gotwamp_v1_daemon_proto_rawDescGZIP(), []int{12}
+	return file_gotwamp_v1_daemon_proto_rawDescGZIP(), []int{13}
 }
 
 func (x *SecurityModeCapability) GetMode() SecurityMode {
@@ -1408,7 +1537,7 @@ type ExtensionCapability struct {
 
 func (x *ExtensionCapability) Reset() {
 	*x = ExtensionCapability{}
-	mi := &file_gotwamp_v1_daemon_proto_msgTypes[13]
+	mi := &file_gotwamp_v1_daemon_proto_msgTypes[14]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1420,7 +1549,7 @@ func (x *ExtensionCapability) String() string {
 func (*ExtensionCapability) ProtoMessage() {}
 
 func (x *ExtensionCapability) ProtoReflect() protoreflect.Message {
-	mi := &file_gotwamp_v1_daemon_proto_msgTypes[13]
+	mi := &file_gotwamp_v1_daemon_proto_msgTypes[14]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1433,7 +1562,7 @@ func (x *ExtensionCapability) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ExtensionCapability.ProtoReflect.Descriptor instead.
 func (*ExtensionCapability) Descriptor() ([]byte, []int) {
-	return file_gotwamp_v1_daemon_proto_rawDescGZIP(), []int{13}
+	return file_gotwamp_v1_daemon_proto_rawDescGZIP(), []int{14}
 }
 
 func (x *ExtensionCapability) GetExtension() Extension {
@@ -1496,7 +1625,7 @@ type StampCapability struct {
 
 func (x *StampCapability) Reset() {
 	*x = StampCapability{}
-	mi := &file_gotwamp_v1_daemon_proto_msgTypes[14]
+	mi := &file_gotwamp_v1_daemon_proto_msgTypes[15]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1508,7 +1637,7 @@ func (x *StampCapability) String() string {
 func (*StampCapability) ProtoMessage() {}
 
 func (x *StampCapability) ProtoReflect() protoreflect.Message {
-	mi := &file_gotwamp_v1_daemon_proto_msgTypes[14]
+	mi := &file_gotwamp_v1_daemon_proto_msgTypes[15]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1521,7 +1650,7 @@ func (x *StampCapability) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StampCapability.ProtoReflect.Descriptor instead.
 func (*StampCapability) Descriptor() ([]byte, []int) {
-	return file_gotwamp_v1_daemon_proto_rawDescGZIP(), []int{14}
+	return file_gotwamp_v1_daemon_proto_rawDescGZIP(), []int{15}
 }
 
 func (x *StampCapability) GetBase() bool {
@@ -1581,7 +1710,7 @@ type TimestampingCapability struct {
 
 func (x *TimestampingCapability) Reset() {
 	*x = TimestampingCapability{}
-	mi := &file_gotwamp_v1_daemon_proto_msgTypes[15]
+	mi := &file_gotwamp_v1_daemon_proto_msgTypes[16]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1593,7 +1722,7 @@ func (x *TimestampingCapability) String() string {
 func (*TimestampingCapability) ProtoMessage() {}
 
 func (x *TimestampingCapability) ProtoReflect() protoreflect.Message {
-	mi := &file_gotwamp_v1_daemon_proto_msgTypes[15]
+	mi := &file_gotwamp_v1_daemon_proto_msgTypes[16]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1606,7 +1735,7 @@ func (x *TimestampingCapability) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TimestampingCapability.ProtoReflect.Descriptor instead.
 func (*TimestampingCapability) Descriptor() ([]byte, []int) {
-	return file_gotwamp_v1_daemon_proto_rawDescGZIP(), []int{15}
+	return file_gotwamp_v1_daemon_proto_rawDescGZIP(), []int{16}
 }
 
 func (x *TimestampingCapability) GetMode() TimestampingMode {
@@ -1643,7 +1772,7 @@ type ComponentCapability struct {
 
 func (x *ComponentCapability) Reset() {
 	*x = ComponentCapability{}
-	mi := &file_gotwamp_v1_daemon_proto_msgTypes[16]
+	mi := &file_gotwamp_v1_daemon_proto_msgTypes[17]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1655,7 +1784,7 @@ func (x *ComponentCapability) String() string {
 func (*ComponentCapability) ProtoMessage() {}
 
 func (x *ComponentCapability) ProtoReflect() protoreflect.Message {
-	mi := &file_gotwamp_v1_daemon_proto_msgTypes[16]
+	mi := &file_gotwamp_v1_daemon_proto_msgTypes[17]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1668,7 +1797,7 @@ func (x *ComponentCapability) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ComponentCapability.ProtoReflect.Descriptor instead.
 func (*ComponentCapability) Descriptor() ([]byte, []int) {
-	return file_gotwamp_v1_daemon_proto_rawDescGZIP(), []int{16}
+	return file_gotwamp_v1_daemon_proto_rawDescGZIP(), []int{17}
 }
 
 func (x *ComponentCapability) GetName() string {
@@ -1694,7 +1823,7 @@ type ReloadConfigRequest struct {
 
 func (x *ReloadConfigRequest) Reset() {
 	*x = ReloadConfigRequest{}
-	mi := &file_gotwamp_v1_daemon_proto_msgTypes[17]
+	mi := &file_gotwamp_v1_daemon_proto_msgTypes[18]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1706,7 +1835,7 @@ func (x *ReloadConfigRequest) String() string {
 func (*ReloadConfigRequest) ProtoMessage() {}
 
 func (x *ReloadConfigRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_gotwamp_v1_daemon_proto_msgTypes[17]
+	mi := &file_gotwamp_v1_daemon_proto_msgTypes[18]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1719,7 +1848,7 @@ func (x *ReloadConfigRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ReloadConfigRequest.ProtoReflect.Descriptor instead.
 func (*ReloadConfigRequest) Descriptor() ([]byte, []int) {
-	return file_gotwamp_v1_daemon_proto_rawDescGZIP(), []int{17}
+	return file_gotwamp_v1_daemon_proto_rawDescGZIP(), []int{18}
 }
 
 // ReloadConfigResponse summarizes what a reload changed.
@@ -1741,7 +1870,7 @@ type ReloadConfigResponse struct {
 
 func (x *ReloadConfigResponse) Reset() {
 	*x = ReloadConfigResponse{}
-	mi := &file_gotwamp_v1_daemon_proto_msgTypes[18]
+	mi := &file_gotwamp_v1_daemon_proto_msgTypes[19]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1753,7 +1882,7 @@ func (x *ReloadConfigResponse) String() string {
 func (*ReloadConfigResponse) ProtoMessage() {}
 
 func (x *ReloadConfigResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_gotwamp_v1_daemon_proto_msgTypes[18]
+	mi := &file_gotwamp_v1_daemon_proto_msgTypes[19]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1766,7 +1895,7 @@ func (x *ReloadConfigResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ReloadConfigResponse.ProtoReflect.Descriptor instead.
 func (*ReloadConfigResponse) Descriptor() ([]byte, []int) {
-	return file_gotwamp_v1_daemon_proto_rawDescGZIP(), []int{18}
+	return file_gotwamp_v1_daemon_proto_rawDescGZIP(), []int{19}
 }
 
 func (x *ReloadConfigResponse) GetSessionsAdded() []string {
@@ -1840,9 +1969,13 @@ const file_gotwamp_v1_daemon_proto_rawDesc = "" +
 	"\x05level\x18\x01 \x01(\x0e2\x17.gotwamp.v1.AccessLevelR\x05level\x12<\n" +
 	"\n" +
 	"delegation\x18\x02 \x01(\v2\x1c.gotwamp.v1.DelegationStatusR\n" +
-	"delegation\"\xab\x03\n" +
+	"delegation\"\xc9\x04\n" +
 	"\x10DelegationStatus\x12\"\n" +
-	"\fdestinations\x18\x01 \x03(\tR\fdestinations\x12 \n" +
+	"\fdestinations\x18\x01 \x03(\tR\fdestinations\x12#\n" +
+	"\rcontrol_ports\x18\v \x03(\tR\fcontrolPorts\x12\x1f\n" +
+	"\vlight_ports\x18\f \x03(\tR\n" +
+	"lightPorts\x12!\n" +
+	"\fsender_ports\x18\r \x03(\tR\vsenderPorts\x12 \n" +
 	"\fmax_rate_pps\x18\x02 \x01(\rR\n" +
 	"maxRatePps\x12\x1f\n" +
 	"\vmax_packets\x18\x03 \x01(\rR\n" +
@@ -1855,7 +1988,14 @@ const file_gotwamp_v1_daemon_proto_rawDesc = "" +
 	"\x0ebudget_packets\x18\b \x01(\rR\rbudgetPackets\x12>\n" +
 	"\rbudget_period\x18\t \x01(\v2\x19.google.protobuf.DurationR\fbudgetPeriod\x12)\n" +
 	"\x10budget_remaining\x18\n" +
-	" \x01(\rR\x0fbudgetRemaining\"\xb4\x01\n" +
+	" \x01(\rR\x0fbudgetRemaining\x123\n" +
+	"\x06client\x18\x0e \x01(\v2\x1b.gotwamp.v1.DelegationShareR\x06client\"\xb8\x01\n" +
+	"\x0fDelegationShare\x12\x12\n" +
+	"\x04name\x18\x01 \x01(\tR\x04name\x12%\n" +
+	"\x0emax_concurrent\x18\x02 \x01(\rR\rmaxConcurrent\x12\x18\n" +
+	"\arunning\x18\x03 \x01(\rR\arunning\x12%\n" +
+	"\x0ebudget_packets\x18\x04 \x01(\rR\rbudgetPackets\x12)\n" +
+	"\x10budget_remaining\x18\x05 \x01(\rR\x0fbudgetRemaining\"\xb4\x01\n" +
 	"\vStoreStatus\x12\x18\n" +
 	"\abackend\x18\x01 \x01(\tR\abackend\x12\x12\n" +
 	"\x04path\x18\x02 \x01(\tR\x04path\x12'\n" +
@@ -1986,7 +2126,7 @@ func file_gotwamp_v1_daemon_proto_rawDescGZIP() []byte {
 }
 
 var file_gotwamp_v1_daemon_proto_enumTypes = make([]protoimpl.EnumInfo, 4)
-var file_gotwamp_v1_daemon_proto_msgTypes = make([]protoimpl.MessageInfo, 19)
+var file_gotwamp_v1_daemon_proto_msgTypes = make([]protoimpl.MessageInfo, 20)
 var file_gotwamp_v1_daemon_proto_goTypes = []any{
 	(ClockSyncSource)(0),            // 0: gotwamp.v1.ClockSyncSource
 	(AccessLevel)(0),                // 1: gotwamp.v1.AccessLevel
@@ -1997,74 +2137,76 @@ var file_gotwamp_v1_daemon_proto_goTypes = []any{
 	(*GetStatusResponse)(nil),       // 6: gotwamp.v1.GetStatusResponse
 	(*ClientAccess)(nil),            // 7: gotwamp.v1.ClientAccess
 	(*DelegationStatus)(nil),        // 8: gotwamp.v1.DelegationStatus
-	(*StoreStatus)(nil),             // 9: gotwamp.v1.StoreStatus
-	(*OTLPStatus)(nil),              // 10: gotwamp.v1.OTLPStatus
-	(*JSONLStatus)(nil),             // 11: gotwamp.v1.JSONLStatus
-	(*GetCapabilitiesRequest)(nil),  // 12: gotwamp.v1.GetCapabilitiesRequest
-	(*GetCapabilitiesResponse)(nil), // 13: gotwamp.v1.GetCapabilitiesResponse
-	(*Capabilities)(nil),            // 14: gotwamp.v1.Capabilities
-	(*RoleCapability)(nil),          // 15: gotwamp.v1.RoleCapability
-	(*SecurityModeCapability)(nil),  // 16: gotwamp.v1.SecurityModeCapability
-	(*ExtensionCapability)(nil),     // 17: gotwamp.v1.ExtensionCapability
-	(*StampCapability)(nil),         // 18: gotwamp.v1.StampCapability
-	(*TimestampingCapability)(nil),  // 19: gotwamp.v1.TimestampingCapability
-	(*ComponentCapability)(nil),     // 20: gotwamp.v1.ComponentCapability
-	(*ReloadConfigRequest)(nil),     // 21: gotwamp.v1.ReloadConfigRequest
-	(*ReloadConfigResponse)(nil),    // 22: gotwamp.v1.ReloadConfigResponse
-	(*durationpb.Duration)(nil),     // 23: google.protobuf.Duration
-	(*timestamppb.Timestamp)(nil),   // 24: google.protobuf.Timestamp
-	(TimestampingMode)(0),           // 25: gotwamp.v1.TimestampingMode
-	(RunErrorReason)(0),             // 26: gotwamp.v1.RunErrorReason
-	(Mode)(0),                       // 27: gotwamp.v1.Mode
-	(SecurityMode)(0),               // 28: gotwamp.v1.SecurityMode
-	(Extension)(0),                  // 29: gotwamp.v1.Extension
-	(StampTlv)(0),                   // 30: gotwamp.v1.StampTlv
+	(*DelegationShare)(nil),         // 9: gotwamp.v1.DelegationShare
+	(*StoreStatus)(nil),             // 10: gotwamp.v1.StoreStatus
+	(*OTLPStatus)(nil),              // 11: gotwamp.v1.OTLPStatus
+	(*JSONLStatus)(nil),             // 12: gotwamp.v1.JSONLStatus
+	(*GetCapabilitiesRequest)(nil),  // 13: gotwamp.v1.GetCapabilitiesRequest
+	(*GetCapabilitiesResponse)(nil), // 14: gotwamp.v1.GetCapabilitiesResponse
+	(*Capabilities)(nil),            // 15: gotwamp.v1.Capabilities
+	(*RoleCapability)(nil),          // 16: gotwamp.v1.RoleCapability
+	(*SecurityModeCapability)(nil),  // 17: gotwamp.v1.SecurityModeCapability
+	(*ExtensionCapability)(nil),     // 18: gotwamp.v1.ExtensionCapability
+	(*StampCapability)(nil),         // 19: gotwamp.v1.StampCapability
+	(*TimestampingCapability)(nil),  // 20: gotwamp.v1.TimestampingCapability
+	(*ComponentCapability)(nil),     // 21: gotwamp.v1.ComponentCapability
+	(*ReloadConfigRequest)(nil),     // 22: gotwamp.v1.ReloadConfigRequest
+	(*ReloadConfigResponse)(nil),    // 23: gotwamp.v1.ReloadConfigResponse
+	(*durationpb.Duration)(nil),     // 24: google.protobuf.Duration
+	(*timestamppb.Timestamp)(nil),   // 25: google.protobuf.Timestamp
+	(TimestampingMode)(0),           // 26: gotwamp.v1.TimestampingMode
+	(RunErrorReason)(0),             // 27: gotwamp.v1.RunErrorReason
+	(Mode)(0),                       // 28: gotwamp.v1.Mode
+	(SecurityMode)(0),               // 29: gotwamp.v1.SecurityMode
+	(Extension)(0),                  // 30: gotwamp.v1.Extension
+	(StampTlv)(0),                   // 31: gotwamp.v1.StampTlv
 }
 var file_gotwamp_v1_daemon_proto_depIdxs = []int32{
-	23, // 0: gotwamp.v1.ClockStatus.max_error:type_name -> google.protobuf.Duration
+	24, // 0: gotwamp.v1.ClockStatus.max_error:type_name -> google.protobuf.Duration
 	0,  // 1: gotwamp.v1.ClockStatus.source:type_name -> gotwamp.v1.ClockSyncSource
-	24, // 2: gotwamp.v1.GetStatusResponse.started_at:type_name -> google.protobuf.Timestamp
-	23, // 3: gotwamp.v1.GetStatusResponse.uptime:type_name -> google.protobuf.Duration
-	25, // 4: gotwamp.v1.GetStatusResponse.timestamping_mode:type_name -> gotwamp.v1.TimestampingMode
+	25, // 2: gotwamp.v1.GetStatusResponse.started_at:type_name -> google.protobuf.Timestamp
+	24, // 3: gotwamp.v1.GetStatusResponse.uptime:type_name -> google.protobuf.Duration
+	26, // 4: gotwamp.v1.GetStatusResponse.timestamping_mode:type_name -> gotwamp.v1.TimestampingMode
 	4,  // 5: gotwamp.v1.GetStatusResponse.clock:type_name -> gotwamp.v1.ClockStatus
-	9,  // 6: gotwamp.v1.GetStatusResponse.store:type_name -> gotwamp.v1.StoreStatus
-	10, // 7: gotwamp.v1.GetStatusResponse.otlp:type_name -> gotwamp.v1.OTLPStatus
-	11, // 8: gotwamp.v1.GetStatusResponse.jsonl:type_name -> gotwamp.v1.JSONLStatus
+	10, // 6: gotwamp.v1.GetStatusResponse.store:type_name -> gotwamp.v1.StoreStatus
+	11, // 7: gotwamp.v1.GetStatusResponse.otlp:type_name -> gotwamp.v1.OTLPStatus
+	12, // 8: gotwamp.v1.GetStatusResponse.jsonl:type_name -> gotwamp.v1.JSONLStatus
 	7,  // 9: gotwamp.v1.GetStatusResponse.access:type_name -> gotwamp.v1.ClientAccess
 	1,  // 10: gotwamp.v1.ClientAccess.level:type_name -> gotwamp.v1.AccessLevel
 	8,  // 11: gotwamp.v1.ClientAccess.delegation:type_name -> gotwamp.v1.DelegationStatus
-	23, // 12: gotwamp.v1.DelegationStatus.max_duration:type_name -> google.protobuf.Duration
-	23, // 13: gotwamp.v1.DelegationStatus.budget_period:type_name -> google.protobuf.Duration
-	24, // 14: gotwamp.v1.OTLPStatus.last_error_at:type_name -> google.protobuf.Timestamp
-	14, // 15: gotwamp.v1.GetCapabilitiesResponse.capabilities:type_name -> gotwamp.v1.Capabilities
-	15, // 16: gotwamp.v1.Capabilities.roles:type_name -> gotwamp.v1.RoleCapability
-	16, // 17: gotwamp.v1.Capabilities.security_modes:type_name -> gotwamp.v1.SecurityModeCapability
-	17, // 18: gotwamp.v1.Capabilities.extensions:type_name -> gotwamp.v1.ExtensionCapability
-	18, // 19: gotwamp.v1.Capabilities.stamp:type_name -> gotwamp.v1.StampCapability
-	19, // 20: gotwamp.v1.Capabilities.timestamping:type_name -> gotwamp.v1.TimestampingCapability
-	20, // 21: gotwamp.v1.Capabilities.stores:type_name -> gotwamp.v1.ComponentCapability
-	20, // 22: gotwamp.v1.Capabilities.exporters:type_name -> gotwamp.v1.ComponentCapability
-	26, // 23: gotwamp.v1.Capabilities.run_error_reasons:type_name -> gotwamp.v1.RunErrorReason
-	7,  // 24: gotwamp.v1.Capabilities.access:type_name -> gotwamp.v1.ClientAccess
-	2,  // 25: gotwamp.v1.RoleCapability.role:type_name -> gotwamp.v1.TwampRole
-	27, // 26: gotwamp.v1.RoleCapability.modes:type_name -> gotwamp.v1.Mode
-	28, // 27: gotwamp.v1.SecurityModeCapability.mode:type_name -> gotwamp.v1.SecurityMode
-	29, // 28: gotwamp.v1.ExtensionCapability.extension:type_name -> gotwamp.v1.Extension
-	30, // 29: gotwamp.v1.StampCapability.sender_tlvs:type_name -> gotwamp.v1.StampTlv
-	30, // 30: gotwamp.v1.StampCapability.reflector_tlvs:type_name -> gotwamp.v1.StampTlv
-	25, // 31: gotwamp.v1.TimestampingCapability.mode:type_name -> gotwamp.v1.TimestampingMode
-	3,  // 32: gotwamp.v1.TimestampingCapability.availability:type_name -> gotwamp.v1.Availability
-	5,  // 33: gotwamp.v1.DaemonService.GetStatus:input_type -> gotwamp.v1.GetStatusRequest
-	12, // 34: gotwamp.v1.DaemonService.GetCapabilities:input_type -> gotwamp.v1.GetCapabilitiesRequest
-	21, // 35: gotwamp.v1.DaemonService.ReloadConfig:input_type -> gotwamp.v1.ReloadConfigRequest
-	6,  // 36: gotwamp.v1.DaemonService.GetStatus:output_type -> gotwamp.v1.GetStatusResponse
-	13, // 37: gotwamp.v1.DaemonService.GetCapabilities:output_type -> gotwamp.v1.GetCapabilitiesResponse
-	22, // 38: gotwamp.v1.DaemonService.ReloadConfig:output_type -> gotwamp.v1.ReloadConfigResponse
-	36, // [36:39] is the sub-list for method output_type
-	33, // [33:36] is the sub-list for method input_type
-	33, // [33:33] is the sub-list for extension type_name
-	33, // [33:33] is the sub-list for extension extendee
-	0,  // [0:33] is the sub-list for field type_name
+	24, // 12: gotwamp.v1.DelegationStatus.max_duration:type_name -> google.protobuf.Duration
+	24, // 13: gotwamp.v1.DelegationStatus.budget_period:type_name -> google.protobuf.Duration
+	9,  // 14: gotwamp.v1.DelegationStatus.client:type_name -> gotwamp.v1.DelegationShare
+	25, // 15: gotwamp.v1.OTLPStatus.last_error_at:type_name -> google.protobuf.Timestamp
+	15, // 16: gotwamp.v1.GetCapabilitiesResponse.capabilities:type_name -> gotwamp.v1.Capabilities
+	16, // 17: gotwamp.v1.Capabilities.roles:type_name -> gotwamp.v1.RoleCapability
+	17, // 18: gotwamp.v1.Capabilities.security_modes:type_name -> gotwamp.v1.SecurityModeCapability
+	18, // 19: gotwamp.v1.Capabilities.extensions:type_name -> gotwamp.v1.ExtensionCapability
+	19, // 20: gotwamp.v1.Capabilities.stamp:type_name -> gotwamp.v1.StampCapability
+	20, // 21: gotwamp.v1.Capabilities.timestamping:type_name -> gotwamp.v1.TimestampingCapability
+	21, // 22: gotwamp.v1.Capabilities.stores:type_name -> gotwamp.v1.ComponentCapability
+	21, // 23: gotwamp.v1.Capabilities.exporters:type_name -> gotwamp.v1.ComponentCapability
+	27, // 24: gotwamp.v1.Capabilities.run_error_reasons:type_name -> gotwamp.v1.RunErrorReason
+	7,  // 25: gotwamp.v1.Capabilities.access:type_name -> gotwamp.v1.ClientAccess
+	2,  // 26: gotwamp.v1.RoleCapability.role:type_name -> gotwamp.v1.TwampRole
+	28, // 27: gotwamp.v1.RoleCapability.modes:type_name -> gotwamp.v1.Mode
+	29, // 28: gotwamp.v1.SecurityModeCapability.mode:type_name -> gotwamp.v1.SecurityMode
+	30, // 29: gotwamp.v1.ExtensionCapability.extension:type_name -> gotwamp.v1.Extension
+	31, // 30: gotwamp.v1.StampCapability.sender_tlvs:type_name -> gotwamp.v1.StampTlv
+	31, // 31: gotwamp.v1.StampCapability.reflector_tlvs:type_name -> gotwamp.v1.StampTlv
+	26, // 32: gotwamp.v1.TimestampingCapability.mode:type_name -> gotwamp.v1.TimestampingMode
+	3,  // 33: gotwamp.v1.TimestampingCapability.availability:type_name -> gotwamp.v1.Availability
+	5,  // 34: gotwamp.v1.DaemonService.GetStatus:input_type -> gotwamp.v1.GetStatusRequest
+	13, // 35: gotwamp.v1.DaemonService.GetCapabilities:input_type -> gotwamp.v1.GetCapabilitiesRequest
+	22, // 36: gotwamp.v1.DaemonService.ReloadConfig:input_type -> gotwamp.v1.ReloadConfigRequest
+	6,  // 37: gotwamp.v1.DaemonService.GetStatus:output_type -> gotwamp.v1.GetStatusResponse
+	14, // 38: gotwamp.v1.DaemonService.GetCapabilities:output_type -> gotwamp.v1.GetCapabilitiesResponse
+	23, // 39: gotwamp.v1.DaemonService.ReloadConfig:output_type -> gotwamp.v1.ReloadConfigResponse
+	37, // [37:40] is the sub-list for method output_type
+	34, // [34:37] is the sub-list for method input_type
+	34, // [34:34] is the sub-list for extension type_name
+	34, // [34:34] is the sub-list for extension extendee
+	0,  // [0:34] is the sub-list for field type_name
 }
 
 func init() { file_gotwamp_v1_daemon_proto_init() }
@@ -2073,15 +2215,15 @@ func file_gotwamp_v1_daemon_proto_init() {
 		return
 	}
 	file_gotwamp_v1_types_proto_init()
-	file_gotwamp_v1_daemon_proto_msgTypes[12].OneofWrappers = []any{}
 	file_gotwamp_v1_daemon_proto_msgTypes[13].OneofWrappers = []any{}
+	file_gotwamp_v1_daemon_proto_msgTypes[14].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_gotwamp_v1_daemon_proto_rawDesc), len(file_gotwamp_v1_daemon_proto_rawDesc)),
 			NumEnums:      4,
-			NumMessages:   19,
+			NumMessages:   20,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

@@ -54,6 +54,9 @@ func controlReflector(t *testing.T, port uint16, change func(*config.ControlServ
 	return start(t, c, Options{})
 }
 
+// controlConnections returns the control connections of the server.
+//
+//declscope:shared // sendersvc_test.go counts those of a comparison
 func controlConnections(t *testing.T, r *running) (active, accepted int) {
 	t.Helper()
 	st, err := gotwampv1.NewReflectorServiceClient(r.conn).GetReflectorStatus(t.Context(), &gotwampv1.GetReflectorStatusRequest{})

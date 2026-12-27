@@ -160,9 +160,11 @@ func TestRunTestFull(t *testing.T) {
 }
 
 // TestRunTestComparison: the rows of a comparison are runs of their own, in
-// Full with a control connection and an SID each. StopTest ends them all.
+// Full with an SID each on one control connection, also when the server allows
+// only one from a client. StopTest ends them all.
 func TestRunTestComparison(t *testing.T) {
 	c := testConfig(t)
+	c.Reflector.Control.MaxConnectionsPerSource = 1
 	r := start(t, c, Options{})
 	defer r.stop(t)
 	client := gotwampv1.NewSenderServiceClient(r.conn)
@@ -183,8 +185,11 @@ func TestRunTestComparison(t *testing.T) {
 		}
 	}
 	sum := evs[len(evs)-1].GetComparison()
-	if len(sids) != 2 || len(sum.GetRows()) != 2 || sum.GetSent() != 7 || sum.GetReceived() != 7 {
+	if len(sids) != 2 || sum.GetControlConnections() != 1 || len(sum.GetRows()) != 2 || sum.GetSent() != 7 || sum.GetReceived() != 7 {
 		t.Fatalf("%d SIDs; %v", len(sids), sum)
+	}
+	if _, accepted := controlConnections(t, r); accepted != 1 {
+		t.Errorf("the server accepted %d control connections, want 1", accepted)
 	}
 	for i, row := range sum.GetRows() {
 		d := row.GetSummary().GetDscpReflected()

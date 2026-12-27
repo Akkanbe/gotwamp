@@ -95,6 +95,8 @@ func remoteTLS(t config.APITCP) (*tls.Config, error) {
 }
 
 // clientName names a client certificate in the logs.
+//
+//declscope:shared // access.go: the client, where there are no lists of names
 func clientName(c *x509.Certificate) string {
 	if c.Subject.CommonName != "" {
 		return c.Subject.CommonName
@@ -194,6 +196,7 @@ func (l *tlsListener) handshake(c net.Conn) {
 	leaf := tc.ConnectionState().PeerCertificates[0]
 	ac := &accessConn{Conn: tc, client: caller{
 		level: clientAccess(leaf, l.settings), name: clientName(leaf), id: fmt.Sprintf("sha256:%x", sha256.Sum256(leaf.Raw)),
+		share: clientShare(leaf, l.settings),
 	}}
 	l.log.Info("API client connected", "remote", c.RemoteAddr().String(),
 		"client", ac.client.name, "access", ac.client.level.String())

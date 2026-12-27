@@ -44,6 +44,9 @@ sender:
 	}
 	// The authenticated mode adds the HMAC TLV by itself.
 	p := TestParams{STAMP: true, STAMPAuthenticated: true, STAMPTLVs: []string{"class_of_service"}}
+	if p.Padding = 10; p.PacketSize() != stampPacketSize(&p)+10 {
+		t.Errorf("a packet of %d octets", p.PacketSize())
+	}
 	if !p.STAMPHMAC() || stampPacketSize(&p) != 112+8+20 {
 		t.Errorf("authenticated with a TLV: hmac %v, %d octets", p.STAMPHMAC(), stampPacketSize(&p))
 	}

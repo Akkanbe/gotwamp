@@ -132,6 +132,23 @@ func TestControllerToGotwampd(t *testing.T) {
 	})
 }
 
+// RFC 8545 §5: the use of port 862/udp is optional. gotwampd takes it for a
+// session when the client asks for it, outside test_port_range as it is.
+func TestControllerWellKnownPort(t *testing.T) {
+	const count = 20
+	eachFamily(t, func(t *testing.T, f family) {
+		if f.loopback.Is6() {
+			t.Skip("twampy controller does not work over IPv6: see TestControllerToGotwampd")
+		}
+		s := startServer(t, f, server.Config{TestPorts: alternatePorts}, reflector.FullConfig{}, nil)
+		r := runPeer(t, "controller", "-i", "10", "-c", "20", f.at(controlPort).String(), ":28943")
+		r.checkMeasured(t, count, 0)
+		if specs, requests := sessions(t, s); len(specs) != 1 || specs[0].Local != f.at(controlPort) || len(requests[0]) != count {
+			t.Errorf("sessions %+v, want one with %d packets at port %d", specs, count, controlPort)
+		}
+	})
+}
+
 // alternatePorts is a test_port_range without the port twampy asks for.
 var alternatePorts = server.PortRange{Low: 28950, High: 28959}
 

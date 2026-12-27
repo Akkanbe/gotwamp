@@ -12,9 +12,6 @@ import (
 	"github.com/Akkanbe/gotwamp/internal/tstamp"
 )
 
-// defaultLightPort is the reflector port of a Light test that names none.
-const defaultLightPort = 862
-
 // Plan is a test with every default resolved: what the runner needs to
 // carry out one run. It is comparable with reflect.DeepEqual, so that the
 // scheduler can tell a changed session from an unchanged one.
@@ -38,6 +35,9 @@ type Plan struct {
 	// session and group name a monitoring session that shares its control
 	// connection, and its control group (Share); empty otherwise.
 	session, group string
+	// control is the connection that carries a Full run together with the
+	// other rows of its comparison; nil otherwise.
+	control *sender.Control
 	// receiverPort is the reflector port of a Light run.
 	receiverPort uint16
 	// senderPort fixes the Sender Port of a Light run; zero picks one from
@@ -143,7 +143,7 @@ func NewPlan(target, ipv, source string, p config.TestParams, d config.Daemon, k
 		senderPorts:  senderPorts,
 	}
 	if plan.receiverPort == 0 {
-		plan.receiverPort = defaultLightPort
+		plan.receiverPort = config.LightPort
 	}
 	return plan, nil
 }

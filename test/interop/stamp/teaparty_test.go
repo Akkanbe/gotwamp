@@ -31,6 +31,21 @@ var teaparty = peer{name: "teaparty", image: "TEAPARTY_IMAGE", commit: "7fb2bdea
 //declscope:shared // the tests of gotwamp's sender and binaries reflect off it
 func startTeaparty(t *testing.T, loopback netip.Addr, stateless bool) netip.AddrPort {
 	t.Helper()
+	addr, _ := serveTeaparty(t, loopback, stateless)
+	return addr
+}
+
+// startTeapartyLogging is startTeaparty with what the reflector logs: each
+// packet as it read it, and its reply.
+//
+//declscope:shared // the tests of the timestamp formats look for what it read
+func startTeapartyLogging(t *testing.T, loopback netip.Addr) (netip.AddrPort, fmt.Stringer) {
+	t.Helper()
+	return serveTeaparty(t, loopback, false, "--debug")
+}
+
+func serveTeaparty(t *testing.T, loopback netip.Addr, stateless bool, options ...string) (netip.AddrPort, fmt.Stringer) {
+	t.Helper()
 	addr := netip.AddrPortFrom(loopback, teapartyPort)
 	config := filepath.Join(t.TempDir(), "teaparty.yaml")
 	// Readable for the user the container runs as.
@@ -51,8 +66,8 @@ func startTeaparty(t *testing.T, loopback netip.Addr, stateless bool) netip.Addr
 	probe[13] = 1 // teaparty refuses a Multiplier of 0
 	// SIGTERM only stops its REST server; the process goes on for more than
 	// 10 seconds. There is nothing to lose: it writes no results.
-	teaparty.startReflector(t, addr, probe, true, []string{config}, "reflector", "--config", config)
-	return addr
+	log := teaparty.startReflector(t, addr, probe, true, []string{config}, append(options, "reflector", "--config", config)...)
+	return addr, log
 }
 
 // provisionTeaparty gives teaparty's reflector key for the session of the
@@ -106,6 +121,23 @@ var (
 	teapartyReceived = regexp.MustCompile(`Got a response back from the server that is (\d+) bytes long`)
 	teapartyResponse = regexp.MustCompile(`Deserialized response: StampMsg \{ sequence: (\d+), .* ssid: (MBZ|0x[0-9a-f]+), .* received_ttl: (0x[0-9a-f]+) .* tlvs: (Tlvs \{.*\}), raw_length`)
 )
+
+// teapartyResponding is what teaparty's reflector logs of the Error Estimate
+// it returns to the sender: Scale, Multiplier, S and Z.
+var teapartyResponding = regexp.MustCompile(`Responding with stamp msg: .* sent_error_estimate: ErrorEstimate \{ scale: (\d+), multiple: (\d+), synchronized: (\w+), protocol: (\w+)`)
+
+// teapartySentEstimates returns the Error Estimate that teaparty's reflector
+// read from each packet it answered, by its log: Scale, Multiplier, S and Z,
+// with a space between them.
+//
+//declscope:shared // the test of the timestamp formats compares them with what was sent
+func teapartySentEstimates(log string) []string {
+	var read []string
+	for _, m := range teapartyResponding.FindAllStringSubmatch(log, -1) {
+		read = append(read, strings.Join(m[1:], " "))
+	}
+	return read
+}
 
 // runTeaparty sends one packet with teaparty from its fixed port to addr.
 // options go before the address, tlvs after it. teaparty waits for a reply
