@@ -93,6 +93,7 @@ func TestMCPWrongArguments(t *testing.T) {
 		{"get_session_stats", `{"name":"tokyo","last":101}`, `"last" is at most 100`},
 		{"get_session_stats", `{"name":"tokyo","since":"yesterday"}`, "google.protobuf.Timestamp"},
 		{"list_sessions", `{"limit":101}`, `"limit" is at most 100`},
+		{"get_session_stats", `{"name":"tokyo","page_size":101}`, `"page_size" is at most 100`},
 		{"list_sessions", `{"limit":-1}`, "invalid value for uint32 field limit"},
 		{"list_reflector_sessions", `{"limit":1001}`, `"limit" is at most 1000`},
 		{"resolve_test", `{"count":1}`, `"target" is required`},
@@ -160,6 +161,35 @@ func TestMCPStatsCut(t *testing.T) {
 	a = h.callMCP(t, "get_session_stats", `{"name":"tokyo","last":2}`)
 	if list := a.Structured["summaries"].([]any); len(list) != 2 || a.notes() != "" {
 		t.Errorf("last 2: %d summaries, %q", len(list), a.notes())
+	}
+}
+
+// TestMCPStatsPages: a page is never larger than an answer without pages,
+// which has 100 summaries, whatever its token says, and leads to the next one.
+func TestMCPStatsPages(t *testing.T) {
+	d := &statsDaemon{n: 2500}
+	call := func(args string) mcpAnswer {
+		return callMCP(t, func(input io.Reader) (int, string, string) { return d.run(t, input, "mcp") }, "get_session_stats", args)
+	}
+	args, first := `{"name":"tokyo","last":100,"page_size":40}`, 2400
+	for _, want := range []int{40, 40, 20} {
+		a := call(args)
+		list := a.Structured["summaries"].([]any)
+		if len(list) != want || list[0].(map[string]any)["sent"] != float64(first) {
+			t.Fatalf("%s: %d summaries from %v, want %d from %d", args, len(list), list[0], want, first)
+		}
+		first += want
+		token, more := a.Structured["next_page_token"].(string)
+		if note := fmt.Sprintf(`This page has 40 summaries. There are more: call get_session_stats with page_token %q and the same other arguments.`, token); more != (want == 40) || more && a.notes() != note || !more && a.notes() != "" {
+			t.Errorf("%s: next page %q, notes %q", args, token, a.notes())
+		}
+		args = fmt.Sprintf(`{"name":"tokyo","last":100,"page_size":40,"page_token":%q}`, token)
+	}
+	if a := call(`{"name":"tokyo","page_token":"10"}`); len(a.Structured["summaries"].([]any)) != 100 {
+		t.Errorf("a token without a page size: %d summaries, want 100", len(a.Structured["summaries"].([]any)))
+	}
+	if a := call(`{"name":"tokyo"}`); len(a.Structured["summaries"].([]any)) != 5 || a.Structured["next_page_token"] != nil || !strings.HasPrefix(a.notes(), "These are the latest 5 summaries") {
+		t.Errorf("without pages: %+v", a)
 	}
 }
 

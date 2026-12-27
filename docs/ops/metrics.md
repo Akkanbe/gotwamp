@@ -19,6 +19,8 @@ scrape_configs:
       - targets: ["probe-1.example.net:9862", "probe-2.example.net:9862"]
 ```
 
+The server closes the connection of a client that is too slow. The limits are fixed: 5 s for the header of a request, 10 s for the whole request, 5 minutes for the answer to reach the client, and 2 minutes between two requests on one connection. A scrape is about 53 KB per session with 8 labels (600 octets with gzip, which Prometheus asks for): 10,000 sessions take about 10 s, so set `scrape_timeout`, 10 s by default, above that.
+
 If you open `metrics.listen` on an external interface, use a firewall to restrict access to the scrapers (there is no authentication).
 
 ## Labels

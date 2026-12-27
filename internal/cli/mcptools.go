@@ -102,20 +102,35 @@ func mcpTools(h *mcpHost) []mcp.Tool {
 			name: "get_session_stats", title: "Results of a monitoring session",
 			description: "Get the stored results of one monitoring session, oldest first: a summary for each run or time window with packets sent and lost, loss_ratio, round-trip time (rtt: min, mean, median, p95, p99, max), one-way delays (only valid where owd_valid is true), jitter, reordering and the time it ended. Runs that failed have no summary: get_session shows the latest error.",
 			fields: mcpFields{
-				"name":  nameField,
-				"last":  {doc: "How many summaries to return, the latest ones.", def: mcpStatsDefault, max: mcpStatsMax},
-				"since": {doc: "Only summaries that ended at or after this time. Without it, the results in memory are searched; with it, those in the database too, if gotwampd has one."},
+				"name":       nameField,
+				"last":       {doc: "How many summaries to return, the latest ones.", def: mcpStatsDefault, max: mcpStatsMax},
+				"since":      {doc: "Only summaries that ended at or after this time. Without it, the results in memory are searched; with it, those in the database too, if gotwampd has one."},
+				"page_size":  {doc: "Get the summaries that last selects in pages of this many. Rarely needed.", max: mcpStatsMax},
+				"page_token": tokenField,
 			},
 			required: []string{"name"},
-			// One more than asked for tells whether there are older ones.
 			prepare: func(q *gotwampv1.GetSessionStatsRequest) error {
 				n, err := mcpLimit("last", q.GetLast(), mcpStatsDefault, mcpStatsMax)
-				q.Last = n + 1
+				if err != nil {
+					return err
+				}
+				if q.GetPageSize() == 0 && q.GetPageToken() == "" {
+					q.Last = n + 1 // one more than asked for tells whether there are older ones
+					return nil
+				}
+				// The token, not last, says how many are left: the page needs a
+				// size of its own.
+				q.Last = n
+				q.PageSize, err = mcpLimit("page_size", q.GetPageSize(), mcpStatsMax, mcpStatsMax)
 				return err
 			},
 			call: mcpAPI.GetSessionStats,
 			notes: func(q *gotwampv1.GetSessionStatsRequest, r *gotwampv1.GetSessionStatsResponse) []string {
-				if len(r.GetSummaries()) < int(q.GetLast()) {
+				if r.GetNextPageToken() != "" {
+					return []string{fmt.Sprintf("This page has %d summaries. There are more: call get_session_stats with page_token %q and the same other arguments.",
+						len(r.GetSummaries()), r.GetNextPageToken())}
+				}
+				if q.GetPageSize() > 0 || len(r.GetSummaries()) < int(q.GetLast()) {
 					return nil
 				}
 				r.Summaries = r.GetSummaries()[1:]

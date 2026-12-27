@@ -71,7 +71,8 @@ type SenderServiceClient interface {
 	StartSession(ctx context.Context, in *StartSessionRequest, opts ...grpc.CallOption) (*StartSessionResponse, error)
 	// StopSession pauses a monitoring session.
 	StopSession(ctx context.Context, in *StopSessionRequest, opts ...grpc.CallOption) (*StopSessionResponse, error)
-	// GetSessionStats returns the most recent run or window summaries.
+	// GetSessionStats returns run or window summaries, in pages if the request
+	// has a page_size, and otherwise in one message.
 	GetSessionStats(ctx context.Context, in *GetSessionStatsRequest, opts ...grpc.CallOption) (*GetSessionStatsResponse, error)
 	// WatchResults streams the events of monitoring sessions as they happen.
 	WatchResults(ctx context.Context, in *WatchResultsRequest, opts ...grpc.CallOption) (grpc.ServerStreamingClient[TestEvent], error)
@@ -261,7 +262,8 @@ type SenderServiceServer interface {
 	StartSession(context.Context, *StartSessionRequest) (*StartSessionResponse, error)
 	// StopSession pauses a monitoring session.
 	StopSession(context.Context, *StopSessionRequest) (*StopSessionResponse, error)
-	// GetSessionStats returns the most recent run or window summaries.
+	// GetSessionStats returns run or window summaries, in pages if the request
+	// has a page_size, and otherwise in one message.
 	GetSessionStats(context.Context, *GetSessionStatsRequest) (*GetSessionStatsResponse, error)
 	// WatchResults streams the events of monitoring sessions as they happen.
 	WatchResults(*WatchResultsRequest, grpc.ServerStreamingServer[TestEvent]) error

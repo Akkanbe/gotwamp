@@ -1726,6 +1726,7 @@ In the messages of the API that the commands print. Fields that are not in the t
 | `Session` | `last_run_at` | No run has ended yet |
 | `Session` | `control` | The session has no `control_group` |
 | `ControlConnection` | `local` | The session does not share a control connection at the moment (`sharing`) |
+| `GetSessionStatsResponse` | `next_page_token` | Always in `gotwamp stats`, which prints the summaries of all pages |
 | `Schedule` | `frequency`, `jitter` | The session is continuous |
 | `Schedule` | `window` | The session is periodic |
 | `GetStatusResponse` | `otlp`, `jsonl` | The exporter is off |

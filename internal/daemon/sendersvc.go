@@ -5,7 +5,6 @@ import (
 	"encoding/hex"
 	"errors"
 	"log/slog"
-	"math"
 	"slices"
 	"sync"
 	"sync/atomic"
@@ -13,7 +12,6 @@ import (
 
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
-	"google.golang.org/protobuf/types/known/timestamppb"
 
 	gotwampv1 "github.com/Akkanbe/gotwamp/internal/api/gen/gotwamp/v1"
 	"github.com/Akkanbe/gotwamp/internal/schedule"
@@ -483,6 +481,8 @@ func (s *senderService) setState(name string, op func(*schedule.Scheduler, strin
 	return s.sessionView(st), nil
 }
 
+// GetSessionStats returns the summaries of a session, in one message or in
+// pages.
 func (s *senderService) GetSessionStats(_ context.Context, req *gotwampv1.GetSessionStatsRequest) (*gotwampv1.GetSessionStatsResponse, error) {
 	sched, err := s.scheduler()
 	if err != nil {
@@ -498,20 +498,7 @@ func (s *senderService) GetSessionStats(_ context.Context, req *gotwampv1.GetSes
 	if _, err := sched.Get(name); err != nil && !slices.Contains(s.store.Sessions(), name) {
 		return nil, schedError(name, err)
 	}
-	resp := &gotwampv1.GetSessionStatsResponse{}
-	// Only convert the requested summaries. Run errors share the history
-	// but do not count towards the limit.
-	for _, e := range slices.Backward(s.statsEvents(name, req.GetSince(), int(req.GetLast()))) {
-		if e.Kind != store.EventRunSummary && e.Kind != store.EventWindowSummary {
-			continue
-		}
-		resp.Summaries = append(resp.Summaries, storeEvent(e).GetSummary())
-		if len(resp.Summaries) == int(req.GetLast()) {
-			break
-		}
-	}
-	slices.Reverse(resp.Summaries)
-	return resp, nil
+	return statsPage(req, s.store.Page)
 }
 
 // recent returns the latest results of a session in memory, oldest first, as
@@ -533,26 +520,6 @@ func (s *senderService) recent(name string, summaries int) []store.Event {
 		}
 	}
 	return s.store.Recent(name, 0)
-}
-
-// rangeEnd is the end of a time range with none: the last time a Unix
-// nanosecond count holds.
-var rangeEnd = time.Unix(0, math.MaxInt64)
-
-// statsEvents returns the results of GetSessionStats: those since since
-// through the store's time range, which a database store answers from the
-// file, as far back as its retention, and the memory store from its
-// history; or, without since, those in memory with the last summaries, or all
-// if last is 0.
-func (s *senderService) statsEvents(name string, since *timestamppb.Timestamp, last int) []store.Event {
-	if since == nil {
-		return s.recent(name, last)
-	}
-	from := since.AsTime()
-	if from.Before(time.Unix(0, 0)) {
-		from = time.Unix(0, 0) // before 1970: no Unix nanosecond count
-	}
-	return s.store.Range(name, from, rangeEnd)
 }
 
 // WatchResults streams the results of the sessions asked for as they come.

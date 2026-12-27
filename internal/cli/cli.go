@@ -381,8 +381,9 @@ func (g *globals) conn() (*grpc.ClientConn, error) {
 }
 
 // dialOptions are those of every connection to gotwampd. It is the operator's
-// own, and the results of a long time (stats --since) pass the 4 MiB that
-// gRPC takes by default.
+// own, and a gotwampd that knows no pages answers with the results of a long
+// time (stats --since) in one message, beyond the 4 MiB that gRPC takes by
+// default.
 //
 //declscope:shared // --server connects with them too
 func dialOptions(creds credentials.TransportCredentials) []grpc.DialOption {

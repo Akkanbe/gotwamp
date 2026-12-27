@@ -5,6 +5,7 @@ package storetest
 
 import (
 	"math"
+	"math/rand/v2"
 	"slices"
 	"testing"
 	"time"
@@ -81,6 +82,9 @@ func Run(t *testing.T, newStore Factory) {
 	t.Run("history", func(t *testing.T) { history(t, newStore) })
 	t.Run("range", func(t *testing.T) { timeRange(t, newStore) })
 	t.Run("range bounds", func(t *testing.T) { timeRangeBounds(t, newStore) })
+	t.Run("page", func(t *testing.T) { page(t, newStore) })
+	t.Run("page of last", func(t *testing.T) { pageLast(t, newStore) })
+	t.Run("page after changes", func(t *testing.T) { pageChanges(t, newStore) })
 	t.Run("packets", func(t *testing.T) { packets(t, newStore) })
 	t.Run("packets lost", func(t *testing.T) { packetsLost(t, newStore) })
 	t.Run("packets after a run error", func(t *testing.T) { packetsRunError(t, newStore) })
@@ -182,6 +186,147 @@ func timeRangeBounds(t *testing.T, newStore Factory) {
 		if got := Sents(s.Range("alpha", tc.from, tc.to)); !slices.Equal(got, tc.want) {
 			t.Errorf("%s: Range = %v, want %v", tc.name, got, tc.want)
 		}
+	}
+}
+
+// pageSents returns the Sent of each summary of a page.
+func pageSents(page []store.PageEntry) []int {
+	out := make([]int, 0, len(page))
+	for _, e := range page {
+		out = append(out, int(e.Event.Summary.Sent)) //nolint:gosec // G115: small test values
+	}
+	return out
+}
+
+// page: the pages of Page together are the summaries of Range, or without a
+// Since those of Recent, each in its order, whatever the size of the pages.
+func page(t *testing.T, newStore Factory) {
+	s := newStore(t, 0, 0)
+	rnd := rand.New(rand.NewPCG(3, 4)) //nolint:gosec // G404: a test
+	const results = 200
+	for i := range results {
+		if rnd.IntN(4) == 0 {
+			s.Publish(runError("failed"))
+			continue
+		}
+		e := SummaryAt(Alpha, i)
+		if i%2 == 0 {
+			e.Kind = store.EventWindowSummary
+		}
+		e.Time = T0.Add(time.Duration(i/2+rnd.IntN(10)) * time.Second) // neither in order nor different
+		s.Publish(e)
+	}
+	s.Publish(SummaryAt(Beta, 1))
+	summaries := func(events []store.Event) []int {
+		return slices.DeleteFunc(Sents(events), func(sent int) bool { return sent < 0 })
+	}
+	end := T0.Add(time.Hour)
+	for _, tc := range []struct {
+		name  string
+		since time.Time
+		want  []int
+	}{
+		{"recent", time.Time{}, summaries(s.Recent("alpha", 0))},
+		{"since the start", T0, summaries(s.Range("alpha", T0, end))},
+		{"since 1700", time.Date(1700, 1, 1, 0, 0, 0, 0, time.UTC), summaries(s.Range("alpha", T0, end))},
+		{"since the middle", T0.Add(50 * time.Second), summaries(s.Range("alpha", T0.Add(50*time.Second), end))},
+		{"since the end", end, nil},
+		{"since 2300", time.Date(2300, 1, 1, 0, 0, 0, 0, time.UTC), nil},
+	} {
+		for _, limit := range []int{1, 7, len(tc.want), results} {
+			if limit == 0 {
+				continue
+			}
+			var got []int
+			q := store.PageQuery{Since: tc.since, Limit: limit}
+			for {
+				p := s.Page("alpha", q)
+				got = append(got, pageSents(p)...)
+				if len(p) < limit {
+					break
+				}
+				q.After = p[len(p)-1].Position
+			}
+			if !slices.Equal(got, tc.want) {
+				t.Errorf("%s, pages of %d: %v, want %v", tc.name, limit, got, tc.want)
+			}
+		}
+	}
+	for _, since := range []time.Time{{}, T0} {
+		if p := s.Page("nobody", store.PageQuery{Since: since, Limit: 1}); len(p) != 0 {
+			t.Errorf("unknown session = %v", p)
+		}
+	}
+}
+
+// pageLast: Last counts summaries only, from the end of the order asked for.
+func pageLast(t *testing.T, newStore Factory) {
+	s := newStore(t, 0, 0)
+	for _, minute := range []int{0, 1, 3, 2} {
+		s.Publish(SummaryAt(Alpha, minute))
+		s.Publish(runError("failed"))
+	}
+	for _, tc := range []struct {
+		last, limit  int
+		recent, time []int
+	}{
+		{0, 10, []int{0, 1, 3, 2}, []int{0, 1, 2, 3}},
+		{1, 10, []int{2}, []int{3}},
+		{3, 10, []int{1, 3, 2}, []int{1, 2, 3}},
+		{3, 2, []int{1, 3}, []int{1, 2}},
+		{4, 10, []int{0, 1, 3, 2}, []int{0, 1, 2, 3}},
+		{5, 10, []int{0, 1, 3, 2}, []int{0, 1, 2, 3}},
+	} {
+		if got := pageSents(s.Page("alpha", store.PageQuery{Last: tc.last, Limit: tc.limit})); !slices.Equal(got, tc.recent) {
+			t.Errorf("last %d, limit %d = %v, want %v", tc.last, tc.limit, got, tc.recent)
+		}
+		if got := pageSents(s.Page("alpha", store.PageQuery{Since: T0, Last: tc.last, Limit: tc.limit})); !slices.Equal(got, tc.time) {
+			t.Errorf("since, last %d, limit %d = %v, want %v", tc.last, tc.limit, got, tc.time)
+		}
+	}
+	first := s.Page("alpha", store.PageQuery{Limit: 1})[0].Position
+	if got := pageSents(s.Page("alpha", store.PageQuery{After: first, Last: 1, Limit: 10})); !slices.Equal(got, []int{1, 3, 2}) {
+		t.Errorf("Last with After = %v, want no effect", got)
+	}
+}
+
+// pageChanges: a page goes on after the one before while results come and go,
+// also when all of that one, or the whole session, is gone.
+func pageChanges(t *testing.T, newStore Factory) {
+	s := newStore(t, 4, 0)
+	next := func(q *store.PageQuery) []int {
+		p := s.Page("alpha", *q)
+		if len(p) > 0 {
+			q.After = p[len(p)-1].Position
+		}
+		return pageSents(p)
+	}
+	for i := range 4 {
+		s.Publish(SummaryAt(Alpha, i))
+	}
+	recent, since := store.PageQuery{Limit: 2}, store.PageQuery{Since: T0, Limit: 2}
+	if a, b := next(&recent), next(&since); !slices.Equal(a, []int{0, 1}) || !slices.Equal(b, a) {
+		t.Fatalf("first pages %v and %v", a, b)
+	}
+	s.Publish(SummaryAt(Alpha, 4)) // pushes 0 out of a history of 4
+	if a, b := next(&recent), next(&since); !slices.Equal(a, []int{2, 3}) || !slices.Equal(b, a) {
+		t.Errorf("after a new result: %v and %v", a, b)
+	}
+	for i := range 4 {
+		s.Publish(SummaryAt(Alpha, 5+i)) // the history is 5 to 8
+	}
+	if a := next(&recent); !slices.Equal(a, []int{5, 6}) {
+		t.Errorf("after the next page has left the history: %v, want 5, 6", a)
+	}
+	s.Delete("alpha")
+	if a, b := next(&recent), next(&since); len(a)+len(b) != 0 {
+		t.Errorf("after Delete: %v and %v", a, b)
+	}
+	for i := range 3 {
+		s.Publish(SummaryAt(Alpha, 9+i))
+	}
+	if a, b := next(&recent), next(&since); !slices.Equal(a, []int{9, 10}) || !slices.Equal(b, a) {
+		t.Errorf("results of a session of the same name: %v and %v", a, b)
 	}
 }
 

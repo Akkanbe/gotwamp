@@ -66,6 +66,8 @@ const sessionPageThresholds = 16
 
 // fillSession sets every field of m to the value that takes the most octets,
 // those of fields added later included.
+//
+//declscope:shared // the tests of the stats pages fill a summary with it
 func fillSession(t *testing.T, m protoreflect.Message) {
 	t.Helper()
 	switch d := m.Interface().(type) {

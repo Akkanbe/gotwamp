@@ -40,7 +40,8 @@ service SenderService {
   rpc StartSession(StartSessionRequest) returns (StartSessionResponse);
   // StopSession pauses a monitoring session.
   rpc StopSession(StopSessionRequest) returns (StopSessionResponse);
-  // GetSessionStats returns the most recent run or window summaries.
+  // GetSessionStats returns run or window summaries, in pages if the request
+  // has a page_size, and otherwise in one message.
   rpc GetSessionStats(GetSessionStatsRequest) returns (GetSessionStatsResponse);
   // WatchResults streams the events of monitoring sessions as they happen.
   rpc WatchResults(WatchResultsRequest) returns (stream TestEvent);
@@ -337,12 +338,26 @@ message GetSessionStatsRequest {
   uint32 last = 2;
   // Return only summaries that ended at or after this time.
   google.protobuf.Timestamp since = 3;
+  // Answer in pages of at most this many summaries. Values above 1000 mean
+  // 1000. Zero asks for all of them in one message, and gets ResourceExhausted
+  // if they take more than the 4 MiB that gRPC clients accept by default.
+  uint32 page_size = 4;
+  // Continue after the page whose next_page_token this is, with the other
+  // fields as they were. Empty starts from the beginning.
+  string page_token = 5;
 }
 
 // GetSessionStatsResponse is the response of GetSessionStats.
 message GetSessionStatsResponse {
-  // Summaries, oldest first.
+  // Summaries, oldest first. A page can hold fewer than page_size before the
+  // last one, when they are unusually large: only an unset next_page_token
+  // marks the end.
   repeated RunSummary summaries = 1;
+  // The page_token of the next page. Unset when there is none, as in every
+  // answer to a request without a page_size. The pages are not one snapshot: a
+  // summary that is kept all along is listed once, and one that is no longer
+  // kept when its page is asked for is missing.
+  optional string next_page_token = 2;
 }
 
 // WatchResultsRequest is the request of WatchResults.

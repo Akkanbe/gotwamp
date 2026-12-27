@@ -16,11 +16,14 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"syscall"
 	"testing"
 	"time"
 
+	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/credentials/insecure"
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/durationpb"
@@ -598,6 +601,18 @@ func TestWithin(t *testing.T) {
 	}
 }
 
+// countedConn counts the octets read from a connection.
+type countedConn struct {
+	net.Conn
+	read *atomic.Int64
+}
+
+func (c countedConn) Read(p []byte) (int, error) {
+	n, err := c.Conn.Read(p)
+	c.read.Add(int64(n))
+	return n, err
+}
+
 // TestShutdownWithStalledWatch: a client that does not read its stream holds up
 // the end of the RPCs, but not the writing of the last results.
 func TestShutdownWithStalledWatch(t *testing.T) {
@@ -609,7 +624,22 @@ func TestShutdownWithStalledWatch(t *testing.T) {
 			Kind: store.EventRunError, Time: time.Now(), Session: &store.SessionInfo{Name: "s"}, RunID: "r", Error: &store.RunError{Message: message},
 		})
 	}
-	stream, err := gotwampv1.NewSenderServiceClient(r.conn).WatchResults(t.Context(), &gotwampv1.WatchResultsRequest{})
+	// A connection of its own, whose window stays at 64 KiB, so that it takes
+	// that much of a stream nobody reads and no more, and whose octets are
+	// counted, which tells that the RPC has sent.
+	var arrived atomic.Int64
+	conn, err := grpc.NewClient("passthrough:///gotwampd",
+		grpc.WithTransportCredentials(insecure.NewCredentials()),
+		grpc.WithInitialWindowSize(64<<10), grpc.WithInitialConnWindowSize(64<<10),
+		grpc.WithContextDialer(func(ctx context.Context, _ string) (net.Conn, error) {
+			nc, err := (&net.Dialer{}).DialContext(ctx, "unix", c.Daemon.API.Socket)
+			return countedConn{nc, &arrived}, err
+		}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	stream, err := gotwampv1.NewSenderServiceClient(conn).WatchResults(t.Context(), &gotwampv1.WatchResultsRequest{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -630,8 +660,12 @@ func TestShutdownWithStalledWatch(t *testing.T) {
 			return false
 		}
 	})
-	// More than the flow control of the stream lets through: the RPC cannot end.
+	// More than the window of the stream lets through: the RPC cannot end,
+	// once it has sent it. It may not have taken the event yet, and would
+	// then end with the daemon and leave nothing behind.
+	before := arrived.Load()
 	publish(strings.Repeat("x", 1<<20))
+	waitFor(t, "the RPC to send what the window takes", func() bool { return arrived.Load()-before >= 32<<10 })
 
 	const gaveUp = "RPCs did not finish in time"
 	r.cancel()

@@ -1,8 +1,10 @@
 package store
 
 import (
+	"cmp"
 	"math"
 	"slices"
+	"sort"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -42,6 +44,9 @@ type Store interface {
 	// Range returns the summaries and run errors of session whose Time is
 	// in [from, to), oldest first.
 	Range(session string, from, to time.Time) []Event
+	// Page returns the summaries of session that q asks for, without the run
+	// errors between them.
+	Page(session string, q PageQuery) []PageEntry
 	// Packets returns the per-packet records, replies and lost packets, of
 	// the run or window of the latest summary that Recent returns for
 	// session, in the order they were decided. They change with that summary
@@ -56,6 +61,43 @@ type Store interface {
 	Delete(session string)
 	// Watch subscribes to new events.
 	Watch(opts WatchOptions) *Watcher
+}
+
+// PageQuery selects the summaries that Store.Page returns.
+type PageQuery struct {
+	// Since selects the summaries whose Time is at or after it, as far back as
+	// the store keeps them, in the order of Range. The zero Time selects those
+	// that Recent has, in its order.
+	Since time.Time
+	// After is the Position of the summary to continue after, which need not
+	// be in the store any more. The zero Position begins with the oldest.
+	After Position
+	// Last leaves out all but the last Last summaries. It has no effect if it
+	// is 0, or together with After.
+	Last int
+	// Limit is the most summaries to return.
+	Limit int
+}
+
+// Position is the place of a result among those of its session. It stays the
+// same while results are added and removed.
+type Position struct {
+	// Time is the Time of the result in Unix nanoseconds.
+	Time int64
+	// ID tells the results of one time apart. It is above 0 and grows in the
+	// order they were published.
+	ID int64
+}
+
+// compare orders positions as Range orders results.
+func (p Position) compare(o Position) int {
+	return cmp.Or(cmp.Compare(p.Time, o.Time), cmp.Compare(p.ID, o.ID))
+}
+
+// PageEntry is a summary with its Position.
+type PageEntry struct {
+	Event    Event
+	Position Position
 }
 
 // Memory is the in-memory Store. Its methods are safe for concurrent use.
@@ -76,6 +118,12 @@ type sessionResults struct {
 	ring []storedResult
 	next int
 	full bool
+	// added counts the results there ever were in ring: the ID of the newest.
+	added int64
+	// earlier is the ID of the last result whose time is before that of the
+	// result published before it, after a step of the clock or in a window
+	// that ends late; 0 without one.
+	earlier int64
 	// latest is the latest summary in ring, nil when it has none, and
 	// records are the per-packet records of its run or window, which do not
 	// change any more.
@@ -176,6 +224,10 @@ func (r *sessionResults) add(e Event, history int) {
 		// The run is over: what it left open never gets a summary.
 		r.open = nil
 	}
+	r.added++
+	if n := len(r.ring); n > 0 && e.Time.UnixNano() < r.at(n-1).time.UnixNano() {
+		r.earlier = r.added
+	}
 	s := storedResult{kind: e.Kind, time: e.Time, session: e.Session, runID: e.RunID, sid: e.SID, summary: e.Summary, err: e.Error}
 	if len(r.ring) < history {
 		r.ring = append(r.ring, s)
@@ -249,12 +301,91 @@ func (r *sessionResults) last(n int) []Event {
 		n = len(r.ring)
 	}
 	out := make([]Event, 0, n)
-	start := 0
-	if r.full {
-		start = r.next
-	}
 	for i := len(r.ring) - n; i < len(r.ring); i++ {
-		out = append(out, r.ring[(start+i)%len(r.ring)].event())
+		out = append(out, r.at(i).event())
+	}
+	return out
+}
+
+// at returns the i-th result of the ring, from the oldest.
+func (r *sessionResults) at(i int) *storedResult {
+	if r.full {
+		i = (r.next + i) % len(r.ring)
+	}
+	return &r.ring[i]
+}
+
+// position returns the Position of the i-th result of the ring.
+func (r *sessionResults) position(i int) Position {
+	return Position{Time: r.at(i).time.UnixNano(), ID: r.added - int64(len(r.ring)-1-i)}
+}
+
+// after returns the index of the first result published after the one at p.
+func (r *sessionResults) after(p Position) int {
+	if len(r.ring) == 0 || p.ID < r.position(0).ID {
+		return 0 // has left the ring, or the zero Position
+	}
+	if i := p.ID - r.position(0).ID; i < int64(len(r.ring)) && r.position(int(i)) == p {
+		return int(i) + 1
+	}
+	// A position from before the session was deleted or the daemon restarted,
+	// since when the IDs count anew: the time has to do.
+	for i := len(r.ring); i > 0; i-- {
+		if r.at(i-1).time.UnixNano() <= p.Time {
+			return i
+		}
+	}
+	return 0
+}
+
+// ordered reports whether the results of the ring are in the order of their
+// times.
+func (r *sessionResults) ordered() bool {
+	return len(r.ring) == 0 || r.earlier <= r.position(0).ID
+}
+
+// page is Page in the order of publication, among the results from index start
+// on.
+func (r *sessionResults) page(q PageQuery, start int) []PageEntry {
+	if q.After == (Position{}) && q.Last > 0 {
+		first := start
+		start = len(r.ring)
+		for left := q.Last; start > first && left > 0; {
+			start--
+			if r.at(start).summary != nil {
+				left--
+			}
+		}
+	}
+	out := make([]PageEntry, 0, min(q.Limit, len(r.ring)-start))
+	for i := start; i < len(r.ring) && len(out) < q.Limit; i++ {
+		if s := r.at(i); s.summary != nil {
+			out = append(out, PageEntry{Event: s.event(), Position: r.position(i)})
+		}
+	}
+	return out
+}
+
+// placedResult is a storedResult with its Position.
+type placedResult struct {
+	storedResult
+	position Position
+}
+
+// comesAfter reports whether the i-th result of the ring is one of q.Since
+// after q.After.
+func (r *sessionResults) comesAfter(i int, q PageQuery) bool {
+	return !r.at(i).time.Before(q.Since) && (q.After == (Position{}) || r.position(i).compare(q.After) > 0)
+}
+
+// since returns the summaries of q.Since after q.After, in the order of
+// publication.
+func (r *sessionResults) since(q PageQuery) []placedResult {
+	var out []placedResult
+	for i := range r.ring {
+		if s := r.at(i); s.summary != nil && r.comesAfter(i, q) {
+			out = append(out, placedResult{storedResult: *s, position: r.position(i)})
+		}
 	}
 	return out
 }
@@ -390,6 +521,41 @@ func (m *Memory) Range(session string, from, to time.Time) []Event {
 		return a.Time.Round(0).Compare(b.Time.Round(0))
 	})
 	return out
+}
+
+// Page implements Store.
+func (m *Memory) Page(session string, q PageQuery) []PageEntry {
+	page, found := m.page(session, q)
+	if found == nil {
+		return page
+	}
+	slices.SortFunc(found, func(a, b placedResult) int { return a.position.compare(b.position) })
+	if q.After == (Position{}) && q.Last > 0 {
+		found = found[max(len(found)-q.Last, 0):]
+	}
+	for _, p := range found[:min(q.Limit, len(found))] {
+		page = append(page, PageEntry{Event: p.event(), Position: p.position})
+	}
+	return page
+}
+
+// page returns the page of session that q asks for, or, if its results have to
+// be sorted first, those that the page is from: as in Range, sorting does not
+// block publishers.
+func (m *Memory) page(session string, q PageQuery) ([]PageEntry, []placedResult) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	r := m.sessions[session]
+	switch {
+	case r == nil:
+		return nil, nil
+	case q.Since.IsZero():
+		return r.page(q, r.after(q.After)), nil
+	case r.ordered():
+		return r.page(q, sort.Search(len(r.ring), func(i int) bool { return r.comesAfter(i, q) })), nil
+	default:
+		return nil, r.since(q)
+	}
 }
 
 // Packets implements Store.

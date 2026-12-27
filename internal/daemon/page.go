@@ -7,14 +7,14 @@ import (
 	"strings"
 )
 
-// What the RPCs that answer in pages have in common: ListSessions and
-// ListReflectorSessions.
+// What the RPCs that answer in pages have in common: ListSessions,
+// ListReflectorSessions and GetSessionStats.
 
 const (
 	// maxPageOctets is the most a page may take, with a margin below the
 	// 4 MiB that gRPC clients accept by default.
 	//
-	//declscope:shared // sessionPage ends a page there; the tests of every page check it
+	//declscope:shared // sessionPage and statsPage end a page there; the tests of every page check it
 	maxPageOctets = 3 << 20
 	// maxPageToken bounds the page_token of a request. The longest one, for a
 	// flow between two IPv6 addresses with zones, is well below it.
@@ -36,7 +36,7 @@ func pageLimit(limit uint32, most int) int {
 // pageAfter returns the entries of the sorted list after last, which need not
 // be in the list any more.
 //
-//declscope:shared // every paged RPC continues with it
+//declscope:shared // sessionPage and reflectorPage continue with it
 func pageAfter[E, K any](list []E, last K, compare func(E, K) int) []E {
 	i, found := slices.BinarySearchFunc(list, last, compare)
 	if found {

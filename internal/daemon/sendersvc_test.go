@@ -9,23 +9,28 @@ import (
 	"math/rand/v2"
 	"net"
 	"net/netip"
+	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
 	"testing"
 	"time"
 
+	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/credentials/insecure"
 	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/durationpb"
+	"google.golang.org/protobuf/types/known/timestamppb"
 
 	gotwampv1 "github.com/Akkanbe/gotwamp/internal/api/gen/gotwamp/v1"
 	"github.com/Akkanbe/gotwamp/internal/config"
 	"github.com/Akkanbe/gotwamp/internal/schedule"
 	"github.com/Akkanbe/gotwamp/internal/sender"
 	"github.com/Akkanbe/gotwamp/internal/store"
+	"github.com/Akkanbe/gotwamp/internal/store/sqlite"
 )
 
 // lightSpec is a Light test of count packets to target.
@@ -625,6 +630,64 @@ func TestRecent(t *testing.T) {
 	}
 	if got := s.recent("unknown", 1); len(got) != 0 {
 		t.Errorf("a session without results has %d", len(got))
+	}
+}
+
+// TestStatsDefaultClient: a client with the default limits of gRPC reads a
+// long history in pages, and gets a reason for the refusal without them.
+func TestStatsDefaultClient(t *testing.T) {
+	const results = 2400 // of 2.5 KB each, 6 MB
+	db, err := sqlite.Open(sqlite.Config{Path: filepath.Join(t.TempDir(), "results.db"), Retention: -1, History: 1, Buffer: results})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	sched := schedule.New(schedule.Config{})
+	defer sched.Close()
+	for name, s := range map[string]store.Store{"memory": store.NewMemory(results, 1), "sqlite": db} {
+		for i := range results {
+			e := statsEvent(i)
+			e.SID = make([]byte, 2000)
+			s.Publish(e)
+		}
+		ln, err := net.Listen("unix", filepath.Join(t.TempDir(), "api.sock"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		srv := grpc.NewServer()
+		gotwampv1.RegisterSenderServiceServer(srv, &senderService{store: s, sched: sched})
+		go func() { _ = srv.Serve(ln) }()
+		defer srv.Stop()
+		conn, err := grpc.NewClient("unix://"+ln.Addr().String(), grpc.WithTransportCredentials(insecure.NewCredentials()))
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer conn.Close()
+		client := gotwampv1.NewSenderServiceClient(conn)
+
+		req := &gotwampv1.GetSessionStatsRequest{Name: "s", Since: timestamppb.New(statsStart)}
+		if _, err := client.GetSessionStats(t.Context(), req); status.Code(err) != codes.ResourceExhausted || !strings.Contains(err.Error(), "page_size") {
+			t.Errorf("%s: in one message: %v, want the refusal of gotwampd", name, err)
+		}
+		req.PageSize = 1000
+		read := uint32(0)
+		for more := true; more; {
+			resp, err := client.GetSessionStats(t.Context(), req)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, sum := range resp.GetSummaries() {
+				if sum.GetSent() != read {
+					t.Fatalf("%s: summary %d has sent %d", name, read, sum.GetSent())
+				}
+				read++
+			}
+			req.PageToken = resp.GetNextPageToken()
+			more = req.PageToken != ""
+		}
+		if read != results {
+			t.Errorf("%s: %d summaries in pages, want %d", name, read, results)
+		}
 	}
 }
 
