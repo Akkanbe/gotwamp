@@ -34,9 +34,9 @@ the security modes the requirement applies to.
 |---|--:|--:|--:|--:|--:|--:|--:|--:|--:|--:|
 | full, Control-Client | 92 | 86 | 3 | 3 | 0 | 80 | 15 | 0 | 0 | 0 |
 | full, Server | 107 | 95 | 6 | 6 | 0 | 94 | 17 | 0 | 0 | 1 |
-| full, Session-Sender | 57 | 54 | 3 | 0 | 0 | 44 | 18 | 0 | 0 | 0 |
+| full, Session-Sender | 57 | 54 | 3 | 0 | 0 | 45 | 18 | 0 | 0 | 0 |
 | full, Session-Reflector | 92 | 87 | 4 | 1 | 0 | 76 | 23 | 0 | 0 | 2 |
-| **All of full** | 348 | 322 | 16 | 10 | 0 | 294 | 73 | 0 | 0 | 3 |
+| **All of full** | 348 | 322 | 16 | 10 | 0 | 295 | 73 | 0 | 0 | 3 |
 | light, Session-Sender | 21 | 19 | 2 | 0 | 0 | 17 | 8 | 0 | 0 | 0 |
 | light, Session-Reflector | 44 | 43 | 0 | 1 | 0 | 38 | 18 | 0 | 0 | 5 |
 | **All of light** | 65 | 62 | 2 | 1 | 0 | 55 | 26 | 0 | 0 | 5 |
@@ -62,7 +62,7 @@ the security modes the requirement applies to.
 | 5618, Session-Reflector | 3 | 3 | 0 | 0 | 0 | 3 | 2 | 0 | 0 | 0 |
 | 5938, Control-Client | 21 | 20 | 0 | 1 | 0 | 19 | 0 | 0 | 0 | 0 |
 | 5938, Server | 27 | 27 | 0 | 0 | 0 | 26 | 0 | 0 | 0 | 0 |
-| 5938, Session-Sender | 2 | 2 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
+| 5938, Session-Sender | 2 | 2 | 0 | 0 | 0 | 1 | 0 | 0 | 0 | 0 |
 | 5938, Session-Reflector | 6 | 6 | 0 | 0 | 0 | 6 | 0 | 0 | 0 | 0 |
 | 6038, Control-Client | 12 | 12 | 0 | 0 | 0 | 9 | 0 | 0 | 0 | 0 |
 | 6038, Server | 7 | 5 | 2 | 0 | 0 | 5 | 0 | 0 | 0 | 1 |
@@ -97,7 +97,7 @@ the security modes the requirement applies to.
 
 | Profile, level | Applicable | Implemented | Partial | Not implemented | Unreviewed | Tested | Verified | NOS | Hardware | Not applicable |
 |---|--:|--:|--:|--:|--:|--:|--:|--:|--:|--:|
-| full, MUST | 188 | 177 | 9 | 2 | 0 | 157 | 23 | 0 | 0 | 3 |
+| full, MUST | 188 | 177 | 9 | 2 | 0 | 158 | 23 | 0 | 0 | 3 |
 | full, MUST NOT | 21 | 17 | 4 | 0 | 0 | 17 | 6 | 0 | 0 | 0 |
 | full, SHOULD | 47 | 39 | 3 | 5 | 0 | 36 | 4 | 0 | 0 | 0 |
 | full, SHOULD NOT | 5 | 3 | 0 | 2 | 0 | 3 | 0 | 0 | 0 | 0 |
@@ -198,7 +198,6 @@ The tests named exist but do not count, and – means that there is none. Most o
 | RFC5938-1-02 | full, Server | the HMAC (Hashed Message Authentication Code) MUST be calculated as defined in Section 3.2 of [RFC4656]. | internal/sender.TestRunFullExtensions |
 | RFC5938-2-01 | full, Session-Sender | the Control-Client, the Server, the Session-Sender, and the Session-Reflector MUST all conform to the requirements of that mode, as identified below. | internal/sender.TestRunFullExtensions |
 | RFC5938-3.1-06 | full, Control-Client | The Control-Client MAY also set Modes field bit 4 with other features and bit positions (such as the reflect octets feature). | internal/sender.TestRunFullExtensions |
-| RFC5938-4.1-01 | full, Session-Sender | the sender MUST manage test sessions according to their SID. | internal/sender.TestRunFullExtensions |
 | RFC6038-3-01 | full, Control-Client; full, Session-Reflector | When the Server and Control-Client have agreed to use the Reflect Octets mode during control connection setup, then the Control-Client, the Server, the Session-Sender, and the Session-Reflector MUST all conform to the requirements of that mode, as identified below. | internal/sender.TestRunFullExtensions |
 | RFC6038-3-02 | full, Control-Client; full, Session-Sender | When the Server and Control-Client have agreed to use the Symmetrical Size mode during control connection setup, then the Control-Client, the Server, the Session-Sender, and the Session-Reflector MUST all conform to the requirements of that mode, as identified below. | internal/sender.TestRunFullExtensions |
 | RFC6038-4.1-02 | full, Control-Client | the Control-Client MAY set multiple Mode field bits in the Setup Response message. | internal/sender.TestRunFullExtensions |

@@ -186,6 +186,124 @@ func (SessionSource) EnumDescriptor() ([]byte, []int) {
 	return file_gotwamp_v1_sender_proto_rawDescGZIP(), []int{2}
 }
 
+// ControlSharing tells what TWAMP-Control connection a session with a
+// control_group uses.
+type ControlSharing int32
+
+const (
+	// The server does not say.
+	ControlSharing_CONTROL_SHARING_UNSPECIFIED ControlSharing = 0
+	// No connection is open for the session: it had no run yet, it is stopped,
+	// or the connection has closed.
+	ControlSharing_CONTROL_SHARING_NOT_CONNECTED ControlSharing = 1
+	// The session uses the connection of its group.
+	ControlSharing_CONTROL_SHARING_SHARED ControlSharing = 2
+	// The latest run of the session had a connection of its own.
+	ControlSharing_CONTROL_SHARING_SEPARATE ControlSharing = 3
+)
+
+// Enum value maps for ControlSharing.
+var (
+	ControlSharing_name = map[int32]string{
+		0: "CONTROL_SHARING_UNSPECIFIED",
+		1: "CONTROL_SHARING_NOT_CONNECTED",
+		2: "CONTROL_SHARING_SHARED",
+		3: "CONTROL_SHARING_SEPARATE",
+	}
+	ControlSharing_value = map[string]int32{
+		"CONTROL_SHARING_UNSPECIFIED":   0,
+		"CONTROL_SHARING_NOT_CONNECTED": 1,
+		"CONTROL_SHARING_SHARED":        2,
+		"CONTROL_SHARING_SEPARATE":      3,
+	}
+)
+
+func (x ControlSharing) Enum() *ControlSharing {
+	p := new(ControlSharing)
+	*p = x
+	return p
+}
+
+func (x ControlSharing) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (ControlSharing) Descriptor() protoreflect.EnumDescriptor {
+	return file_gotwamp_v1_sender_proto_enumTypes[3].Descriptor()
+}
+
+func (ControlSharing) Type() protoreflect.EnumType {
+	return &file_gotwamp_v1_sender_proto_enumTypes[3]
+}
+
+func (x ControlSharing) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use ControlSharing.Descriptor instead.
+func (ControlSharing) EnumDescriptor() ([]byte, []int) {
+	return file_gotwamp_v1_sender_proto_rawDescGZIP(), []int{3}
+}
+
+// ControlSeparateReason tells why a session does not share the connection of
+// its control_group.
+type ControlSeparateReason int32
+
+const (
+	// The session shares, or had no run yet.
+	ControlSeparateReason_CONTROL_SEPARATE_REASON_UNSPECIFIED ControlSeparateReason = 0
+	// The server does not offer Individual Session Control (RFC 5938).
+	ControlSeparateReason_CONTROL_SEPARATE_REASON_NO_INDIVIDUAL_SESSION_CONTROL ControlSeparateReason = 1
+	// The connection of the group has other settings, such as another server
+	// address or security mode.
+	ControlSeparateReason_CONTROL_SEPARATE_REASON_MISMATCH ControlSeparateReason = 2
+	// The server refused one more session on the connection (Accept 4).
+	ControlSeparateReason_CONTROL_SEPARATE_REASON_CONNECTION_FULL ControlSeparateReason = 3
+)
+
+// Enum value maps for ControlSeparateReason.
+var (
+	ControlSeparateReason_name = map[int32]string{
+		0: "CONTROL_SEPARATE_REASON_UNSPECIFIED",
+		1: "CONTROL_SEPARATE_REASON_NO_INDIVIDUAL_SESSION_CONTROL",
+		2: "CONTROL_SEPARATE_REASON_MISMATCH",
+		3: "CONTROL_SEPARATE_REASON_CONNECTION_FULL",
+	}
+	ControlSeparateReason_value = map[string]int32{
+		"CONTROL_SEPARATE_REASON_UNSPECIFIED":                   0,
+		"CONTROL_SEPARATE_REASON_NO_INDIVIDUAL_SESSION_CONTROL": 1,
+		"CONTROL_SEPARATE_REASON_MISMATCH":                      2,
+		"CONTROL_SEPARATE_REASON_CONNECTION_FULL":               3,
+	}
+)
+
+func (x ControlSeparateReason) Enum() *ControlSeparateReason {
+	p := new(ControlSeparateReason)
+	*p = x
+	return p
+}
+
+func (x ControlSeparateReason) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (ControlSeparateReason) Descriptor() protoreflect.EnumDescriptor {
+	return file_gotwamp_v1_sender_proto_enumTypes[4].Descriptor()
+}
+
+func (ControlSeparateReason) Type() protoreflect.EnumType {
+	return &file_gotwamp_v1_sender_proto_enumTypes[4]
+}
+
+func (x ControlSeparateReason) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use ControlSeparateReason.Descriptor instead.
+func (ControlSeparateReason) EnumDescriptor() ([]byte, []int) {
+	return file_gotwamp_v1_sender_proto_rawDescGZIP(), []int{4}
+}
+
 // ParameterOrigin is where the value of a test parameter comes from.
 type ParameterOrigin int32
 
@@ -232,11 +350,11 @@ func (x ParameterOrigin) String() string {
 }
 
 func (ParameterOrigin) Descriptor() protoreflect.EnumDescriptor {
-	return file_gotwamp_v1_sender_proto_enumTypes[3].Descriptor()
+	return file_gotwamp_v1_sender_proto_enumTypes[5].Descriptor()
 }
 
 func (ParameterOrigin) Type() protoreflect.EnumType {
-	return &file_gotwamp_v1_sender_proto_enumTypes[3]
+	return &file_gotwamp_v1_sender_proto_enumTypes[5]
 }
 
 func (x ParameterOrigin) Number() protoreflect.EnumNumber {
@@ -245,7 +363,7 @@ func (x ParameterOrigin) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use ParameterOrigin.Descriptor instead.
 func (ParameterOrigin) EnumDescriptor() ([]byte, []int) {
-	return file_gotwamp_v1_sender_proto_rawDescGZIP(), []int{3}
+	return file_gotwamp_v1_sender_proto_rawDescGZIP(), []int{5}
 }
 
 // Schedule describes when a monitoring session runs.
@@ -332,7 +450,11 @@ type SessionSpec struct {
 	// When the session runs.
 	Schedule *Schedule `protobuf:"bytes,3,opt,name=schedule,proto3" json:"schedule,omitempty"`
 	// Extra Prometheus labels, at most 8. session, target and mode are reserved.
-	Labels        map[string]string `protobuf:"bytes,4,rep,name=labels,proto3" json:"labels,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
+	Labels map[string]string `protobuf:"bytes,4,rep,name=labels,proto3" json:"labels,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
+	// Sessions with the same group share one TWAMP-Control connection, if they
+	// agree on its settings and the server offers Individual Session Control
+	// (RFC 5938). Full only. Empty: every run has a connection of its own.
+	ControlGroup  string `protobuf:"bytes,5,opt,name=control_group,json=controlGroup,proto3" json:"control_group,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -395,6 +517,13 @@ func (x *SessionSpec) GetLabels() map[string]string {
 	return nil
 }
 
+func (x *SessionSpec) GetControlGroup() string {
+	if x != nil {
+		return x.ControlGroup
+	}
+	return ""
+}
+
 // Session is the current view of a monitoring session.
 type Session struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -417,7 +546,10 @@ type Session struct {
 	// Periodic runs skipped because the previous one was still running.
 	RunsSkipped uint64 `protobuf:"varint,9,opt,name=runs_skipped,json=runsSkipped,proto3" json:"runs_skipped,omitempty"`
 	// When the last run or window completed or failed.
-	LastRunAt     *timestamppb.Timestamp `protobuf:"bytes,10,opt,name=last_run_at,json=lastRunAt,proto3" json:"last_run_at,omitempty"`
+	LastRunAt *timestamppb.Timestamp `protobuf:"bytes,10,opt,name=last_run_at,json=lastRunAt,proto3" json:"last_run_at,omitempty"`
+	// The TWAMP-Control connection of a session with a control_group; unset
+	// without one.
+	Control       *ControlConnection `protobuf:"bytes,11,opt,name=control,proto3" json:"control,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -522,6 +654,114 @@ func (x *Session) GetLastRunAt() *timestamppb.Timestamp {
 	return nil
 }
 
+func (x *Session) GetControl() *ControlConnection {
+	if x != nil {
+		return x.Control
+	}
+	return nil
+}
+
+// ControlConnection is the state of a session in its control_group.
+type ControlConnection struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The control_group of the session.
+	Group string `protobuf:"bytes,1,opt,name=group,proto3" json:"group,omitempty"`
+	// Whether the session shares a connection.
+	Sharing ControlSharing `protobuf:"varint,2,opt,name=sharing,proto3,enum=gotwamp.v1.ControlSharing" json:"sharing,omitempty"`
+	// The other sessions on the connection, by name, whether or not they have a
+	// run in progress: the first 16. SHARED only.
+	Sessions []string `protobuf:"bytes,3,rep,name=sessions,proto3" json:"sessions,omitempty"`
+	// How many other sessions there are.
+	SessionsTotal uint32 `protobuf:"varint,7,opt,name=sessions_total,json=sessionsTotal,proto3" json:"sessions_total,omitempty"`
+	// Why the session does not share. SEPARATE only.
+	Reason ControlSeparateReason `protobuf:"varint,4,opt,name=reason,proto3,enum=gotwamp.v1.ControlSeparateReason" json:"reason,omitempty"`
+	// The reason in words, such as the settings that differ. SEPARATE only.
+	Detail string `protobuf:"bytes,5,opt,name=detail,proto3" json:"detail,omitempty"`
+	// Local endpoint of the connection. SHARED only.
+	Local         *Endpoint `protobuf:"bytes,6,opt,name=local,proto3" json:"local,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ControlConnection) Reset() {
+	*x = ControlConnection{}
+	mi := &file_gotwamp_v1_sender_proto_msgTypes[3]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ControlConnection) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ControlConnection) ProtoMessage() {}
+
+func (x *ControlConnection) ProtoReflect() protoreflect.Message {
+	mi := &file_gotwamp_v1_sender_proto_msgTypes[3]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ControlConnection.ProtoReflect.Descriptor instead.
+func (*ControlConnection) Descriptor() ([]byte, []int) {
+	return file_gotwamp_v1_sender_proto_rawDescGZIP(), []int{3}
+}
+
+func (x *ControlConnection) GetGroup() string {
+	if x != nil {
+		return x.Group
+	}
+	return ""
+}
+
+func (x *ControlConnection) GetSharing() ControlSharing {
+	if x != nil {
+		return x.Sharing
+	}
+	return ControlSharing_CONTROL_SHARING_UNSPECIFIED
+}
+
+func (x *ControlConnection) GetSessions() []string {
+	if x != nil {
+		return x.Sessions
+	}
+	return nil
+}
+
+func (x *ControlConnection) GetSessionsTotal() uint32 {
+	if x != nil {
+		return x.SessionsTotal
+	}
+	return 0
+}
+
+func (x *ControlConnection) GetReason() ControlSeparateReason {
+	if x != nil {
+		return x.Reason
+	}
+	return ControlSeparateReason_CONTROL_SEPARATE_REASON_UNSPECIFIED
+}
+
+func (x *ControlConnection) GetDetail() string {
+	if x != nil {
+		return x.Detail
+	}
+	return ""
+}
+
+func (x *ControlConnection) GetLocal() *Endpoint {
+	if x != nil {
+		return x.Local
+	}
+	return nil
+}
+
 // RunTestRequest is the request of RunTest.
 type RunTestRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -533,7 +773,7 @@ type RunTestRequest struct {
 
 func (x *RunTestRequest) Reset() {
 	*x = RunTestRequest{}
-	mi := &file_gotwamp_v1_sender_proto_msgTypes[3]
+	mi := &file_gotwamp_v1_sender_proto_msgTypes[4]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -545,7 +785,7 @@ func (x *RunTestRequest) String() string {
 func (*RunTestRequest) ProtoMessage() {}
 
 func (x *RunTestRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_gotwamp_v1_sender_proto_msgTypes[3]
+	mi := &file_gotwamp_v1_sender_proto_msgTypes[4]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -558,7 +798,7 @@ func (x *RunTestRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RunTestRequest.ProtoReflect.Descriptor instead.
 func (*RunTestRequest) Descriptor() ([]byte, []int) {
-	return file_gotwamp_v1_sender_proto_rawDescGZIP(), []int{3}
+	return file_gotwamp_v1_sender_proto_rawDescGZIP(), []int{4}
 }
 
 func (x *RunTestRequest) GetSpec() *TestSpec {
@@ -579,7 +819,7 @@ type StopTestRequest struct {
 
 func (x *StopTestRequest) Reset() {
 	*x = StopTestRequest{}
-	mi := &file_gotwamp_v1_sender_proto_msgTypes[4]
+	mi := &file_gotwamp_v1_sender_proto_msgTypes[5]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -591,7 +831,7 @@ func (x *StopTestRequest) String() string {
 func (*StopTestRequest) ProtoMessage() {}
 
 func (x *StopTestRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_gotwamp_v1_sender_proto_msgTypes[4]
+	mi := &file_gotwamp_v1_sender_proto_msgTypes[5]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -604,7 +844,7 @@ func (x *StopTestRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StopTestRequest.ProtoReflect.Descriptor instead.
 func (*StopTestRequest) Descriptor() ([]byte, []int) {
-	return file_gotwamp_v1_sender_proto_rawDescGZIP(), []int{4}
+	return file_gotwamp_v1_sender_proto_rawDescGZIP(), []int{5}
 }
 
 func (x *StopTestRequest) GetRunId() string {
@@ -623,7 +863,7 @@ type StopTestResponse struct {
 
 func (x *StopTestResponse) Reset() {
 	*x = StopTestResponse{}
-	mi := &file_gotwamp_v1_sender_proto_msgTypes[5]
+	mi := &file_gotwamp_v1_sender_proto_msgTypes[6]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -635,7 +875,7 @@ func (x *StopTestResponse) String() string {
 func (*StopTestResponse) ProtoMessage() {}
 
 func (x *StopTestResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_gotwamp_v1_sender_proto_msgTypes[5]
+	mi := &file_gotwamp_v1_sender_proto_msgTypes[6]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -648,7 +888,7 @@ func (x *StopTestResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StopTestResponse.ProtoReflect.Descriptor instead.
 func (*StopTestResponse) Descriptor() ([]byte, []int) {
-	return file_gotwamp_v1_sender_proto_rawDescGZIP(), []int{5}
+	return file_gotwamp_v1_sender_proto_rawDescGZIP(), []int{6}
 }
 
 // ResolveTestRequest is the request of ResolveTest.
@@ -662,7 +902,7 @@ type ResolveTestRequest struct {
 
 func (x *ResolveTestRequest) Reset() {
 	*x = ResolveTestRequest{}
-	mi := &file_gotwamp_v1_sender_proto_msgTypes[6]
+	mi := &file_gotwamp_v1_sender_proto_msgTypes[7]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -674,7 +914,7 @@ func (x *ResolveTestRequest) String() string {
 func (*ResolveTestRequest) ProtoMessage() {}
 
 func (x *ResolveTestRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_gotwamp_v1_sender_proto_msgTypes[6]
+	mi := &file_gotwamp_v1_sender_proto_msgTypes[7]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -687,7 +927,7 @@ func (x *ResolveTestRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ResolveTestRequest.ProtoReflect.Descriptor instead.
 func (*ResolveTestRequest) Descriptor() ([]byte, []int) {
-	return file_gotwamp_v1_sender_proto_rawDescGZIP(), []int{6}
+	return file_gotwamp_v1_sender_proto_rawDescGZIP(), []int{7}
 }
 
 func (x *ResolveTestRequest) GetSpec() *TestSpec {
@@ -711,7 +951,7 @@ type ResolveTestResponse struct {
 
 func (x *ResolveTestResponse) Reset() {
 	*x = ResolveTestResponse{}
-	mi := &file_gotwamp_v1_sender_proto_msgTypes[7]
+	mi := &file_gotwamp_v1_sender_proto_msgTypes[8]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -723,7 +963,7 @@ func (x *ResolveTestResponse) String() string {
 func (*ResolveTestResponse) ProtoMessage() {}
 
 func (x *ResolveTestResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_gotwamp_v1_sender_proto_msgTypes[7]
+	mi := &file_gotwamp_v1_sender_proto_msgTypes[8]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -736,7 +976,7 @@ func (x *ResolveTestResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ResolveTestResponse.ProtoReflect.Descriptor instead.
 func (*ResolveTestResponse) Descriptor() ([]byte, []int) {
-	return file_gotwamp_v1_sender_proto_rawDescGZIP(), []int{7}
+	return file_gotwamp_v1_sender_proto_rawDescGZIP(), []int{8}
 }
 
 func (x *ResolveTestResponse) GetSpec() *TestSpec {
@@ -766,7 +1006,7 @@ type ParameterSource struct {
 
 func (x *ParameterSource) Reset() {
 	*x = ParameterSource{}
-	mi := &file_gotwamp_v1_sender_proto_msgTypes[8]
+	mi := &file_gotwamp_v1_sender_proto_msgTypes[9]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -778,7 +1018,7 @@ func (x *ParameterSource) String() string {
 func (*ParameterSource) ProtoMessage() {}
 
 func (x *ParameterSource) ProtoReflect() protoreflect.Message {
-	mi := &file_gotwamp_v1_sender_proto_msgTypes[8]
+	mi := &file_gotwamp_v1_sender_proto_msgTypes[9]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -791,7 +1031,7 @@ func (x *ParameterSource) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ParameterSource.ProtoReflect.Descriptor instead.
 func (*ParameterSource) Descriptor() ([]byte, []int) {
-	return file_gotwamp_v1_sender_proto_rawDescGZIP(), []int{8}
+	return file_gotwamp_v1_sender_proto_rawDescGZIP(), []int{9}
 }
 
 func (x *ParameterSource) GetParameter() string {
@@ -824,7 +1064,7 @@ type ListSessionsRequest struct {
 
 func (x *ListSessionsRequest) Reset() {
 	*x = ListSessionsRequest{}
-	mi := &file_gotwamp_v1_sender_proto_msgTypes[9]
+	mi := &file_gotwamp_v1_sender_proto_msgTypes[10]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -836,7 +1076,7 @@ func (x *ListSessionsRequest) String() string {
 func (*ListSessionsRequest) ProtoMessage() {}
 
 func (x *ListSessionsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_gotwamp_v1_sender_proto_msgTypes[9]
+	mi := &file_gotwamp_v1_sender_proto_msgTypes[10]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -849,7 +1089,7 @@ func (x *ListSessionsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListSessionsRequest.ProtoReflect.Descriptor instead.
 func (*ListSessionsRequest) Descriptor() ([]byte, []int) {
-	return file_gotwamp_v1_sender_proto_rawDescGZIP(), []int{9}
+	return file_gotwamp_v1_sender_proto_rawDescGZIP(), []int{10}
 }
 
 func (x *ListSessionsRequest) GetLimit() uint32 {
@@ -886,7 +1126,7 @@ type ListSessionsResponse struct {
 
 func (x *ListSessionsResponse) Reset() {
 	*x = ListSessionsResponse{}
-	mi := &file_gotwamp_v1_sender_proto_msgTypes[10]
+	mi := &file_gotwamp_v1_sender_proto_msgTypes[11]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -898,7 +1138,7 @@ func (x *ListSessionsResponse) String() string {
 func (*ListSessionsResponse) ProtoMessage() {}
 
 func (x *ListSessionsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_gotwamp_v1_sender_proto_msgTypes[10]
+	mi := &file_gotwamp_v1_sender_proto_msgTypes[11]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -911,7 +1151,7 @@ func (x *ListSessionsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListSessionsResponse.ProtoReflect.Descriptor instead.
 func (*ListSessionsResponse) Descriptor() ([]byte, []int) {
-	return file_gotwamp_v1_sender_proto_rawDescGZIP(), []int{10}
+	return file_gotwamp_v1_sender_proto_rawDescGZIP(), []int{11}
 }
 
 func (x *ListSessionsResponse) GetSessions() []*Session {
@@ -946,7 +1186,7 @@ type GetSessionRequest struct {
 
 func (x *GetSessionRequest) Reset() {
 	*x = GetSessionRequest{}
-	mi := &file_gotwamp_v1_sender_proto_msgTypes[11]
+	mi := &file_gotwamp_v1_sender_proto_msgTypes[12]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -958,7 +1198,7 @@ func (x *GetSessionRequest) String() string {
 func (*GetSessionRequest) ProtoMessage() {}
 
 func (x *GetSessionRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_gotwamp_v1_sender_proto_msgTypes[11]
+	mi := &file_gotwamp_v1_sender_proto_msgTypes[12]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -971,7 +1211,7 @@ func (x *GetSessionRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetSessionRequest.ProtoReflect.Descriptor instead.
 func (*GetSessionRequest) Descriptor() ([]byte, []int) {
-	return file_gotwamp_v1_sender_proto_rawDescGZIP(), []int{11}
+	return file_gotwamp_v1_sender_proto_rawDescGZIP(), []int{12}
 }
 
 func (x *GetSessionRequest) GetName() string {
@@ -992,7 +1232,7 @@ type GetSessionResponse struct {
 
 func (x *GetSessionResponse) Reset() {
 	*x = GetSessionResponse{}
-	mi := &file_gotwamp_v1_sender_proto_msgTypes[12]
+	mi := &file_gotwamp_v1_sender_proto_msgTypes[13]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1004,7 +1244,7 @@ func (x *GetSessionResponse) String() string {
 func (*GetSessionResponse) ProtoMessage() {}
 
 func (x *GetSessionResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_gotwamp_v1_sender_proto_msgTypes[12]
+	mi := &file_gotwamp_v1_sender_proto_msgTypes[13]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1017,7 +1257,7 @@ func (x *GetSessionResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetSessionResponse.ProtoReflect.Descriptor instead.
 func (*GetSessionResponse) Descriptor() ([]byte, []int) {
-	return file_gotwamp_v1_sender_proto_rawDescGZIP(), []int{12}
+	return file_gotwamp_v1_sender_proto_rawDescGZIP(), []int{13}
 }
 
 func (x *GetSessionResponse) GetSession() *Session {
@@ -1038,7 +1278,7 @@ type CreateSessionRequest struct {
 
 func (x *CreateSessionRequest) Reset() {
 	*x = CreateSessionRequest{}
-	mi := &file_gotwamp_v1_sender_proto_msgTypes[13]
+	mi := &file_gotwamp_v1_sender_proto_msgTypes[14]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1050,7 +1290,7 @@ func (x *CreateSessionRequest) String() string {
 func (*CreateSessionRequest) ProtoMessage() {}
 
 func (x *CreateSessionRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_gotwamp_v1_sender_proto_msgTypes[13]
+	mi := &file_gotwamp_v1_sender_proto_msgTypes[14]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1063,7 +1303,7 @@ func (x *CreateSessionRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CreateSessionRequest.ProtoReflect.Descriptor instead.
 func (*CreateSessionRequest) Descriptor() ([]byte, []int) {
-	return file_gotwamp_v1_sender_proto_rawDescGZIP(), []int{13}
+	return file_gotwamp_v1_sender_proto_rawDescGZIP(), []int{14}
 }
 
 func (x *CreateSessionRequest) GetSpec() *SessionSpec {
@@ -1084,7 +1324,7 @@ type CreateSessionResponse struct {
 
 func (x *CreateSessionResponse) Reset() {
 	*x = CreateSessionResponse{}
-	mi := &file_gotwamp_v1_sender_proto_msgTypes[14]
+	mi := &file_gotwamp_v1_sender_proto_msgTypes[15]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1096,7 +1336,7 @@ func (x *CreateSessionResponse) String() string {
 func (*CreateSessionResponse) ProtoMessage() {}
 
 func (x *CreateSessionResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_gotwamp_v1_sender_proto_msgTypes[14]
+	mi := &file_gotwamp_v1_sender_proto_msgTypes[15]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1109,7 +1349,7 @@ func (x *CreateSessionResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CreateSessionResponse.ProtoReflect.Descriptor instead.
 func (*CreateSessionResponse) Descriptor() ([]byte, []int) {
-	return file_gotwamp_v1_sender_proto_rawDescGZIP(), []int{14}
+	return file_gotwamp_v1_sender_proto_rawDescGZIP(), []int{15}
 }
 
 func (x *CreateSessionResponse) GetSession() *Session {
@@ -1130,7 +1370,7 @@ type UpdateSessionRequest struct {
 
 func (x *UpdateSessionRequest) Reset() {
 	*x = UpdateSessionRequest{}
-	mi := &file_gotwamp_v1_sender_proto_msgTypes[15]
+	mi := &file_gotwamp_v1_sender_proto_msgTypes[16]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1142,7 +1382,7 @@ func (x *UpdateSessionRequest) String() string {
 func (*UpdateSessionRequest) ProtoMessage() {}
 
 func (x *UpdateSessionRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_gotwamp_v1_sender_proto_msgTypes[15]
+	mi := &file_gotwamp_v1_sender_proto_msgTypes[16]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1155,7 +1395,7 @@ func (x *UpdateSessionRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UpdateSessionRequest.ProtoReflect.Descriptor instead.
 func (*UpdateSessionRequest) Descriptor() ([]byte, []int) {
-	return file_gotwamp_v1_sender_proto_rawDescGZIP(), []int{15}
+	return file_gotwamp_v1_sender_proto_rawDescGZIP(), []int{16}
 }
 
 func (x *UpdateSessionRequest) GetSpec() *SessionSpec {
@@ -1176,7 +1416,7 @@ type UpdateSessionResponse struct {
 
 func (x *UpdateSessionResponse) Reset() {
 	*x = UpdateSessionResponse{}
-	mi := &file_gotwamp_v1_sender_proto_msgTypes[16]
+	mi := &file_gotwamp_v1_sender_proto_msgTypes[17]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1188,7 +1428,7 @@ func (x *UpdateSessionResponse) String() string {
 func (*UpdateSessionResponse) ProtoMessage() {}
 
 func (x *UpdateSessionResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_gotwamp_v1_sender_proto_msgTypes[16]
+	mi := &file_gotwamp_v1_sender_proto_msgTypes[17]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1201,7 +1441,7 @@ func (x *UpdateSessionResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UpdateSessionResponse.ProtoReflect.Descriptor instead.
 func (*UpdateSessionResponse) Descriptor() ([]byte, []int) {
-	return file_gotwamp_v1_sender_proto_rawDescGZIP(), []int{16}
+	return file_gotwamp_v1_sender_proto_rawDescGZIP(), []int{17}
 }
 
 func (x *UpdateSessionResponse) GetSession() *Session {
@@ -1222,7 +1462,7 @@ type DeleteSessionRequest struct {
 
 func (x *DeleteSessionRequest) Reset() {
 	*x = DeleteSessionRequest{}
-	mi := &file_gotwamp_v1_sender_proto_msgTypes[17]
+	mi := &file_gotwamp_v1_sender_proto_msgTypes[18]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1234,7 +1474,7 @@ func (x *DeleteSessionRequest) String() string {
 func (*DeleteSessionRequest) ProtoMessage() {}
 
 func (x *DeleteSessionRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_gotwamp_v1_sender_proto_msgTypes[17]
+	mi := &file_gotwamp_v1_sender_proto_msgTypes[18]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1247,7 +1487,7 @@ func (x *DeleteSessionRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeleteSessionRequest.ProtoReflect.Descriptor instead.
 func (*DeleteSessionRequest) Descriptor() ([]byte, []int) {
-	return file_gotwamp_v1_sender_proto_rawDescGZIP(), []int{17}
+	return file_gotwamp_v1_sender_proto_rawDescGZIP(), []int{18}
 }
 
 func (x *DeleteSessionRequest) GetName() string {
@@ -1266,7 +1506,7 @@ type DeleteSessionResponse struct {
 
 func (x *DeleteSessionResponse) Reset() {
 	*x = DeleteSessionResponse{}
-	mi := &file_gotwamp_v1_sender_proto_msgTypes[18]
+	mi := &file_gotwamp_v1_sender_proto_msgTypes[19]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1278,7 +1518,7 @@ func (x *DeleteSessionResponse) String() string {
 func (*DeleteSessionResponse) ProtoMessage() {}
 
 func (x *DeleteSessionResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_gotwamp_v1_sender_proto_msgTypes[18]
+	mi := &file_gotwamp_v1_sender_proto_msgTypes[19]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1291,7 +1531,7 @@ func (x *DeleteSessionResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeleteSessionResponse.ProtoReflect.Descriptor instead.
 func (*DeleteSessionResponse) Descriptor() ([]byte, []int) {
-	return file_gotwamp_v1_sender_proto_rawDescGZIP(), []int{18}
+	return file_gotwamp_v1_sender_proto_rawDescGZIP(), []int{19}
 }
 
 // StartSessionRequest is the request of StartSession.
@@ -1305,7 +1545,7 @@ type StartSessionRequest struct {
 
 func (x *StartSessionRequest) Reset() {
 	*x = StartSessionRequest{}
-	mi := &file_gotwamp_v1_sender_proto_msgTypes[19]
+	mi := &file_gotwamp_v1_sender_proto_msgTypes[20]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1317,7 +1557,7 @@ func (x *StartSessionRequest) String() string {
 func (*StartSessionRequest) ProtoMessage() {}
 
 func (x *StartSessionRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_gotwamp_v1_sender_proto_msgTypes[19]
+	mi := &file_gotwamp_v1_sender_proto_msgTypes[20]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1330,7 +1570,7 @@ func (x *StartSessionRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StartSessionRequest.ProtoReflect.Descriptor instead.
 func (*StartSessionRequest) Descriptor() ([]byte, []int) {
-	return file_gotwamp_v1_sender_proto_rawDescGZIP(), []int{19}
+	return file_gotwamp_v1_sender_proto_rawDescGZIP(), []int{20}
 }
 
 func (x *StartSessionRequest) GetName() string {
@@ -1351,7 +1591,7 @@ type StartSessionResponse struct {
 
 func (x *StartSessionResponse) Reset() {
 	*x = StartSessionResponse{}
-	mi := &file_gotwamp_v1_sender_proto_msgTypes[20]
+	mi := &file_gotwamp_v1_sender_proto_msgTypes[21]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1363,7 +1603,7 @@ func (x *StartSessionResponse) String() string {
 func (*StartSessionResponse) ProtoMessage() {}
 
 func (x *StartSessionResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_gotwamp_v1_sender_proto_msgTypes[20]
+	mi := &file_gotwamp_v1_sender_proto_msgTypes[21]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1376,7 +1616,7 @@ func (x *StartSessionResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StartSessionResponse.ProtoReflect.Descriptor instead.
 func (*StartSessionResponse) Descriptor() ([]byte, []int) {
-	return file_gotwamp_v1_sender_proto_rawDescGZIP(), []int{20}
+	return file_gotwamp_v1_sender_proto_rawDescGZIP(), []int{21}
 }
 
 func (x *StartSessionResponse) GetSession() *Session {
@@ -1397,7 +1637,7 @@ type StopSessionRequest struct {
 
 func (x *StopSessionRequest) Reset() {
 	*x = StopSessionRequest{}
-	mi := &file_gotwamp_v1_sender_proto_msgTypes[21]
+	mi := &file_gotwamp_v1_sender_proto_msgTypes[22]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1409,7 +1649,7 @@ func (x *StopSessionRequest) String() string {
 func (*StopSessionRequest) ProtoMessage() {}
 
 func (x *StopSessionRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_gotwamp_v1_sender_proto_msgTypes[21]
+	mi := &file_gotwamp_v1_sender_proto_msgTypes[22]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1422,7 +1662,7 @@ func (x *StopSessionRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StopSessionRequest.ProtoReflect.Descriptor instead.
 func (*StopSessionRequest) Descriptor() ([]byte, []int) {
-	return file_gotwamp_v1_sender_proto_rawDescGZIP(), []int{21}
+	return file_gotwamp_v1_sender_proto_rawDescGZIP(), []int{22}
 }
 
 func (x *StopSessionRequest) GetName() string {
@@ -1443,7 +1683,7 @@ type StopSessionResponse struct {
 
 func (x *StopSessionResponse) Reset() {
 	*x = StopSessionResponse{}
-	mi := &file_gotwamp_v1_sender_proto_msgTypes[22]
+	mi := &file_gotwamp_v1_sender_proto_msgTypes[23]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1455,7 +1695,7 @@ func (x *StopSessionResponse) String() string {
 func (*StopSessionResponse) ProtoMessage() {}
 
 func (x *StopSessionResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_gotwamp_v1_sender_proto_msgTypes[22]
+	mi := &file_gotwamp_v1_sender_proto_msgTypes[23]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1468,7 +1708,7 @@ func (x *StopSessionResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StopSessionResponse.ProtoReflect.Descriptor instead.
 func (*StopSessionResponse) Descriptor() ([]byte, []int) {
-	return file_gotwamp_v1_sender_proto_rawDescGZIP(), []int{22}
+	return file_gotwamp_v1_sender_proto_rawDescGZIP(), []int{23}
 }
 
 func (x *StopSessionResponse) GetSession() *Session {
@@ -1493,7 +1733,7 @@ type GetSessionStatsRequest struct {
 
 func (x *GetSessionStatsRequest) Reset() {
 	*x = GetSessionStatsRequest{}
-	mi := &file_gotwamp_v1_sender_proto_msgTypes[23]
+	mi := &file_gotwamp_v1_sender_proto_msgTypes[24]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1505,7 +1745,7 @@ func (x *GetSessionStatsRequest) String() string {
 func (*GetSessionStatsRequest) ProtoMessage() {}
 
 func (x *GetSessionStatsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_gotwamp_v1_sender_proto_msgTypes[23]
+	mi := &file_gotwamp_v1_sender_proto_msgTypes[24]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1518,7 +1758,7 @@ func (x *GetSessionStatsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetSessionStatsRequest.ProtoReflect.Descriptor instead.
 func (*GetSessionStatsRequest) Descriptor() ([]byte, []int) {
-	return file_gotwamp_v1_sender_proto_rawDescGZIP(), []int{23}
+	return file_gotwamp_v1_sender_proto_rawDescGZIP(), []int{24}
 }
 
 func (x *GetSessionStatsRequest) GetName() string {
@@ -1553,7 +1793,7 @@ type GetSessionStatsResponse struct {
 
 func (x *GetSessionStatsResponse) Reset() {
 	*x = GetSessionStatsResponse{}
-	mi := &file_gotwamp_v1_sender_proto_msgTypes[24]
+	mi := &file_gotwamp_v1_sender_proto_msgTypes[25]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1565,7 +1805,7 @@ func (x *GetSessionStatsResponse) String() string {
 func (*GetSessionStatsResponse) ProtoMessage() {}
 
 func (x *GetSessionStatsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_gotwamp_v1_sender_proto_msgTypes[24]
+	mi := &file_gotwamp_v1_sender_proto_msgTypes[25]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1578,7 +1818,7 @@ func (x *GetSessionStatsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetSessionStatsResponse.ProtoReflect.Descriptor instead.
 func (*GetSessionStatsResponse) Descriptor() ([]byte, []int) {
-	return file_gotwamp_v1_sender_proto_rawDescGZIP(), []int{24}
+	return file_gotwamp_v1_sender_proto_rawDescGZIP(), []int{25}
 }
 
 func (x *GetSessionStatsResponse) GetSummaries() []*RunSummary {
@@ -1601,7 +1841,7 @@ type WatchResultsRequest struct {
 
 func (x *WatchResultsRequest) Reset() {
 	*x = WatchResultsRequest{}
-	mi := &file_gotwamp_v1_sender_proto_msgTypes[25]
+	mi := &file_gotwamp_v1_sender_proto_msgTypes[26]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1613,7 +1853,7 @@ func (x *WatchResultsRequest) String() string {
 func (*WatchResultsRequest) ProtoMessage() {}
 
 func (x *WatchResultsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_gotwamp_v1_sender_proto_msgTypes[25]
+	mi := &file_gotwamp_v1_sender_proto_msgTypes[26]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1626,7 +1866,7 @@ func (x *WatchResultsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use WatchResultsRequest.ProtoReflect.Descriptor instead.
 func (*WatchResultsRequest) Descriptor() ([]byte, []int) {
-	return file_gotwamp_v1_sender_proto_rawDescGZIP(), []int{25}
+	return file_gotwamp_v1_sender_proto_rawDescGZIP(), []int{26}
 }
 
 func (x *WatchResultsRequest) GetSessions() []string {
@@ -1653,15 +1893,16 @@ const file_gotwamp_v1_sender_proto_rawDesc = "" +
 	"\x04type\x18\x01 \x01(\x0e2\x18.gotwamp.v1.ScheduleTypeR\x04type\x127\n" +
 	"\tfrequency\x18\x02 \x01(\v2\x19.google.protobuf.DurationR\tfrequency\x121\n" +
 	"\x06jitter\x18\x03 \x01(\v2\x19.google.protobuf.DurationR\x06jitter\x121\n" +
-	"\x06window\x18\x04 \x01(\v2\x19.google.protobuf.DurationR\x06window\"\xf5\x01\n" +
+	"\x06window\x18\x04 \x01(\v2\x19.google.protobuf.DurationR\x06window\"\x9a\x02\n" +
 	"\vSessionSpec\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12(\n" +
 	"\x04spec\x18\x02 \x01(\v2\x14.gotwamp.v1.TestSpecR\x04spec\x120\n" +
 	"\bschedule\x18\x03 \x01(\v2\x14.gotwamp.v1.ScheduleR\bschedule\x12;\n" +
-	"\x06labels\x18\x04 \x03(\v2#.gotwamp.v1.SessionSpec.LabelsEntryR\x06labels\x1a9\n" +
+	"\x06labels\x18\x04 \x03(\v2#.gotwamp.v1.SessionSpec.LabelsEntryR\x06labels\x12#\n" +
+	"\rcontrol_group\x18\x05 \x01(\tR\fcontrolGroup\x1a9\n" +
 	"\vLabelsEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
-	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\xbc\x03\n" +
+	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\xf5\x03\n" +
 	"\aSession\x12+\n" +
 	"\x04spec\x18\x01 \x01(\v2\x17.gotwamp.v1.SessionSpecR\x04spec\x12.\n" +
 	"\x05state\x18\x02 \x01(\x0e2\x18.gotwamp.v1.SessionStateR\x05state\x121\n" +
@@ -1675,7 +1916,16 @@ const file_gotwamp_v1_sender_proto_rawDesc = "" +
 	"runsFailed\x12!\n" +
 	"\fruns_skipped\x18\t \x01(\x04R\vrunsSkipped\x12:\n" +
 	"\vlast_run_at\x18\n" +
-	" \x01(\v2\x1a.google.protobuf.TimestampR\tlastRunAt\":\n" +
+	" \x01(\v2\x1a.google.protobuf.TimestampR\tlastRunAt\x127\n" +
+	"\acontrol\x18\v \x01(\v2\x1d.gotwamp.v1.ControlConnectionR\acontrol\"\xa1\x02\n" +
+	"\x11ControlConnection\x12\x14\n" +
+	"\x05group\x18\x01 \x01(\tR\x05group\x124\n" +
+	"\asharing\x18\x02 \x01(\x0e2\x1a.gotwamp.v1.ControlSharingR\asharing\x12\x1a\n" +
+	"\bsessions\x18\x03 \x03(\tR\bsessions\x12%\n" +
+	"\x0esessions_total\x18\a \x01(\rR\rsessionsTotal\x129\n" +
+	"\x06reason\x18\x04 \x01(\x0e2!.gotwamp.v1.ControlSeparateReasonR\x06reason\x12\x16\n" +
+	"\x06detail\x18\x05 \x01(\tR\x06detail\x12*\n" +
+	"\x05local\x18\x06 \x01(\v2\x14.gotwamp.v1.EndpointR\x05local\":\n" +
 	"\x0eRunTestRequest\x12(\n" +
 	"\x04spec\x18\x01 \x01(\v2\x14.gotwamp.v1.TestSpecR\x04spec\"(\n" +
 	"\x0fStopTestRequest\x12\x15\n" +
@@ -1741,7 +1991,17 @@ const file_gotwamp_v1_sender_proto_rawDesc = "" +
 	"\rSessionSource\x12\x1e\n" +
 	"\x1aSESSION_SOURCE_UNSPECIFIED\x10\x00\x12\x19\n" +
 	"\x15SESSION_SOURCE_CONFIG\x10\x01\x12\x16\n" +
-	"\x12SESSION_SOURCE_API\x10\x02*\xb3\x01\n" +
+	"\x12SESSION_SOURCE_API\x10\x02*\x8e\x01\n" +
+	"\x0eControlSharing\x12\x1f\n" +
+	"\x1bCONTROL_SHARING_UNSPECIFIED\x10\x00\x12!\n" +
+	"\x1dCONTROL_SHARING_NOT_CONNECTED\x10\x01\x12\x1a\n" +
+	"\x16CONTROL_SHARING_SHARED\x10\x02\x12\x1c\n" +
+	"\x18CONTROL_SHARING_SEPARATE\x10\x03*\xce\x01\n" +
+	"\x15ControlSeparateReason\x12'\n" +
+	"#CONTROL_SEPARATE_REASON_UNSPECIFIED\x10\x00\x129\n" +
+	"5CONTROL_SEPARATE_REASON_NO_INDIVIDUAL_SESSION_CONTROL\x10\x01\x12$\n" +
+	" CONTROL_SEPARATE_REASON_MISMATCH\x10\x02\x12+\n" +
+	"'CONTROL_SEPARATE_REASON_CONNECTION_FULL\x10\x03*\xb3\x01\n" +
 	"\x0fParameterOrigin\x12 \n" +
 	"\x1cPARAMETER_ORIGIN_UNSPECIFIED\x10\x00\x12\x1c\n" +
 	"\x18PARAMETER_ORIGIN_REQUEST\x10\x01\x12\x1c\n" +
@@ -1778,105 +2038,113 @@ func file_gotwamp_v1_sender_proto_rawDescGZIP() []byte {
 	return file_gotwamp_v1_sender_proto_rawDescData
 }
 
-var file_gotwamp_v1_sender_proto_enumTypes = make([]protoimpl.EnumInfo, 4)
-var file_gotwamp_v1_sender_proto_msgTypes = make([]protoimpl.MessageInfo, 27)
+var file_gotwamp_v1_sender_proto_enumTypes = make([]protoimpl.EnumInfo, 6)
+var file_gotwamp_v1_sender_proto_msgTypes = make([]protoimpl.MessageInfo, 28)
 var file_gotwamp_v1_sender_proto_goTypes = []any{
 	(ScheduleType)(0),               // 0: gotwamp.v1.ScheduleType
 	(SessionState)(0),               // 1: gotwamp.v1.SessionState
 	(SessionSource)(0),              // 2: gotwamp.v1.SessionSource
-	(ParameterOrigin)(0),            // 3: gotwamp.v1.ParameterOrigin
-	(*Schedule)(nil),                // 4: gotwamp.v1.Schedule
-	(*SessionSpec)(nil),             // 5: gotwamp.v1.SessionSpec
-	(*Session)(nil),                 // 6: gotwamp.v1.Session
-	(*RunTestRequest)(nil),          // 7: gotwamp.v1.RunTestRequest
-	(*StopTestRequest)(nil),         // 8: gotwamp.v1.StopTestRequest
-	(*StopTestResponse)(nil),        // 9: gotwamp.v1.StopTestResponse
-	(*ResolveTestRequest)(nil),      // 10: gotwamp.v1.ResolveTestRequest
-	(*ResolveTestResponse)(nil),     // 11: gotwamp.v1.ResolveTestResponse
-	(*ParameterSource)(nil),         // 12: gotwamp.v1.ParameterSource
-	(*ListSessionsRequest)(nil),     // 13: gotwamp.v1.ListSessionsRequest
-	(*ListSessionsResponse)(nil),    // 14: gotwamp.v1.ListSessionsResponse
-	(*GetSessionRequest)(nil),       // 15: gotwamp.v1.GetSessionRequest
-	(*GetSessionResponse)(nil),      // 16: gotwamp.v1.GetSessionResponse
-	(*CreateSessionRequest)(nil),    // 17: gotwamp.v1.CreateSessionRequest
-	(*CreateSessionResponse)(nil),   // 18: gotwamp.v1.CreateSessionResponse
-	(*UpdateSessionRequest)(nil),    // 19: gotwamp.v1.UpdateSessionRequest
-	(*UpdateSessionResponse)(nil),   // 20: gotwamp.v1.UpdateSessionResponse
-	(*DeleteSessionRequest)(nil),    // 21: gotwamp.v1.DeleteSessionRequest
-	(*DeleteSessionResponse)(nil),   // 22: gotwamp.v1.DeleteSessionResponse
-	(*StartSessionRequest)(nil),     // 23: gotwamp.v1.StartSessionRequest
-	(*StartSessionResponse)(nil),    // 24: gotwamp.v1.StartSessionResponse
-	(*StopSessionRequest)(nil),      // 25: gotwamp.v1.StopSessionRequest
-	(*StopSessionResponse)(nil),     // 26: gotwamp.v1.StopSessionResponse
-	(*GetSessionStatsRequest)(nil),  // 27: gotwamp.v1.GetSessionStatsRequest
-	(*GetSessionStatsResponse)(nil), // 28: gotwamp.v1.GetSessionStatsResponse
-	(*WatchResultsRequest)(nil),     // 29: gotwamp.v1.WatchResultsRequest
-	nil,                             // 30: gotwamp.v1.SessionSpec.LabelsEntry
-	(*durationpb.Duration)(nil),     // 31: google.protobuf.Duration
-	(*TestSpec)(nil),                // 32: gotwamp.v1.TestSpec
-	(*RunSummary)(nil),              // 33: gotwamp.v1.RunSummary
-	(*RunError)(nil),                // 34: gotwamp.v1.RunError
-	(*timestamppb.Timestamp)(nil),   // 35: google.protobuf.Timestamp
-	(*TestEvent)(nil),               // 36: gotwamp.v1.TestEvent
+	(ControlSharing)(0),             // 3: gotwamp.v1.ControlSharing
+	(ControlSeparateReason)(0),      // 4: gotwamp.v1.ControlSeparateReason
+	(ParameterOrigin)(0),            // 5: gotwamp.v1.ParameterOrigin
+	(*Schedule)(nil),                // 6: gotwamp.v1.Schedule
+	(*SessionSpec)(nil),             // 7: gotwamp.v1.SessionSpec
+	(*Session)(nil),                 // 8: gotwamp.v1.Session
+	(*ControlConnection)(nil),       // 9: gotwamp.v1.ControlConnection
+	(*RunTestRequest)(nil),          // 10: gotwamp.v1.RunTestRequest
+	(*StopTestRequest)(nil),         // 11: gotwamp.v1.StopTestRequest
+	(*StopTestResponse)(nil),        // 12: gotwamp.v1.StopTestResponse
+	(*ResolveTestRequest)(nil),      // 13: gotwamp.v1.ResolveTestRequest
+	(*ResolveTestResponse)(nil),     // 14: gotwamp.v1.ResolveTestResponse
+	(*ParameterSource)(nil),         // 15: gotwamp.v1.ParameterSource
+	(*ListSessionsRequest)(nil),     // 16: gotwamp.v1.ListSessionsRequest
+	(*ListSessionsResponse)(nil),    // 17: gotwamp.v1.ListSessionsResponse
+	(*GetSessionRequest)(nil),       // 18: gotwamp.v1.GetSessionRequest
+	(*GetSessionResponse)(nil),      // 19: gotwamp.v1.GetSessionResponse
+	(*CreateSessionRequest)(nil),    // 20: gotwamp.v1.CreateSessionRequest
+	(*CreateSessionResponse)(nil),   // 21: gotwamp.v1.CreateSessionResponse
+	(*UpdateSessionRequest)(nil),    // 22: gotwamp.v1.UpdateSessionRequest
+	(*UpdateSessionResponse)(nil),   // 23: gotwamp.v1.UpdateSessionResponse
+	(*DeleteSessionRequest)(nil),    // 24: gotwamp.v1.DeleteSessionRequest
+	(*DeleteSessionResponse)(nil),   // 25: gotwamp.v1.DeleteSessionResponse
+	(*StartSessionRequest)(nil),     // 26: gotwamp.v1.StartSessionRequest
+	(*StartSessionResponse)(nil),    // 27: gotwamp.v1.StartSessionResponse
+	(*StopSessionRequest)(nil),      // 28: gotwamp.v1.StopSessionRequest
+	(*StopSessionResponse)(nil),     // 29: gotwamp.v1.StopSessionResponse
+	(*GetSessionStatsRequest)(nil),  // 30: gotwamp.v1.GetSessionStatsRequest
+	(*GetSessionStatsResponse)(nil), // 31: gotwamp.v1.GetSessionStatsResponse
+	(*WatchResultsRequest)(nil),     // 32: gotwamp.v1.WatchResultsRequest
+	nil,                             // 33: gotwamp.v1.SessionSpec.LabelsEntry
+	(*durationpb.Duration)(nil),     // 34: google.protobuf.Duration
+	(*TestSpec)(nil),                // 35: gotwamp.v1.TestSpec
+	(*RunSummary)(nil),              // 36: gotwamp.v1.RunSummary
+	(*RunError)(nil),                // 37: gotwamp.v1.RunError
+	(*timestamppb.Timestamp)(nil),   // 38: google.protobuf.Timestamp
+	(*Endpoint)(nil),                // 39: gotwamp.v1.Endpoint
+	(*TestEvent)(nil),               // 40: gotwamp.v1.TestEvent
 }
 var file_gotwamp_v1_sender_proto_depIdxs = []int32{
 	0,  // 0: gotwamp.v1.Schedule.type:type_name -> gotwamp.v1.ScheduleType
-	31, // 1: gotwamp.v1.Schedule.frequency:type_name -> google.protobuf.Duration
-	31, // 2: gotwamp.v1.Schedule.jitter:type_name -> google.protobuf.Duration
-	31, // 3: gotwamp.v1.Schedule.window:type_name -> google.protobuf.Duration
-	32, // 4: gotwamp.v1.SessionSpec.spec:type_name -> gotwamp.v1.TestSpec
-	4,  // 5: gotwamp.v1.SessionSpec.schedule:type_name -> gotwamp.v1.Schedule
-	30, // 6: gotwamp.v1.SessionSpec.labels:type_name -> gotwamp.v1.SessionSpec.LabelsEntry
-	5,  // 7: gotwamp.v1.Session.spec:type_name -> gotwamp.v1.SessionSpec
+	34, // 1: gotwamp.v1.Schedule.frequency:type_name -> google.protobuf.Duration
+	34, // 2: gotwamp.v1.Schedule.jitter:type_name -> google.protobuf.Duration
+	34, // 3: gotwamp.v1.Schedule.window:type_name -> google.protobuf.Duration
+	35, // 4: gotwamp.v1.SessionSpec.spec:type_name -> gotwamp.v1.TestSpec
+	6,  // 5: gotwamp.v1.SessionSpec.schedule:type_name -> gotwamp.v1.Schedule
+	33, // 6: gotwamp.v1.SessionSpec.labels:type_name -> gotwamp.v1.SessionSpec.LabelsEntry
+	7,  // 7: gotwamp.v1.Session.spec:type_name -> gotwamp.v1.SessionSpec
 	1,  // 8: gotwamp.v1.Session.state:type_name -> gotwamp.v1.SessionState
 	2,  // 9: gotwamp.v1.Session.source:type_name -> gotwamp.v1.SessionSource
-	33, // 10: gotwamp.v1.Session.last_summary:type_name -> gotwamp.v1.RunSummary
-	34, // 11: gotwamp.v1.Session.last_error:type_name -> gotwamp.v1.RunError
-	35, // 12: gotwamp.v1.Session.last_run_at:type_name -> google.protobuf.Timestamp
-	32, // 13: gotwamp.v1.RunTestRequest.spec:type_name -> gotwamp.v1.TestSpec
-	32, // 14: gotwamp.v1.ResolveTestRequest.spec:type_name -> gotwamp.v1.TestSpec
-	32, // 15: gotwamp.v1.ResolveTestResponse.spec:type_name -> gotwamp.v1.TestSpec
-	12, // 16: gotwamp.v1.ResolveTestResponse.sources:type_name -> gotwamp.v1.ParameterSource
-	3,  // 17: gotwamp.v1.ParameterSource.origin:type_name -> gotwamp.v1.ParameterOrigin
-	6,  // 18: gotwamp.v1.ListSessionsResponse.sessions:type_name -> gotwamp.v1.Session
-	6,  // 19: gotwamp.v1.GetSessionResponse.session:type_name -> gotwamp.v1.Session
-	5,  // 20: gotwamp.v1.CreateSessionRequest.spec:type_name -> gotwamp.v1.SessionSpec
-	6,  // 21: gotwamp.v1.CreateSessionResponse.session:type_name -> gotwamp.v1.Session
-	5,  // 22: gotwamp.v1.UpdateSessionRequest.spec:type_name -> gotwamp.v1.SessionSpec
-	6,  // 23: gotwamp.v1.UpdateSessionResponse.session:type_name -> gotwamp.v1.Session
-	6,  // 24: gotwamp.v1.StartSessionResponse.session:type_name -> gotwamp.v1.Session
-	6,  // 25: gotwamp.v1.StopSessionResponse.session:type_name -> gotwamp.v1.Session
-	35, // 26: gotwamp.v1.GetSessionStatsRequest.since:type_name -> google.protobuf.Timestamp
-	33, // 27: gotwamp.v1.GetSessionStatsResponse.summaries:type_name -> gotwamp.v1.RunSummary
-	7,  // 28: gotwamp.v1.SenderService.RunTest:input_type -> gotwamp.v1.RunTestRequest
-	8,  // 29: gotwamp.v1.SenderService.StopTest:input_type -> gotwamp.v1.StopTestRequest
-	10, // 30: gotwamp.v1.SenderService.ResolveTest:input_type -> gotwamp.v1.ResolveTestRequest
-	13, // 31: gotwamp.v1.SenderService.ListSessions:input_type -> gotwamp.v1.ListSessionsRequest
-	15, // 32: gotwamp.v1.SenderService.GetSession:input_type -> gotwamp.v1.GetSessionRequest
-	17, // 33: gotwamp.v1.SenderService.CreateSession:input_type -> gotwamp.v1.CreateSessionRequest
-	19, // 34: gotwamp.v1.SenderService.UpdateSession:input_type -> gotwamp.v1.UpdateSessionRequest
-	21, // 35: gotwamp.v1.SenderService.DeleteSession:input_type -> gotwamp.v1.DeleteSessionRequest
-	23, // 36: gotwamp.v1.SenderService.StartSession:input_type -> gotwamp.v1.StartSessionRequest
-	25, // 37: gotwamp.v1.SenderService.StopSession:input_type -> gotwamp.v1.StopSessionRequest
-	27, // 38: gotwamp.v1.SenderService.GetSessionStats:input_type -> gotwamp.v1.GetSessionStatsRequest
-	29, // 39: gotwamp.v1.SenderService.WatchResults:input_type -> gotwamp.v1.WatchResultsRequest
-	36, // 40: gotwamp.v1.SenderService.RunTest:output_type -> gotwamp.v1.TestEvent
-	9,  // 41: gotwamp.v1.SenderService.StopTest:output_type -> gotwamp.v1.StopTestResponse
-	11, // 42: gotwamp.v1.SenderService.ResolveTest:output_type -> gotwamp.v1.ResolveTestResponse
-	14, // 43: gotwamp.v1.SenderService.ListSessions:output_type -> gotwamp.v1.ListSessionsResponse
-	16, // 44: gotwamp.v1.SenderService.GetSession:output_type -> gotwamp.v1.GetSessionResponse
-	18, // 45: gotwamp.v1.SenderService.CreateSession:output_type -> gotwamp.v1.CreateSessionResponse
-	20, // 46: gotwamp.v1.SenderService.UpdateSession:output_type -> gotwamp.v1.UpdateSessionResponse
-	22, // 47: gotwamp.v1.SenderService.DeleteSession:output_type -> gotwamp.v1.DeleteSessionResponse
-	24, // 48: gotwamp.v1.SenderService.StartSession:output_type -> gotwamp.v1.StartSessionResponse
-	26, // 49: gotwamp.v1.SenderService.StopSession:output_type -> gotwamp.v1.StopSessionResponse
-	28, // 50: gotwamp.v1.SenderService.GetSessionStats:output_type -> gotwamp.v1.GetSessionStatsResponse
-	36, // 51: gotwamp.v1.SenderService.WatchResults:output_type -> gotwamp.v1.TestEvent
-	40, // [40:52] is the sub-list for method output_type
-	28, // [28:40] is the sub-list for method input_type
-	28, // [28:28] is the sub-list for extension type_name
-	28, // [28:28] is the sub-list for extension extendee
-	0,  // [0:28] is the sub-list for field type_name
+	36, // 10: gotwamp.v1.Session.last_summary:type_name -> gotwamp.v1.RunSummary
+	37, // 11: gotwamp.v1.Session.last_error:type_name -> gotwamp.v1.RunError
+	38, // 12: gotwamp.v1.Session.last_run_at:type_name -> google.protobuf.Timestamp
+	9,  // 13: gotwamp.v1.Session.control:type_name -> gotwamp.v1.ControlConnection
+	3,  // 14: gotwamp.v1.ControlConnection.sharing:type_name -> gotwamp.v1.ControlSharing
+	4,  // 15: gotwamp.v1.ControlConnection.reason:type_name -> gotwamp.v1.ControlSeparateReason
+	39, // 16: gotwamp.v1.ControlConnection.local:type_name -> gotwamp.v1.Endpoint
+	35, // 17: gotwamp.v1.RunTestRequest.spec:type_name -> gotwamp.v1.TestSpec
+	35, // 18: gotwamp.v1.ResolveTestRequest.spec:type_name -> gotwamp.v1.TestSpec
+	35, // 19: gotwamp.v1.ResolveTestResponse.spec:type_name -> gotwamp.v1.TestSpec
+	15, // 20: gotwamp.v1.ResolveTestResponse.sources:type_name -> gotwamp.v1.ParameterSource
+	5,  // 21: gotwamp.v1.ParameterSource.origin:type_name -> gotwamp.v1.ParameterOrigin
+	8,  // 22: gotwamp.v1.ListSessionsResponse.sessions:type_name -> gotwamp.v1.Session
+	8,  // 23: gotwamp.v1.GetSessionResponse.session:type_name -> gotwamp.v1.Session
+	7,  // 24: gotwamp.v1.CreateSessionRequest.spec:type_name -> gotwamp.v1.SessionSpec
+	8,  // 25: gotwamp.v1.CreateSessionResponse.session:type_name -> gotwamp.v1.Session
+	7,  // 26: gotwamp.v1.UpdateSessionRequest.spec:type_name -> gotwamp.v1.SessionSpec
+	8,  // 27: gotwamp.v1.UpdateSessionResponse.session:type_name -> gotwamp.v1.Session
+	8,  // 28: gotwamp.v1.StartSessionResponse.session:type_name -> gotwamp.v1.Session
+	8,  // 29: gotwamp.v1.StopSessionResponse.session:type_name -> gotwamp.v1.Session
+	38, // 30: gotwamp.v1.GetSessionStatsRequest.since:type_name -> google.protobuf.Timestamp
+	36, // 31: gotwamp.v1.GetSessionStatsResponse.summaries:type_name -> gotwamp.v1.RunSummary
+	10, // 32: gotwamp.v1.SenderService.RunTest:input_type -> gotwamp.v1.RunTestRequest
+	11, // 33: gotwamp.v1.SenderService.StopTest:input_type -> gotwamp.v1.StopTestRequest
+	13, // 34: gotwamp.v1.SenderService.ResolveTest:input_type -> gotwamp.v1.ResolveTestRequest
+	16, // 35: gotwamp.v1.SenderService.ListSessions:input_type -> gotwamp.v1.ListSessionsRequest
+	18, // 36: gotwamp.v1.SenderService.GetSession:input_type -> gotwamp.v1.GetSessionRequest
+	20, // 37: gotwamp.v1.SenderService.CreateSession:input_type -> gotwamp.v1.CreateSessionRequest
+	22, // 38: gotwamp.v1.SenderService.UpdateSession:input_type -> gotwamp.v1.UpdateSessionRequest
+	24, // 39: gotwamp.v1.SenderService.DeleteSession:input_type -> gotwamp.v1.DeleteSessionRequest
+	26, // 40: gotwamp.v1.SenderService.StartSession:input_type -> gotwamp.v1.StartSessionRequest
+	28, // 41: gotwamp.v1.SenderService.StopSession:input_type -> gotwamp.v1.StopSessionRequest
+	30, // 42: gotwamp.v1.SenderService.GetSessionStats:input_type -> gotwamp.v1.GetSessionStatsRequest
+	32, // 43: gotwamp.v1.SenderService.WatchResults:input_type -> gotwamp.v1.WatchResultsRequest
+	40, // 44: gotwamp.v1.SenderService.RunTest:output_type -> gotwamp.v1.TestEvent
+	12, // 45: gotwamp.v1.SenderService.StopTest:output_type -> gotwamp.v1.StopTestResponse
+	14, // 46: gotwamp.v1.SenderService.ResolveTest:output_type -> gotwamp.v1.ResolveTestResponse
+	17, // 47: gotwamp.v1.SenderService.ListSessions:output_type -> gotwamp.v1.ListSessionsResponse
+	19, // 48: gotwamp.v1.SenderService.GetSession:output_type -> gotwamp.v1.GetSessionResponse
+	21, // 49: gotwamp.v1.SenderService.CreateSession:output_type -> gotwamp.v1.CreateSessionResponse
+	23, // 50: gotwamp.v1.SenderService.UpdateSession:output_type -> gotwamp.v1.UpdateSessionResponse
+	25, // 51: gotwamp.v1.SenderService.DeleteSession:output_type -> gotwamp.v1.DeleteSessionResponse
+	27, // 52: gotwamp.v1.SenderService.StartSession:output_type -> gotwamp.v1.StartSessionResponse
+	29, // 53: gotwamp.v1.SenderService.StopSession:output_type -> gotwamp.v1.StopSessionResponse
+	31, // 54: gotwamp.v1.SenderService.GetSessionStats:output_type -> gotwamp.v1.GetSessionStatsResponse
+	40, // 55: gotwamp.v1.SenderService.WatchResults:output_type -> gotwamp.v1.TestEvent
+	44, // [44:56] is the sub-list for method output_type
+	32, // [32:44] is the sub-list for method input_type
+	32, // [32:32] is the sub-list for extension type_name
+	32, // [32:32] is the sub-list for extension extendee
+	0,  // [0:32] is the sub-list for field type_name
 }
 
 func init() { file_gotwamp_v1_sender_proto_init() }
@@ -1890,8 +2158,8 @@ func file_gotwamp_v1_sender_proto_init() {
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_gotwamp_v1_sender_proto_rawDesc), len(file_gotwamp_v1_sender_proto_rawDesc)),
-			NumEnums:      4,
-			NumMessages:   27,
+			NumEnums:      6,
+			NumMessages:   28,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

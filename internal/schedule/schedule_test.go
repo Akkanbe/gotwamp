@@ -634,6 +634,56 @@ func TestUpdateWith(t *testing.T) {
 	})
 }
 
+// TestEnded: Config.Ended is told of every session that was stopped, removed
+// or redefined, after its run and before a session of the same operation
+// starts, and of no other.
+func TestEnded(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		var mu sync.Mutex
+		var steps []string
+		step := func(s string) {
+			mu.Lock()
+			defer mu.Unlock()
+			steps = append(steps, s)
+		}
+		s := New(Config{Runner: newFakeRunner(func(ctx context.Context, spec *SessionSpec, _ sender.Hooks, _ int) (sender.Summary, error) {
+			step("start " + spec.Name)
+			<-ctx.Done()
+			step("stop " + spec.Name)
+			return sender.Summary{}, ctx.Err()
+		}), Ended: func(name string) { step("ended " + name) }, Logger: slog.New(slog.DiscardHandler)})
+		for _, tc := range []struct {
+			name string
+			do   func() error
+			want []string
+		}{
+			{"add", func() error { return s.Add(periodic("a", time.Hour)) }, []string{"start a"}},
+			{"reload", func() error { _, err := s.Update([]SessionSpec{periodic("b", time.Hour)}); return err }, []string{"start b"}},
+			{"reload without a change", func() error { _, err := s.Update([]SessionSpec{periodic("b", time.Hour)}); return err }, nil},
+			{"reload with a change", func() error { _, err := s.Update([]SessionSpec{periodic("b", 2*time.Hour)}); return err }, []string{"stop b", "ended b", "start b"}},
+			{"replace", func() error { return s.Replace(periodic("a", 2*time.Hour)) }, []string{"stop a", "ended a", "start a"}},
+			{"stop", func() error { return s.Stop("a") }, []string{"stop a", "ended a"}},
+			{"start", func() error { return s.Start("a") }, []string{"start a"}},
+			{"remove", func() error { return s.Remove("a") }, []string{"stop a", "ended a"}},
+			{"reload without b", func() error { _, err := s.Update(nil); return err }, []string{"stop b", "ended b"}},
+		} {
+			mu.Lock()
+			steps = nil
+			mu.Unlock()
+			if err := tc.do(); err != nil {
+				t.Fatalf("%s: %v", tc.name, err)
+			}
+			synctest.Wait()
+			mu.Lock()
+			if !slices.Equal(steps, tc.want) {
+				t.Errorf("%s: %q, want %q", tc.name, steps, tc.want)
+			}
+			mu.Unlock()
+		}
+		s.Close()
+	})
+}
+
 // TestFailureAfterSummary: a run whose runner fails after reporting its
 // summary counts once, as failed, and its summary is marked invalid.
 func TestFailureAfterSummary(t *testing.T) {

@@ -317,6 +317,9 @@ func (s *senderService) sessionView(st schedule.Status) *gotwampv1.Session {
 		RunsSkipped: st.Skipped,
 		LastRunAt:   optTimestamp(st.LastRun),
 	}
+	if g := opts.def.ControlGroup; g != "" {
+		v.Control = controlConnectionProto(g, s.runner.tests.Controls.Status(st.Spec.Name))
+	}
 	if st.State == schedule.StateStopped {
 		v.State = gotwampv1.SessionState_SESSION_STATE_STOPPED
 	}

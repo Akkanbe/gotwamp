@@ -387,11 +387,30 @@ In addition to the test parameters, each session has the following keys. Test pa
 | `target` | (required) | Not empty | Host name or IP address of the reflector |
 | `ipv` | `auto` | `auto` / `4` / `6` | Address family |
 | `source` | (empty) | IP address | Source address |
+| `control_group` | (empty) | `^(?:[a-z0-9][a-z0-9_-]{0,62})?$`. Full only. The sessions of a group agree on the settings of the connection ([below](#sharing-a-control-connection)) | Sessions with the same name here share one TWAMP-Control connection. Empty: every run has a connection of its own. Not a key of `sender.defaults` |
 | `schedule.type` | `periodic` | `periodic` / `continuous` | Run periodically, or send continuously and aggregate per window |
 | `schedule.frequency` | — | Positive for periodic. At least `count × interval + timeout + 1s`, with `interval_distribution: exponential` at least `(count + 6√count + 18) × interval + timeout + 1s`. At most 24h | Interval between runs |
 | `schedule.jitter` | `0s` | 0–24h | Maximum random offset of the run start time |
 | `schedule.window` | — | Positive for continuous. At least 10 times `interval`, at most 24h | Aggregation boundary. The packet count is `window / interval`. With `interval_distribution: exponential` a window ends after as many packets, which takes `window` on average |
 | `labels` | `{}` | Up to 8. Names match `^[a-zA-Z_][a-zA-Z0-9_]*$`. `session` / `target` / `mode` / `direction` / `stat` / `kind` / `result` / `stage` / `reason` / `le` are reserved. Values are UTF-8 of at most 256 octets | User labels attached to metrics |
+
+#### Sharing a Control Connection
+
+Several Full sessions to one reflector, for example one for each DSCP, can run on one TWAMP-Control connection. Give them the same `control_group`:
+
+```yaml
+sender:
+  sessions:
+    - {name: tokyo-ef, target: 192.0.2.10, control_group: tokyo, dscp: ef, schedule: {type: continuous, window: 60s}}
+    - {name: tokyo-be, target: 192.0.2.10, control_group: tokyo, dscp: 0, schedule: {type: continuous, window: 60s}}
+```
+
+- The reflector must offer Individual Session Control (RFC 5938), as gotwampd does by default. The sessions ask for it by themselves. With a reflector that does not, each run has a connection of its own, as without the key; `gotwamp session show NAME` and the log say so. To fail instead, set `require_extensions: [individual_session_control]`
+- These settings belong to the connection, and a difference within a group is an error: `target` (two IP addresses), `control_port`, `source`, `interface`, `security`, `key_id`, `control_timeout`, `max_pbkdf2_count`, `control_dscp`, `extensions`, `require_extensions`, `dscp_ecn_monitoring`, `timestamp_format`, and whether `octets_to_reflect` or `padding_to_reflect` is used while `reflect_octets` is not in `extensions`. All others can differ
+- A difference that shows only at run time (host names with different addresses), and one of a session added with `gotwamp session add`, gives that session a connection of its own, with a warning in the log
+- Each session starts, stops and reports for itself. But if the connection is lost, the runs of all its sessions end as invalid at that moment. Sessions that must not fail together should not share
+- The reflector's `max_sessions_per_connection` (default 16) bounds a group. It also counts the sessions of ended runs for their `timeout`. A run beyond it gets a connection of its own
+- The connection stays open between runs. It closes when none of its sessions is left, or 10 minutes after the last run
 
 ## `reflector`
 

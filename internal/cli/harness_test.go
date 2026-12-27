@@ -58,6 +58,9 @@ type fakeDaemon struct {
 	// sessions, when set, is the number of sessions that ListSessions pages
 	// through, at most 400 at a time.
 	sessions int
+	// dropGroup makes UpdateSession forget control_group, like a gotwampd
+	// that does not know it.
+	dropGroup bool
 	// requests are the last request of each RPC, by method name.
 	//
 	//declscope:private
@@ -207,6 +210,9 @@ func (f *fakeDaemon) CreateSession(_ context.Context, req *gotwampv1.CreateSessi
 
 func (f *fakeDaemon) UpdateSession(_ context.Context, req *gotwampv1.UpdateSessionRequest) (*gotwampv1.UpdateSessionResponse, error) {
 	f.record("UpdateSession", req)
+	if f.dropGroup {
+		req.Spec.ControlGroup = ""
+	}
 	return &gotwampv1.UpdateSessionResponse{Session: fakeSession(req.GetSpec())}, nil
 }
 

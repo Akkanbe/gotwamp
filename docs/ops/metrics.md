@@ -84,7 +84,7 @@ Bucket boundaries are set by `daemon.metrics.rtt_buckets`.
 | `gotwamp_sender_forward_delay_seconds` | Forward one-way delay T2 − T1. Observed only for valid packets when the clocks at both ends are synchronized |
 | `gotwamp_sender_reverse_delay_seconds` | Reverse one-way delay T4 − T3. Same conditions as above |
 | `gotwamp_sender_reflector_delay_seconds` | Reflector processing time T3 − T2 |
-| `gotwamp_sender_control_setup_seconds` | Time from the TWAMP-Control connection to Start-Ack (`mode="full"` only) |
+| `gotwamp_sender_control_setup_seconds` | Time from the TWAMP-Control connection to Start-Ack (`mode="full"` only). A run that finds the shared connection of its [`control_group`](config.md#sharing-a-control-connection) open has no connection set-up in it |
 
 ### Latest run / window (gauges)
 

@@ -966,7 +966,7 @@ What the peer supports cannot be known without asking it, so there is no `negoti
       "ipv": "ADDRESS_FAMILY_AUTO",
       "source_address": "",
       "interface": "",
-      "control_port": 45011,
+      "control_port": 39855,
       "receiver_port": 0,
       "sender_port": 0,
       "count": 2,
@@ -1015,13 +1015,14 @@ What the peer supports cannot be known without asking it, so there is no `negoti
       "frequency": "2s",
       "jitter": "0s"
     },
-    "labels": {}
+    "labels": {},
+    "control_group": ""
   },
   "state": "SESSION_STATE_RUNNING",
   "source": "SESSION_SOURCE_API",
   "last_error": {
     "stage": "RUN_STAGE_CONNECT",
-    "message": "connect: dial tcp 127.0.0.1:45011: connect: connection refused",
+    "message": "connect: dial tcp 127.0.0.1:39855: connect: connection refused",
     "accept": 0,
     "reason": "RUN_ERROR_REASON_CONNECT_FAILED"
   },
@@ -1029,7 +1030,7 @@ What the peer supports cannot be known without asking it, so there is no `negoti
   "runs_ok": "0",
   "runs_failed": "1",
   "runs_skipped": "0",
-  "last_run_at": "2026-12-27T01:13:12.787324717Z"
+  "last_run_at": "2026-12-27T04:29:08.594376823Z"
 }
 ```
 
@@ -1051,7 +1052,8 @@ What the peer supports cannot be known without asking it, so there is no `negoti
           "type": "SCHEDULE_TYPE_CONTINUOUS",
           "window": "3600s"
         },
-        "labels": {}
+        "labels": {},
+        "control_group": ""
       },
       "state": "SESSION_STATE_RUNNING",
       "source": "SESSION_SOURCE_API",
@@ -1322,6 +1324,7 @@ The lists in the next two examples are shortened to one entry each.
   "target": "192.0.2.10",
   "ipv": "",
   "source": "",
+  "control_group": "",
   "schedule": {
     "type": "periodic",
     "frequency": "1m0s",
@@ -1709,6 +1712,8 @@ In the messages of the API that the commands print. Fields that are not in the t
 | `Session` | `last_summary` | No run or window has completed |
 | `Session` | `last_error` | The last run did not fail |
 | `Session` | `last_run_at` | No run has ended yet |
+| `Session` | `control` | The session has no `control_group` |
+| `ControlConnection` | `local` | The session does not share a control connection at the moment (`sharing`) |
 | `Schedule` | `frequency`, `jitter` | The session is continuous |
 | `Schedule` | `window` | The session is periodic |
 | `GetStatusResponse` | `otlp`, `jsonl` | The exporter is off |

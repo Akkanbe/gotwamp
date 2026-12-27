@@ -48,6 +48,10 @@ var defaultSenderPorts = PortRange{Low: 49152, High: 57343}
 // the defaults; the test packets are described by Config, whose Target is
 // set from Accept-Session.
 type FullConfig struct {
+	// Control, when set, is an open control connection to Server that
+	// carries the run, made by ConnectShared with the same settings. The run
+	// leaves it open. Nil: the run opens one of its own.
+	Control *Control
 	// Server is the TWAMP-Control server. Port 0 means 862.
 	Server netip.AddrPort
 	// ControlTimeout bounds connecting and every control exchange.
@@ -180,8 +184,8 @@ func (fc FullConfig) checkReflection(padding int) error {
 	return fmt.Errorf("padding to reflect: %w", errors.Join(errs...))
 }
 
-// RunFull carries out one TWAMP Full run on its own control connection
-// (SPEC §5.6): it connects, binds the Sender Port, negotiates the session,
+// RunFull carries out one TWAMP Full run on its own control connection, or
+// on fc.Control (SPEC §5.6): it connects, binds the Sender Port, negotiates the session,
 // starts it, runs the Session-Sender as Run does, and sends Stop-Sessions,
 // also when ctx is canceled (SPEC §4.4). cfg.Target is ignored: test
 // packets go to the address and port of Accept-Session.
@@ -195,45 +199,18 @@ func (fc FullConfig) checkReflection(padding int) error {
 // is marked invalid and comes with an error matching client.ErrControlLost;
 // a failed Stop-Sessions marks it invalid too.
 func RunFull(ctx context.Context, cfg Config, fc FullConfig, opts ...Option) (Summary, error) {
-	fc = fc.withDefaults()
-	if err := fc.validate(); err != nil {
-		return Summary{}, err
-	}
-	fc.Features |= fc.Required
-	if cfg.DSCPECNMonitoring {
-		fc.Features |= wire.ModeDSCPECNMonitoring
-	}
-	if cfg.PTPv2Timestamps {
-		fc.Features |= wire.ModePTPv2Timestamp
-	}
-	// The security settings fail here rather than after connecting, with
-	// the stage Handshake gives them; the reflection settings below keep
-	// the stage of the session request.
-	if err := (client.Config{Modes: fc.Modes, KeyID: fc.KeyID, Passphrase: fc.Passphrase, Features: fc.Features}).Validate(); err != nil {
-		return Summary{}, &client.Error{Stage: client.StageSetup, Err: err}
-	}
-	check := cfg
-	check.Target = fc.Server
-	if err := normalize(&check, true); err != nil {
-		return Summary{}, err
-	}
-	if err := fc.checkReflection(check.Padding); err != nil {
-		return Summary{}, &client.Error{Stage: client.StageRequest, Err: err}
-	}
-	cfg.Timeout, cfg.Source = check.Timeout, check.Source
-
-	tcp, err := fc.dial(ctx, cfg.Source.Addr(), cfg.Interface)
-	if err != nil {
-		return Summary{}, &client.Error{Stage: client.StageConnect, Err: err}
-	}
-	c, err := client.Handshake(ctx, tcp, client.Config{
-		Timeout: fc.ControlTimeout, MaxCount: fc.MaxPBKDF2Count, RejectAlternatePort: fc.RejectAlternatePort,
-		Modes: fc.Modes, KeyID: fc.KeyID, Passphrase: fc.Passphrase, Features: fc.Features, Required: fc.Required,
-	})
+	cfg, fc, err := fc.prepare(cfg)
 	if err != nil {
 		return Summary{}, err
 	}
-	defer c.Close()
+	control := fc.Control
+	if control == nil {
+		if control, err = fc.connect(ctx, cfg); err != nil {
+			return Summary{}, err
+		}
+		defer control.Close()
+	}
+	c := control.link
 	// Without the mode the reflector does not send the S-DSCP-ECN octet: the
 	// run goes on without it, as without the other extensions.
 	cfg.DSCPECNMonitoring = c.Features().Has(wire.ModeDSCPECNMonitoring)
@@ -242,8 +219,7 @@ func RunFull(ctx context.Context, cfg Config, fc FullConfig, opts ...Option) (Su
 	cfg.PTPv2Timestamps = c.Features().Has(wire.ModePTPv2Timestamp)
 	negotiation := negotiated(c, fc.Features)
 
-	local := addrOf(tcp.LocalAddr())
-	conn, err := fc.bindSender(local, cfg)
+	conn, err := fc.bindSender(control.local.Addr(), cfg)
 	if err != nil {
 		return Summary{}, err
 	}
@@ -258,6 +234,8 @@ func RunFull(ctx context.Context, cfg Config, fc FullConfig, opts ...Option) (Su
 		DSCP:             uint8(cfg.DSCP), //nolint:gosec // 0..63, checked by normalize
 		OctetsToReflect:  fc.OctetsToReflect,
 		PaddingToReflect: fc.PaddingToReflect,
+
+		RejectAlternatePort: fc.RejectAlternatePort,
 	}
 	if fc.StartTimeNow {
 		req.StartTime = time.Now()
@@ -266,6 +244,7 @@ func RunFull(ctx context.Context, cfg Config, fc FullConfig, opts ...Option) (Su
 	if err != nil {
 		return Summary{}, err
 	}
+	defer c.Release(sess) // when the run does not come to its stop
 	if fc.Accepted != nil {
 		fc.Accepted(sess.SID, sess.Reflector, negotiation)
 	}
@@ -300,7 +279,7 @@ func RunFull(ctx context.Context, cfg Config, fc FullConfig, opts ...Option) (Su
 	if err != nil {
 		return Summary{}, err
 	}
-	if err := start(ctx, c, sess); err != nil {
+	if err := c.Start(ctx, sess); err != nil {
 		return Summary{}, err
 	}
 	if fc.Started != nil {
@@ -335,7 +314,7 @@ func RunFull(ctx context.Context, cfg Config, fc FullConfig, opts ...Option) (Su
 			accept = wire.AcceptFailure
 		}
 		stopCtx, stopCancel := context.WithTimeout(context.WithoutCancel(ctx), stopTimeout)
-		stopErr = stop(stopCtx, c, sess, accept)
+		stopErr = c.Stop(stopCtx, sess, accept)
 		stopCancel()
 	}
 	// A control connection lost during the run or before Stop-Sessions was
@@ -359,29 +338,43 @@ func RunFull(ctx context.Context, cfg Config, fc FullConfig, opts ...Option) (Su
 	return sum, runErr
 }
 
-// start starts the session: with Start-N-Sessions under Individual Session
-// Control (RFC 5938), else with Start-Sessions.
-func start(ctx context.Context, c *client.Client, sess *client.Session) error {
-	if c.Features().Has(wire.ModeIndividualSessionControl) {
-		_, err := c.StartN(ctx, []*client.Session{sess})
-		return err
+// prepare fills in the defaults of a run and checks it, before any I/O.
+//
+//declscope:shared // ConnectShared (control.go) prepares the settings as a run does
+func (fc FullConfig) prepare(cfg Config) (Config, FullConfig, error) {
+	fc = fc.withDefaults()
+	if err := fc.validate(); err != nil {
+		return cfg, fc, err
 	}
-	return c.Start(ctx)
-}
-
-// stop stops the session: with Stop-N-Sessions under Individual Session
-// Control, which has no Accept to mark the results invalid, else with
-// Stop-Sessions.
-func stop(ctx context.Context, c *client.Client, sess *client.Session, accept wire.Accept) error {
-	if c.Features().Has(wire.ModeIndividualSessionControl) {
-		_, err := c.StopN(ctx, []*client.Session{sess})
-		return err
+	fc.Features |= fc.Required
+	if cfg.DSCPECNMonitoring {
+		fc.Features |= wire.ModeDSCPECNMonitoring
 	}
-	return c.Stop(ctx, accept)
+	if cfg.PTPv2Timestamps {
+		fc.Features |= wire.ModePTPv2Timestamp
+	}
+	// The security settings fail here rather than after connecting, with
+	// the stage Handshake gives them; the reflection settings below keep
+	// the stage of the session request.
+	if err := (client.Config{Modes: fc.Modes, KeyID: fc.KeyID, Passphrase: fc.Passphrase, Features: fc.Features}).Validate(); err != nil {
+		return cfg, fc, &client.Error{Stage: client.StageSetup, Err: err}
+	}
+	check := cfg
+	check.Target = fc.Server
+	if err := normalize(&check, true); err != nil {
+		return cfg, fc, err
+	}
+	if err := fc.checkReflection(check.Padding); err != nil {
+		return cfg, fc, &client.Error{Stage: client.StageRequest, Err: err}
+	}
+	cfg.Timeout, cfg.Source = check.Timeout, check.Source
+	return cfg, fc, nil
 }
 
 // dial opens the control connection, from local when it is valid and through
 // the interface ifname when it is not empty.
+//
+//declscope:shared // connect (control.go) opens the connection with it
 func (fc FullConfig) dial(ctx context.Context, local netip.Addr, ifname string) (net.Conn, error) {
 	ctx, cancel := context.WithTimeout(ctx, fc.ControlTimeout)
 	defer cancel()
@@ -445,14 +438,4 @@ func (fc FullConfig) bindSender(local netip.Addr, cfg Config) (tstamp.Conn, erro
 		}
 	}
 	return nil, fmt.Errorf("sender: bind a sender port in %d-%d: %w", r.Low, r.High, err)
-}
-
-// addrOf returns the unmapped IP address of a TCP endpoint, or the invalid
-// address for other kinds of endpoints.
-func addrOf(a net.Addr) netip.Addr {
-	if t, ok := a.(*net.TCPAddr); ok {
-		return t.AddrPort().Addr().Unmap()
-	}
-	ap, _ := netip.ParseAddrPort(a.String())
-	return ap.Addr().Unmap()
 }

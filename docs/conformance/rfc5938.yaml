@@ -266,8 +266,8 @@ requirements:
       control-client:
         status: implemented
         spec: ["5.6"]
-        code: [internal/control/client/isc.go#Client.StartN]
-        tests: [internal/control/client.TestStartNStopN]
+        code: [internal/control/client/isc.go#Client.StartN, internal/control/client/shared.go#Shared.Start]
+        tests: [internal/control/client.TestStartNStopN, internal/control/client.TestSharedBatches]
 
   - id: RFC5938-3.2-02
     section: "3.2"
@@ -662,9 +662,9 @@ requirements:
       session-sender:
         status: implemented
         spec: ["5.6"]
-        code: [internal/sender/full.go#RunFull]
-        tests: [internal/sender.TestRunFullExtensions]
-        note: "RunFull runs one session per connection."
+        code: [internal/sender/full.go#RunFull, internal/control/client/shared.go#Shared]
+        tests: [internal/sender.TestRunFullExtensions, internal/testrun.TestSharedRunsAreIndependent]
+        note: "A run has one session; the runs of a control_group share a connection."
 
   - id: RFC5938-4.2-01
     section: "4.2"
@@ -679,7 +679,7 @@ requirements:
         code:
           - internal/control/server/isc.go#conn.handleStartN
           - internal/control/server/isc.go#conn.handleStopN
-        tests: [internal/control/server.TestIndividualSessionControl]
+        tests: [internal/control/server.TestIndividualSessionControl, internal/control/server.TestSharedConnection]
 
   - id: RFC5938-4.2-02
     section: "4.2"

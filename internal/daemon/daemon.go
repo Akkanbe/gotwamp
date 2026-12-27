@@ -71,8 +71,10 @@ type Daemon struct {
 	// tsMode is the timestamping mode of the daemon's sockets.
 	tsMode tstamp.Mode
 	sched  *schedule.Scheduler
-	jsonl  *jsonl.Writer
-	otlp   *otlp.Exporter // nil when off
+	// controls holds the control connections that monitoring sessions share.
+	controls *testrun.ControlPool
+	jsonl    *jsonl.Writer
+	otlp     *otlp.Exporter // nil when off
 	// results is the result store; with sqlite, shutdown writes it out.
 	results *resultStore
 	metrics *metricsServer
@@ -202,9 +204,12 @@ func Start(ctx context.Context, cfg *config.Config, opts Options) (_ *Daemon, er
 		controlSetup = collector.ObserveControlSetup
 	}
 	run := newRunner(d.clock.Status, d.clock.TAIOffset, withReadBuffer(live, open.listenTo), runs, controlSetup)
+	d.controls = testrun.NewControlPool(d.log.With("component", "control-client"))
+	run.tests.Controls = d.controls
 	if cfg.Sender.Enabled {
 		d.sched = schedule.New(schedule.Config{
 			Runner: run, Sink: runs, MaxSessions: cfg.Daemon.Limits.MaxSessions, Logger: d.log.With("component", "schedule"),
+			Ended: d.controls.Leave,
 		})
 		specs, err := configSessions(cfg, keys.sender)
 		if err != nil {
@@ -311,6 +316,9 @@ func (d *Daemon) release() {
 	if d.sched != nil {
 		d.sched.Close()
 	}
+	if d.controls != nil {
+		d.controls.Close()
+	}
 	d.refl.close()
 	if d.metrics != nil {
 		_ = d.metrics.ln.Close()
@@ -354,6 +362,7 @@ func (d *Daemon) shutdown() {
 	if d.sched != nil && !within(deadline.Add(-2*time.Second), d.sched.Close) {
 		d.log.Warn("monitoring sessions did not stop in time; leaving them")
 	}
+	within(deadline.Add(-1500*time.Millisecond), d.controls.Close)
 	defer stopOTLP(d.otlp, deadline, d.log)()
 	if !within(deadline.Add(-time.Second), d.grpc.GracefulStop) {
 		d.log.Warn("RPCs did not finish in time; closing them")

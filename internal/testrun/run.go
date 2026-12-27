@@ -56,6 +56,9 @@ type Runner struct {
 	// address the socket sends to, or the zero Addr where the local address
 	// already follows from the control connection.
 	Listen func(network string, local netip.AddrPort, opts tstamp.Options, target netip.Addr) (tstamp.Conn, error)
+	// Controls holds the control connections that monitoring sessions share;
+	// nil: every run has its own.
+	Controls *ControlPool
 }
 
 // listen opens a test socket.
@@ -140,13 +143,56 @@ func (r *Runner) runFull(ctx context.Context, p *Plan, cfg sender.Config, addr n
 			obs.ControlSetup(time.Since(begin))
 		}
 	}
-	sum, err := sender.RunFull(ctx, cfg, fc, opts...)
+	sum, err := r.runShared(ctx, p, cfg, fc, opts)
 	var ce *client.Error
 	if errors.As(err, &ce) {
 		// The stage is a field of its own; the cause keeps the sentinels.
 		err = &schedule.StageError{Stage: ce.Stage.String(), Accept: int(ce.Accept), Err: ce.Err}
 	}
 	return sum, err
+}
+
+// runShared carries out a Full run on the control connection of the group of
+// p, if it has one and shares it, else on one of its own.
+func (r *Runner) runShared(ctx context.Context, p *Plan, cfg sender.Config, fc sender.FullConfig, opts []sender.Option) (sender.Summary, error) {
+	if p.group == "" || r.Controls == nil {
+		return sender.RunFull(ctx, cfg, fc, opts...)
+	}
+	key, settings := newControlKey(cfg, fc), fc
+	connect := func(ctx context.Context) (*sender.Control, error) { return sender.ConnectShared(ctx, cfg, settings) }
+	accepted, tell := false, fc.Accepted
+	fc.Accepted = func(sid wire.SID, reflector netip.AddrPort, n sender.Negotiation) {
+		accepted = true
+		if fc.Control != nil && fc.Control.Shared() {
+			r.Controls.joined(p.session, p.group)
+		}
+		tell(sid, reflector, n)
+	}
+	for again := true; ; again = false {
+		lease, err := r.Controls.acquire(ctx, p.session, p.group, key, connect)
+		if err != nil {
+			return sender.Summary{}, err
+		}
+		fc.Control = lease.control
+		sum, err := func() (sender.Summary, error) {
+			defer lease.release() // a panic must not keep the connection
+			return sender.RunFull(ctx, cfg, fc, opts...)
+		}()
+		var ce *client.Error
+		if err == nil || accepted || lease.control == nil || !errors.As(err, &ce) {
+			return sum, err
+		}
+		switch {
+		case ce.Accept == wire.AcceptPermanentLimit && lease.control.Shared():
+			r.Controls.full(p.session, p.group)
+			fc.Control = nil
+			return sender.RunFull(ctx, cfg, fc, opts...)
+		case again && lease.reused && errors.Is(err, client.ErrControlLost) && !errors.Is(err, client.ErrTimeout):
+			// Lost before the run had a session: once more.
+		default:
+			return sum, err
+		}
+	}
 }
 
 // target resolves the target of p in the address family the plan asks for,

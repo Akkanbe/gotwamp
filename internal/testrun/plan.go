@@ -35,6 +35,9 @@ type Plan struct {
 	fc sender.FullConfig
 	// ControlPort is the TWAMP-Control port of a Full run.
 	ControlPort uint16
+	// session and group name a monitoring session that shares its control
+	// connection, and its control group (Share); empty otherwise.
+	session, group string
 	// receiverPort is the reflector port of a Light run.
 	receiverPort uint16
 	// senderPort fixes the Sender Port of a Light run; zero picks one from
@@ -142,6 +145,15 @@ func NewPlan(target, ipv, source string, p config.TestParams, d config.Daemon, k
 		plan.receiverPort = defaultLightPort
 	}
 	return plan, nil
+}
+
+// Share makes the runs of p use the control connection of group (SPEC
+// §5.6.1), for the monitoring session named session. An empty group leaves
+// each run a connection of its own, as ad hoc tests have it.
+func (p *Plan) Share(session, group string) {
+	if group != "" {
+		p.session, p.group = session, group
+	}
 }
 
 // txTimestampWait converts tx_timestamp_wait, whose 0 means "do not wait",

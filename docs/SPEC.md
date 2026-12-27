@@ -325,7 +325,7 @@ The results of the interview (2026-10-03) are organised here as requirements. Fo
 | TWAMP Full | Ordinary TWAMP, in which sessions are negotiated through TWAMP-Control |
 | TWAMP Light | A form in which the Session-Sender and Session-Reflector run from preconfiguration without TWAMP-Control (RFC 5357 Appendix I) |
 | Session | A single test stream. In Full, it corresponds to one Request-TW-Session. A "monitoring session" in gotwampd is a unit defined in the configuration that repeatedly generates runs |
-| run | One execution of a monitoring session (in Full, one control connection; in Light, sending count packets). An ad hoc measurement is one run |
+| run | One execution of a monitoring session (in Full, one control connection or a session on a shared one, §5.6.1; in Light, sending count packets). An ad hoc measurement is one run |
 | window | The time span that divides statistics in a continuous session |
 | flow | A logical session that the Light reflector identifies by (source address, source port, destination address, destination port) |
 | T1 | Sender's transmit time (Timestamp of the Sender packet) |
@@ -432,6 +432,7 @@ cmd/gotwampd, cmd/gotwamp
 | Target | goroutine structure | Lifetime management |
 |------|---------------|----------|
 | Monitoring session | One scheduler goroutine per session. When a run executes, a send goroutine and a receive goroutine are started | The session's `context.Context`. Cancelled on deletion or reload |
+| Shared control connection (§5.6.1) | One goroutine carries out the control commands of every session on it, one watches the connection while no command is under way, and one ends it | The connection pool of the monitoring sessions, not the context of a run. Closed after the runs at shutdown |
 | Ad hoc measurement (RunTest) | A runner is started per RPC. Events are sent to the stream | The RPC's context. On client disconnect, the run is aborted and Stop-Sessions is sent |
 | Comparison (§7.7.1), in RunTest and `ping --direct` | One runner per row, which start together | Those of the test: whatever ends it ends every row. A row that fails during the run leaves the others running |
 | `gotwamp ping --direct` | One goroutine runs the test and queues its events; another hands them to the printer, so that a slow terminal does not hold up the run | The process. The first interrupt cancels the run, and Stop-Sessions is sent |
@@ -631,7 +632,7 @@ The Client treats every non-zero value as a failure and records the value in the
 | any | Read timeout (`control_timeout`, default 15s) | Fail `control timeout in <stage> (after <timeout>)` (e.g. `control timeout in greeting (after 15s)`; stage uses the same names as `RunError.stage`), TCP close | CLOSED |
 
 - While ACTIVE, nothing is sent on the control connection (RFC 4656 §3.4). However, reception continues in order to detect disconnection by the Server
-- The default is one control connection and one session per run. Multiple sessions on the same connection and connection reuse are deferred (§13)
+- The default is one control connection and one session per run. Monitoring sessions that ask for it share one connection (§5.6.1)
 - There is a setting to wait `end_delay` (default 0s; twping uses 1s) before sending Stop-Sessions. Loss of the control connection also ends the wait. The summary of a bounded run is reported after Stop-Sessions, and is invalid when the control connection was lost or Stop-Sessions failed
 
 Client behavior when Individual Session Control (RFC 5938) has been negotiated:
@@ -641,7 +642,34 @@ Client behavior when Individual Session Control (RFC 5938) has been negotiated:
 - If a Request-TW-Session is refused, the connection is not closed (because other sessions are running). This is an exception to "the connection is closed" in ACCEPT_WAIT in the table above
 - If some sessions are refused in a Start-N-Ack, return the sessions that could be started together with an error carrying the Accept value
 - Because Stop-N-Sessions has no Accept field, a stop that "invalidates the results" cannot be sent even for an aborted run (§5.3)
-- Since the gotwampd sender uses one session per run, even with ISC negotiated it only starts and stops one session with Start-N / Stop-N
+- A run on a connection of its own starts and stops its one session with Start-N / Stop-N
+
+#### 5.6.1 Sharing a Control Connection
+
+Monitoring sessions of gotwampd to the same peer can run on one control connection instead of one each. It is opt-in: only sessions with the same `control_group` (§9.2) share, and without the key nothing changes. Ad hoc measurements always have a connection of their own. ADR 0027 has the reasons.
+
+**What has to be the same.** A connection serves sessions that agree on everything that belongs to it: the address and port of the Server after name resolution, the source address and `interface`, `security` with `key_id` and the key itself, `control_timeout`, `max_pbkdf2_count`, `control_dscp`, and the extensions requested and required (`extensions`, `require_extensions`, `dscp_ecn_monitoring`, `timestamp_format`, and Reflect Octets where `octets_to_reflect` or `padding_to_reflect` asks for it), since the Set-Up-Response chooses them once. What belongs to a test session may differ: the DSCP, the padding, the ports, the packets and their timing, `timeout`, `end_delay`, `zero_addresses`, `start_time` and `accept_alternate_port`.
+
+**Individual Session Control is needed.** Without it a connection has one Start-Sessions and one Stop-Sessions for all its sessions (RFC 5357 §3.7, §3.8). A session with a `control_group` requests it by itself. When the Server does not offer it, each run has a connection of its own, as without the key. The next run asks again. `require_extensions: [individual_session_control]` fails instead (§5.4).
+
+**The sessions are independent** (RFC 5938 §4.1). Each run requests, starts and stops its own SID. A connection answers one command at a time, so the commands of the sessions wait for each other: stops go first, then starts, then requests. Stops that wait together go into one Stop-N-Sessions, starts into one Start-N-Sessions. The next command is sent only after the acknowledgement of the last (RFC 5938 §3.2 would allow more). A run that ends, is aborted, or whose session is stopped, deleted or redefined leaves the connection with a Stop-N-Sessions for its SID. A session that the client declines (`accept_alternate_port: false`) is stopped the same way, where a connection of its own is closed. If a run ends while the Server still owes an answer, the exchange goes on for the others, and a session accepted for the run that is gone is stopped.
+
+**When a session gets a connection of its own** (state `SEPARATE`, §9.5), the log says why, once until the reason changes:
+
+| Reason | When |
+|------|------|
+| `NO_INDIVIDUAL_SESSION_CONTROL` | The Server does not offer Individual Session Control |
+| `MISMATCH` | The group has a connection that other sessions use, and this session differs from it in the settings above. The detail names them. In the configuration file such a difference is an error where the file shows it (§9.2); it remains possible with host names and with sessions of the API |
+| `CONNECTION_FULL` | The Server refused the session with Accept 4 (its limit of sessions per connection, §5.5; gotwampd counts sessions during their Timeout after the stop as well). The run then connects anew |
+
+**Loss.** If the Server closes the connection, or an exchange on it fails (no answer within `control_timeout`, an invalid message), it is gone for every session on it. Each run under way stops sending at once, closes its test socket, and ends with the results so far marked invalid and a run error that names the cause (`CONTROL_LOST`, or `CONTROL_TIMEOUT` when the Server did not answer). Each session then goes on by its own schedule (§9.3); the first run opens the next connection, and the others join it. A connection that could not be opened fails every run that waited for it.
+
+**Lifetime.** The connection opens with the first run that needs it, and stays open between runs, so that periodic sessions find it again. It closes
+
+- at once when none of its sessions is left: stopped, deleted, or redefined to use another
+- 10 minutes after the end of the last run on it. This is below the default SERVWAIT of 900 seconds (RFC 5357 §3.1), so that normally the client ends the connection, not the Server. The bound is fixed. A session with a longer `frequency` connects anew for each run
+
+A Server with a shorter SERVWAIT closes an idle connection earlier. The client watches for that also between runs; no result is affected, and the next run connects anew. If an open connection turns out to be lost at the very moment a run that joined it asks for its session, the run connects once more before it fails, except when the Server did not answer in time.
 
 ### 5.7 Server State Machine
 
@@ -1407,6 +1435,7 @@ sender:
     min_samples: 1                       # Fewest samples a metric is usable with (§7.7)
     accuracy_budget: 0s                  # Largest clock error the one-way delays are usable with (§7.7). 0 = no limit
   sessions:
+    # control_group: NAME                # Full only. Sessions with the same name share one control connection (§5.6.1). Not in defaults
     - name: tokyo-osaka
       target: 192.0.2.10                 # Host names allowed. ipv: auto | 4 | 6
       ipv: auto
@@ -1521,6 +1550,7 @@ store:
 Validation rules (excerpt):
 
 - `name` is unique across sessions and matches `[a-z0-9][a-z0-9_-]{0,62}`
+- `control_group` is empty or matches the pattern of `name`. It is a key of `sender.sessions[]` only, not of `sender.defaults`. On a Light session it is an error. A session with one has `individual_session_control` in its resolved `extensions`. Two sessions of a group that differ in a setting of the connection (§5.6.1) are an error, which names the first difference; targets are compared when both are IP addresses. A session of the API that differs from its group is accepted and gets connections of its own
 - periodic: `frequency ≥ count × interval + timeout + 1s`. An error if not satisfied. With `interval_distribution: exponential`, `count + 6√count + 18` takes the place of `count`: the sending of a run takes longer than that less than once in 60 million runs (§6.5)
 - continuous: `window / interval ≥ 10`
 - `interval_distribution` is `fixed` or `exponential`
@@ -1569,6 +1599,7 @@ Validation rules (excerpt):
 
 - Session lifecycle: on creation it is immediately `running` → `stopped` (`gotwamp session stop`) → `running` (start) → `deleted`. There is no `created` (created but not started) state. A session whose spec changes on reload is re-created, carrying over its previous state (`running` / `stopped`)
 - Sessions from the configuration (`source: config`) are distinguished from sessions from the API (`source: api`). Reload targets only config sessions; API sessions are kept until the daemon restarts (session definitions are not persisted. Even with `store.backend: sqlite`, only results survive. §9.4)
+- Sessions that share a control connection (§5.6.1) follow the same rules, each for itself: a reload that changes, adds or removes one stops and starts that one alone, and the others keep their runs
 - Applying reload differences: sessions are matched by name, and only those whose spec changed are stopped and re-created. Sessions being stopped are aborted together before waiting for them to finish (Full Stop-Sessions are not waited for serially). Reflector listener changes involve re-binding, so a warning is logged
 - A changed `interface` of a session, or of `sender.defaults` for the sessions that inherit it, is a changed spec: the session is re-created. The `interface` keys of `reflector` take a restart, like every `reflector` key
 - A changed `sender.read_buffer` applies to the sockets opened from then on (ad hoc measurements and the next run of every session, API sessions included) and re-creates no session. A continuous session keeps its socket until its run ends (e.g. `gotwamp session stop` and `start`)
@@ -1953,7 +1984,8 @@ message DscpReceived {
 - Binding to an interface (§6.1.1): `ReflectorListener.interface = 5` and `LightFlow.interface = 8`, empty without one. The order of the Light flows ends with the interface, after the destination, and then the SSID
 - STAMP (§6.7): `LightFlow.ssid = 18`, 0 for none. A session created or updated with the SSID of another STAMP session is accepted, with a warning in the log. The enums `StampTlv`, `StampSyncSource` and `StampTimestampMethod` have the values of the wire (RFC 8972 Tables 2, 7 and 9)
 - The same RPCs are available over the TCP + mTLS API. Keys for authenticated modes exist only in gotwampd's keys files; requests carry only `key_id` (keys never travel over the API)
-- Session CRUD takes the same schema as an element of `sessions[]` in the configuration (`SessionSpec = TestSpec + schedule + labels + name`)
+- Session CRUD takes the same schema as an element of `sessions[]` in the configuration (`SessionSpec = TestSpec + schedule + labels + name + control_group`)
+- Shared control connections (§5.6.1): `SessionSpec.control_group = 5`. `Session.control = 11` is set for a session with a `control_group`: `ControlConnection{group, sharing, sessions, sessions_total, reason, detail, local}`. `sharing` is `NOT_CONNECTED` (no run yet, or the connection is closed), `SHARED` (`sessions` are the others on the connection, whether or not they have a run at the moment, at most 16 of `sessions_total`, and `local` is its local endpoint) or `SEPARATE` (the latest run had a connection of its own; `reason` and `detail` tell why). `TestSpec` has no such field, so that an ad hoc measurement cannot ask for it
 - API backward compatibility: fields in `gotwamp.v1` are reserved rather than deleted. `buf breaking` runs in CI
 
 ### 9.6 Prometheus Metrics
@@ -1982,7 +2014,7 @@ Labels: `session`, `target`, `mode` (+ user-defined labels). The results of ad h
 | `gotwamp_sender_runs_total{result="success\|error\|skipped"}` | counter | Number of runs |
 | `gotwamp_sender_run_errors_total{stage}` | counter | By failure stage (stage is connect / greeting / setup / request / start / test / stop / internal) |
 | `gotwamp_sender_threshold_results_total{result="passed\|breached\|not_evaluated"}` | counter | Runs and windows by the outcome of their thresholds (§7.7), without aborted and invalid ones. Only for sessions with thresholds |
-| `gotwamp_sender_control_setup_seconds` | histogram | From connect to Start-Ack (Full) |
+| `gotwamp_sender_control_setup_seconds` | histogram | From connect to Start-Ack (Full). A run that joins a shared control connection (§5.6.1) does not connect, so its value is lower |
 | `gotwamp_sender_replies_discarded_total{reason="malformed\|auth\|late\|stray\|foreign_source"}` | counter | Datagrams received but not used for measurement (§6.5, ADR 0016). Every reason is always exported. The summaries have the same counts in `replies_discarded` (§9.5, §9.7) |
 | `gotwamp_sender_negative_owd_total` / `gotwamp_sender_invalid_rtt_total` | counter | Negative one-way delay (§7.4) / negative rtt |
 | `gotwamp_sender_tx_timestamp_missing_total` | counter | Transmissions for which no kernel TX timestamp was obtained (§8.2) |
@@ -2120,8 +2152,8 @@ With `export.otlp.enabled`, the results of the monitoring sessions are sent as O
 |---------|------|
 | `gotwamp ping TARGET [flags]` | Ad hoc measurement. Streams per-packet lines and prints a summary at the end. `--direct` needs no daemon (§10.5) |
 | `gotwamp session list` | List monitoring sessions (name, target, mode, schedule, state, last result), all of them, by name. The CLI follows the pages of `ListSessions` (§9.5); JSON output is one document |
-| `gotwamp session show NAME` | Details (spec and the most recent summary) |
-| `gotwamp session add -f FILE.yaml` / `gotwamp session add NAME --target ... [same flags as ping] --frequency 60s` | Add (API-originated) |
+| `gotwamp session show NAME` | Details (spec, the control connection of a session with a `control_group`, and the most recent summary) |
+| `gotwamp session add -f FILE.yaml` / `gotwamp session add NAME --target ... [same flags as ping] --frequency 60s [--control-group GROUP]` | Add (API-originated). A gotwampd that does not know `control_group` leaves it out, of which the CLI warns |
 | `gotwamp session update NAME -f FILE.yaml` | Update (recreate). FILE.yaml accepts the same keys as `sender.sessions[]` (including `profile`, `reflector_sequence`, `dscp_ecn_monitoring`, `security`, `key_id`, `extensions`, `require_extensions`, `octets_to_reflect`, `padding_to_reflect`, `stamp`, `ssid`, `stamp_zero_ssid`, `stamp_tlvs`, `stamp_reply_dscp`, `stamp_authenticated`, `stamp_hmac_tlv`, `timestamp_format`, `thresholds`, `min_samples`, `accuracy_budget`). `tx_timestamp_wait` cannot be specified for API sessions (taken from sender.defaults) |
 | `gotwamp session remove NAME` | Delete |
 | `gotwamp session start NAME` / `stop NAME` | Pause / resume |
@@ -2577,10 +2609,10 @@ A peer profile holds what §11.1 and §11.2 say of one kind of peer, for the tes
 | RFC 6038 Reflect Octets / Symmetrical Size | **Implemented (M7-2, §5.3–§5.5, §6.2, §6.4)**. `wire.PaddingLayout` (`SenderHeaderSize`, `Validate`). The Symmetrical Size MBZ (27, 64 for A / E) is not included in Padding Length; the sender's header is longer by that amount. The reflector does not move padding (the original reservation "include the MBZ in the padding" was wrong and was corrected in M7-2) |
 | RFC 7750 DSCP/ECN monitoring | **Implemented** (`dscp_ecn_monitoring`, §5.4, §6.2–§6.4). S-DSCP-ECN at offset 41, or 81 for A / E. Light takes it from the configuration, Full negotiates Modes bit 8 (`wire.PaddingLayout.DSCPECN`, `server.SessionSpec.DSCPECNMonitoring`) |
 | RFC 8186 PTPv2 timestamps | **Implemented** (`timestamp_format`, `clock.tai_offset`, §8.7). `internal/twamp/ptptime` alongside `ntptime`, `wire.TimeFormat` for the choice between them, Modes bit 9 in Full (`server.SessionSpec.PTPv2Timestamps`), reply-in-kind in Light and STAMP (CMP-24) |
-| RFC 5938 Individual Session Control | **Implemented (M7-2, §5.3, §5.6, §5.7)**. Start-N / Stop-N (`wire.SessionControl`), per-SID start/stop on the server, `StartN` / `StopN` on the client. gotwampd's sender remains one session per run |
+| RFC 5938 Individual Session Control | **Implemented (M7-2, §5.3, §5.6, §5.7)**. Start-N / Stop-N (`wire.SessionControl`), per-SID start/stop on the server, `StartN` / `StopN` on the client. A run of gotwampd's sender has one session; several runs can share a connection (§5.6.1) |
 | STAMP (RFC 8762/8972) | **Implemented (§6.7, ADR 0012, ADR 0024, ADR 0025)**. STAMP mode of the Light reflector and STAMP sending by the Light sender, sessions by SSID, the TLVs of RFC 8972 except Access Report, the authenticated mode and the HMAC TLV (`internal/twamp/wire/stamp.go`, `stampauth.go`, `stamptlv.go`, `tlvrequest.go`, `tlvreflect.go`). The hook on the Light reply path (`reflector.Deps.Hook`) is kept |
 | Hardware timestamping | **Implemented (M7-4, §8.1, §8.4, ADR 0014)**. `tstamp`'s `ModeHardware`, `Options.Interface`, `RxMeta.Hardware` / `HardwareRejected`, `HardwareReporter`. Settings `timestamping: hardware` / `hardware_interface` / `clock.hardware_error`, proto `TIMESTAMPING_MODE_HARDWARE`. Correcting the difference between the PHC and CLOCK_REALTIME (PTP_SYS_OFFSET) is future work |
-| Control connection reuse / multiple sessions | The Control-Client is kept as a state machine that can send multiple Request-TW-Session messages in the IDLE state (§5.6). If ISC (RFC 5938) is negotiated, sessions can also be added while ACTIVE (the client package supports this). gotwampd's sender remains one connection and one session per run (continuous uses a single connection for the whole run) |
+| Control connection reuse / multiple sessions | The Control-Client is kept as a state machine that can send multiple Request-TW-Session messages in the IDLE state (§5.6). If ISC (RFC 5938) is negotiated, sessions can also be added while ACTIVE (the client package supports this). **Implemented for monitoring sessions** with the same `control_group` (§5.6.1, ADR 0027; `client.Shared`). Without it, gotwampd's sender has one connection and one session per run (continuous uses a single connection for the whole run) |
 | Remote management (gRPC over TCP + mTLS), OTLP | gRPC over TCP + mTLS is **implemented (M7-5, ADR 0010, §9.5, §9.10)**. OTLP export is **implemented (ADR 0018, §9.11)**. Further exports can be added via the `ResultSink` interface |
 | Result persistence | **Implemented with SQLite (M7-7, §9.4, ADR 0013)**. The `store.Store` interface is unchanged, and `sqlite.Store` has `store.Memory` in front of it. `since` in `GetSessionStats` reaches back as far as `retention` using the DB's `Range`. Persistence of per-packet records and automatic VACUUM are out of scope |
 
@@ -2606,6 +2638,8 @@ A peer profile holds what §11.1 and §11.2 say of one kind of peer, for the tes
 | Sender | start_time | zero |
 | Sender | control_timeout / end_delay | 15s / 0s |
 | Sender | max_pbkdf2_count | 32768 |
+| Sender | control_group (sessions only) | (empty = a control connection of its own) |
+| Sender | Close of a shared control connection without a run | 600s (fixed, §5.6.1) |
 | Sender | tx_timestamp_wait | 1ms |
 | Sender | reflector_sequence / dscp_ecn_monitoring | stateful / false |
 | Sender | security / key_id / keys_file | unauthenticated / (empty) / (empty) |

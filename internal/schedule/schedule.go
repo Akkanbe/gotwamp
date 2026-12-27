@@ -187,6 +187,11 @@ type Config struct {
 	// Logger receives run starts, ends and failures. Nil means
 	// slog.Default.
 	Logger *slog.Logger
+	// Ended, when set, is told that a session was stopped, removed or given
+	// another definition, once its run has ended and before any session of
+	// the same operation starts. It must not call the Scheduler. Close does
+	// not call it.
+	Ended func(session string)
 	// retryDelay is the pause before a failed continuous run restarts.
 	// Zero means 5 s. Tests set it.
 	retryDelay time.Duration
@@ -197,6 +202,7 @@ type Config struct {
 type Scheduler struct {
 	deps   deps
 	max    int             // Config.MaxSessions
+	ended  func(string)    // Config.Ended
 	ctx    context.Context //nolint:containedctx // the parent of every session, canceled by Close
 	cancel context.CancelFunc
 
@@ -232,8 +238,12 @@ func New(cfg Config) *Scheduler {
 	if d.retryDelay <= 0 {
 		d.retryDelay = defaultRetryDelay
 	}
+	ended := cfg.Ended
+	if ended == nil {
+		ended = func(string) {}
+	}
 	ctx, cancel := context.WithCancel(context.Background())
-	return &Scheduler{deps: d, max: cfg.MaxSessions, ctx: ctx, cancel: cancel, sessions: make(map[string]*entry)}
+	return &Scheduler{deps: d, max: cfg.MaxSessions, ended: ended, ctx: ctx, cancel: cancel, sessions: make(map[string]*entry)}
 }
 
 // ErrClosed is returned by operations on a closed Scheduler.
@@ -352,6 +362,7 @@ func (s *Scheduler) UpdateWith(specs []SessionSpec, commit func()) (Changes, err
 	}
 	for _, e := range stop {
 		e.s.stop()
+		s.ended(e.s.spec.Name)
 	}
 	s.mu.Lock()
 	for name, state := range start {
@@ -419,6 +430,7 @@ func (s *Scheduler) Replace(spec SessionSpec) error {
 		return ErrNotFound
 	}
 	old.s.stop()
+	s.ended(spec.Name)
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	// Close waits for op: the scheduler is still open.
@@ -442,6 +454,7 @@ func (s *Scheduler) Remove(name string) error {
 		return ErrNotFound
 	}
 	e.s.stop()
+	s.ended(name)
 	return nil
 }
 
@@ -483,6 +496,7 @@ func (s *Scheduler) Stop(name string) error {
 		return ErrNotFound
 	}
 	e.s.stop()
+	s.ended(name)
 	return nil
 }
 

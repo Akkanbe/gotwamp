@@ -409,6 +409,7 @@ func (k *checker) sender(s *Sender) {
 	if len(s.Sessions) > 0 && !s.Enabled {
 		k.warnf("sender.sessions", "%d sessions are defined but sender.enabled is false", len(s.Sessions))
 	}
+	k.problems = append(k.problems, controlGroups(s.Sessions)...)
 	names := map[string]int{}
 	for i := range s.Sessions {
 		ss := &s.Sessions[i]
@@ -437,6 +438,7 @@ func (k *checker) session(path string, ss *Session) {
 		k.errorf(path+".name", "%q does not match %s", ss.Name, sessionNameRE)
 	}
 	k.endpoints(path, ss.Target, ss.IPV, ss.Source)
+	k.problems = append(k.problems, controlGroup(path, ss)...)
 	k.schedule(path, ss)
 	k.params(path, &ss.TestParams, ss.Schedule.Type != "continuous")
 	k.lightKey(path, &ss.TestParams)

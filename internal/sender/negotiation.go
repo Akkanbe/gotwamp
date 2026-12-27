@@ -3,7 +3,6 @@
 package sender
 
 import (
-	"github.com/Akkanbe/gotwamp/internal/control/client"
 	"github.com/Akkanbe/gotwamp/internal/twamp/wire"
 )
 
@@ -50,7 +49,7 @@ type Negotiation struct {
 
 // negotiated returns the Negotiation of a Full run that asked for features
 // and got c.
-func negotiated(c *client.Client, features wire.Modes) Negotiation {
+func negotiated(c controlLink, features wire.Modes) Negotiation {
 	return Negotiation{
 		State: NegotiationNegotiated, Offered: c.Greeting().Modes, Security: c.Security(),
 		InUse: c.Features(), Skipped: features &^ c.Features(),

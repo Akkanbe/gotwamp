@@ -32,20 +32,29 @@ func (c *Client) layout(req *wire.RequestTWSession) wire.PaddingLayout {
 // refused some, the error is an *Error with their Accept, and the others
 // still run. The client is ACTIVE while any session runs.
 func (c *Client) StartN(ctx context.Context, sessions []*Session) ([]*Session, error) {
+	ok, refused, err := c.startN(ctx, sessions)
+	return ok, firstRefusal(sessions, refused, err)
+}
+
+// startN is StartN with an *Error for every session the server refused; err
+// is a failure of the exchange, after which the connection is closed.
+//
+//declscope:shared // a Shared (shared.go) starts the sessions of several callers at once
+func (c *Client) startN(ctx context.Context, sessions []*Session) (ok []*Session, refused map[*Session]*Error, err error) {
 	if !c.isc() || c.state == StateClosed || len(sessions) == 0 || !contains(c.pending, sessions) {
-		return nil, &Error{Stage: StageStart, Err: ErrState}
+		return nil, nil, &Error{Stage: StageStart, Err: ErrState}
 	}
 	if err := c.pause(); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	defer c.resume()
-	ok, err := c.exchangeN(ctx, StageStart, wire.CommandStartNSessions, sessions)
+	ok, refused, err = c.exchangeN(ctx, StageStart, wire.CommandStartNSessions, sessions)
 	c.pending = without(c.pending, ok)
 	c.active = append(c.active, ok...)
 	if len(ok) > 0 && c.state == StateIdle {
 		c.activate()
 	}
-	return ok, err
+	return ok, refused, err
 }
 
 // StopN sends Stop-N-Sessions for sessions, started or only accepted, and
@@ -53,27 +62,56 @@ func (c *Client) StartN(ctx context.Context, sessions []*Session) ([]*Session, e
 // ones for their Timeout and forgets the others. It returns the sessions the
 // server stopped; the client is IDLE again once none runs.
 func (c *Client) StopN(ctx context.Context, sessions []*Session) ([]*Session, error) {
+	ok, refused, err := c.stopN(ctx, sessions)
+	return ok, firstRefusal(sessions, refused, err)
+}
+
+// stopN is StopN with an *Error for every session the server refused, as
+// startN. On a shared connection a session is forgotten even if the server
+// refuses to stop it: its caller is gone, and does not ask again.
+//
+//declscope:shared // a Shared (shared.go) stops the sessions of several callers at once
+func (c *Client) stopN(ctx context.Context, sessions []*Session) (ok []*Session, refused map[*Session]*Error, err error) {
 	if !c.isc() || c.state == StateClosed || len(sessions) == 0 || !contains(append(c.active[:len(c.active):len(c.active)], c.pending...), sessions) {
-		return nil, &Error{Stage: StageStop, Err: ErrState}
+		return nil, nil, &Error{Stage: StageStop, Err: ErrState}
 	}
 	if err := c.pause(); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	defer c.resume()
-	ok, err := c.exchangeN(ctx, StageStop, wire.CommandStopNSessions, sessions)
-	c.active = without(c.active, ok)
-	c.pending = without(c.pending, ok)
+	ok, refused, err = c.exchangeN(ctx, StageStop, wire.CommandStopNSessions, sessions)
+	gone := ok
+	if c.shared {
+		gone = sessions
+	}
+	c.active = without(c.active, gone)
+	c.pending = without(c.pending, gone)
 	if len(c.active) == 0 && c.state == StateActive {
 		c.state = StateIdle
 	}
-	return ok, err
+	return ok, refused, err
+}
+
+// firstRefusal returns err, or else the refusal of the first of sessions that
+// has one.
+func firstRefusal(sessions []*Session, refused map[*Session]*Error, err error) error {
+	if err != nil {
+		return err
+	}
+	for _, s := range sessions {
+		if r := refused[s]; r != nil {
+			return r
+		}
+	}
+	return nil
 }
 
 // exchangeN sends cmd for sessions and reads acknowledgements until each
 // session has one. It returns the sessions acknowledged with Accept 0, and
-// an *Error for the first other Accept. The caller owns pausing/resuming the
-// monitor so its session and state updates precede resumption.
-func (c *Client) exchangeN(ctx context.Context, stage Stage, cmd wire.Command, sessions []*Session) ([]*Session, error) {
+// an *Error for each of the others; err is a failure of the exchange itself,
+// which closes the connection. The caller owns pausing/resuming the monitor
+// so its session and state updates precede resumption.
+func (c *Client) exchangeN(ctx context.Context, stage Stage, cmd wire.Command, sessions []*Session) (ok []*Session, refused map[*Session]*Error, err error) {
 	msg := wire.SessionControl{Command: cmd}
 	bySID := make(map[wire.SID]*Session, len(sessions))
 	for _, s := range sessions {
@@ -81,36 +119,31 @@ func (c *Client) exchangeN(ctx context.Context, stage Stage, cmd wire.Command, s
 		bySID[s.SID] = s
 	}
 	if err := c.send(ctx, stage, msg.Append(nil)); err != nil {
-		return nil, c.fail(err)
+		return nil, nil, c.fail(err)
 	}
-	var ok []*Session
-	var refused *Error
+	refused = map[*Session]*Error{}
 	for len(bySID) > 0 {
 		ack, err := c.receiveN(ctx, stage, len(bySID))
 		if err != nil {
-			return ok, c.fail(err)
+			return ok, refused, c.fail(err)
 		}
 		if ack.Command != cmd+1 { // the ack of 7 is 8, of 9 is 10
-			return ok, c.fail(&Error{Stage: stage, Err: fmt.Errorf("%w: %v answering %v", ErrUnexpectedMessage, ack.Command, cmd)})
+			return ok, refused, c.fail(&Error{Stage: stage, Err: fmt.Errorf("%w: %v answering %v", ErrUnexpectedMessage, ack.Command, cmd)})
 		}
 		for _, sid := range ack.SIDs {
 			s, found := bySID[sid]
 			if !found {
-				return ok, c.fail(&Error{Stage: stage, Err: fmt.Errorf("%w: %v for session %v, not asked or acknowledged twice", ErrUnexpectedMessage, ack.Command, sid)})
+				return ok, refused, c.fail(&Error{Stage: stage, Err: fmt.Errorf("%w: %v for session %v, not asked or acknowledged twice", ErrUnexpectedMessage, ack.Command, sid)})
 			}
 			delete(bySID, sid)
 			if ack.Accept == wire.AcceptOK {
 				ok = append(ok, s)
+			} else {
+				refused[s] = rejected(stage, fmt.Sprintf("%v for %d of %d sessions", ack.Command, len(ack.SIDs), len(sessions)), ack.Accept)
 			}
 		}
-		if ack.Accept != wire.AcceptOK && refused == nil {
-			refused = rejected(stage, fmt.Sprintf("%v for %d of %d sessions", ack.Command, len(ack.SIDs), len(sessions)), ack.Accept)
-		}
 	}
-	if refused != nil {
-		return ok, refused
-	}
-	return ok, nil
+	return ok, refused, nil
 }
 
 // receiveN reads one Start-N-Ack or Stop-N-Ack listing at most most
