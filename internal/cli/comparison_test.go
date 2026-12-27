@@ -219,3 +219,21 @@ func TestComparisonStatus(t *testing.T) {
 		}
 	}
 }
+
+func TestComparisonPending(t *testing.T) {
+	c, err := parseComparison("dscp=be,ef")
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := &gotwampv1.ComparisonSummary{
+		Spec: &gotwampv1.TestSpec{Compare: c}, Sent: 4, Received: 1, Lost: 1, Aborted: true,
+		Rows: []*gotwampv1.ComparisonRow{
+			{Summary: &gotwampv1.RunSummary{Sent: 2, Received: 1, Aborted: true}},
+			{Value: 46, Summary: &gotwampv1.RunSummary{Sent: 2, Lost: 1, LossRatio: 1, Aborted: true}},
+		},
+	}
+	got, err := comparisonSummary(s)
+	if err != nil || !strings.Contains(got, "4 sent, 1 lost (50.000%)") {
+		t.Errorf("loss excluding pending packets: %v\n%s", err, got)
+	}
+}

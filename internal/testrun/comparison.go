@@ -284,8 +284,8 @@ func (c *comparison) summaryProto(total *sender.Summary, runID string) *gotwampv
 			if i == 0 { // it is not compared with itself
 				thresholds = slices.DeleteFunc(slices.Clone(thresholds), stats.Threshold.Relative)
 			}
-			p.Summary = row.summaryProto(*row.summary, runID)
-			_, verdict = judge(*row.summary, row.spec, thresholds, base)
+			p.Summary = summaryFields(*row.summary, "", runID, row.spec, row.sid, gotwampv1.SummaryKind_SUMMARY_KIND_RUN)
+			p.Summary.Quality, verdict = judge(*row.summary, row.spec, thresholds, base)
 			p.Summary.Thresholds = verdict
 		}
 		switch verdict.GetOutcome() {

@@ -2,6 +2,7 @@ package cli
 
 import (
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"google.golang.org/protobuf/proto"
@@ -29,4 +30,42 @@ func TestRunDeadline(t *testing.T) {
 	if one, all := runDeadline(s, 0), runDeadline(compared, 0); all <= one {
 		t.Errorf("runDeadline of a random comparison = %v, not more than the %v of one test", all, one)
 	}
+}
+
+type comparisonStarts struct {
+	gotwampv1.SenderService_RunTestClient
+	row uint32
+}
+
+func (s *comparisonStarts) Recv() (*gotwampv1.TestEvent, error) {
+	// Five packets, one every ten seconds, divided into rows of 2, 2, 1.
+	row := s.row
+	s.row++
+	count := uint32(2)
+	if row == 2 {
+		count = 1
+	}
+	spec := &gotwampv1.TestSpec{Count: &count, Interval: durationpb.New(30 * time.Second), Timeout: durationpb.New(time.Second)}
+	return &gotwampv1.TestEvent{Row: &row, Event: &gotwampv1.TestEvent_Started{Started: &gotwampv1.RunStarted{Spec: spec}}}, nil
+}
+
+func TestComparisonDeadline(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := &daemonRun{g: &globals{timeout: time.Second}, stream: &comparisonStarts{}}
+		r.deadline = time.AfterFunc(time.Hour, func() { r.expired.Store(true) })
+		defer r.deadline.Stop()
+		for range 3 {
+			if _, err := r.recv(); err != nil {
+				t.Fatal(err)
+			}
+		}
+		time.Sleep(40 * time.Second)
+		if r.expired.Load() {
+			t.Error("the shortest row ended the RPC before the last packet")
+		}
+		time.Sleep(30 * time.Second)
+		if !r.expired.Load() {
+			t.Error("no deadline after all rows should have ended")
+		}
+	})
 }

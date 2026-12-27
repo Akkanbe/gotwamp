@@ -20,22 +20,28 @@ func Resolve(cfg *config.Config, keys keystore.Store, spec *gotwampv1.TestSpec) 
 	if err != nil {
 		return nil, err
 	}
+	return test.Resolved(spec)
+}
+
+// Resolved reports the parameters of an already planned test and their
+// sources. spec is the original request passed to NewAdHoc.
+func (a *AdHoc) Resolved(spec *gotwampv1.TestSpec) (*gotwampv1.ResolveTestResponse, error) {
 	// What the request gives over the built-in defaults, and what a request
 	// for the same target and mode without any parameter does.
-	requested, err := builtInSpec(spec, test.Params.Profile)
+	requested, err := builtInSpec(spec, a.Params.Profile)
 	if err != nil {
 		return nil, err
 	}
-	bare, err := builtInSpec(&gotwampv1.TestSpec{Target: spec.GetTarget(), Mode: spec.GetMode()}, test.Params.Profile)
+	bare, err := builtInSpec(&gotwampv1.TestSpec{Target: spec.GetTarget(), Mode: spec.GetMode()}, a.Params.Profile)
 	if err != nil {
 		return nil, err
 	}
-	sources := parameterSources("", config.ProfileKeys(test.Params.Profile),
-		spec.ProtoReflect(), test.spec.ProtoReflect(), requested.ProtoReflect(), bare.ProtoReflect())
+	sources := parameterSources("", config.ProfileKeys(a.Params.Profile),
+		spec.ProtoReflect(), a.spec.ProtoReflect(), requested.ProtoReflect(), bare.ProtoReflect())
 	// The rows of a comparison have a value of their own each.
-	compared := comparedField(test.spec)
+	compared := comparedField(a.spec)
 	sources = slices.DeleteFunc(sources, func(s *gotwampv1.ParameterSource) bool { return s.GetParameter() == compared })
-	return &gotwampv1.ResolveTestResponse{Spec: test.spec, Sources: sources}, nil
+	return &gotwampv1.ResolveTestResponse{Spec: a.spec, Sources: sources}, nil
 }
 
 // builtInSpec resolves a request over the built-in defaults and the peer

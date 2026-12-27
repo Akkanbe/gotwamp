@@ -94,7 +94,8 @@ func (a *AdHoc) Run(ctx context.Context, r *Runner) (sender.Summary, error) {
 		return a.rows.run(ctx, r, a.Address(), a.ID, a.queue.offer, a.queue.put)
 	}
 	return a.test.run(ctx, r, streamEvents{offer: a.queue.offer, put: a.queue.put, summary: func(sum sender.Summary) {
-		a.queue.put(&gotwampv1.TestEvent{Event: &gotwampv1.TestEvent_Summary{Summary: a.test.summaryProto(sum, a.ID)}})
+		s := SummaryProto(sum, "", a.ID, a.test.spec, a.test.sid, gotwampv1.SummaryKind_SUMMARY_KIND_RUN)
+		a.queue.put(&gotwampv1.TestEvent{Event: &gotwampv1.TestEvent_Summary{Summary: s}})
 	}})
 }
 
@@ -117,8 +118,7 @@ func (a *AdHoc) Comparison() string {
 type stream struct {
 	plan Plan
 	spec *gotwampv1.TestSpec
-	//declscope:private
-	sid []byte
+	sid  []byte
 }
 
 // newStream returns the stream of the request spec with the parameters
@@ -136,7 +136,7 @@ type streamEvents struct {
 	// offer takes the events of packets, which may be dropped, and put the
 	// others.
 	offer, put func(*gotwampv1.TestEvent)
-	// packet is told of every reply; it may be nil.
+	// packet is told of every non-discarded reply; it may be nil.
 	packet func(sender.PacketResult)
 	// summary takes the result.
 	summary func(sender.Summary)
@@ -151,10 +151,10 @@ type streamEvents struct {
 func (s *stream) run(ctx context.Context, r *Runner, to streamEvents) (sender.Summary, error) {
 	hooks := sender.Hooks{
 		Packet: func(r sender.PacketResult) {
-			if to.packet != nil {
-				to.packet(r)
-			}
 			if ev := PacketEvent(r); ev != nil {
+				if to.packet != nil {
+					to.packet(r)
+				}
 				to.offer(ev)
 			}
 		},
@@ -171,13 +171,6 @@ func (s *stream) run(ctx context.Context, r *Runner, to streamEvents) (sender.Su
 	return recovered(func() (sender.Summary, error) {
 		return r.Run(ctx, &s.plan, s.plan.Test, hooks, Observer{Started: started, Ready: to.ready})
 	})
-}
-
-// summaryProto converts the summary of the stream.
-//
-//declscope:shared // the rows of a comparison have one each
-func (s *stream) summaryProto(sum sender.Summary, runID string) *gotwampv1.RunSummary {
-	return SummaryProto(sum, "", runID, s.spec, s.sid, gotwampv1.SummaryKind_SUMMARY_KIND_RUN)
 }
 
 // End queues the error event of a run that failed with err and lets Deliver

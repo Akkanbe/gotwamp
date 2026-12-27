@@ -26,6 +26,7 @@ type pingPrinter struct {
 	// started, and comparison takes the place of summary.
 	compare    *gotwampv1.TestComparison
 	rows       []*gotwampv1.RunStarted
+	prefixes   []string // aligned once for all packet lines
 	comparison *gotwampv1.ComparisonSummary
 
 	started *gotwampv1.RunStarted
@@ -65,6 +66,10 @@ func (p *pingPrinter) event(ev *gotwampv1.TestEvent) error {
 	case *gotwampv1.TestEvent_Error:
 		p.runErr = e.Error
 	case *gotwampv1.TestEvent_Comparison:
+		values := e.Comparison.GetSpec().GetCompare().GetValues()
+		if len(values) == 0 || len(values) != len(e.Comparison.GetRows()) {
+			return exitf(ExitProtocol, "incomplete comparison: %d values and %d rows", len(values), len(e.Comparison.GetRows()))
+		}
 		p.comparison = e.Comparison
 	}
 	if p.twping != nil {
@@ -98,16 +103,16 @@ func (p *pingPrinter) event(ev *gotwampv1.TestEvent) error {
 		}
 	case *gotwampv1.TestEvent_Packet:
 		if !p.quiet {
-			return p.printf("%s%s\n", rowPrefix(p.compare, ev, true), packetLine(e.Packet))
+			return p.printf("%s%s\n", p.rowPrefix(ev, true), packetLine(e.Packet))
 		}
 	case *gotwampv1.TestEvent_Lost:
 		if !p.quiet {
-			return p.printf("%sseq=%-3d *LOST*\n", rowPrefix(p.compare, ev, true), e.Lost.GetSeq())
+			return p.printf("%sseq=%-3d *LOST*\n", p.rowPrefix(ev, true), e.Lost.GetSeq())
 		}
 	case *gotwampv1.TestEvent_Summary:
 		return p.printf("%s", summaryText(p.target(), e.Summary))
 	case *gotwampv1.TestEvent_Error:
-		return p.printf("%serror in %s\n", rowPrefix(p.compare, ev, false), errorText(e.Error))
+		return p.printf("%serror in %s\n", p.rowPrefix(ev, false), errorText(e.Error))
 	case *gotwampv1.TestEvent_Comparison:
 		text, err := comparisonSummary(e.Comparison)
 		if err != nil {
@@ -116,6 +121,28 @@ func (p *pingPrinter) event(ev *gotwampv1.TestEvent) error {
 		return p.printf("%s", text)
 	}
 	return nil
+}
+
+// rowPrefix labels a comparison event, aligning packet lines across rows.
+func (p *pingPrinter) rowPrefix(ev *gotwampv1.TestEvent, align bool) string {
+	if ev.Row == nil || uint64(ev.GetRow()) >= uint64(len(p.compare.GetValues())) {
+		return ""
+	}
+	if p.prefixes == nil {
+		p.prefixes = rowNames(p.compare)
+		width := 0
+		for _, name := range p.prefixes {
+			width = max(width, len(name))
+		}
+		for i, name := range p.prefixes {
+			p.prefixes[i] = fmt.Sprintf("%-*s  ", width, name)
+		}
+	}
+	prefix := p.prefixes[ev.GetRow()]
+	if !align {
+		return strings.TrimRight(prefix, " ") + ": "
+	}
+	return prefix
 }
 
 // finish writes what is written at the end: the json document.
@@ -146,12 +173,23 @@ func (p *pingPrinter) interrupted() error {
 	return p.printf("--- %s TWAMP statistics (interrupted) ---\n%d replies, %d lost so far\n", p.target(), p.replies, p.lost)
 }
 
-// localStage reports whether a run failed on this side (the test packets,
-// the sending process itself) rather than in the exchange with the server.
+// runFailure gives the exit code and explanation of a failed run, even
+// when it delivered partial results. Invalid results mean a control failure
+// (§5.6), and a missing SSID is a protocol error even in the test stage.
 //
-//declscope:shared // the rows of a comparison fail in the same stages
-func localStage(s gotwampv1.RunStage) bool {
-	return s == gotwampv1.RunStage_RUN_STAGE_TEST || s == gotwampv1.RunStage_RUN_STAGE_INTERNAL
+//declscope:shared // each comparison row follows the same rules
+func runFailure(s *gotwampv1.RunSummary, e *gotwampv1.RunError) (int, string) {
+	if e == nil {
+		if s.GetInvalid() {
+			return ExitProtocol, "the results are invalid"
+		}
+		return ExitOK, ""
+	}
+	local := e.GetStage() == gotwampv1.RunStage_RUN_STAGE_TEST || e.GetStage() == gotwampv1.RunStage_RUN_STAGE_INTERNAL
+	if local && !s.GetInvalid() && e.GetReason() != gotwampv1.RunErrorReason_RUN_ERROR_REASON_SSID_NOT_RETURNED {
+		return ExitFailure, errorText(e)
+	}
+	return ExitProtocol, errorText(e)
 }
 
 // exitStatus is ExitOK when at least one reply arrived and no threshold
@@ -162,32 +200,14 @@ func (p *pingPrinter) exitStatus(spec *gotwampv1.TestSpec) error {
 	if p.comparison != nil {
 		return comparisonStatus(p.comparison, spec, p.output == "table")
 	}
-	if e := p.runErr; e != nil && p.summary == nil {
-		code := ExitProtocol
-		if localStage(e.GetStage()) {
-			code = ExitFailure
-		}
+	if code, msg := runFailure(p.summary, p.runErr); code != ExitOK {
 		if p.output == "table" {
 			return exitf(code, "") // the error line is already out
 		}
-		return exitf(code, "%s", errorText(e))
+		return exitf(code, "%s", msg)
 	}
 	if p.summary == nil {
 		return exitf(ExitFailure, "the run ended without a summary")
-	}
-	// A control failure after the summary (control connection lost,
-	// Stop-Sessions failed) leaves results marked invalid (SPEC §5.6): they
-	// are shown, but the run failed (SPEC §10.4). So did one that ended because
-	// the reflector does not support the SSID, as it was told to.
-	if e := p.runErr; e != nil && (!localStage(e.GetStage()) || e.GetReason() == gotwampv1.RunErrorReason_RUN_ERROR_REASON_SSID_NOT_RETURNED) || p.summary.GetInvalid() {
-		if p.output == "table" {
-			return exitf(ExitProtocol, "")
-		}
-		msg := "the results are invalid"
-		if e := p.runErr; e != nil {
-			msg = errorText(e)
-		}
-		return exitf(ExitProtocol, "%s", msg)
 	}
 	verdict := p.summary.GetThresholds()
 	if p.summary.GetReceived() == 0 && verdict.GetOutcome() != gotwampv1.ThresholdOutcome_THRESHOLD_OUTCOME_BREACHED {

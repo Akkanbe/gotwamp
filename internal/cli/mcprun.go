@@ -8,6 +8,8 @@ import (
 	"io"
 	"time"
 
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
 
@@ -103,8 +105,18 @@ func (h *mcpHost) mcpPlanRun(ctx context.Context, api mcpAPI, spec *gotwampv1.Te
 	}
 	resolved, err := api.ResolveTest(ctx, &gotwampv1.ResolveTestRequest{Spec: spec})
 	if err != nil {
-		// RunTest refuses it as well, and leaves an audit record.
-		return mcpRunMax, nil //nolint:nilerr // see above
+		switch status.Code(err) {
+		case codes.InvalidArgument, codes.PermissionDenied, codes.FailedPrecondition:
+			// RunTest refuses it as well, and leaves an audit record.
+			return mcpRunMax, nil
+		default:
+			// A failed RPC tells us neither the duration nor which
+			// test parameters gotwampd understands.
+			return 0, err
+		}
+	}
+	if incompleteResolution(resolved.GetSpec()) {
+		return 0, mcpRefusal("gotwampd returned an incomplete ResolveTest response")
 	}
 	if spec.GetCompare() != nil && resolved.GetSpec().GetCompare() == nil {
 		return 0, mcpRefusal("this gotwampd is too old for compare: it would measure one value only")
