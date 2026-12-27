@@ -50,7 +50,8 @@ func PacketEvent(r sender.PacketResult) *gotwampv1.TestEvent {
 		T1FromKernel:         r.T1FromKernel,
 	}
 	if r.TOS >= 0 {
-		pr.DscpReceived = uint32(r.TOS >> 2) //nolint:gosec // G115: TOS is 0-255
+		pr.DscpReceived = uint32(r.TOS >> 2)    //nolint:gosec // G115: TOS is 0-255
+		pr.EcnReceived = ptr(uint32(r.TOS & 3)) //nolint:gosec // G115: 0-3
 	}
 	if m.DelayUsable {
 		pr.Rtt = durationpb.New(m.RTT)
@@ -137,7 +138,7 @@ func SummaryProto(s sender.Summary, session, runID string, spec *gotwampv1.TestS
 			PdvRttP95:     optDuration(j.PDV.Count, j.PDV.P95),
 			PdvRttP99:     optDuration(j.PDV.Count, j.PDV.P99),
 			PdvRttP999:    optDuration(j.PDV.Count, j.PDV.P999),
-			JitterRfc3550: optDuration(s.RTT.Count, j.RFC3550),
+			JitterRfc3550: optDuration(max(s.RTT.Count, 1)-1, j.RFC3550), // n replies have n − 1 differences
 			RttStddev:     optDuration(s.RTT.Count, s.RTT.StdDev),
 			JitterP95P50:  optDuration(s.RTT.Count, j.P95P50),
 		},

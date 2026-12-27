@@ -80,7 +80,7 @@ func TestStatusHardwareRejected(t *testing.T) {
 	}
 	open := &socketOpener{log: slog.New(slog.DiscardHandler)}
 	open.rejected.add(open.log, "eth0")
-	svc := newDaemonService(live, Options{}, time.Now(), clock.NewMonitor(clock.Config{}), tstamp.ModeHardware, nil, nil, results, open, nil, nil)
+	svc := newDaemonService(live, Options{}, time.Now(), clock.NewMonitor(clock.Config{}), tstamp.ModeHardware, nil, nil, results, open, nil, nil, &delegation{})
 	st, err := svc.GetStatus(t.Context(), &gotwampv1.GetStatusRequest{})
 	if err != nil || st.GetHardwareTimestampsRejected() != 1 {
 		t.Errorf("GetStatus = %v, %v; want 1 timestamp rejected", st, err)

@@ -112,15 +112,15 @@ requirements:
     text: "STAMP supports two authentication modes: unauthenticated and authenticated."
     stamp:
       session-sender:
-        status: partial
-        spec: ["6.7"]
-        code: [internal/sender/sender.go#normalize]
-        note: "Only the unauthenticated mode."
+        status: implemented
+        spec: ["6.7", "9.2"]
+        code: [internal/sender/run.go#newRun, internal/config/stamp.go#checker.stamp]
+        tests: [internal/sender.TestSTAMPAuthenticated, internal/config.TestSTAMPProtection]
       session-reflector:
-        status: partial
-        spec: ["6.7"]
-        code: [internal/reflector/light.go#Light.handle]
-        note: "Only the unauthenticated mode."
+        status: implemented
+        spec: ["6.7", "9.2"]
+        code: [internal/reflector/stamp.go#Light.readRequest]
+        tests: [internal/reflector.TestLightSTAMPAuthenticated]
 
   - id: RFC8762-4-05
     section: "4"
@@ -226,9 +226,10 @@ requirements:
       security: [authenticated]
     stamp:
       session-sender:
-        status: not-implemented
-        spec: ["6.7"]
-        note: "gotwamp has no authenticated mode of STAMP. SPEC 6.7 leaves it to an ADR of its own."
+        status: implemented
+        spec: ["6.7", "B"]
+        code: [internal/twamp/wire/stampauth.go#STAMPSenderPacket.PutAuthHeader]
+        tests: [internal/twamp/wire.TestGoldenSTAMPAuth, internal/sender.TestSTAMPAuthenticated]
 
   - id: RFC8762-4.2.1-01
     section: "4.2.1"
@@ -426,14 +427,13 @@ requirements:
       session-reflector:
         status: partial
         spec: ["6.7"]
-        code:
-          - internal/reflector/stamp.go#Light.sessionSSID
-          - internal/twamp/wire/stamp.go#ReflectorPacket.ReflectSTAMP
+        code: [internal/reflector/stamp.go#Light.sessionSSID, internal/twamp/wire/stamp.go#ReflectorPacket.ReflectSTAMP]
         tests: [internal/reflector.TestLightSTAMPKeepsTWAMPFlows]
         note: >-
-          The packet is answered whatever the field holds, but the octets behind the SSID decide whether the SSID
-          identifies the session: when one of them is not zero, the packet belongs to the session without an SSID. The
-          padding of a TWAMP Light sender would otherwise start sessions. SPEC 6.7 states the rule.
+          A deviation, kept on purpose: the packet is answered whatever the field holds, but the octets behind
+          the SSID decide whether the SSID identifies the session. When one of them is not zero, the packet
+          belongs to the session without an SSID, because the random padding of a TWAMP Light sender would
+          otherwise start a session with every packet. SPEC 6.7 gives the reasons.
 
   - id: RFC8762-4.2.2-01
     section: "4.2.2"
@@ -444,13 +444,15 @@ requirements:
       security: [authenticated]
     stamp:
       session-sender:
-        status: not-implemented
+        status: implemented
         spec: ["6.7"]
-        note: "gotwamp has no authenticated mode of STAMP. SPEC 6.7 leaves it to an ADR of its own."
+        code: [internal/twamp/wire/stampauth.go#STAMPSenderPacket.PutAuthHeader]
+        tests: [internal/twamp/wire.TestGoldenSTAMPAuth, internal/sender.TestSTAMPAuthenticated]
       session-reflector:
-        status: not-implemented
+        status: implemented
         spec: ["6.7"]
-        note: "gotwamp has no authenticated mode of STAMP. SPEC 6.7 leaves it to an ADR of its own."
+        code: [internal/twamp/wire/stampauth.go#ReflectorPacket.ReflectSTAMPAuth]
+        tests: [internal/twamp/wire.TestGoldenSTAMPAuth, internal/reflector.TestLightSTAMPAuthenticated]
 
   - id: RFC8762-4.2.2-02
     section: "4.2.2"
@@ -462,13 +464,16 @@ requirements:
       security: [authenticated]
     stamp:
       session-sender:
-        status: not-implemented
+        status: implemented
         spec: ["6.7"]
-        note: "gotwamp has no authenticated mode of STAMP. SPEC 6.7 leaves it to an ADR of its own."
+        code: [internal/twamp/wire/stampauth.go#STAMPSenderPacket.PutAuthHeader]
+        tests: [internal/twamp/wire.TestGoldenSTAMPAuth, internal/twamp/wire.TestSTAMPAuthBase]
       session-reflector:
-        status: not-implemented
+        status: implemented
         spec: ["6.7"]
-        note: "gotwamp has no authenticated mode of STAMP. SPEC 6.7 leaves it to an ADR of its own."
+        code: [internal/twamp/wire/stampauth.go#ReflectorPacket.ReflectSTAMPAuth]
+        tests: [internal/twamp/wire.TestSTAMPAuthBase]
+        note: "The HMAC covers the field, so that one changed on the way fails it."
 
   - id: RFC8762-4.2.2-03
     section: "4.2.2"
@@ -480,13 +485,18 @@ requirements:
       security: [authenticated]
     stamp:
       session-sender:
-        status: not-implemented
+        status: implemented
         spec: ["6.7"]
-        note: "gotwamp has no authenticated mode of STAMP. SPEC 6.7 leaves it to an ADR of its own."
+        code: [internal/twamp/wire/stampauth.go#STAMPAuth.SealBase]
+        tests: [internal/twamp/wire.TestGoldenSTAMPAuth, internal/sender.TestSTAMPAuthenticated]
       session-reflector:
-        status: not-implemented
+        status: implemented
         spec: ["6.7"]
-        note: "gotwamp has no authenticated mode of STAMP. SPEC 6.7 leaves it to an ADR of its own."
+        code: [internal/twamp/wire/stampauth.go#STAMPAuth.OpenBase]
+        tests:
+          - internal/twamp/wire.TestGoldenSTAMPAuth
+          - internal/reflector.TestLightSTAMPAuthenticated
+          - internal/reflector.TestLightSTAMPAuthenticatedDrops
 
   - id: RFC8762-4.3-01
     section: "4.3"
@@ -551,11 +561,12 @@ requirements:
       session-reflector:
         status: implemented
         spec: ["6.6", "6.7"]
-        code: [internal/reflector/flows.go#flowTable.receive]
-        tests: [internal/reflector.TestSequencePerFlow, internal/reflector.TestLightSTAMPSessions]
-        note: >-
-          The counter advances when the packet is accepted, before the reply is sent. A reply that the socket refuses
-          leaves a gap, which the sender sees as a loss on the way back.
+        code: [internal/reflector/flows.go#flowTable.receive, internal/reflector/flows.go#flowTable.reflected]
+        tests:
+          - internal/reflector.TestSequencePerFlow
+          - internal/reflector.TestLightSTAMPSessions
+          - internal/reflector.TestSequenceAfterFailedSend
+        note: "The counter advances once the reply is sent. One that the socket refuses does not use up its number."
 
   - id: RFC8762-4.3.1-04
     section: "4.3.1"
@@ -659,13 +670,15 @@ requirements:
       security: [authenticated]
     stamp:
       session-sender:
-        status: not-implemented
+        status: implemented
         spec: ["6.7"]
-        note: "gotwamp has no authenticated mode of STAMP. SPEC 6.7 leaves it to an ADR of its own."
+        code: [internal/twamp/wire/stampauth.go#ReflectorPacket.DecodeSTAMPAuth]
+        tests: [internal/twamp/wire.TestGoldenSTAMPAuth, internal/sender.TestSTAMPAuthenticated]
       session-reflector:
-        status: not-implemented
+        status: implemented
         spec: ["6.7"]
-        note: "gotwamp has no authenticated mode of STAMP. SPEC 6.7 leaves it to an ADR of its own."
+        code: [internal/twamp/wire/stampauth.go#ReflectorPacket.ReflectSTAMPAuth]
+        tests: [internal/twamp/wire.TestGoldenSTAMPAuth, internal/reflector.TestLightSTAMPAuthenticated]
 
   - id: RFC8762-4.3.2-02
     section: "4.3.2"
@@ -677,13 +690,16 @@ requirements:
       security: [authenticated]
     stamp:
       session-sender:
-        status: not-implemented
+        status: implemented
         spec: ["6.7"]
-        note: "gotwamp has no authenticated mode of STAMP. SPEC 6.7 leaves it to an ADR of its own."
+        code: [internal/twamp/wire/stampauth.go#ReflectorPacket.DecodeSTAMPAuth]
+        tests: [internal/twamp/wire.TestSTAMPAuthBase]
+        note: "The HMAC covers the field, so that one changed on the way fails it."
       session-reflector:
-        status: not-implemented
+        status: implemented
         spec: ["6.7"]
-        note: "gotwamp has no authenticated mode of STAMP. SPEC 6.7 leaves it to an ADR of its own."
+        code: [internal/twamp/wire/stampauth.go#ReflectorPacket.ReflectSTAMPAuth]
+        tests: [internal/twamp/wire.TestGoldenSTAMPAuth, internal/twamp/wire.TestSTAMPAuthBase]
 
   - id: RFC8762-4.3.2-03
     section: "4.3.2"
@@ -695,13 +711,15 @@ requirements:
       security: [authenticated]
     stamp:
       session-sender:
-        status: not-implemented
+        status: implemented
         spec: ["6.7"]
-        note: "gotwamp has no authenticated mode of STAMP. SPEC 6.7 leaves it to an ADR of its own."
+        code: [internal/twamp/wire/stampauth.go#STAMPAuth.OpenBase]
+        tests: [internal/twamp/wire.TestGoldenSTAMPAuth, internal/sender.TestSTAMPAuthenticated]
       session-reflector:
-        status: not-implemented
+        status: implemented
         spec: ["6.7"]
-        note: "gotwamp has no authenticated mode of STAMP. SPEC 6.7 leaves it to an ADR of its own."
+        code: [internal/twamp/wire/stampauth.go#STAMPAuth.SealBase]
+        tests: [internal/twamp/wire.TestGoldenSTAMPAuth, internal/reflector.TestLightSTAMPAuthenticated]
 
   - id: RFC8762-4.4-01
     section: "4.4"
@@ -714,13 +732,15 @@ requirements:
       security: [authenticated]
     stamp:
       session-sender:
-        status: not-implemented
+        status: implemented
         spec: ["6.7"]
-        note: "gotwamp has no authenticated mode of STAMP. SPEC 6.7 leaves it to an ADR of its own."
+        code: [internal/twamp/wire/stampauth.go#STAMPAuth.SealBase, internal/twamp/wire/stampauth.go#STAMPAuth.OpenBase]
+        tests: [internal/twamp/wire.TestGoldenSTAMPAuth, internal/sender.TestSTAMPAuthenticated]
       session-reflector:
-        status: not-implemented
+        status: implemented
         spec: ["6.7"]
-        note: "gotwamp has no authenticated mode of STAMP. SPEC 6.7 leaves it to an ADR of its own."
+        code: [internal/twamp/wire/stampauth.go#STAMPAuth.SealBase, internal/twamp/wire/stampauth.go#STAMPAuth.OpenBase]
+        tests: [internal/twamp/wire.TestGoldenSTAMPAuth, internal/reflector.TestLightSTAMPAuthenticated]
 
   - id: RFC8762-4.4-02
     section: "4.4"
@@ -730,13 +750,15 @@ requirements:
       security: [authenticated]
     stamp:
       session-sender:
-        status: not-implemented
+        status: implemented
         spec: ["6.7"]
-        note: "gotwamp has no authenticated mode of STAMP. SPEC 6.7 leaves it to an ADR of its own."
+        code: [internal/sender/run.go#run.decodeReply]
+        tests: [internal/sender.TestSTAMPAuthenticated]
       session-reflector:
-        status: not-implemented
+        status: implemented
         spec: ["6.7"]
-        note: "gotwamp has no authenticated mode of STAMP. SPEC 6.7 leaves it to an ADR of its own."
+        code: [internal/reflector/stamp.go#Light.readRequest]
+        tests: [internal/reflector.TestLightSTAMPAuthenticatedDrops]
 
   - id: RFC8762-4.5-01
     section: "4.5"

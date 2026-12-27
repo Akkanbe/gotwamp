@@ -65,7 +65,10 @@ func runSession(ctx context.Context, p runParams) (Summary, error) {
 	r.tai, r.fresh, r.reflected, r.negotiation = p.tai, p.fresh, p.reflected, p.negotiation
 	r.schedule = newSendSchedule(p.cfg.Interval, p.deviates)
 	if p.cfg.STAMP {
-		r.tlvs = newSTAMPTLVs(p.cfg.STAMPTLVs, p.packet[wire.STAMPBaseSize:wire.STAMPBaseSize+p.cfg.STAMPTLVs.Size()])
+		r.tlvs = newSTAMPTLVs(p.packet[stampBase(p.cfg):])
+		if p.cfg.STAMPAuthenticated || p.cfg.STAMPTLVs.HMAC {
+			r.txSTAMP, r.rxSTAMP = wire.NewSTAMPAuth(p.cfg.STAMPKey), wire.NewSTAMPAuth(p.cfg.STAMPKey)
+		}
 	}
 	sec := p.sec
 	if sec.mode != 0 {
@@ -161,6 +164,9 @@ type run struct {
 	// and encrypted modes, for the transmitter and the receiver; nil when
 	// unauthenticated.
 	txCrypto, rxCrypto *wire.TestCrypto
+	// txSTAMP and rxSTAMP are the same for STAMP, whose packets are
+	// authenticated or carry an HMAC TLV.
+	txSTAMP, rxSTAMP *wire.STAMPAuth
 	// reflected are the octets each reply must return at the start of its
 	// padding (RFC 6038 Reflect Octets); nil when none.
 	reflected []byte
@@ -179,6 +185,8 @@ type run struct {
 	lostEvents []LostPacket
 	done       []*window
 	last       Summary
+	// failure ends the run once handle has set it.
+	failure error
 }
 
 func (r *run) execute(ctx context.Context) (Summary, error) {
@@ -371,8 +379,16 @@ func (r *run) send(w *window, seq uint32) {
 func (r *run) stamp(b []byte, seq uint32, ee errest.Estimate, t1 ntptime.Timestamp) {
 	if r.cfg.STAMP {
 		pkt := wire.STAMPSenderPacket{Seq: seq, Timestamp: t1, ErrorEstimate: ee, SSID: r.cfg.SSID}
-		_ = pkt.PutHeader(b)
 		r.tlvs.count()
+		if r.txSTAMP != nil {
+			r.txSTAMP.SealTLVs(b[stampBase(r.cfg):], seq)
+		}
+		if r.cfg.STAMPAuthenticated {
+			_ = pkt.PutAuthHeader(b)
+			_ = r.txSTAMP.SealBase(b)
+			return
+		}
+		_ = pkt.PutHeader(b)
 		return
 	}
 	if r.txCrypto == nil {
@@ -436,6 +452,9 @@ func (r *run) receive(ctx context.Context, t0 time.Time) error {
 			continue
 		}
 		r.handle(n, from, meta)
+		if r.failure != nil {
+			return r.failure
+		}
 		if !meta.At.Before(next) {
 			r.expire(meta.At)
 			next = meta.At.Add(period)
@@ -466,7 +485,7 @@ func (r *run) handle(n int, from netip.AddrPort, meta tstamp.RxMeta) {
 	}
 	// A STAMP reply carrying another session's SSID is not ours (RFC 8972
 	// §3); a TWAMP reflector returns zero there.
-	ssid := wire.STAMPSSID(r.rbuf[:n])
+	ssid := replySSID(r.cfg, r.rbuf[:n])
 	if r.cfg.SSID != 0 && ssid != 0 && ssid != r.cfg.SSID {
 		newest.foreign++
 		return
@@ -498,7 +517,7 @@ func (r *run) handle(n int, from netip.AddrPort, meta tstamp.RxMeta) {
 	w.format.read(&p, &rec)
 	var stamp *STAMPReply
 	if r.tlvs != nil {
-		stamp = r.tlvs.read(r.rbuf[:n], &p, &w.format, rec.T4)
+		stamp = r.tlvs.read(r.rbuf[min(n, stampBase(r.cfg)):n], r.rxSTAMP, &p, &w.format, rec.T4)
 		if c := stamp.ClassOfService; c != nil {
 			rec.DSCPECN, rec.HasDSCPECN = c.DSCP2<<2|c.ECN, true
 		}
@@ -522,6 +541,9 @@ func (r *run) handle(n int, from netip.AddrPort, meta tstamp.RxMeta) {
 			w.stamp.add(stamp, r.cfg.STAMPTLVs.ReplyDSCP, meta.TOS)
 			if r.cfg.SSID != 0 && ssid == 0 {
 				w.stamp.SSIDNotReturned++
+				if r.cfg.StopOnZeroSSID {
+					r.failure = ErrSSIDNotReturned
+				}
 			}
 		}
 	}
@@ -556,6 +578,13 @@ func (r *run) handle(n int, from netip.AddrPort, meta tstamp.RxMeta) {
 // octets, and a shorter reply is malformed (RFC 7750 §2.1).
 func (r *run) decodeReply(b []byte) (wire.ReflectorPacket, error) {
 	p := wire.ReflectorPacket{HasDSCPECN: r.cfg.DSCPECNMonitoring}
+	if r.cfg.STAMPAuthenticated {
+		if err := r.rxSTAMP.OpenBase(b); err != nil {
+			return p, err
+		}
+		err := p.DecodeSTAMPAuth(b)
+		return p, err
+	}
 	if r.rxCrypto == nil {
 		if len(b) < wire.ReflectorHeaderSize {
 			return p, wire.ErrShortBuffer

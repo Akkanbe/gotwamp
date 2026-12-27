@@ -3,6 +3,7 @@
 package sender
 
 import (
+	"bytes"
 	"errors"
 	"net/netip"
 	"reflect"
@@ -137,5 +138,175 @@ func TestSTAMPTLVsUnanswered(t *testing.T) {
 				}
 			})
 		})
+	}
+}
+
+// TestSTAMPPadding: the Extra Padding TLV of a reply is validated though the
+// test asked for no other (RFC 8972 §4), and it is filled with pseudorandom
+// octets (§4.1).
+func TestSTAMPPadding(t *testing.T) {
+	for _, tt := range []struct {
+		name  string
+		stamp func(uint32, []byte)
+		want  STAMPTLVCount
+	}{
+		{"answered", func(_ uint32, tlvs []byte) { tlvs[0] = 0 }, STAMPTLVCount{Answered: 2}},
+		{"copied", func(uint32, []byte) {}, STAMPTLVCount{NotUnderstood: 2}},
+		{"malformed", func(_ uint32, tlvs []byte) { tlvs[0] = 0xc0 }, STAMPTLVCount{Malformed: 2}},
+		{"integrity", func(_ uint32, tlvs []byte) { tlvs[0] = 0xa0 }, STAMPTLVCount{NotVerified: 2}},
+		{"twamp reflector", nil, STAMPTLVCount{Missing: 2}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				l := newLink()
+				l.stamp = tt.stamp
+				cfg := testConfig(2)
+				cfg.STAMP, cfg.Padding = true, 100
+				sum, rec, err := startRun(t.Context(), t, cfg, l)
+				if err != nil {
+					t.Fatal(err)
+				}
+				tt.want.Type = wire.TLVExtraPadding
+				if s := sum.STAMP; sum.Received != 2 || !slices.Equal(s.TLVs, []STAMPTLVCount{tt.want}) || s.Authenticated {
+					t.Errorf("received %d, summary %+v", sum.Received, s)
+				}
+				if r := rec.packets[0].STAMP; len(r.TLVs) != 1 || r.TLVs[0].Type != wire.TLVExtraPadding {
+					t.Errorf("reply %+v", r)
+				}
+				// 14 octets of the header that sentPackets knows, 30 of the
+				// base and 4 of the TLV.
+				if fill := l.sentPackets()[0].pkt.Padding[34:]; len(fill) != 96 || bytes.Count(fill, []byte{0}) > 48 {
+					t.Errorf("padding %x", fill)
+				}
+			})
+		})
+	}
+}
+
+// TestSTAMPAuthenticated: the authenticated mode of STAMP with a reflector
+// that knows the key, and with others.
+func TestSTAMPAuthenticated(t *testing.T) {
+	key := []byte("0123456789abcdef")
+	facts := func(auth *wire.STAMPAuth) func(uint32, []byte) {
+		return func(seq uint32, tlvs []byte) {
+			f := wire.TLVFacts{TOS: 0, OnlyDSCP: -1, Auth: auth, Authenticated: true, RequestSeq: seq, ReplySeq: seq}
+			f.ReflectTLVs(tlvs)
+		}
+	}
+	good, other := wire.NewSTAMPAuth(key), wire.NewSTAMPAuth([]byte("another"))
+	cos, hmac, padding := wire.TLVClassOfService, wire.TLVHMAC, wire.TLVExtraPadding
+	for _, tt := range []struct {
+		name           string
+		base, tlvs     *wire.STAMPAuth
+		received, auth uint64
+		malformed      uint64
+		want           [3]STAMPTLVCount
+	}{
+		{"same key", good, good, 2, 0, 0, [3]STAMPTLVCount{{Type: cos, Answered: 2}, {Type: hmac, Answered: 2}, {Type: padding, Answered: 2}}},
+		{"another key for the base", other, good, 0, 2, 0, [3]STAMPTLVCount{{Type: cos}, {Type: hmac}, {Type: padding}}},
+		{"another key for the TLVs", good, other, 2, 0, 0, [3]STAMPTLVCount{{Type: cos, NotVerified: 2}, {Type: hmac, NotVerified: 2}, {Type: padding, NotVerified: 2}}},
+		{"no key for the TLVs", good, nil, 2, 0, 0, [3]STAMPTLVCount{{Type: cos, NotUnderstood: 2}, {Type: hmac, NotUnderstood: 2}, {Type: padding, NotUnderstood: 2}}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				l := newLink()
+				l.stamp, l.stampAuth, l.tos = facts(tt.tlvs), tt.base, 46<<2|3
+				cfg := testConfig(2)
+				cfg.STAMP, cfg.STAMPAuthenticated, cfg.STAMPKey, cfg.SSID, cfg.Padding = true, true, key, 7, 12
+				cfg.STAMPTLVs = wire.TLVRequest{Types: []wire.TLVType{cos}, ReplyDSCP: 46}
+				sum, _, err := startRun(t.Context(), t, cfg, l)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if p := l.sentPackets()[0]; p.len != 112+8+20+12 {
+					t.Errorf("packets of %d octets", p.len)
+				}
+				if sum.Received != tt.received || sum.AuthFailed != tt.auth || sum.Malformed != tt.malformed || sum.STAMP.SSIDNotReturned != 0 {
+					t.Errorf("received %d, failed %d, malformed %d", sum.Received, sum.AuthFailed, sum.Malformed)
+				}
+				if s := sum.STAMP; !s.Authenticated || !slices.Equal(s.TLVs, tt.want[:]) || s.ReplyCE != tt.want[0].Answered {
+					t.Errorf("summary %+v", s)
+				}
+			})
+		})
+	}
+	// A reply of the unauthenticated mode is not one of the session.
+	synctest.Test(t, func(t *testing.T) {
+		l := newLink()
+		l.stamp = func(uint32, []byte) {}
+		l.tamper = func(b []byte) { clear(b[26:28]) }
+		cfg := testConfig(1)
+		cfg.STAMP, cfg.STAMPAuthenticated, cfg.STAMPKey, cfg.Padding = true, true, key, 0
+		sum, _, err := startRun(t.Context(), t, cfg, l)
+		if err != nil || sum.Received != 0 || sum.AuthFailed != 1 {
+			t.Errorf("%v: received %d, failed %d", err, sum.Received, sum.AuthFailed)
+		}
+	})
+}
+
+// TestSTAMPHMACTLV: an HMAC TLV in the unauthenticated mode, sealed anew for
+// each packet and its counter.
+func TestSTAMPHMACTLV(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		auth := wire.NewSTAMPAuth([]byte{1})
+		l := newLink()
+		l.stamp = func(seq uint32, tlvs []byte) {
+			f := wire.TLVFacts{TOS: 0, OnlyDSCP: -1, Counted: true, Auth: auth, RequestSeq: seq, ReplySeq: seq}
+			f.ReflectTLVs(tlvs)
+		}
+		cfg := testConfig(3)
+		cfg.STAMP, cfg.STAMPKey, cfg.Padding = true, []byte{1}, 0
+		cfg.STAMPTLVs = wire.TLVRequest{Types: []wire.TLVType{wire.TLVDirectMeasurement}, HMAC: true}
+		sum, _, err := startRun(t.Context(), t, cfg, l)
+		want := []STAMPTLVCount{{Type: wire.TLVDirectMeasurement, Answered: 3}, {Type: wire.TLVHMAC, Answered: 3}}
+		if err != nil || !slices.Equal(sum.STAMP.TLVs, want) || sum.STAMP.DirectMeasurement.SenderTx != 3 {
+			t.Errorf("%v: %+v", err, sum.STAMP)
+		}
+	})
+}
+
+// TestStopOnZeroSSID: the run ends with the first reply without an SSID when
+// it is told to (RFC 8972 §3), and only when it sends one.
+func TestStopOnZeroSSID(t *testing.T) {
+	for _, tt := range []struct {
+		name string
+		ssid uint16
+		stop bool
+		err  error
+		sent uint64
+	}{
+		{"stop", 7, true, ErrSSIDNotReturned, 1},
+		{"continue", 7, false, nil, 5},
+		{"no SSID sent", 0, true, nil, 5},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				cfg := testConfig(5)
+				cfg.STAMP, cfg.SSID, cfg.StopOnZeroSSID = true, tt.ssid, tt.stop
+				sum, rec, err := startRun(t.Context(), t, cfg, newLink())
+				if !errors.Is(err, tt.err) || sum.Sent != tt.sent || sum.Aborted != (tt.err != nil) || len(rec.summaries) != 1 {
+					t.Errorf("%v, %+v", err, sum)
+				}
+				if want := min(uint64(tt.ssid), 1) * sum.Received; sum.STAMP.SSIDNotReturned != want {
+					t.Errorf("%d replies without the SSID, want %d", sum.STAMP.SSIDNotReturned, want)
+				}
+			})
+		})
+	}
+}
+
+// TestSTAMPAuthenticationConfig: what New refuses.
+func TestSTAMPAuthenticationConfig(t *testing.T) {
+	for name, set := range map[string]func(*Config){
+		"authenticated without stamp": func(c *Config) { c.STAMPAuthenticated, c.STAMPKey = true, []byte{1} },
+		"authenticated without a key": func(c *Config) { c.STAMP, c.STAMPAuthenticated = true, true },
+		"hmac tlv without stamp":      func(c *Config) { c.STAMPTLVs.HMAC, c.STAMPKey = true, []byte{1} },
+		"hmac tlv without a key":      func(c *Config) { c.STAMP, c.STAMPTLVs.HMAC = true, true },
+	} {
+		cfg := testConfig(1)
+		set(&cfg)
+		if _, err := New(cfg, WithConn(newLink())); err == nil {
+			t.Errorf("%s: accepted", name)
+		}
 	}
 }

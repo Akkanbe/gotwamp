@@ -4,6 +4,7 @@ package stamp_test
 
 import (
 	"bytes"
+	"encoding/hex"
 	"encoding/json"
 	"net/netip"
 	"strconv"
@@ -24,9 +25,28 @@ var stampSuite = peer{name: "stamp-suite", image: "STAMP_SUITE_IMAGE", commit: "
 //declscope:shared // the tests of gotwamp's sender and binaries reflect off it
 func startStampSuite(t *testing.T, loopback netip.Addr, args ...string) netip.AddrPort {
 	t.Helper()
-	addr := netip.AddrPortFrom(loopback, stampSuitePort)
 	probe := make([]byte, wire.STAMPBaseSize)
 	probe[13] = 1 // the Multiplier, which must not be 0
+	return serveStampSuite(t, loopback, probe, args...)
+}
+
+// startStampSuiteAuthenticated is startStampSuite in the authenticated mode
+// with key.
+//
+//declscope:shared // the tests of the authenticated mode reflect off it
+func startStampSuiteAuthenticated(t *testing.T, loopback netip.Addr, key []byte, args ...string) netip.AddrPort {
+	t.Helper()
+	probe := make([]byte, wire.STAMPAuthBaseSize)
+	probe[25] = 1 // the Multiplier
+	if err := wire.NewSTAMPAuth(key).SealBase(probe); err != nil {
+		t.Fatal(err)
+	}
+	return serveStampSuite(t, loopback, probe, append([]string{"--auth-mode", "A", "--hmac-key", hex.EncodeToString(key)}, args...)...)
+}
+
+func serveStampSuite(t *testing.T, loopback netip.Addr, probe []byte, args ...string) netip.AddrPort {
+	t.Helper()
+	addr := netip.AddrPortFrom(loopback, stampSuitePort)
 	stampSuite.startReflector(t, addr, probe, false, nil, append([]string{
 		"--is-reflector", "--local-addr", loopback.String(), "--local-port", strconv.Itoa(stampSuitePort),
 	}, args...)...)

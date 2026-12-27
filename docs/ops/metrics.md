@@ -45,7 +45,7 @@ Values of `reason` (every one is always exported, at 0 too; SPEC §6.5, ADR 0016
 | Value | Meaning |
 |----|------|
 | `malformed` | From the reflector but not decodable: shorter than 41 octets (44 with RFC 7750 monitoring, 112 in authenticated modes). With `tolerate_zero_multiplier: false`, also an Error Estimate Multiplier of 0 |
-| `auth` | Authenticated / Encrypted sessions: a valid length but an HMAC mismatch (a different key, or changed on the way) |
+| `auth` | Authenticated / Encrypted sessions, and those with `stamp_authenticated`: a valid length but an HMAC mismatch (a different key, or changed on the way; for STAMP also a reflector that is not in the authenticated mode) |
 | `late` | Arrived after `timeout`; the packet stays counted as lost. JSON Lines `late` |
 | `stray` | The Sender Sequence Number matches no packet in flight. JSON Lines `stray` |
 | `foreign_source` | From an address or port other than the target's, or a STAMP reply with another session's SSID |
@@ -133,7 +133,7 @@ Values of `reason`:
 | `rate_limit` | Both | Exceeded a rate limit: `reflector.light.rate_limit_pps`, per source (`kind="light"`), or `reflector.control.rate_limit_pps`, per test session (`kind="full"`) |
 | `not_started` | Full | Arrived before Start-Sessions (or, when Start Time is enforced, before Start Time) |
 | `drained` | Full | Arrived after Stop-Sessions + Timeout |
-| `auth` | Full | Authenticated / Encrypted sessions: a valid length but an HMAC mismatch (a packet sealed with a different key, or tampered with) |
+| `auth` | Full / Light | Authenticated / Encrypted sessions: a valid length but an HMAC mismatch (a packet sealed with a different key, or tampered with). Light with `stamp_authenticated`: the same, or a packet whose SSID has no key, or one of a sender that is not in the authenticated mode |
 
 The security mode of Full sessions (authenticated / encrypted / mixed) and the RFC 6038 / RFC 5938 extensions are not metric labels. The `negotiation` of each result tells what the sender used and what the server did not offer (gRPC, JSON Lines, `gotwamp session show`). On the reflector, check each session's mode in the SECURITY column of `gotwamp reflector sessions`. The reasons for authentication failures on control connections (unknown KeyID, wrong passphrase, reused Client-IV) and HMAC mismatches are logged (troubleshooting.md §4, §5).
 
@@ -145,6 +145,11 @@ The security mode of Full sessions (authenticated / encrypted / mixed) and the R
 | `gotwamp_clock_max_error_seconds` | gauge | | Maximum clock error |
 | `gotwamp_timestamping_mode` | gauge | `mode` = `hardware` / `kernel` / `userspace` | Timestamping method actually in use (value is always 1) |
 | `gotwamp_timestamping_hardware_rejected_total` | counter | | Only with `daemon.timestamping: hardware`. NIC receive timestamps, over all test sockets, not used because they differed from the kernel's by more than 1ms: the PHC is not synchronized to CLOCK_REALTIME. Transmit timestamps are counted in `gotwamp_sender_tx_timestamp_invalid_total` |
+| `gotwamp_delegated_tests_total` | counter | `result` = `completed` / `stopped` / `time_limit` / `failed` | Only with `daemon.delegation.destinations`, like the four below. Ad hoc measurements of delegated clients that ended ([config.md](config.md#delegated-tests)). `time_limit` was stopped at `max_duration` |
+| `gotwamp_delegated_tests_refused_total` | counter | `reason` = `invalid` / `disabled` / `destination` / `path` / `rate` / `packets` / `duration` / `padding` / `concurrency` / `budget` | Those refused before anything was sent, by the bound they exceed. A growing `destination` can mean that a client is misled or misused: the audit records in the log have its name and the targets |
+| `gotwamp_delegated_tests_running` | gauge | | Those running now |
+| `gotwamp_delegated_packets_sent_total` | counter | | Test packets sent by those that ended |
+| `gotwamp_delegated_budget_remaining_packets` | gauge | | What is left of `daemon.delegation.budget_packets` now |
 | `gotwamp_jsonl_dropped_total` | counter | | Records dropped because they could not be written to JSON Lines (when `export.jsonl.enabled`). Includes cases where writing cannot keep up and where writing fails (such as a full disk; the file is reopened every second to resume, and failure and recovery are logged) |
 | `gotwamp_otlp_results_sent_total` | counter | | With `export.otlp.enabled`: results (runs, windows, failures) the OTLP receiver took |
 | `gotwamp_otlp_results_dropped_total` | counter | | With `export.otlp.enabled`: results not exported because the queue was full (the receiver is slow or away) or gotwampd stopped |
@@ -256,5 +261,7 @@ groups:
 ```
 
 `gotwamp_sender_last_run_thresholds` keeps the outcome of the latest run that completed. A session whose runs fail has no new one, which is what `TwampRunFailing` is for.
+
+Alert on the metrics and not on the log: these count every run and window, while the log has a record (`thresholds breached`, `thresholds not evaluated`, `thresholds passed`) only when the outcome of a session changes, and then one per hour until it passes ([SPEC §9.8](../SPEC.md#98-logging)).
 
 For an example dashboard, see [`grafana-dashboard.json`](grafana-dashboard.json) (import it into Grafana and select a Prometheus data source).

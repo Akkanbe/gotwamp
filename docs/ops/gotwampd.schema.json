@@ -70,6 +70,20 @@
                   "default": "",
                   "pattern": "^(?:/|$)"
                 },
+                "delegated_names": {
+                  "type": [
+                    "array",
+                    "null"
+                  ],
+                  "default": [],
+                  "items": {
+                    "type": [
+                      "string",
+                      "number"
+                    ],
+                    "minLength": 1
+                  }
+                },
                 "key": {
                   "type": "string",
                   "default": "",
@@ -143,6 +157,68 @@
               "type": "string",
               "default": "50us",
               "pattern": "^\\+?(?:0|(?:(?:[0-9]+(?:\\.[0-9]*)?|\\.[0-9]+)(?:ns|us|µs|μs|ms|s|m|h))+)$"
+            }
+          },
+          "additionalProperties": false
+        },
+        "delegation": {
+          "type": [
+            "object",
+            "null"
+          ],
+          "properties": {
+            "budget_packets": {
+              "type": "integer",
+              "default": 10000,
+              "minimum": 1,
+              "maximum": 1000000000
+            },
+            "budget_period": {
+              "description": "A duration such as 100ms, 2s or 15m. Must be positive. At most 24h.",
+              "type": "string",
+              "default": "1h",
+              "pattern": "^\\+?(?:0|(?:(?:[0-9]+(?:\\.[0-9]*)?|\\.[0-9]+)(?:ns|us|µs|μs|ms|s|m|h))+)$"
+            },
+            "destinations": {
+              "type": [
+                "array",
+                "null"
+              ],
+              "default": [],
+              "items": {
+                "description": "Must be a CIDR prefix or an IP address.",
+                "type": "string"
+              }
+            },
+            "max_concurrent": {
+              "type": "integer",
+              "default": 2,
+              "minimum": 1,
+              "maximum": 1024
+            },
+            "max_duration": {
+              "description": "A duration such as 100ms, 2s or 15m. Must be positive. At most 1h.",
+              "type": "string",
+              "default": "1m",
+              "pattern": "^\\+?(?:0|(?:(?:[0-9]+(?:\\.[0-9]*)?|\\.[0-9]+)(?:ns|us|µs|μs|ms|s|m|h))+)$"
+            },
+            "max_packets": {
+              "type": "integer",
+              "default": 1000,
+              "minimum": 1,
+              "maximum": 100000
+            },
+            "max_padding": {
+              "type": "integer",
+              "default": 1400,
+              "minimum": 0,
+              "maximum": 9000
+            },
+            "max_rate_pps": {
+              "type": "integer",
+              "default": 50,
+              "minimum": 1,
+              "maximum": 1000
             }
           },
           "additionalProperties": false
@@ -851,6 +927,17 @@
               "type": "boolean",
               "default": false
             },
+            "stamp_authenticated": {
+              "type": "boolean",
+              "default": false
+            },
+            "stamp_keys_file": {
+              "type": [
+                "string",
+                "number"
+              ],
+              "default": ""
+            },
             "stamp_location": {
               "type": "boolean",
               "default": true
@@ -1204,6 +1291,14 @@
               "type": "boolean",
               "default": false
             },
+            "stamp_authenticated": {
+              "type": "boolean",
+              "default": false
+            },
+            "stamp_hmac_tlv": {
+              "type": "boolean",
+              "default": false
+            },
             "stamp_reply_dscp": {
               "description": "Must be 0-63 or a known name (ef, va, csN, afXY, be), or empty.",
               "type": [
@@ -1229,6 +1324,14 @@
                 ]
               },
               "uniqueItems": true
+            },
+            "stamp_zero_ssid": {
+              "type": "string",
+              "enum": [
+                "continue",
+                "stop"
+              ],
+              "default": "continue"
             },
             "start_time": {
               "type": "string",
@@ -1675,6 +1778,14 @@
                 "description": "Inherited from sender.defaults when left out.",
                 "type": "boolean"
               },
+              "stamp_authenticated": {
+                "description": "Inherited from sender.defaults when left out.",
+                "type": "boolean"
+              },
+              "stamp_hmac_tlv": {
+                "description": "Inherited from sender.defaults when left out.",
+                "type": "boolean"
+              },
               "stamp_reply_dscp": {
                 "description": "Must be 0-63 or a known name (ef, va, csN, afXY, be), or empty. Inherited from sender.defaults when left out.",
                 "type": [
@@ -1699,6 +1810,14 @@
                   ]
                 },
                 "uniqueItems": true
+              },
+              "stamp_zero_ssid": {
+                "description": "Inherited from sender.defaults when left out.",
+                "type": "string",
+                "enum": [
+                  "continue",
+                  "stop"
+                ]
               },
               "start_time": {
                 "description": "Inherited from sender.defaults when left out.",

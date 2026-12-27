@@ -10,17 +10,24 @@ import (
 )
 
 // stampText renders the lines of a summary on what the replies said about
-// STAMP: one for each TLV asked with, and one on the SSID when the reflector
-// does not return it (SPEC §10.3).
+// STAMP: one on the authenticated mode, one for each TLV asked with, one on
+// the padding unless every reply returned it as it should, and one on the SSID
+// when the reflector does not return it (SPEC §10.3).
 //
 //declscope:shared // the summary block holds it
 func stampText(s *gotwampv1.RunSummary) string {
 	st := s.GetStamp()
 	var b strings.Builder
+	if st.GetAuthenticated() {
+		b.WriteString("stamp: authenticated mode\n")
+	}
 	if n := st.GetSsidNotReturned(); n > 0 {
 		fmt.Fprintf(&b, "stamp ssid: %d of %d replies did not return it\n", n, s.GetReceived())
 	}
 	for _, t := range st.GetTlvs() {
+		if t.GetTlv() == gotwampv1.StampTlv_STAMP_TLV_EXTRA_PADDING && t.GetAnswered() == uint64(s.GetReceived()) {
+			continue
+		}
 		fmt.Fprintf(&b, "stamp %s: answered by %d of %d replies", enumList([]gotwampv1.StampTlv{t.GetTlv()}, "STAMP_TLV_"), t.GetAnswered(), s.GetReceived())
 		for _, c := range []struct {
 			n    uint64
@@ -62,7 +69,8 @@ func stampValue(t gotwampv1.StampTlv, run *gotwampv1.RunSummary) string {
 		return fmt.Sprintf("T2 %s, clock %s; T3 %s, clock %s", stampMethod(i.GetTimestampIn()), stampSource(i.GetSyncSourceIn()),
 			stampMethod(i.GetTimestampOut()), stampSource(i.GetSyncSourceOut()))
 	case gotwampv1.StampTlv_STAMP_TLV_CLASS_OF_SERVICE:
-		return fmt.Sprintf("reply dscp %s, %d refused, %d remarked", dscpName(run.GetSpec().GetStampReplyDscp()), s.GetReplyDscpRefused(), s.GetReplyDscpRemarked())
+		return fmt.Sprintf("reply dscp %s, %d refused, %d remarked, %d ce",
+			dscpName(run.GetSpec().GetStampReplyDscp()), s.GetReplyDscpRefused(), s.GetReplyDscpRemarked(), s.GetReplyCe())
 	case gotwampv1.StampTlv_STAMP_TLV_DIRECT_MEASUREMENT:
 		d := s.GetDirectMeasurement()
 		return fmt.Sprintf("%d sent; reflector %d received, %d sent", d.GetSenderTx(), d.GetReflectorRx(), d.GetReflectorTx())

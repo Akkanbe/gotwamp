@@ -76,6 +76,9 @@ func discardCauses(s *gotwampv1.RunSummary) []string {
 			cause = malformedCause(s)
 		case "auth":
 			cause = "the HMAC does not match: the two ends may use different keys, or the replies were changed on the way. Compare the key of the KeyID on both"
+			if s.GetSpec().GetStampAuthenticated() {
+				cause = "the HMAC does not match: the reflector may not use the authenticated mode of STAMP, or another key for this SSID, or the replies were changed on the way"
+			}
 		case "late":
 			cause = fmt.Sprintf("arrived after the loss timeout of %v: a longer one (-L) would measure them", s.GetSpec().GetTimeout().AsDuration())
 		case "stray":

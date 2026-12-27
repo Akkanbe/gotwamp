@@ -152,8 +152,9 @@ func (p *pingPrinter) exitStatus(spec *gotwampv1.TestSpec) error {
 	}
 	// A control failure after the summary (control connection lost,
 	// Stop-Sessions failed) leaves results marked invalid (SPEC §5.6): they
-	// are shown, but the run failed (SPEC §10.4).
-	if e := p.runErr; e != nil && !localStage(e.GetStage()) || p.summary.GetInvalid() {
+	// are shown, but the run failed (SPEC §10.4). So did one that ended because
+	// the reflector does not support the SSID, as it was told to.
+	if e := p.runErr; e != nil && (!localStage(e.GetStage()) || e.GetReason() == gotwampv1.RunErrorReason_RUN_ERROR_REASON_SSID_NOT_RETURNED) || p.summary.GetInvalid() {
 		if p.output == "table" {
 			return exitf(ExitProtocol, "")
 		}

@@ -42,6 +42,6 @@ func BenchmarkLightHandle(b *testing.B) {
 	b.ReportAllocs()
 	for b.Loop() {
 		n := copy(buf, pkt)
-		l.handle(ln, &est, buf, n, from, tstamp.RxMeta{At: time.Now(), TTL: 64, TOS: 0})
+		l.handle(ln, &est, &stampKeyring{}, buf, n, from, tstamp.RxMeta{At: time.Now(), TTL: 64, TOS: 0})
 	}
 }

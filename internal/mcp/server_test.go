@@ -40,8 +40,13 @@ func testServer() *Server {
 }
 
 // stateless is the _meta of a request of revision 2026-07-28.
+//
+//declscope:shared // progress_test.go calls a tool in both kinds of revisions
 const stateless = `"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientCapabilities":{}}`
 
+// handshake opens a connection in a revision that has one.
+//
+//declscope:shared // progress_test.go calls a tool in both kinds of revisions
 const handshake = `{"jsonrpc":"2.0","id":"init","method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"t","version":"1"}}}` + "\n" +
 	`{"jsonrpc":"2.0","method":"notifications/initialized"}` + "\n"
 
@@ -133,6 +138,21 @@ func TestServeAnswers(t *testing.T) {
 				t.Errorf("sent %.200s\n got %s\nwant %s", tc.send, got, tc.want)
 			}
 		})
+	}
+}
+
+// TestActiveTool: a client must not take an active tool for a read-only one.
+func TestActiveTool(t *testing.T) {
+	s := testServer()
+	s.Tools = s.Tools[:2]
+	s.Tools[1].Active = true
+	var out bytes.Buffer
+	if err := s.Serve(t.Context(), strings.NewReader(handshake+`{"jsonrpc":"2.0","id":1,"method":"tools/list"}`), &out); err != nil {
+		t.Fatal(err)
+	}
+	const read, act = `"annotations":{"openWorldHint":false,"readOnlyHint":true}`, `"annotations":{"destructiveHint":false,"idempotentHint":false,"openWorldHint":true,"readOnlyHint":false}`
+	if got := out.String(); strings.Count(got, read) != 1 || strings.Count(got, act) != 1 {
+		t.Errorf("tools = %s", got)
 	}
 }
 

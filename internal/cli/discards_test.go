@@ -155,6 +155,10 @@ func TestDiscardText(t *testing.T) {
 			t.Errorf("no %q in\n%s", want, got)
 		}
 	}
+	stamp := &gotwampv1.RunSummary{Spec: &gotwampv1.TestSpec{StampAuthenticated: proto.Bool(true)}, RepliesDiscarded: &gotwampv1.RepliesDiscarded{Auth: 1}}
+	if got := discardText(stamp); !strings.Contains(got, "the reflector may not use the authenticated mode of STAMP") {
+		t.Errorf("no hint at the mode in %q", got)
+	}
 	for _, s := range []*gotwampv1.RunSummary{{}, {RepliesDiscarded: &gotwampv1.RepliesDiscarded{}}} {
 		if text := summaryText("t", s) + summaryLine(s); strings.Contains(text, "discarded") || !strings.Contains(text, "no replies") {
 			t.Errorf("nothing discarded, but %q", text)

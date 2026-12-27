@@ -74,7 +74,7 @@ func TestReflectorInterfaces(t *testing.T) {
 	cfg.Reflector.Control.Interface = "lo"
 	cfg.Reflector.Light.Listeners = []config.LightListener{{Listen: "127.0.0.1:0", Interface: "lo"}, {Listen: "127.0.0.1:0"}}
 	log := slog.New(slog.DiscardHandler)
-	r, err := startReflectors(cfg, nil, &socketOpener{log: log}, nil, log)
+	r, err := startReflectors(cfg, keyStores{}, &socketOpener{log: log}, nil, log)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -112,7 +112,7 @@ func TestReflectorInterfaces(t *testing.T) {
 		bad := *cfg
 		bad.Reflector.Light.Listeners = slices.Clone(cfg.Reflector.Light.Listeners)
 		set(&bad.Reflector)
-		if _, err := startReflectors(&bad, nil, &socketOpener{log: log}, nil, log); !errors.Is(err, syscall.ENODEV) {
+		if _, err := startReflectors(&bad, keyStores{}, &socketOpener{log: log}, nil, log); !errors.Is(err, syscall.ENODEV) {
 			t.Errorf("start with a missing interface: %v, want ENODEV", err)
 		}
 	}

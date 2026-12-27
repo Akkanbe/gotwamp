@@ -17,6 +17,9 @@ type TLVRequest struct {
 	Types []TLVType
 	// ReplyDSCP is the DSCP that a Class of Service TLV wants on the reply.
 	ReplyDSCP uint8
+	// HMAC adds an HMAC TLV behind the others, which protects them (RFC 8972
+	// §4.8). STAMPAuth.SealTLVs fills it.
+	HMAC bool
 }
 
 // locationRequest are the sub-TLVs a Location TLV asks with.
@@ -49,12 +52,15 @@ func (r TLVRequest) Size() int {
 	for _, typ := range r.Types {
 		n += requestSize(typ)
 	}
+	if r.HMAC {
+		n += tlvHeaderSize + tlvHMACSize
+	}
 	return n
 }
 
 // Put writes the TLVs of r into the first r.Size() octets of b: the U flag
 // set, and the information fields zero except DSCP1. The caller counts its
-// packets with TLV.PutDirectMeasurement.
+// packets with TLV.PutDirectMeasurement, and then seals the HMAC TLV.
 func (r TLVRequest) Put(b []byte) error {
 	if len(b) < r.Size() {
 		return errShortSTAMPPacket
@@ -80,6 +86,11 @@ func (r TLVRequest) Put(b []byte) error {
 			t.putClassOfService(ClassOfService{DSCP1: r.ReplyDSCP})
 		}
 	}
+	if r.HMAC {
+		t := b[:tlvHeaderSize+tlvHMACSize]
+		clear(t)
+		_ = putTLV(t, TLVHMAC) // cannot fail either
+	}
 	return nil
 }
 
@@ -89,7 +100,8 @@ type TLVStatus uint8
 // TLVStatus values.
 const (
 	// TLVMissing: the reply does not have the TLV where the request had it.
-	// The reflector does not copy what follows the base packet, or moves it.
+	// The reflector does not copy what follows the base packet, or moves it;
+	// only the Extra Padding TLV may change places with the HMAC TLV.
 	TLVMissing TLVStatus = iota
 	// TLVAnswered: the reflector processed the TLV; its value may be read.
 	TLVAnswered
@@ -98,8 +110,10 @@ const (
 	// TLVRejected: the M flag is set, or the reply is malformed there. This
 	// TLV and those after it are not to be processed.
 	TLVRejected
-	// TLVNotVerified: a TLV of the reply has the I flag, which discards all
-	// of them.
+	// TLVNotVerified: the integrity of the TLVs is not certain, which
+	// discards all of them. A TLV of the reply has the I flag, or the reply
+	// has not the HMAC TLV that the request asks for with its own, or not the
+	// right one.
 	TLVNotVerified
 )
 
@@ -119,29 +133,59 @@ func (s TLVStatus) String() string {
 //     remainder of the extended STAMP packet."
 //   - "If the I flag is set, the STAMP system MUST discard all TLVs and MUST
 //     stop processing the remainder of the extended STAMP packet."
-func ReadTLVs(sent, got []byte, f func(typ TLVType, status TLVStatus, t TLV)) {
+//
+// Where sent has an HMAC TLV, auth verifies that of the reply, whose Sequence
+// Number is seq, before any TLV is TLVAnswered (RFC 8972 §4.8). Otherwise auth
+// may be nil.
+func ReadTLVs(sent, got []byte, auth *STAMPAuth, seq uint32, f func(typ TLVType, status TLVStatus, t TLV)) {
 	end := TLVMissing // the status of what is left once the walk of got has ended
+	verified := true
+	if hmacTLVOffset(sent) >= 0 {
+		// A reflector that knows nothing of the HMAC TLV returns it with the U
+		// flag: that is no failure, but verifies nothing.
+		verified = false
+		if at := hmacTLVOffset(got); at >= 0 && got[at]&(TLVUnrecognized|TLVMalformed) == 0 {
+			if verified = auth != nil && auth.verifyTLVs(got, at, seq); !verified {
+				end = TLVNotVerified
+			}
+		}
+	}
 	if integrityFailed(got) {
 		end = TLVNotVerified
+	}
+	if end == TLVNotVerified {
 		got = nil
 	}
+	var passed TLV // the Extra Padding TLV that stood in front of the HMAC TLV
 	for {
 		var s, t TLV
 		if s, sent = NextTLV(sent); s == nil {
 			return
 		}
-		if t, got = NextTLV(got); t == nil || t.Type() != s.Type() || len(t) != len(s) && !t.overruns() {
+		if t, passed = passed, nil; t == nil {
+			t, got = NextTLV(got)
+		}
+		if t != nil && t.Type() == TLVExtraPadding && s.Type() == TLVHMAC {
+			// "The HMAC TLV MUST follow all TLVs included in a STAMP test
+			// packet except for the Extra Padding TLV" (RFC 8972 §4.8): the
+			// reflector may choose the other side.
+			passed = t
+			t, got = NextTLV(got)
+		}
+		if t == nil || t.Type() != s.Type() || len(t) != len(s) && !t.overruns() {
 			f(s.Type(), end, nil)
-			got = nil
+			got, passed = nil, nil
 			continue
 		}
 		switch flags := t.Flags(); {
 		case flags&TLVMalformed != 0 || t.Malformed():
 			// The TLVs behind it cannot be trusted either.
-			end, got = TLVRejected, nil
+			end, got, passed = TLVRejected, nil, nil
 			f(s.Type(), end, nil)
 		case flags&TLVUnrecognized != 0:
 			f(s.Type(), TLVNotUnderstood, nil)
+		case !verified:
+			f(s.Type(), TLVNotVerified, nil)
 		default:
 			f(s.Type(), TLVAnswered, t)
 		}

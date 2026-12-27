@@ -194,17 +194,23 @@ type daemonService struct {
 	open     *socketOpener
 	jsonl    *jsonl.Writer  // nil when off
 	otlp     *otlp.Exporter // nil when off
+	// delegation tells what a caller may do.
+	delegation *delegation
 }
 
 // newDaemonService returns the DaemonService of a daemon started at started.
 // jw and ox are the exporters, nil when off.
 //
 //declscope:shared // Start registers it
-func newDaemonService(cfg *liveConfig, opts Options, started time.Time, clk *clock.Monitor, ts tstamp.Mode, sched *schedule.Scheduler, rl *reloader, results *resultStore, open *socketOpener, jw *jsonl.Writer, ox *otlp.Exporter) *daemonService {
-	return &daemonService{cfg: cfg, opts: opts, started: started, clock: clk, tsMode: ts, sched: sched, reloader: rl, results: results, open: open, jsonl: jw, otlp: ox}
+func newDaemonService(cfg *liveConfig, opts Options, started time.Time, clk *clock.Monitor, ts tstamp.Mode, sched *schedule.Scheduler, rl *reloader, results *resultStore, open *socketOpener, jw *jsonl.Writer, ox *otlp.Exporter, dg *delegation) *daemonService {
+	return &daemonService{cfg: cfg, opts: opts, started: started, clock: clk, tsMode: ts, sched: sched, reloader: rl, results: results, open: open, jsonl: jw, otlp: ox, delegation: dg}
 }
 
-func (s *daemonService) GetStatus(context.Context, *gotwampv1.GetStatusRequest) (*gotwampv1.GetStatusResponse, error) {
+func (s *daemonService) GetStatus(ctx context.Context, _ *gotwampv1.GetStatusRequest) (*gotwampv1.GetStatusResponse, error) {
+	c, err := callerOf(ctx)
+	if err != nil {
+		return nil, err
+	}
 	cfg := s.cfg.get()
 	synced, maxErr := s.clock.Status()
 	source := gotwampv1.ClockSyncSource_CLOCK_SYNC_SOURCE_KERNEL
@@ -238,11 +244,19 @@ func (s *daemonService) GetStatus(context.Context, *gotwampv1.GetStatusRequest) 
 		// A reload keeps cfg.Export: it is what the exporters run on.
 		Otlp:  otlpStatus(s.otlp, cfg.Export.OTLP),
 		Jsonl: jsonlStatus(s.jsonl, cfg.Export.JSONL.Path),
+
+		Access: s.delegation.access(c),
 	}, nil
 }
 
-func (s *daemonService) GetCapabilities(context.Context, *gotwampv1.GetCapabilitiesRequest) (*gotwampv1.GetCapabilitiesResponse, error) {
-	return &gotwampv1.GetCapabilitiesResponse{Capabilities: daemonCapabilities(s.cfg.get(), s.opts, s.tsMode)}, nil
+func (s *daemonService) GetCapabilities(ctx context.Context, _ *gotwampv1.GetCapabilitiesRequest) (*gotwampv1.GetCapabilitiesResponse, error) {
+	c, err := callerOf(ctx)
+	if err != nil {
+		return nil, err
+	}
+	caps := daemonCapabilities(s.cfg.get(), s.opts, s.tsMode)
+	caps.Access = s.delegation.access(c)
+	return &gotwampv1.GetCapabilitiesResponse{Capabilities: caps}, nil
 }
 
 func (s *daemonService) ReloadConfig(context.Context, *gotwampv1.ReloadConfigRequest) (*gotwampv1.ReloadConfigResponse, error) {

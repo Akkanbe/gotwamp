@@ -28,7 +28,13 @@ func TestReflectTLVs(t *testing.T) {
 		in, want []byte
 	}{
 		{"processed, unknown, later one without U", []byte{0x80, 1, 0, 1, 0xaa, 0x80, 99, 0, 0, 0x00, 200, 0, 1, 5}, []byte{0, 1, 0, 1, 0xaa, 0x80, 99, 0, 0, 0x80, 200, 0, 1, 5}},
-		{"reserved flags are ignored and zeroed", []byte{0x9f, 1, 0, 0, 0xff, 99, 0, 0}, []byte{0, 1, 0, 0, 0x80, 99, 0, 0}},
+		{"reserved flags are ignored and zeroed, I too", []byte{0x9f, 1, 0, 0, 0xbf, 99, 0, 0}, []byte{0, 1, 0, 0, 0x80, 99, 0, 0}},
+		{"M on a later one stops", []byte{0x80, 1, 0, 0, 0xc0, 4, 0, 4, 0xb8, 0, 0, 0, 0x80, 1, 0, 0}, []byte{0, 1, 0, 0, 0xc0, 4, 0, 4, 0xb8, 0, 0, 0, 0x80, 1, 0, 0}},
+		{"M without U on a later one stops", []byte{0x80, 1, 0, 0, 0x40, 1, 0, 0, 0, 1, 0, 0}, []byte{0, 1, 0, 0, 0xc0, 1, 0, 0, 0, 1, 0, 0}},
+		{"access report of the wrong length", []byte{0x80, 6, 0, 5, 0x10, 1, 0, 0, 0, 0x80, 1, 0, 0}, []byte{0xc0, 6, 0, 5, 0x10, 1, 0, 0, 0, 0x80, 1, 0, 0}},
+		{"hmac of the wrong length", []byte{0x80, 8, 0, 1, 7}, []byte{0xc0, 8, 0, 1, 7}},
+		{"private use without an enterprise code", []byte{0x80, 252, 0, 3, 0, 0, 1, 0x80, 1, 0, 0}, []byte{0xc0, 252, 0, 3, 0, 0, 1, 0x80, 1, 0, 0}},
+		{"private use", []byte{0x80, 254, 0, 4, 0, 0, 0, 9}, []byte{0x80, 254, 0, 4, 0, 0, 0, 9}},
 		{"past the packet", []byte{0x80, 1, 0, 1, 0xaa, 0x00, 1, 0, 9, 1, 2, 3}, []byte{0, 1, 0, 1, 0xaa, 0xc0, 1, 0, 9, 1, 2, 3}},
 		{"unknown type past the packet", []byte{0x80, 99, 0xff, 0xff, 1}, []byte{0xc0, 99, 0xff, 0xff, 1}},
 		{"wrong length stops", []byte{0x80, 4, 0, 5, 1, 1, 1, 1, 1, 0x80, 1, 0, 0}, []byte{0xc0, 4, 0, 5, 1, 1, 1, 1, 1, 0x80, 1, 0, 0}},
@@ -43,8 +49,10 @@ func TestReflectTLVs(t *testing.T) {
 		{"location with an answer type and an unknown one", []byte{0x80, 2, 0, 20, 0, 0, 0, 0, 0, 3, 0, 8, 1, 1, 1, 1, 1, 1, 1, 1, 0, 99, 0, 0}, []byte{0, 2, 0, 20, 0, 1, 0, 2, 0x80, 3, 0, 8, 1, 1, 1, 1, 1, 1, 1, 1, 0x80, 99, 0, 0}},
 		{"location, source mac address not known", []byte{0x80, 2, 0, 16, 0, 0, 0, 0, 0x80, 1, 0, 8, 1, 1, 1, 1, 1, 1, 1, 1}, []byte{0, 2, 0, 16, 0, 1, 0, 2, 0, 3, 0, 8, 0, 0, 0, 0, 0, 0, 0, 0}},
 		{"follow-up of the wrong length is zeroed", followUp, append([]byte{0xc0, 7, 0, 17, 12 + 4 - 1: 0}, 9, 9, 9, 9, 9)},
-		{"hmac leaves every tlv unprocessed", append([]byte{0x80, 1, 0, 0, 0x80, 4, 0, 4, 0xb8, 0, 0, 0, 0x80, 5, 0, 1, 7}, hmac...), append([]byte{0x80, 1, 0, 0, 0x80, 4, 0, 4, 0xb8, 0, 0, 0, 0x80, 5, 0, 1, 7}, hmac...)},
-		{"octets too few for a header", []byte{0x80, 1, 0, 0, 0x80, 1, 0}, []byte{0, 1, 0, 0, 0x80, 1, 0}},
+		{"hmac leaves every tlv unprocessed", append([]byte{0x80, 1, 0, 0, 0x80, 4, 0, 4, 0xb8, 0, 0, 0}, hmac...), append([]byte{0x80, 1, 0, 0, 0x80, 4, 0, 4, 0xb8, 0, 0, 0}, hmac...)},
+		{"wrong length beside an hmac", append([]byte{0x80, 1, 0, 0, 0x80, 5, 0, 1, 7}, hmac...), append([]byte{0x80, 1, 0, 0, 0xc0, 5, 0, 1, 7}, hmac...)},
+		{"octets too few for a header", []byte{0x80, 1, 0, 0, 0x80, 1, 0}, []byte{0, 1, 0, 0, 0xc0, 1, 0}},
+		{"one octet left", []byte{0x80, 1, 0, 0, 0}, []byte{0, 1, 0, 0, 0xc0}},
 		{"padding of zeros", []byte{0, 1, 0, 0}, []byte{0, 1, 0, 0}},
 		{"padding 0xa5", []byte{0xa5, 1, 0, 0}, []byte{0xa5, 1, 0, 0}},
 		{"padding 0xc0", []byte{0xc0, 1, 0, 0}, []byte{0xc0, 1, 0, 0}},
@@ -120,7 +128,7 @@ func TestReflectLocation(t *testing.T) {
 	read := func(f wire.TLVFacts) (l wire.Location) {
 		got := bytes.Clone(sent)
 		f.ReflectTLVs(got)
-		wire.ReadTLVs(sent, got, func(_ wire.TLVType, status wire.TLVStatus, v wire.TLV) {
+		wire.ReadTLVs(sent, got, nil, 0, func(_ wire.TLVType, status wire.TLVStatus, v wire.TLV) {
 			if status != wire.TLVAnswered {
 				t.Fatalf("status %d", status)
 			}
@@ -176,7 +184,7 @@ func TestReadTLVs(t *testing.T) {
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			var got []wire.TLVStatus
-			wire.ReadTLVs(sent, c.got, func(typ wire.TLVType, status wire.TLVStatus, v wire.TLV) {
+			wire.ReadTLVs(sent, c.got, nil, 0, func(typ wire.TLVType, status wire.TLVStatus, v wire.TLV) {
 				got = append(got, status)
 				if (status == wire.TLVAnswered) != (v != nil) || typ != wire.TLVType([]byte{4, 3, 1}[len(got)-1]) {
 					t.Errorf("type %d status %d: %x", typ, status, v)
@@ -200,7 +208,11 @@ func TestTLVMalformed(t *testing.T) {
 		{wire.TLVHMAC, 16, false},
 		{wire.TLVHMAC, 15, true},
 		{wire.TLVFollowUpTelemetry, 16, false},
-		{250, 0, false},
+		{251, 0, false},
+		{252, 3, true},
+		{252, 4, false},
+		{254, 0, true},
+		{255, 0, false},
 	} {
 		v, _ := wire.NextTLV(append([]byte{0x80, uint8(c.typ), 0, uint8(c.size)}, make([]byte, c.size)...))
 		if v.Malformed() != c.want {

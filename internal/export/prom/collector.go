@@ -69,6 +69,9 @@ type Config struct {
 	// because they disagreed with the kernel's; nil without hardware
 	// timestamping.
 	HardwareRejected func() uint64
+	// Delegation reports the ad hoc tests of delegated clients; nil where
+	// nothing is delegated.
+	Delegation func() DelegationStats
 	// JSONLDropped reports the JSON Lines records dropped.
 	JSONLDropped func() uint64
 	// OTLP reports the counters of the OTLP exporter; nil without one.
@@ -587,6 +590,20 @@ func (c *Collector) collectDaemon(sess emitter) {
 	if c.cfg.HardwareRejected != nil {
 		e.value(e.desc("gotwamp_timestamping_hardware_rejected_total", "Hardware receive timestamps not used because they disagreed with the kernel's by more than a millisecond."),
 			counter, float64(c.cfg.HardwareRejected()))
+	}
+	if c.cfg.Delegation != nil {
+		s := c.cfg.Delegation()
+		tests := e.desc("gotwamp_delegated_tests_total", "Ad hoc tests of delegated clients, by how they ended.", "result")
+		for _, r := range sortedKeys(s.Tests) {
+			e.value(tests, counter, float64(s.Tests[r]), r)
+		}
+		refused := e.desc("gotwamp_delegated_tests_refused_total", "Ad hoc tests of delegated clients refused before anything was sent, by the bound.", "reason")
+		for _, r := range sortedKeys(s.Refused) {
+			e.value(refused, counter, float64(s.Refused[r]), r)
+		}
+		e.value(e.desc("gotwamp_delegated_tests_running", "Ad hoc tests of delegated clients running now."), gauge, float64(s.Running))
+		e.value(e.desc("gotwamp_delegated_packets_sent_total", "Test packets sent for delegated clients."), counter, float64(s.PacketsSent))
+		e.value(e.desc("gotwamp_delegated_budget_remaining_packets", "Packets that delegated clients can still ask for now."), gauge, float64(s.BudgetRemaining))
 	}
 	if c.cfg.JSONLDropped != nil {
 		e.value(e.desc("gotwamp_jsonl_dropped_total", "JSON Lines records dropped because the writer fell behind."),

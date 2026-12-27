@@ -230,6 +230,8 @@ func TestPingFlags(t *testing.T) {
 		}
 	}
 
+	// --light --key-id is not among them: whether a Light test uses the key
+	// is known once it is resolved (TestSTAMPKey of internal/testrun).
 	for _, args := range [][]string{
 		{"ping", "-4", "-6", "x"},
 		{"ping", "-D", "af99", "x"},
@@ -242,7 +244,6 @@ func TestPingFlags(t *testing.T) {
 		{"ping", "-p", "0", "x"},
 		{"ping", "--reflector-sequence", "random", "x"},
 		{"ping", "--security", "tls", "x"},
-		{"ping", "--light", "--key-id", "k", "x"},
 		{"ping", "--light", "--security", "encrypted", "x"},
 		{"ping", "--light", "--isc", "x"},
 		{"ping", "--light", "--reflect-octets", "4", "x"},

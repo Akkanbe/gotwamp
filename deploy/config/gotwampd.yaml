@@ -17,6 +17,11 @@ daemon:
   # 10000). Changes take a restart:
   #limits:
   #  max_sessions: 10000
+  # Ad hoc measurements of clients that may do nothing else, such as AI agents
+  # (gotwamp mcp --allow-tests). None are allowed without destinations. Every
+  # key is in docs/ops/config.md:
+  #delegation:
+  #  destinations: [192.0.2.0/24]
 
 sender:
   enabled: true

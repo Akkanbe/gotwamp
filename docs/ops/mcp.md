@@ -1,8 +1,8 @@
 # Connecting an AI Agent (MCP)
 
-`gotwamp mcp` lets an AI agent read what gotwampd measures: its state, the monitoring sessions, their results, and who measures against its reflector. It is a server of the [Model Context Protocol](https://modelcontextprotocol.io/) (MCP) over stdio: the agent's MCP client starts the command and talks to it on stdin and stdout. The specification is [SPEC §10.8](../SPEC.md#108-gotwamp-mcp), the reasons are in [ADR 0020](../adr/0020-mcp-server.md).
+`gotwamp mcp` lets an AI agent read what gotwampd measures: its state, the monitoring sessions, their results, and who measures against its reflector. It is a server of the [Model Context Protocol](https://modelcontextprotocol.io/) (MCP) over stdio: the agent's MCP client starts the command and talks to it on stdin and stdout. The specification is [SPEC §10.8](../SPEC.md#108-gotwamp-mcp), the reasons are in [ADR 0020](../adr/0020-mcp-server.md) and [ADR 0026](../adr/0026-delegated-measurements.md).
 
-**The tools only read.** None makes gotwampd send a packet, and none changes a session or a setting.
+**The tools only read** unless you say otherwise. None makes gotwampd send a packet, and none changes a session or a setting. [Letting the agent run tests](#letting-the-agent-run-tests) takes a flag here and a list of destinations in gotwampd's configuration.
 
 ## Setting It Up
 
@@ -21,7 +21,7 @@ The client needs a command, its arguments and nothing else. Many clients take a 
 }
 ```
 
-The user that runs the client must be allowed to open the socket (`daemon.api.socket_group`). Such a user has full access to gotwampd: the tools do not use it, but an agent that can also run commands could run `gotwamp ping`. To rule that out, use a certificate as below, and a user without access to the socket.
+The user that runs the client must be allowed to open the socket (`daemon.api.socket_group`). Such a user has full access to gotwampd: the tools do not use it, and ask gotwampd not to grant it, but an agent that can also run commands could run `gotwamp ping`. To rule that out, use a certificate as below, and a user without access to the socket.
 
 ### From Another Host, With a Read-Only Certificate
 
@@ -63,6 +63,31 @@ gotwampd then refuses everything else to this certificate, whatever program uses
 
 The environment variables of the CLI (`GOTWAMP_SOCKET`, `GOTWAMP_SERVER`, `GOTWAMP_TLS_*`) work too, but some clients do not pass their environment on.
 
+<a id="letting-the-agent-run-tests"></a>
+### Letting the Agent Run Tests
+
+With `--allow-tests` the agent also gets `run_test`, with which gotwampd sends test packets to a target that the agent chooses. gotwampd bounds these tests for all agents together, and refuses all of them until you list the destinations:
+
+1. In gotwampd's configuration, set the destinations and, if the defaults do not suit, the other bounds ([config.md](config.md#delegated-tests)). For an agent on another host, put its name in `delegated_names` instead of `read_only_names`. Then restart gotwampd:
+
+   ```yaml
+   daemon:
+     api:
+       tcp:
+         # listen, ca, cert, key as above
+         allowed_names: [noc-admin]
+         delegated_names: [ai-agent]
+     delegation:
+       destinations: [192.0.2.0/24]   # the reflectors that may be measured
+   ```
+
+2. Add `--allow-tests` to the arguments: `"args": ["mcp", "--allow-tests", ...]`
+
+- The bounds hold over the socket too: with every call, `gotwamp mcp` asks gotwampd to treat it as a delegated client. That binds `gotwamp mcp`, not an agent that can run other commands as that user. With a certificate in `delegated_names`, gotwampd holds every program that uses it to the bounds
+- `run_test` answers when the test is over, at most 5 minutes and the setup later. It reports progress to clients that ask for it. Canceling the call, or closing the client, stops the test
+- Clients show that `run_test` is not a read-only tool, and most ask you before they call it
+- Every test, and every refusal, is in gotwampd's log with `component=audit`
+
 ### Checking It Without a Client
 
 This prints one line of JSON with the state of gotwampd, or with the reason why it cannot be reached:
@@ -85,6 +110,7 @@ echo '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"get_status
 | `resolve_test` | What a test would run with, all defaults filled in. Nothing is sent | `target` and any other parameter of a test |
 | `get_reflector_status` | Listeners, connections and packet counters of the reflector | |
 | `list_reflector_sessions` | Who measures against the reflector, in pages | `kind`, `limit` (50), `page_token` |
+| `run_test` (only with `--allow-tests`) | The summary of a test that gotwampd runs now, or the bound that it exceeds | `target` and any other parameter of a test |
 
 - The results have the shapes of [output.md](output.md). The client gets them as structured content and as text
 - When a page is not the last one, `next_page_token` is not empty and a second text says how to go on
@@ -106,6 +132,10 @@ The log of the server is on stderr, which most clients keep in a log file. It ha
 |------|------|
 | The client says that the server ended at once | The arguments, or a TLS file that cannot be read. Run the command in a terminal: it prints the reason and exits with status 2. If it waits for input, it is fine |
 | `cannot connect to gotwampd at ...` | gotwampd is not running, the path or address is wrong, or the user may not open the socket. The server goes on: once gotwampd is there, the next call works |
-| `cannot connect to gotwampd at ...: ... tls: bad certificate` | gotwampd refused the certificate: another CA signed it, or its name is in neither list of `daemon.api.tcp`. gotwampd logs `API client refused` with the reason |
-| `Unknown tool` | The agent asked for something that there is no tool for, such as starting a test |
+| `cannot connect to gotwampd at ...: ... tls: bad certificate` | gotwampd refused the certificate: another CA signed it, or its name is in no list of `daemon.api.tcp`. gotwampd logs `API client refused` with the reason |
+| `Unknown tool` | The agent asked for something that there is no tool for, such as starting a session, or a test without `--allow-tests` |
+| `this gotwampd delegates no tests` | `daemon.delegation.destinations` is empty, or gotwampd was not restarted since it was set |
+| `this client may only read` | The certificate is in `read_only_names`. Move its name to `delegated_names` |
+| `... (daemon.delegation.max_packets)` or another key of `daemon.delegation` | The test exceeds that bound. The agent can ask for a smaller one; `get_status` shows it the bounds |
+| `this gotwampd is too old for run_test` | It does not know delegated tests. Upgrade it |
 | `too many calls` | More than 8 calls at once. The agent can try again |

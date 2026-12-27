@@ -5,7 +5,9 @@ package stamp_test
 import (
 	"bytes"
 	"encoding/binary"
+	"encoding/hex"
 	"net/netip"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -316,29 +318,6 @@ func TestSessionsBySSID(t *testing.T) {
 	})
 }
 
-// gotwamp has no authenticated mode of STAMP. It cannot tell such a packet
-// from an unauthenticated one with TLVs, and answers in the unauthenticated
-// format, which both peers refuse: the sender measures nothing.
-func TestAuthenticatedSenders(t *testing.T) {
-	const count = 10
-	eachFamily(t, func(t *testing.T, loopback netip.Addr) {
-		for _, l := range lightCases() {
-			t.Run(l.name, func(t *testing.T) {
-				light, _ := startGotwampd(t, loopback, l.cfg)
-				sum, log := runStampSuite(t, light.Addrs()[0], count, "--auth-mode", "A", "--hmac-key", "000102030405060708090a0b0c0d0e0f")
-				interoptest.CheckReflected(t, light, count)
-				if sum.Sent != count || sum.Received != 0 || !strings.Contains(log, "HMAC verification failed") {
-					t.Errorf("stamp-suite received %d of %d:\n%s", sum.Received, sum.Sent, log)
-				}
-				r, ok := runTeaparty(t, light.Addrs()[0], []string{"--authenticated", "0123456789abcdef"}, nil)
-				if !ok || r.accepted || r.received != 112 {
-					t.Errorf("teaparty: %+v, want a reply of 112 octets it refuses", r)
-				}
-			})
-		}
-	})
-}
-
 // I-12: teaparty → gotwampd Light reflector. teaparty's sender sends one
 // packet and prints what it read from the reply. It computes no RTT.
 func TestTeapartyToGotwampd(t *testing.T) {
@@ -360,7 +339,7 @@ func TestTeapartyToGotwampd(t *testing.T) {
 		{name: "timestamp information", tlvs: []string{"tlvs", "time"}, length: 52, ttl: 64, flags: "Unrecognized: false, Integrity: true, Malformed: false, length: 4, type: Timestamp", types: []wire.TLVType{wire.TLVTimestampInformation}},
 		{name: "location", tlvs: []string{"tlvs", "location"}, length: 84, ttl: 64, flags: "Unrecognized: false, Integrity: true, Malformed: false, length: 36, type: Location"},
 		{name: "follow-up telemetry", tlvs: []string{"tlvs", "followup"}, length: 64, ttl: 64, flags: "Unrecognized: false, Integrity: true, Malformed: false, length: 16, type: Followup", types: []wire.TLVType{wire.TLVFollowUpTelemetry}},
-		// Those that gotwampd does not understand.
+		// Those that gotwampd does not understand, the HMAC TLV without a key.
 		{name: "access report", tlvs: []string{"tlvs", "access-report"}, length: 52, ttl: 64, flags: "Unrecognized: true, Integrity: true, Malformed: false, length: 4, type: Access Report"},
 		{name: "hmac", tlvs: []string{"tlvs", "hmac"}, length: 64, ttl: 64, flags: "Unrecognized: true, Integrity: true, Malformed: false, length: 16, type: HMAC"},
 		{name: "unassigned type", tlvs: []string{"tlvs", "unrecognized"}, length: 80, ttl: 64, flags: "Unrecognized: true, Integrity: true, Malformed: false, length: 32, type: Unrecognized"},
@@ -440,5 +419,180 @@ func TestTLVWithoutUFlag(t *testing.T) {
 			t.Errorf("TLV % x came back as % x", q[wire.STAMPBaseSize:], p[wire.STAMPBaseSize:])
 		}
 		save(t, conn, teaparty)
+	})
+}
+
+// lightKeys gives gotwampd authKey for the session of the tests and another
+// one for the rest.
+func lightKeys(authenticated bool) reflector.Config {
+	return reflector.Config{STAMP: true, STAMPAuthenticated: authenticated, STAMPKeys: reflector.STAMPKeys{
+		BySSID: map[uint16][]byte{authSSID: []byte(authKey)}, Default: []byte(otherAuthKey),
+	}}
+}
+
+// checkDropped checks that l took count packets, and dropped them for their
+// HMAC.
+func checkDropped(t *testing.T, l *reflector.Light, count uint64) {
+	t.Helper()
+	if n := l.Status().Counters; n.Received != count || n.Reflected != 0 || n.Dropped[reflector.DropAuth] != count {
+		t.Errorf("gotwampd counted %+v, want %d packets dropped for their HMAC", n, count)
+	}
+}
+
+// I-12 in the authenticated mode, and with the HMAC TLV in either mode:
+// stamp-suite → gotwampd Light reflector.
+func TestStampSuiteAuthenticated(t *testing.T) {
+	const count = 20
+	key := hex.EncodeToString([]byte(authKey))
+	all := []string{"--timestamp-info", "--direct-measurement", "--cos", "--location", "--follow-up-telemetry"}
+	cases := []struct {
+		name  string
+		args  []string
+		types []wire.TLVType
+	}{
+		{"base", nil, nil},
+		{"all tlvs", all, []wire.TLVType{wire.TLVClassOfService, wire.TLVTimestampInformation, wire.TLVLocation, wire.TLVFollowUpTelemetry, wire.TLVDirectMeasurement, wire.TLVHMAC}},
+		// stamp-suite puts the Extra Padding TLV in front of the HMAC TLV,
+		// which then covers it.
+		{"extra padding 64", []string{"--extra-padding", "64"}, []wire.TLVType{wire.TLVExtraPadding, wire.TLVHMAC}},
+	}
+	eachFamily(t, func(t *testing.T, loopback netip.Addr) {
+		for _, mode := range []string{"A", "O"} {
+			for _, c := range cases {
+				if mode == "O" && c.types == nil {
+					continue // the cases of the other tests
+				}
+				t.Run("mode "+mode+", "+c.name, func(t *testing.T) {
+					light, conn := startGotwampd(t, loopback, lightKeys(mode == "A"))
+					sum, log := runStampSuite(t, light.Addrs()[0], count, append([]string{
+						"--auth-mode", mode, "--hmac-key", key, "--ssid", strconv.Itoa(authSSID),
+					}, c.args...)...)
+					interoptest.CheckReflected(t, light, count)
+					checkStampSuite(t, sum, count)
+					if n := strings.Count(log, "HMAC:ok"); c.types != nil && n != count {
+						t.Errorf("the peer verified the HMAC TLV of %d replies, want %d:\n%s", n, count, log)
+					}
+					if len(sum.Measurements.TLVs.ByType) != len(c.types) {
+						t.Errorf("the peer read %+v, want %v", sum.Measurements.TLVs, c.types)
+					}
+					for _, typ := range c.types {
+						if seen := sum.Measurements.TLVs.ByType[strconv.Itoa(int(typ))]; seen.Observed != count || seen.Flags.Unrecognized+seen.Flags.Malformed != 0 {
+							t.Errorf("TLV %v: the peer read %+v", typ, seen)
+						}
+					}
+					replies, requests := conn.Capture()
+					if len(requests) != count || len(replies) != count {
+						t.Fatalf("captured %d requests and %d replies", len(requests), len(replies))
+					}
+					if mode == "A" {
+						for i := range requests {
+							checkAuthenticated(t, requests[i], replies[i], uint32(i))
+						}
+					}
+					save(t, conn, stampSuite)
+				})
+			}
+		}
+		// The session has a key of its own, so that of the others is wrong,
+		// and the other way round.
+		for name, args := range map[string][]string{
+			"another key":     {"--hmac-key", hex.EncodeToString([]byte(otherAuthKey)), "--ssid", strconv.Itoa(authSSID)},
+			"another session": {"--hmac-key", key, "--ssid", "7"},
+		} {
+			t.Run(name, func(t *testing.T) {
+				light, _ := startGotwampd(t, loopback, lightKeys(true))
+				sum, _ := runStampSuite(t, light.Addrs()[0], count, append([]string{"--auth-mode", "A"}, args...)...)
+				if sum.Sent != count || sum.Received != 0 {
+					t.Errorf("stamp-suite received %d of %d", sum.Received, sum.Sent)
+				}
+				checkDropped(t, light, count)
+			})
+		}
+	})
+}
+
+// I-12 in the authenticated mode: teaparty → gotwampd Light reflector.
+// teaparty prints the flags of the TLVs and does not verify the HMAC TLV of a
+// reply; the test does.
+func TestTeapartyAuthenticated(t *testing.T) {
+	const fine = "Unrecognized: false, Integrity: true, Malformed: false"
+	cases := []struct {
+		name, key, flags string
+		tlvs             []string
+		hmacTLV          bool
+	}{
+		{name: "base", key: authKey},
+		{name: "hmac tlv", key: authKey, tlvs: []string{"tlvs", "hmac"}, flags: fine, hmacTLV: true},
+		{name: "extra padding", key: authKey, tlvs: []string{"tlvs", "padding", "-s", "16"}, flags: fine},
+		// "All authenticated STAMP base packets [...] MUST additionally
+		// authenticate the optional TLVs" (RFC 8972 §4.8), which teaparty
+		// leaves to its user: gotwampd takes this for a failed verification.
+		{name: "class of service without the hmac tlv", key: authKey, tlvs: []string{"tlvs", "class-of-service"}, flags: "Unrecognized: true, Integrity: false, Malformed: false"},
+	}
+	options := func(key string) []string {
+		return []string{"--ssid", strconv.Itoa(authSSID), "--authenticated", key}
+	}
+	eachFamily(t, func(t *testing.T, loopback netip.Addr) {
+		for _, c := range cases {
+			t.Run(c.name, func(t *testing.T) {
+				light, conn := startGotwampd(t, loopback, lightKeys(true))
+				r, ok := runTeaparty(t, light.Addrs()[0], options(c.key), c.tlvs)
+				interoptest.CheckReflected(t, light, 1)
+				if !ok || !r.accepted || r.ssid != authSSID || r.senderTTL != 64 || !strings.Contains(r.tlvs, c.flags) {
+					t.Fatalf("teaparty: reply %v %+v", ok, r)
+				}
+				replies, requests := conn.Capture()
+				checkAuthenticated(t, requests[0], replies[0], 0)
+				if c.hmacTLV {
+					var got []wire.TLVStatus
+					wire.ReadTLVs(requests[0].Data[wire.STAMPAuthBaseSize:], replies[0].Data[wire.STAMPAuthBaseSize:], wire.NewSTAMPAuth([]byte(authKey)), 0,
+						func(_ wire.TLVType, status wire.TLVStatus, _ wire.TLV) { got = append(got, status) })
+					if !slices.Equal(got, []wire.TLVStatus{wire.TLVAnswered}) {
+						t.Errorf("the HMAC TLV of the reply: %v", got)
+					}
+				}
+				save(t, conn, teaparty)
+			})
+		}
+		t.Run("another key", func(t *testing.T) {
+			light, _ := startGotwampd(t, loopback, lightKeys(true))
+			if r, ok := runTeaparty(t, light.Addrs()[0], options(otherAuthKey), nil); ok {
+				t.Errorf("teaparty got a reply: %+v", r)
+			}
+			checkDropped(t, light, 1)
+		})
+	})
+}
+
+// The two modes do not meet. The mode is configured, nothing in the packet
+// tells it: gotwampd without light.stamp_authenticated answers an
+// authenticated packet in the unauthenticated format, which both peers
+// refuse, and with it drops the packets without an HMAC.
+func TestModesApart(t *testing.T) {
+	const count = 10
+	eachFamily(t, func(t *testing.T, loopback netip.Addr) {
+		for _, l := range lightCases() {
+			t.Run("authenticated senders to "+l.name, func(t *testing.T) {
+				light, _ := startGotwampd(t, loopback, l.cfg)
+				sum, log := runStampSuite(t, light.Addrs()[0], count, "--auth-mode", "A", "--hmac-key", hex.EncodeToString([]byte(authKey)))
+				interoptest.CheckReflected(t, light, count)
+				if sum.Sent != count || sum.Received != 0 || !strings.Contains(log, "HMAC verification failed") {
+					t.Errorf("stamp-suite received %d of %d:\n%s", sum.Received, sum.Sent, log)
+				}
+				r, ok := runTeaparty(t, light.Addrs()[0], []string{"--authenticated", authKey}, nil)
+				if !ok || r.accepted || r.received != wire.STAMPAuthBaseSize {
+					t.Errorf("teaparty: %+v, want a reply of 112 octets it refuses", r)
+				}
+			})
+		}
+		for _, padding := range []string{"0", "64"} {
+			t.Run("stamp-suite to an authenticated reflector, extra padding "+padding, func(t *testing.T) {
+				light, _ := startGotwampd(t, loopback, lightKeys(true))
+				sum, _ := runStampSuite(t, light.Addrs()[0], count, "--extra-padding", padding)
+				if n := light.Status().Counters; sum.Received != 0 || n.Received != count || n.Reflected != 0 {
+					t.Errorf("stamp-suite received %d, gotwampd counted %+v", sum.Received, n)
+				}
+			})
+		}
 	})
 }

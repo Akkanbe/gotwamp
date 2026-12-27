@@ -97,8 +97,9 @@ At least one of `sender.enabled` and `reflector.enabled` must be `true`.
 | `api.tcp.ca` | (empty) | Absolute path. Required when `listen` is set | Certificate(s) of the CA that signed the client certificates (PEM, multiple allowed) |
 | `api.tcp.cert` | (empty) | Absolute path. Required when `listen` is set | gotwampd server certificate (PEM, may include intermediate certificates) |
 | `api.tcp.key` | (empty) | Absolute path. Required when `listen` is set. **Permissions 0600 or stricter** | Private key of the server certificate (PEM). Startup fails if it is readable by group or others |
-| `api.tcp.allowed_names` | `[]` | Empty strings not allowed | Names of client certificates allowed to connect. A match on the Common Name, or on any SAN DNS name (case-insensitive), IP, URI, or email address is enough. They may call every RPC. If this and `read_only_names` are empty, every certificate signed by the CA is allowed (a warning is logged) |
-| `api.tcp.read_only_names` | `[]` | Empty strings not allowed. A name must not be in `allowed_names` too (compared without case) | Names of client certificates that may only read (see [Read-Only Clients](#read-only-clients)). Matched as in `allowed_names`. A certificate that matches both lists, by different names, is read-only. If only this list is set, no other certificate is allowed |
+| `api.tcp.allowed_names` | `[]` | Empty strings not allowed | Names of client certificates allowed to connect. A match on the Common Name, or on any SAN DNS name (case-insensitive), IP, URI, or email address is enough. They may call every RPC. If this, `delegated_names` and `read_only_names` are empty, every certificate signed by the CA is allowed (a warning is logged) |
+| `api.tcp.delegated_names` | `[]` | Empty strings not allowed. A name must not be in `allowed_names` too (compared without case) | Names of client certificates that may read, and run ad hoc measurements within `delegation` (see [Delegated Tests](#delegated-tests)). Matched as in `allowed_names`. A certificate that matches several lists, by different names, gets the lowest level |
+| `api.tcp.read_only_names` | `[]` | Empty strings not allowed. A name must not be in `allowed_names` or `delegated_names` too (compared without case) | Names of client certificates that may only read (see [Read-Only Clients](#read-only-clients)). Matched as in `allowed_names`. A certificate that matches this list and another, by different names, is read-only. If only this list is set, no other certificate is allowed |
 | `metrics.listen` | `127.0.0.1:9862` | `host:port`, port 1–65535 | Prometheus `/metrics` and `/healthz`. Empty disables it |
 | `metrics.rtt_buckets` | `[50us, 100us, 200us, 500us, 1ms, 2ms, 5ms, 10ms, 20ms, 50ms, 100ms, 200ms, 500ms, 1s]` | Positive and strictly increasing | Bucket boundaries of the delay histograms |
 | `log.level` | `info` | `debug` / `info` / `warn` / `error` | Can be overridden with `--log-level`. When overridden, a reload does not revert to the file's value (a warning is logged) |
@@ -117,11 +118,19 @@ At least one of `sender.enabled` and `reflector.enabled` must be `true`.
 | `limits.max_concurrent_tests` | `16` | 1–1,024 | Number of ad hoc measurements (`RunTest`) that can run concurrently. Excess requests get `ResourceExhausted` |
 | `limits.max_watchers` | `32` | 1–1,024 | Number of `WatchResults` (`gotwamp watch`) streams that can be open concurrently. Excess requests get `ResourceExhausted` |
 | `limits.max_sessions` | `10000` | 1–100,000 | Number of monitoring sessions, those of `sender.sessions` and those created through the API (`gotwamp session add`) together. `CreateSession` beyond it gets `ResourceExhausted`. A configuration file with more sessions is an error. A reload is refused, and changes nothing, if its sessions and those of the API together exceed the value gotwampd started with: remove API sessions (`gotwamp session remove`), or raise the value and restart. The limit reserves nothing: the memory follows `limits.result_history`, and more than 8,192 test sockets open at once, with no `source` or with the same one, need a wider `sender_port_range`. Above the default, the answer to `gotwamp config reload` can exceed the 4MiB of a gRPC message when a reload replaces most sessions; the reload itself is applied, as the log shows |
+| `delegation.destinations` | `[]` | CIDR prefixes or addresses. IPv4 prefixes in IPv4 form | Addresses that delegated clients may measure ([Delegated Tests](#delegated-tests)). Empty: they may run no test. A prefix of length 0 allows every address of the family (a warning is logged) |
+| `delegation.max_rate_pps` | `50` | 1–1,000 | Most packets per second of a delegated test |
+| `delegation.max_packets` | `1000` | 1–100,000 | Most packets of a delegated test |
+| `delegation.max_duration` | `60s` | Greater than 0, up to `1h` | Longest delegated test: packets × interval + timeout + 1s. One that takes longer all the same is stopped then |
+| `delegation.max_padding` | `1400` | 0–9,000 | Most octets of padding in the packets of a delegated test. The default keeps a packet within one Ethernet frame. A test that sets no padding has 27 octets, or 64 with authentication or encryption |
+| `delegation.max_concurrent` | `2` | 1–1,024 | Delegated tests at once, of all clients together. They count toward `limits.max_concurrent_tests` too |
+| `delegation.budget_packets` | `10000` | 1–1,000,000,000 | Packets that the delegated tests of all clients together may send within any `delegation.budget_period` |
+| `delegation.budget_period` | `1h` | Greater than 0, up to `24h` | See `delegation.budget_packets` |
 
 ### Remote Management (`daemon.api.tcp`)
 
-Exposing the gRPC API over TCP lets you operate gotwampd with `gotwamp` from another host (ADR 0010). TLS 1.3 mutual authentication (mTLS) is required: connections without a client certificate, certificates signed by a different CA, and names in neither `allowed_names` nor `read_only_names` are rejected during the handshake, and `API client refused` is logged as a warning.
-A client in `allowed_names` has the full API, the same as over the UDS, so list there only the parties you trust with management, and put those that only watch in `read_only_names`.
+Exposing the gRPC API over TCP lets you operate gotwampd with `gotwamp` from another host (ADR 0010). TLS 1.3 mutual authentication (mTLS) is required: connections without a client certificate, certificates signed by a different CA, and names in none of `allowed_names`, `delegated_names` and `read_only_names` are rejected during the handshake, and `API client refused` is logged as a warning.
+A client in `allowed_names` has the full API, the same as over the UDS, so list there only the parties you trust with management, put those that only watch in `read_only_names`, and those that also measure now and then in `delegated_names`.
 
 ```yaml
 daemon:
@@ -146,6 +155,37 @@ A client in `read_only_names` may call the RPCs that change nothing and send no 
 Such a client may also use gRPC server reflection, with which tools such as `grpcurl` list and describe the API without its proto files. It tells the definition of the API only, which is public. Reflection is always on, over the UDS as well.
 
 Refused calls are logged as a warning, `API call refused`, with the peer address and the RPC. A read-only client still sees targets, addresses, key IDs and results, and its `watch` streams count toward `limits.max_watchers`. Clients of the UDS are not affected.
+
+<a id="delegated-tests"></a>
+#### Delegated Tests
+
+A client in `delegated_names` may do what a read-only client may, and also run ad hoc measurements (`gotwamp ping`, `run_test` of [`gotwamp mcp`](mcp.md)) within the bounds of `daemon.delegation`, and stop its own. It is meant for programs that decide by themselves what to measure, such as AI agents (ADR 0026). Nothing is delegated until `destinations` is set:
+
+```yaml
+daemon:
+  api:
+    tcp:
+      # listen, ca, cert, key as above
+      delegated_names: [ai-agent]
+  delegation:
+    destinations: [192.0.2.0/24, "2001:db8:10::/48"]
+    max_packets: 600
+    budget_packets: 20000
+```
+
+- **The bounds hold for all delegated clients together**, whatever a test asks for. A test beyond one is refused before anything is sent, with the name and the value of the bound in the error
+- **Destinations** are checked on the address that the test goes to. For a name, gotwampd looks it up, checks the address and uses that address, so a name that changes between the two does no harm. Any port of an allowed address can be measured, so list reflectors rather than whole networks where other services would mind. Leave out NAT64 and 6to4 prefixes, whose addresses stand for IPv4 ones
+- **The path** is that of `sender.defaults`: a delegated test cannot choose a source address or another interface
+- **The budget** counts the packets a test asks for from its start until `budget_period` after its end, also if it is stopped or fails. It is not stored: a restart starts with a whole one
+- `gotwamp status` with the client's certificate shows its access, the bounds and what is left. `gotwamp status` over the UDS shows them too
+
+**Audit records.** Each delegated test leaves records in the log with `component=audit`: `delegated test started` and `delegated test ended` at info, or `delegated test refused` at warn. They have the name and the fingerprint of the certificate, the address of the client, the target and its address, the parameters, and the outcome or the reason:
+
+```sh
+journalctl -u gotwampd -o cat | jq -c 'select(.component == "audit")'
+```
+
+**Over the UDS** a client has full access, since whoever may open the socket may do everything. A client can ask gotwampd to treat it as a delegated one, as `gotwamp mcp --allow-tests` does with every call; the bounds and the audit records then hold for it, with `uid:N` as the name.
 
 #### Creating Certificates (Example: openssl)
 
@@ -174,7 +214,7 @@ sudo install -o root -g gotwamp -m 644 gotwampd.pem ca.pem /etc/gotwamp/tls/
 
 - Set `daemon.api.tcp.ca` to **the CA that signed the client certificates** (the same `ca.pem` in the example above).
 - Set the CLI's `--tls-ca` to **the CA that signed the gotwampd certificate**.
-- There is no certificate revocation mechanism (CRL / OCSP). For a leaked client certificate, remove its name from `allowed_names` / `read_only_names` and restart, or replace the whole CA. A reload is enough to shut out new connections of the old CA, but connections that are already open stay until gotwampd restarts.
+- There is no certificate revocation mechanism (CRL / OCSP). For a leaked client certificate, remove its name from `allowed_names` / `delegated_names` / `read_only_names` and restart, or replace the whole CA. A reload is enough to shut out new connections of the old CA, but connections that are already open stay until gotwampd restarts.
 
 On the CLI side, specify `--server` and the three TLS files (the environment variables `GOTWAMP_SERVER`, `GOTWAMP_TLS_CA`, `GOTWAMP_TLS_CERT`, and `GOTWAMP_TLS_KEY` also work). The gotwampd certificate is verified against the host name in `--server` (an IP SAN for an IP address); use `--tls-server-name` to verify against a different name.
 
@@ -190,7 +230,7 @@ Replace the files of `ca`, `cert` and `key` in place and reload: `systemctl relo
 - gotwampd does not watch the files. Without a reload it keeps serving the old certificate.
 - To change the client CA without an interruption, put the old and the new CA in the `ca` file, reload, replace the client certificates, then remove the old CA and reload again.
 - In a container, mount the directory of the files rather than each file: a file mounted by itself keeps its old contents when a tool replaces it by renaming.
-- Changes to the keys of `daemon.api` themselves (other paths, `allowed_names`, `read_only_names`, `listen`) take effect on restart. While the configuration file names other paths than the running gotwampd, a reload does not re-read the certificates.
+- Changes to the keys of `daemon.api` themselves (other paths, `allowed_names`, `delegated_names`, `read_only_names`, `listen`) take effect on restart. While the configuration file names other paths than the running gotwampd, a reload does not re-read the certificates.
 
 ## `sender`
 
@@ -229,6 +269,23 @@ Files written by perfSONAR's `pfstore` use the same format.
 - **Reflector side** (`reflector.control.keys_file` and `modes`): selects the modes to offer. If the KeyID sent by the Control-Client is unknown, the passphrase is wrong (the Challenge in the Token does not match), or a Client-IV is reused, the server answers with Server-Start Accept 1, disconnects, and logs the reason.
 - **Updating keys**: both files are read only once at startup. Restart after changing keys.
 
+#### STAMP Keys
+
+The integrity protection of STAMP (RFC 8762 §4.4, RFC 8972 §4.8) uses the same file format. It has no KeyID on the wire and derives nothing from the key, and it is not the authentication of TWAMP: SPEC [§6.7](../SPEC.md#67-stamp-rfc-8762--rfc-8972).
+
+- **Sender side**: `key_id` selects the identity in `sender.keys_file`, as for `security`.
+- **Reflector side** (`reflector.light.stamp_keys_file`): the identity is the SSID of the sessions that use the key, in decimal (`1`–`65535`), or `default` for all others, those without an SSID included. Any other identity is a startup error.
+
+```console
+# STAMP keys of the reflector: identity (SSID or "default")  key in hex
+default 4a1f...
+7       9c02...
+```
+
+Use a random key of 32 octets (`openssl rand -hex 32`): there is no key stretching, so that whoever records one packet can try passphrases against it. The key is that of RFC 8762's HMAC as it is; other implementations may take it in another form, such as the characters of an argument.
+
+With `stamp_authenticated: true`, a packet whose SSID has no key, or whose HMAC is wrong, is dropped. Without it, packets are answered whether they are protected or not, and only the HMAC TLV is verified: TLVs with a wrong HMAC come back with the I flag and unprocessed, TLVs of a session without a key with the U flag. TLVs without an HMAC TLV are answered as before.
+
 ### Test Parameters (`sender.defaults` and Every Session)
 
 | Key | Default | Validation | Description | Compatibility knob |
@@ -244,8 +301,8 @@ Files written by perfSONAR's `pfstore` use the same format.
 | `interval` | `100ms` | 1ms–1h | Send interval; the mean interval with `interval_distribution: exponential` | |
 | `interval_distribution` | `fixed` | `fixed` / `exponential` | Times between the packets. `fixed`: always `interval`. `exponential`: random with the mean `interval`, which makes the packets a Poisson stream (RFC 4656 §5, what twping does by default): it does not fall into step with periodic events on the path. Gaps of up to 22 times `interval` are possible | |
 | `timeout` | `2s` | Positive, at most 1h | Loss timeout. For Full, also used as the Timeout in Request-TW-Session | |
-| `padding` | `27`; `64` with `security: authenticated` / `encrypted` | 0–9000 (warning above 1458, above 1424 with `security: authenticated` / `encrypted`, above 1428 with `stamp`, less the octets of `stamp_tlvs`: fragmentation at IPv4 MTU 1500) | Number of Packet Padding octets. The default makes both directions the same length (41 octets, or 112 in the authenticated and encrypted modes). It applies when neither the session nor `defaults` sets the key; a value in `defaults` applies to every security mode | |
-| `padding_fill` | `auto` | `auto` / `random` / `zero` | Padding content. `auto` is random for Full and all zeros for Light | CMP-07 |
+| `padding` | `27`; `64` with `security: authenticated` / `encrypted` | 0–9000 (warning above 1458, above 1424 with `security: authenticated` / `encrypted`, above 1428 with `stamp` and 1360 with `stamp_authenticated`, less the octets of `stamp_tlvs` and of the HMAC TLV: fragmentation at IPv4 MTU 1500) | Number of Packet Padding octets. The default makes both directions the same length (41 octets, or 112 in the authenticated and encrypted modes). It applies when neither the session nor `defaults` sets the key; a value in `defaults` applies to every security mode | |
+| `padding_fill` | `auto` | `auto` / `random` / `zero` | Padding content. `auto` is random for Full and STAMP, and all zeros for TWAMP Light | CMP-07 |
 | `dscp` | `0` | DSCP | DSCP of test packets. For Full, also conveyed to the reflector as Type-P | |
 | `ttl` | `255` | 1–255 | Send TTL / Hop Limit | CMP-06 |
 | `control_timeout` | `15s` | Positive, at most 1h | Wait time for each stage of TWAMP-Control | CMP-11 |
@@ -260,7 +317,7 @@ Files written by perfSONAR's `pfstore` use the same format.
 | `reflector_sequence` | `stateful` | `stateful` / `copy_sender` | How the peer reflector assigns Sequence Numbers. With `copy_sender` (a stateless reflector that copies the Sender's value), per-direction loss and reverse-path reordering are not computed (SPEC §7.2) | CMP-10 |
 | `dscp_ecn_monitoring` | `false` | — | Read the DSCP / ECN received by the peer reflector from the RFC 7750 reply. Full: requested from the server; if the server does not offer it, the measurement runs without it and the results have no DSCP / ECN. Light: the reflector side must also enable it (`reflector.light.dscp_ecn_monitoring` for gotwampd). Unauthenticated replies then have a 44-octet header, so use a `padding` of 30 or more for equal lengths both ways | |
 | `security` | `unauthenticated` | `unauthenticated` / `authenticated` / `encrypted` / `mixed` | TWAMP-Control mode (Full only). Anything other than unauthenticated requires `key_id` and `sender.keys_file`. Fails with `no common mode` if the peer does not offer the mode. TWAMP Light supports unauthenticated only: a value inherited from `defaults` is ignored (the session resolves to `unauthenticated`, without `key_id`, and reports that), and setting it on the session itself is an error | |
-| `key_id` | (empty) | UTF-8, at most 80 octets. Required for anything other than unauthenticated | KeyID in `sender.keys_file`. For anything other than unauthenticated, `sender.keys_file` is also required | |
+| `key_id` | (empty) | UTF-8, at most 80 octets. Required for a `security` other than unauthenticated, and for `stamp_authenticated` and `stamp_hmac_tlv` | KeyID in `sender.keys_file`, which is then also required. A Light session uses it only with `stamp_authenticated` or `stamp_hmac_tlv`: one that sets it without them is an error, and one that only inherits it from `sender.defaults` runs without it | |
 | `extensions` | `[]` | `individual_session_control` / `reflect_octets` / `symmetrical_size`, no duplicates. Full only | TWAMP extensions to use if the peer offers them. Those it does not offer are left out, and the results list them as skipped (`negotiation.skipped`). Individual Session Control (RFC 5938) starts and stops each SID individually. Symmetrical Size (RFC 6038) makes sender packets the same length as replies (27 MBZ octets, plus 64 in authenticated modes). Reflect Octets (RFC 6038) needs a `padding` of at least 27 (64 in authenticated and encrypted mode), or 1 together with Symmetrical Size (2 with `dscp_ecn_monitoring` too), where the peer offers it, also without `padding_to_reflect`; the defaults satisfy that. With a shorter one the run fails | |
 | `require_extensions` | `[]` | `individual_session_control` / `reflect_octets` / `symmetrical_size` / `dscp_ecn_monitoring` / `ptpv2_timestamp`, no duplicates. Full only | TWAMP extensions the test cannot do without. They are requested as with `extensions` (or `dscp_ecn_monitoring`, or `timestamp_format: ptpv2`), and if the server does not offer one, the run fails before any test packet with the reason `extension_not_offered` | |
 | `octets_to_reflect` / `padding_to_reflect` | `0` / `0` | 0–65535. Full only | Request fields of Reflect Octets (RFC 6038 §4.2). `octets_to_reflect` is a 2-octet value the server returns unchanged in Accept-Session (Octets to be reflected; if it is not returned, the request fails). `padding_to_reflect` is the length of padding the reflector returns unchanged (Length of padding to reflect; replies that do not return it are counted in `reflected_mismatch`). If either is nonzero, `reflect_octets` is requested. `padding` must be longer than `padding_to_reflect`, and without `symmetrical_size` at least 27 octets longer (64 in authenticated and encrypted mode). With `dscp_ecn_monitoring` in unauthenticated and mixed mode, use at least 30 octets more for equal lengths both ways: with 27 to 29 the replies are up to 3 octets longer than the requests. With both `symmetrical_size` and `dscp_ecn_monitoring` in those modes it must be at least 2 octets longer | |
@@ -268,12 +325,15 @@ Files written by perfSONAR's `pfstore` use the same format.
 | `ssid` | `0` | 0–65535. Requires `stamp` | STAMP Session-Sender Identifier (RFC 8972). 0 means none | |
 | `stamp_tlvs` | `[]` | `location` / `timestamp_information` / `class_of_service` / `direct_measurement` / `follow_up_telemetry`, no duplicates. Requires `stamp` | TLVs that ask the reflector for something (RFC 8972 §4), sent in this order before the Extra Padding TLV. They add 60, 8, 8, 16 and 20 octets to each packet. `location`: the addresses and ports the reflector sees, which shows a NAT on the way. `timestamp_information`: how it takes its timestamps. `class_of_service`: the DSCP and ECN it received, and the DSCP of its replies. `direct_measurement`: packet counters of both ends. `follow_up_telemetry`: when it sent the reply before. The results tell for each TLV how many replies answered it; a reflector that does not know one changes nothing in the measurement | |
 | `stamp_reply_dscp` | (empty) | DSCP. Requires `class_of_service` in `stamp_tlvs` | DSCP that the Class of Service TLV asks the reflector to send its replies with. Empty means the `dscp` of the test packets | |
+| `stamp_authenticated` | `false` | Requires `stamp`, `key_id` and `sender.keys_file` | Authenticated mode of STAMP (RFC 8762 §4.2.2): packets of 112 octets plus TLVs under an HMAC-SHA-256 of the key, both ways. Nothing is negotiated: the reflector must be configured for it with the same key ([STAMP keys](#stamp-keys)). **Not the authenticated mode of TWAMP** (`security`), and neither works with the other. Replies that the key does not verify are discarded and counted as `auth` | |
+| `stamp_hmac_tlv` | `false` | Requires `stamp`, `key_id` and `sender.keys_file` | Protect the TLVs with an HMAC TLV (RFC 8972 §4.8), 20 octets more in each packet, in the unauthenticated mode too. With `stamp_authenticated` and `stamp_tlvs` the packets always have one | |
+| `stamp_zero_ssid` | `continue` | `continue` / `stop`. `stop` requires `stamp` | What to do when a reply has SSID 0 although the test sends an `ssid`, which means that the reflector does not support it (RFC 8972 §3). `continue` counts such replies in `ssid_not_returned`. `stop` ends the run with the error `ssid_not_returned`; a monitoring session tries again as after every failed run | |
 | `timestamp_format` | `ntp` | `ntp` / `ptpv2` | Format of the test packet timestamps (RFC 8186). Full: `ptpv2` is requested from the server for its replies too; if the server does not offer it, the measurement runs in NTP both ways and the results list `ptpv2_timestamp` as skipped. Light, with or without `stamp`: the format of the sender's own timestamps; the reflector answers as it is configured, and the reply says in which format. Needs a known `daemon.clock.tai_offset` for valid one-way delays | CMP-24 |
 | `thresholds` | (empty) | Conditions `METRIC>LIMIT` or `METRIC>=LIMIT`, separated by commas; at most 16 and 256 octets | Conditions that the results must not meet, such as `loss>1%,rtt.p95>20ms` ([SPEC §7.7](../SPEC.md#77-result-quality-and-thresholds) lists the metrics). A run or window that meets one is breached: see [Thresholds](#thresholds). `thresholds: ""` in a session drops those of `sender.defaults`. **`gotwamp ping` does not take those of `sender.defaults`**: it has `--fail-on` | |
 | `min_samples` | `1` | 1–1,000,000. With `thresholds`, at most the packets of a run or window | Fewest samples with which a metric counts as usable. A threshold on a metric with fewer is not evaluated, which is no pass | |
 | `accuracy_budget` | `0s` (none) | 0–1h | Largest error of the two clocks together with which the one-way delays count as usable. An error that is not known exceeds every budget. RTT needs none | |
 
-Full-only keys (`security`, `extensions`, `require_extensions`, `octets_to_reflect`, `padding_to_reflect`) and Light-only keys (`stamp`, `ssid`, `stamp_tlvs`, `stamp_reply_dscp`) are ignored in the other mode when inherited from `defaults`, and are an error when set on the session itself. A Light session that sets `stamp: false` likewise drops the `stamp_tlvs` and the `stamp_reply_dscp` it inherits.
+Full-only keys (`security`, `extensions`, `require_extensions`, `octets_to_reflect`, `padding_to_reflect`) and Light-only keys (`stamp`, `ssid`, `stamp_tlvs`, `stamp_reply_dscp`, `stamp_authenticated`, `stamp_hmac_tlv`, `stamp_zero_ssid`) are ignored in the other mode when inherited from `defaults`, and are an error when set on the session itself. A Light session that sets `stamp: false` likewise drops the other STAMP keys it inherits.
 
 #### Thresholds
 
@@ -293,7 +353,7 @@ sender:
 Every run or window that completes is compared with the thresholds of its session. The outcome is `breached` when one condition is met, else `not_evaluated` when one has no usable value (too few samples, a one-way delay without synchronized clocks), else `passed`. It shows in:
 
 - the metrics `gotwamp_sender_last_run_thresholds` and `gotwamp_sender_threshold_results_total`, with an example alert in [metrics.md](metrics.md#example-alerts)
-- the log, at Warn: `thresholds breached` and `thresholds not evaluated`, once per run or window
+- the log, when the outcome changes: `thresholds breached` and `thresholds not evaluated` at Warn, `thresholds passed` at Info. While a session stays breached or not evaluated, the record comes again once per hour, and `results` in it says how many runs or windows had that outcome since the record before
 - `thresholds` in the summaries of `gotwamp watch`, `gotwamp stats` and the JSON Lines files
 
 #### Peer Profiles
@@ -385,6 +445,8 @@ In addition to the test parameters, each session has the following keys. Test pa
 | `dscp_ecn_monitoring` | `false` | — | Reply in the RFC 7750 format (44-octet header) and write the received DSCP / ECN at offset 41. For Light this is determined by configuration (RFC 7750 §2.2.3), so configure the Sender side the same way | |
 | `stamp` | `false` | Cannot be combined with `dscp_ecn_monitoring` | Reply in the STAMP (RFC 8762) format: copy the SSID (RFC 8972), set offsets 41–43 to MBZ, and answer requests shorter than 44 octets with 44 octets. The TLVs Extra Padding, Location, Timestamp Information, Class of Service, Direct Measurement and Follow-Up Telemetry are answered ([SPEC §6.7](../SPEC.md#67-stamp-rfc-8762--rfc-8972) says with what), those not understood are returned with the U flag set and malformed ones with the M flag. Sessions with different SSIDs count as different flows, also from one address and port. With `dscp_policy: copy`, a Class of Service TLV decides the DSCP of its reply; with `fixed` it is refused and `dscp_fixed` stays. Data is treated as TLVs only when the byte right after the base is `100xxxxx`, so TWAMP Light senders are still answered as before | |
 | `stamp_location` | `true` | — | Answer the STAMP Location TLV with the addresses and ports the packet arrived with. `false` answers with zeros (RFC 8972 §4.2.2), for a reflector that should not tell its address behind a NAT | |
+| `stamp_keys_file` | (empty) | Path. Needs `stamp` | File with the keys of STAMP sessions ([STAMP keys](#stamp-keys)). **Permissions 0600 or stricter**; read only once at startup. With it, gotwampd verifies the HMAC TLV of a request and adds one to the reply (RFC 8972 §4.8) | |
+| `stamp_authenticated` | `false` | Requires `stamp` and `stamp_keys_file` | Authenticated mode of STAMP (RFC 8762 §4.3.2) on every Light listener. Packets that the keys do not verify are dropped and counted as `auth`, those of TWAMP Light and of unauthenticated STAMP senders among them | |
 | `timestamp_format` | `match_sender` | `match_sender` / `ntp` / `ptpv2` | Timestamp format of the replies, STAMP ones too (RFC 8186). `match_sender` answers each packet in the format its Z bit names, so NTP and PTPv2 senders can share a listener. `ntp` / `ptpv2` fix it, for senders that expect one format whatever they send. For PTPv2 replies see `daemon.clock.tai_offset` | CMP-24 |
 
 ## `export.jsonl`

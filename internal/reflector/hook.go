@@ -17,7 +17,8 @@ type Hook interface {
 	// before T3 is written. in describes the received packet. Reply may
 	// change reply and grow it up to cap(reply), the receive buffer; it
 	// returns the reply length. ok false drops the packet, counted as
-	// malformed. A length below 14 or above cap(reply) drops it too.
+	// malformed. A length below 14 or above cap(reply) drops it too. The HMAC
+	// TLV of the reply, if any, is not computed again.
 	//
 	// Reply must not call Light.Close: Close waits for Serve, and Serve
 	// waits for the goroutine that runs Reply.

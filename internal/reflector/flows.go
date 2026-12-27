@@ -110,17 +110,21 @@ func (t *flowTable) receive(k flowKey, now time.Time, senderSeq uint32, copySend
 	if copySender {
 		f.NextSeq = senderSeq
 	}
-	p := flowPacket{seq: f.NextSeq, stateful: true, received: f.Received, reflected: f.Reflected, last: f.last}
-	f.NextSeq++
-	return p
+	return flowPacket{seq: f.NextSeq, stateful: true, received: f.Received, reflected: f.Reflected, last: f.last}
 }
 
-// reflected counts and remembers a reply sent for the flow k.
+// reflected counts and remembers a reply sent for the flow k. Only a reply
+// that was sent uses up its Reflector Sequence Number: the reflector "counts the
+// transmitted STAMP-Test packets" (RFC 8762 §4.3.1), and in TWAMP the number is
+// that of the transmit order. A number lost with a reply that the socket refused
+// would look like a loss on the way back. The packets of a flow arrive at one
+// listener, which handles one at a time.
 func (t *flowTable) reflected(k flowKey, r sentReply) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	if f, ok := t.flows[k]; ok {
 		f.Reflected++
+		f.NextSeq = r.seq + 1
 		f.last = r
 	}
 }

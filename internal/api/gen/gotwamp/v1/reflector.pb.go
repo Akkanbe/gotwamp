@@ -94,8 +94,9 @@ const (
 	DropReason_DROP_REASON_NOT_STARTED DropReason = 5
 	// Arrived after Stop-Sessions plus Timeout.
 	DropReason_DROP_REASON_DRAINED DropReason = 6
-	// Failed the HMAC check of an authenticated or encrypted Full session: another
-	// key, or a packet changed on the way.
+	// Failed the HMAC check of an authenticated or encrypted Full session or of
+	// the authenticated mode of STAMP: no key, another one, a packet of another
+	// mode, or a packet changed on the way.
 	DropReason_DROP_REASON_AUTH DropReason = 7
 )
 

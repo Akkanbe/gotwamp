@@ -1,0 +1,45 @@
+# Peer: teaparty, commit 7fb2bdea48d42875e3237b97718f3c2149995b40
+# Case: TestGotwampAuthenticated/ipv4/teaparty_unauthenticated/hmac_tlv
+# Date: 2026-12-27
+
+# datagram 1, 64 octets
+O
+0000  00 00 00 00 ee da e8 63 c7 9f 7c 58 3f ff 12 34
+0010  00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+0020  00 00 00 00 00 00 00 00 00 00 00 00 80 08 00 10
+0030  21 39 11 f2 5a 56 99 07 2c 09 d0 c9 41 31 17 83
+
+# datagram 2, 64 octets
+I ttl=64 tos=0
+0000  00 00 00 01 ee da e8 63 c7 b4 cd 04 00 01 12 34
+0010  ee da e8 63 c7 a4 af 25 00 00 00 00 ee da e8 63
+0020  c7 9f 7c 58 3f ff 00 00 ff 00 00 00 00 08 00 10
+0030  ef a2 5b fb 5b 0b 9b bb 0f 34 b7 30 99 50 54 d2
+
+# datagram 3, 64 octets
+O
+0000  00 00 00 01 ee da e8 63 ca 57 ac 9c 3f ff 12 34
+0010  00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+0020  00 00 00 00 00 00 00 00 00 00 00 00 80 08 00 10
+0030  ef a2 5b fb 5b 0b 9b bb 0f 34 b7 30 99 50 54 d2
+
+# datagram 4, 64 octets
+I ttl=64 tos=0
+0000  00 00 00 02 ee da e8 63 ca d8 92 cb 00 01 12 34
+0010  ee da e8 63 ca 5e 67 a1 00 00 00 01 ee da e8 63
+0020  ca 57 ac 9c 3f ff 00 00 ff 00 00 00 00 08 00 10
+0030  1a 25 bc a5 8d 23 80 95 2e 06 df c6 a4 3b f9 91
+
+# datagram 39, 64 octets
+O
+0000  00 00 00 13 ee da e8 63 f8 42 63 ca 3f ff 12 34
+0010  00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+0020  00 00 00 00 00 00 00 00 00 00 00 00 80 08 00 10
+0030  f3 ed dc 6b 1a 29 d9 f0 1f 33 4c 54 c2 42 67 61
+
+# datagram 40, 64 octets
+I ttl=64 tos=0
+0000  00 00 00 14 ee da e8 63 f8 50 fb 3c 00 01 12 34
+0010  ee da e8 63 f8 48 a5 d8 00 00 00 13 ee da e8 63
+0020  f8 42 63 ca 3f ff 00 00 ff 00 00 00 00 08 00 10
+0030  90 93 6b 45 72 46 d3 99 b1 e6 08 48 1d b4 d4 14

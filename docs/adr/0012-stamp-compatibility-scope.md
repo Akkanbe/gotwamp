@@ -1,6 +1,6 @@
 # 0012. Implement STAMP only as base-packet compatibility via a Light switch, and only parse and return TLVs
 
-- Status: Accepted. Superseded in part by [ADR 0024](0024-stamp-tlvs-and-ssid-sessions.md): TLV processing and sessions by SSID are in scope there. The switch on TWAMP Light, the base packet and the `100xxxxx` rule stay
+- Status: Accepted. Superseded in part by [ADR 0024](0024-stamp-tlvs-and-ssid-sessions.md): TLV processing and sessions by SSID are in scope there, and by [ADR 0025](0025-stamp-authentication.md) for the authenticated mode. The switch on TWAMP Light, the base packet and the `100xxxxx` rule stay
 - Date: 2026-10-05
 - Related: RFC 8762 §4, RFC 8972 §3–§4, SPEC §6.7, §13, ADR 0003, research/vendor-others.md (SR Linux), PLAN §6 M7-3
 

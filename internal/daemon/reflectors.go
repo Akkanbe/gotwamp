@@ -52,9 +52,9 @@ type reflectors struct {
 // start reflecting.
 //
 //declscope:shared // Start builds the reflector role with it
-func startReflectors(cfg *config.Config, keys keystore.Store, open *socketOpener, clk *clock.Monitor, log *slog.Logger) (*reflectors, error) {
+func startReflectors(cfg *config.Config, keys keyStores, open *socketOpener, clk *clock.Monitor, log *slog.Logger) (*reflectors, error) {
 	r := &reflectors{}
-	lcfg, err := lightConfig(cfg)
+	lcfg, err := lightConfig(cfg, keys.stamp)
 	if err != nil {
 		return nil, err
 	}
@@ -92,7 +92,7 @@ func startReflectors(cfg *config.Config, keys keystore.Store, open *socketOpener
 		r.close()
 		return nil, err
 	}
-	scfg, err := controlConfig(c, keys)
+	scfg, err := controlConfig(c, keys.reflector)
 	if err != nil {
 		r.close()
 		return nil, err
@@ -176,8 +176,8 @@ func controlConfig(c config.ControlServer, keys keystore.Store) (server.Config, 
 }
 
 // lightConfig translates the reflector section of a validated configuration
-// into the Light reflector's configuration.
-func lightConfig(cfg *config.Config) (reflector.Config, error) {
+// into the Light reflector's configuration; keys are its STAMP keys.
+func lightConfig(cfg *config.Config, keys reflector.STAMPKeys) (reflector.Config, error) {
 	r := cfg.Reflector
 	out := reflector.Config{
 		FlowTimeout:    r.Light.FlowTimeout,
@@ -191,9 +191,11 @@ func lightConfig(cfg *config.Config) (reflector.Config, error) {
 		UserspaceError: cfg.Daemon.Clock.UserspaceError,
 		KernelError:    cfg.Daemon.Clock.KernelError,
 		// Light takes RFC 7750 from configuration (RFC 7750 §2.2.3).
-		DSCPECNMonitoring: r.Light.DSCPECNMonitoring,
-		STAMP:             r.Light.STAMP,
-		STAMPHideLocation: !r.Light.STAMPLocation,
+		DSCPECNMonitoring:  r.Light.DSCPECNMonitoring,
+		STAMP:              r.Light.STAMP,
+		STAMPHideLocation:  !r.Light.STAMPLocation,
+		STAMPAuthenticated: r.Light.STAMPAuthenticated,
+		STAMPKeys:          keys,
 	}
 	switch r.Light.TimestampFormat {
 	case "ntp":

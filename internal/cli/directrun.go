@@ -41,7 +41,7 @@ func plainDirect() *directFlags {
 func (d *directFlags) register(f *pflag.FlagSet, getenv func(string) string) {
 	f.BoolVar(&d.on, "direct", false, "measure from this process, without gotwampd")
 	f.StringVar(&d.keysFile, "keys-file", getenv("GOTWAMP_KEYS_FILE"),
-		"with --direct: keys file (pfs format, mode 0600) for --security (env GOTWAMP_KEYS_FILE)")
+		"with --direct: keys file (pfs format, mode 0600) for --security, --stamp-authenticated and --stamp-hmac-tlv (env GOTWAMP_KEYS_FILE)")
 	f.StringVar(&d.timestamping, "timestamping", "auto",
 		"with --direct: auto (kernel, else userspace), kernel or userspace")
 	f.StringVar(&d.taiOffset, "tai-offset", "auto",
@@ -78,14 +78,22 @@ func (d *directFlags) check(changed func(string) bool) error {
 	}
 }
 
-// keys reads the keys file when the security mode of spec takes a key, and
-// checks that it has the one spec names.
+// keys reads the keys file when the security mode or the STAMP parameters of
+// spec take a key, and checks that it has the one spec names.
 func (d *directFlags) keys(spec *gotwampv1.TestSpec) (keystore.Store, error) {
-	if spec.GetSecurity() <= gotwampv1.SecurityMode_SECURITY_MODE_UNAUTHENTICATED {
+	var user string
+	switch {
+	case spec.GetSecurity() > gotwampv1.SecurityMode_SECURITY_MODE_UNAUTHENTICATED:
+		user = "--security"
+	case spec.GetStampAuthenticated():
+		user = "--stamp-authenticated"
+	case spec.GetStampHmacTlv():
+		user = "--stamp-hmac-tlv"
+	default:
 		return nil, nil
 	}
 	if d.keysFile == "" {
-		return nil, exitf(ExitUsage, "--security with --direct needs --keys-file (or GOTWAMP_KEYS_FILE)")
+		return nil, exitf(ExitUsage, "%s with --direct needs --keys-file (or GOTWAMP_KEYS_FILE)", user)
 	}
 	// gotwampd refuses a file that others may read as well.
 	if err := config.CheckSecretFile(d.keysFile); err != nil {

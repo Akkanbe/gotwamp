@@ -3,6 +3,7 @@ package daemon
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"crypto/tls"
 	"crypto/x509"
 	"errors"
@@ -86,7 +87,7 @@ func remoteTLS(t config.APITCP) (*tls.Config, error) {
 			return errors.New("no client certificate")
 		}
 		if leaf := cs.PeerCertificates[0]; clientAccess(leaf, t) == accessNone {
-			return fmt.Errorf("client %q is in neither daemon.api.tcp.allowed_names nor read_only_names", clientName(leaf))
+			return fmt.Errorf("client %q is in none of allowed_names, delegated_names and read_only_names of daemon.api.tcp", clientName(leaf))
 		}
 		return nil
 	}
@@ -191,9 +192,11 @@ func (l *tlsListener) handshake(c net.Conn) {
 		return
 	}
 	leaf := tc.ConnectionState().PeerCertificates[0]
-	ac := &accessConn{Conn: tc, level: clientAccess(leaf, l.settings)}
+	ac := &accessConn{Conn: tc, client: caller{
+		level: clientAccess(leaf, l.settings), name: clientName(leaf), id: fmt.Sprintf("sha256:%x", sha256.Sum256(leaf.Raw)),
+	}}
 	l.log.Info("API client connected", "remote", c.RemoteAddr().String(),
-		"client", clientName(leaf), "access", ac.level.String())
+		"client", ac.client.name, "access", ac.client.level.String())
 	select {
 	case l.conns <- ac:
 	case <-l.done:

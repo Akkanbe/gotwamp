@@ -277,9 +277,11 @@ func (l *Light) sweep(ctx context.Context) {
 // is closed.
 func (l *Light) serveListener(ln *listener) {
 	// One octet more than the largest accepted packet detects longer ones;
-	// the buffer must also hold the longest reply header.
+	// the buffer must also hold the longest reply header that is not that of
+	// the request.
 	buf := make([]byte, max(l.cfg.MaxPacketSize+1, wire.ReflectorDSCPECNHeaderSize))
 	est := estimator{clock: l.clock, taiOffset: l.taiOffset, methodError: reflectorMethodError(l.cfg.UserspaceError, l.cfg.KernelError)}
+	keys := stampKeyring{keys: l.cfg.STAMPKeys}
 	errs := readErrors{log: l.log}
 	for {
 		n, from, rx, err := ln.conn.ReadFrom(buf)
@@ -295,12 +297,12 @@ func (l *Light) serveListener(ln *listener) {
 		if rx.At.IsZero() {
 			rx.At = time.Now()
 		}
-		l.handle(ln, &est, buf, n, from, rx)
+		l.handle(ln, &est, &keys, buf, n, from, rx)
 	}
 }
 
 // handle reflects one received datagram (SPEC §6.4 steps 2–9).
-func (l *Light) handle(ln *listener, est *estimator, buf []byte, n int, from netip.AddrPort, rx tstamp.RxMeta) {
+func (l *Light) handle(ln *listener, est *estimator, keys *stampKeyring, buf []byte, n int, from netip.AddrPort, rx tstamp.RxMeta) {
 	ln.counters.received.Add(1)
 	src := from.Addr().Unmap()
 	if !l.allowed(src) {
@@ -311,9 +313,9 @@ func (l *Light) handle(ln *listener, est *estimator, buf []byte, n int, from net
 		ln.counters.dropped[DropRateLimit].Add(1)
 		return
 	}
-	var sp wire.SenderPacket
-	if n > l.cfg.MaxPacketSize || sp.Decode(buf[:n]) != nil {
-		ln.counters.dropped[DropMalformed].Add(1)
+	req, reason, ok := l.readRequest(buf[:n], keys)
+	if !ok {
+		ln.counters.dropped[reason].Add(1)
 		return
 	}
 	// local is where the packet arrived: the listener's address, or for a
@@ -330,23 +332,26 @@ func (l *Light) handle(ln *listener, est *estimator, buf []byte, n int, from net
 		in = &HookPacket{From: from, To: local, Len: n, RX: rx}
 		in.Head = append(in.headBuf[:0], buf[:min(n, len(in.headBuf))]...)
 	}
-	key := flowKey{from, local, ln.ifname, l.sessionSSID(buf[:n])}
-	fp := l.flows.receive(key, rx.At, sp.Seq, l.cfg.Sequence == SequenceCopySender)
-	clk := est.replyClock(rx.At, l.replyPTPv2(sp.ErrorEstimate.PTP()))
-	// Reflect cannot fail: n ≥ 14 was checked and buf holds any reply header.
-	m, _ := buildReply(buf, n, fp.seq, clk, rx, replyFormat{dscpecn: l.cfg.DSCPECNMonitoring, stamp: l.cfg.STAMP})
+	key := flowKey{from, local, ln.ifname, req.ssid}
+	fp := l.flows.receive(key, rx.At, req.seq, l.cfg.Sequence == SequenceCopySender)
+	clk := est.replyClock(rx.At, l.replyPTPv2(req.ptpv2))
+	// Reflect cannot fail: readRequest checked n and buf holds any reply header.
+	m, _ := buildReply(buf, n, fp.seq, clk, rx, replyFormat{dscpecn: l.cfg.DSCPECNMonitoring, stamp: l.cfg.STAMP, stampAuth: l.cfg.STAMPAuthenticated})
 	tos := l.replyTOS(rx)
 	if l.cfg.STAMP {
-		tos = l.answerTLVs(buf[wire.STAMPBaseSize:m], key, fp, clk, rx, tos)
+		tos = l.answerTLVs(buf[l.stampBase():m], req, key, fp, clk, rx, tos)
 	}
 	if in != nil {
-		var ok bool
 		if m, ok = l.hook.Reply(in, buf[:m]); !ok || m < wire.SenderHeaderSize || m > len(buf) {
 			ln.counters.dropped[DropMalformed].Add(1)
 			return
 		}
 	}
-	t3, err := sendReply(ln.conn, buf[:m], from, replyFrom, tos, clk, nil)
+	var sealer *replySealer
+	if l.cfg.STAMPAuthenticated {
+		sealer = req.key
+	}
+	t3, err := sendReply(ln.conn, buf[:m], from, replyFrom, tos, clk, sealer)
 	if err != nil {
 		ln.counters.sendErrors.Add(1)
 		l.log.Debug("light reflector: send failed", "listener", ln.addr, "to", from, "err", err)

@@ -82,7 +82,11 @@ func summaryText(target string, s *gotwampv1.RunSummary) string {
 		title += " (aborted)"
 	}
 	if s.GetInvalid() {
-		title += " (invalid: the control connection failed)"
+		cause := "the control connection failed"
+		if s.GetSpec().GetMode() == gotwampv1.Mode_MODE_LIGHT { // it has none
+			cause = "the run failed"
+		}
+		title += " (invalid: " + cause + ")"
 	}
 	fmt.Fprintf(&b, "--- %s %s ---\n", target, title)
 	fmt.Fprintf(&b, "%d sent, %d lost (%.3f%%), %d dup (fwd %d / rev %d), %d reordered\n",

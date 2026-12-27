@@ -138,7 +138,7 @@ func Start(ctx context.Context, cfg *config.Config, opts Options) (_ *Daemon, er
 
 	open := &socketOpener{iface: cfg.Daemon.HardwareInterface, log: d.log.With("component", "tstamp")}
 	if cfg.Reflector.Enabled {
-		if d.refl, err = startReflectors(cfg, keys.reflector, open, d.clock, d.log); err != nil {
+		if d.refl, err = startReflectors(cfg, keys, open, d.clock, d.log); err != nil {
 			return nil, fmt.Errorf("%w: %w", ErrStartup, err)
 		}
 	}
@@ -150,7 +150,8 @@ func Start(ctx context.Context, cfg *config.Config, opts Options) (_ *Daemon, er
 	if d.results, err = openStore(cfg, d.log.With("component", "store")); err != nil {
 		return nil, fmt.Errorf("%w: %w", ErrStartup, err)
 	}
-	sinks := store.Fanout{d.results, thresholdLog{d.log}}
+	thresholds := newThresholdLog(d.log)
+	sinks := store.Fanout{d.results, thresholds}
 	if j := cfg.Export.JSONL; jsonlExporter.enabled(cfg) {
 		records, err := jsonl.ParseRecords(j.Records)
 		if err != nil {
@@ -170,9 +171,13 @@ func Start(ctx context.Context, cfg *config.Config, opts Options) (_ *Daemon, er
 	if d.otlp != nil {
 		sinks = append(sinks, d.otlp)
 	}
+	dg, err := newDelegation(cfg.Daemon.Delegation, d.log.With("component", "audit"))
+	if err != nil {
+		return nil, err
+	}
 	var collector *prom.Collector
 	if prometheusExporter.enabled(cfg) {
-		collector = d.newCollector(cfg, opts, open)
+		collector = d.newCollector(cfg, opts, open, dg)
 		sinks = append(sinks, collector)
 		if d.metrics, err = listenMetrics(cfg.Daemon.Metrics.Listen, collector); err != nil {
 			return nil, fmt.Errorf("%w: %w", ErrStartup, err)
@@ -184,6 +189,7 @@ func Start(ctx context.Context, cfg *config.Config, opts Options) (_ *Daemon, er
 	// the API or a reload deleted it.
 	drop := func(name string) {
 		runs.forget(name)
+		thresholds.forget(name)
 		d.results.Delete(name)
 		if collector != nil {
 			collector.Forget(name)
@@ -227,13 +233,14 @@ func Start(ctx context.Context, cfg *config.Config, opts Options) (_ *Daemon, er
 		}
 		d.remote, renewal = ln, ln.renewal
 		listeners = append(listeners, d.remote)
-		d.log.Info("API listening over TCP with mutual TLS", "address", d.remote.Addr().String(), "allowed_names", t.AllowedNames, "read_only_names", t.ReadOnlyNames)
+		d.log.Info("API listening over TCP with mutual TLS", "address", d.remote.Addr().String(), "allowed_names", t.AllowedNames,
+			"delegated_names", t.DelegatedNames, "read_only_names", t.ReadOnlyNames)
 	}
 	d.rl = &reloader{path: opts.ConfigPath, cfg: live, sched: d.sched, renewal: renewal, drop: drop, level: opts.LogLevel, log: d.log}
 	d.grpc = grpc.NewServer(append(accessServerOptions(d.log.With("component", "api")), reflectionServerOptions(d.runCtx)...)...)
-	gotwampv1.RegisterDaemonServiceServer(d.grpc, newDaemonService(live, opts, started, d.clock, d.tsMode, d.sched, d.rl, d.results, open, d.jsonl, d.otlp))
+	gotwampv1.RegisterDaemonServiceServer(d.grpc, newDaemonService(live, opts, started, d.clock, d.tsMode, d.sched, d.rl, d.results, open, d.jsonl, d.otlp, dg))
 	gotwampv1.RegisterReflectorServiceServer(d.grpc, reflectorService(d.refl))
-	gotwampv1.RegisterSenderServiceServer(d.grpc, newSenderService(d.runCtx, live, run, d.sched, d.results, drop, d.log))
+	gotwampv1.RegisterSenderServiceServer(d.grpc, newSenderService(d.runCtx, live, run, d.sched, d.results, drop, thresholds.forget, dg, d.log))
 	registerReflection(d.grpc)
 
 	d.refl.serve(d.runCtx, &d.wg, d.fail)
@@ -266,7 +273,7 @@ func Start(ctx context.Context, cfg *config.Config, opts Options) (_ *Daemon, er
 }
 
 // newCollector returns the Prometheus collector of the daemon.
-func (d *Daemon) newCollector(cfg *config.Config, opts Options, open *socketOpener) *prom.Collector {
+func (d *Daemon) newCollector(cfg *config.Config, opts Options, open *socketOpener, dg *delegation) *prom.Collector {
 	pc := prom.Config{
 		Buckets: cfg.Daemon.Metrics.RTTBuckets,
 		Clock:   d.clock,
@@ -285,6 +292,7 @@ func (d *Daemon) newCollector(cfg *config.Config, opts Options, open *socketOpen
 	}
 	pc.OTLP = otlpStats(d.otlp)
 	pc.Store = d.results.stats()
+	pc.Delegation = dg.metrics()
 	// /healthz is 200 while the API answers (SPEC §12.4).
 	socket := cfg.Daemon.API.Socket
 	pc.Health = func() error {

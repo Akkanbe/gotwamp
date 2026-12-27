@@ -75,6 +75,54 @@ message GetStatusResponse {
   OTLPStatus otlp = 14;
   // The JSON Lines exporter. Unset when export.jsonl is off.
   JSONLStatus jsonl = 15;
+  // What the caller of this RPC may do. Unset: an older gotwampd, which knows
+  // no delegated access.
+  ClientAccess access = 25;
+}
+
+// AccessLevel is what a client of the API may do. Each level includes the
+// ones before it.
+enum AccessLevel {
+  // Not known.
+  ACCESS_LEVEL_UNSPECIFIED = 0;
+  // May call the RPCs that change nothing and send no test packet.
+  ACCESS_LEVEL_READ_ONLY = 1;
+  // May also run ad hoc tests within the bounds of DelegationStatus, and stop
+  // its own.
+  ACCESS_LEVEL_DELEGATED = 2;
+  // May call every RPC.
+  ACCESS_LEVEL_FULL = 3;
+}
+
+// ClientAccess is what the caller may do. A caller can ask for less than it
+// has with the request metadata "gotwamp-access: delegated" or "read-only".
+message ClientAccess {
+  // The level of the caller, after what it asked for.
+  AccessLevel level = 1;
+  // The bounds of the tests of delegated callers. Unset for a read-only
+  // caller, and where gotwampd delegates nothing (daemon.delegation).
+  DelegationStatus delegation = 2;
+}
+
+// DelegationStatus is daemon.delegation and how much of it is in use. The
+// bounds hold for every delegated caller together.
+message DelegationStatus {
+  // The addresses that may be measured, as CIDR prefixes.
+  repeated string destinations = 1;
+  // Bounds of one test: packets per second, packets, how long it can take,
+  // and octets of padding.
+  uint32 max_rate_pps = 2;
+  uint32 max_packets = 3;
+  google.protobuf.Duration max_duration = 4;
+  uint32 max_padding = 5;
+  // Tests at once, and those running now.
+  uint32 max_concurrent = 6;
+  uint32 running = 7;
+  // The packets that all tests together may send within any budget_period,
+  // and how many of them are left now.
+  uint32 budget_packets = 8;
+  google.protobuf.Duration budget_period = 9;
+  uint32 budget_remaining = 10;
 }
 
 // StoreStatus describes the result store (store.backend).
@@ -163,6 +211,9 @@ message Capabilities {
   repeated ComponentCapability exporters = 12;
   // Every reason a run error can carry.
   repeated RunErrorReason run_error_reasons = 13;
+  // What the caller of GetCapabilities may do. Unset in gotwamp, and in an
+  // older gotwampd.
+  ClientAccess access = 23;
 }
 
 // TwampRole is a role of RFC 5357 §1.2.
@@ -235,7 +286,8 @@ message StampCapability {
   // The TLVs that the Session-Sender can ask with.
   repeated StampTlv sender_tlvs = 14;
   // The TLVs that the Session-Reflector answers; it returns the others as not
-  // understood. Empty in local, which has no reflector.
+  // understood. The HMAC TLV is among them when the Light reflector has keys
+  // for it. Empty in local, which has no reflector.
   repeated StampTlv reflector_tlvs = 15;
 }
 

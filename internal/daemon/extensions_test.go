@@ -93,12 +93,12 @@ func TestRunTestSTAMP(t *testing.T) {
 	}
 	// The packets follow the "started" event.
 	local, reply := evs[0].GetStarted().GetLocal(), evs[1].GetPacket()
-	if s := reply.GetStamp(); len(s.GetTlvs()) != 2 || s.GetTlvs()[0].GetStatus() != gotwampv1.StampTlvStatus_STAMP_TLV_STATUS_ANSWERED ||
+	if s := reply.GetStamp(); len(s.GetTlvs()) != 3 || s.GetTlvs()[0].GetStatus() != gotwampv1.StampTlvStatus_STAMP_TLV_STATUS_ANSWERED ||
 		s.GetLocation().GetSource().GetPort() != local.GetPort() || s.ReplyDscpRefused == nil || s.GetReplyDscpRefused() ||
-		reply.GetDscpReceived() != 10 || reply.DscpReflected == nil {
+		reply.GetDscpReceived() != 10 || reply.EcnReceived == nil || reply.DscpReflected == nil {
 		t.Errorf("reply = %v", reply)
 	}
-	if s := evs[len(evs)-1].GetSummary().GetStamp(); len(s.GetTlvs()) != 2 || s.GetTlvs()[1].GetAnswered() != 3 || s.GetReplyDscpRemarked() != 0 {
+	if s := evs[len(evs)-1].GetSummary().GetStamp(); len(s.GetTlvs()) != 3 || s.GetTlvs()[1].GetAnswered() != 3 || s.GetTlvs()[2].GetAnswered() != 3 || s.GetAuthenticated() || s.GetReplyDscpRemarked() != 0 {
 		t.Errorf("stamp in the summary = %v", s)
 	}
 	flows, err := gotwampv1.NewReflectorServiceClient(r.conn).ListReflectorSessions(t.Context(), &gotwampv1.ListReflectorSessionsRequest{})

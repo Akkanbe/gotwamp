@@ -25,7 +25,7 @@ and reflects the test packets of other TWAMP implementations.
   (RFC 4656 / 5357 / 5618). Keys files are compatible with perfSONAR's pfs format.
 - **Extensions**: Individual Session Control (RFC 5938), Reflect Octets / Symmetrical Size (RFC 6038),
   DSCP / ECN monitoring (RFC 7750), PTPv2 timestamps (RFC 8186), and STAMP with the SSID and the TLVs
-  of RFC 8972 (RFC 8762, unauthenticated; Light).
+  of RFC 8972 (RFC 8762, unauthenticated and authenticated; Light).
 - **Accurate timestamps**: kernel timestamps (SO_TIMESTAMPING, the transmit time T1' included) by default, and
   hardware timestamps on NICs that support them (with the PHC synchronized to CLOCK_REALTIME).
 - **Interfaces and VRFs**: senders and reflector listeners can be bound to an interface or a VRF
@@ -33,7 +33,8 @@ and reflects the test packets of other TWAMP implementations.
 - **For scripts and agents**: JSON on every command ([docs/ops/output.md](docs/ops/output.md)), reason codes on
   errors, `gotwamp capabilities`, `gotwamp ping --dry-run`, a JSON Schema of the configuration, gRPC reflection,
   and output in twping's `-M` / `-R` formats. `gotwamp mcp` serves the status, the sessions and the results of a
-  gotwampd to MCP clients, read-only ([docs/ops/mcp.md](docs/ops/mcp.md)).
+  gotwampd to MCP clients, read-only; with `--allow-tests` an agent can also run measurements within the bounds
+  that gotwampd sets ([docs/ops/mcp.md](docs/ops/mcp.md)).
 - **Diagnostics**: `gotwamp selftest` and `gotwamp doctor` tell whether a host can measure and how far a test
   to a target gets; results name the negotiated features and the replies that arrived but could not be used.
 - **Interoperability knobs** for the quirks of vendor implementations (Cisco, Juniper, Nokia, perfSONAR);
@@ -339,6 +340,7 @@ gotwamp ping --symmetrical --reflect-octets 0xbeef --padding-to-reflect 8 -s 64 
 gotwamp ping --symmetrical --require-extension symmetrical_size -s 64 192.0.2.10   # fail, not fall back, when it is not
 gotwamp ping --light --stamp --ssid 7 192.0.2.10               # as a STAMP (RFC 8762) sender
 gotwamp ping --light --stamp --stamp-tlv location,class_of_service 192.0.2.10   # with TLVs of RFC 8972
+gotwamp ping --light --stamp --stamp-authenticated --key-id lab 192.0.2.10      # STAMP authenticated mode
 gotwamp ping --fail-on 'loss>1%,rtt.p95>20ms' 192.0.2.10       # exit status 5 when a threshold is breached
 gotwamp ping --timestamp-format ptpv2 192.0.2.10               # PTPv2 timestamps (RFC 8186), NTP when not offered
 gotwamp ping -B vrf-blue 192.0.2.10                            # through an interface or a VRF
@@ -412,7 +414,7 @@ default and its validation are in [docs/ops/config.md](docs/ops/config.md).
 - [docs/ops/staging.md](docs/ops/staging.md): the docker compose staging environment (a sender, three reflectors,
   delay / jitter / loss experiments with tc / netem)
 - [docs/ops/output.md](docs/ops/output.md): the JSON output of every command
-- [docs/ops/mcp.md](docs/ops/mcp.md): `gotwamp mcp`, the read-only MCP server for AI agents
+- [docs/ops/mcp.md](docs/ops/mcp.md): `gotwamp mcp`, the MCP server for AI agents: read-only, and with `--allow-tests` bounded measurements
 - [docs/ops/interop.md](docs/ops/interop.md): the compatibility table and the interoperability tests (perfSONAR,
   getCUJO/twamp-light, nokia/twampy, stamp-suite and teaparty automated; SR Linux and vJunos-router in a containerlab lab)
 - [docs/conformance/README.md](docs/conformance/README.md): the RFC requirements, with what is implemented, tested

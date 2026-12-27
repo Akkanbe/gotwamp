@@ -3,6 +3,7 @@ package testrun
 import (
 	"context"
 	"errors"
+	"net/netip"
 	"time"
 
 	"google.golang.org/protobuf/types/known/timestamppb"
@@ -60,6 +61,10 @@ func (a *AdHoc) ResolveTarget(ctx context.Context, r *Runner) error {
 	a.plan.addr = addr
 	return nil
 }
+
+// Address is where the run connects and sends to, once ResolveTarget has
+// looked it up: Run does not look it up again.
+func (a *AdHoc) Address() netip.Addr { return a.plan.addr }
 
 // Run carries out the run on r and queues its events. It never waits for
 // Deliver. A panic is an error of the "internal" stage.

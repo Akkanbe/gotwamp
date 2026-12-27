@@ -1,0 +1,75 @@
+# Peer: stamp-suite, commit b609e5b2853cdc4b11d4f92bb942fd19d0d15a24
+# Case: TestStampSuiteAuthenticated/ipv4/mode_O,_extra_padding_64
+# Date: 2026-12-27
+
+# datagram 1, 132 octets
+I ttl=255 tos=0
+0000  00 00 00 00 ee da e8 65 41 1d 88 9a 00 01 12 34
+0010  00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+0020  00 00 00 00 00 00 00 00 00 00 00 00 80 01 00 40
+0030  13 46 1f 21 d5 5a 05 64 5f 9c f0 1c 96 09 d7 4c
+0040  a7 8a 2b 0a 57 3f 86 af 72 94 6d 77 bd b8 e0 67
+0050  da 13 dc 43 ac 30 ee 80 7d 1d de 54 ee 93 3a d9
+0060  07 5e 51 c0 79 2f df 25 7b 9d b0 36 d0 6f 0a 2f
+0070  80 08 00 10 c1 85 9f 2e 6d 50 a7 a6 2c c5 a3 12
+0080  89 a5 26 17
+
+# datagram 2, 132 octets
+O
+0000  00 00 00 00 ee da e8 65 41 21 6a c1 3f ff 12 34
+0010  ee da e8 65 41 1e 0d 4b 00 00 00 00 ee da e8 65
+0020  41 1d 88 9a 00 01 00 00 ff 00 00 00 00 01 00 40
+0030  13 46 1f 21 d5 5a 05 64 5f 9c f0 1c 96 09 d7 4c
+0040  a7 8a 2b 0a 57 3f 86 af 72 94 6d 77 bd b8 e0 67
+0050  da 13 dc 43 ac 30 ee 80 7d 1d de 54 ee 93 3a d9
+0060  07 5e 51 c0 79 2f df 25 7b 9d b0 36 d0 6f 0a 2f
+0070  00 08 00 10 8c bd e9 43 22 9b 82 cb 56 42 cf de
+0080  5b ec 48 45
+
+# datagram 3, 132 octets
+I ttl=255 tos=0
+0000  00 00 00 01 ee da e8 65 44 03 3f 28 00 01 12 34
+0010  00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+0020  00 00 00 00 00 00 00 00 00 00 00 00 80 01 00 40
+0030  13 46 1f 21 d5 5a 05 64 5f 9c f0 1c 96 09 d7 4c
+0040  a7 8a 2b 0a 57 3f 86 af 72 94 6d 77 bd b8 e0 67
+0050  da 13 dc 43 ac 30 ee 80 7d 1d de 54 ee 93 3a d9
+0060  07 5e 51 c0 79 2f df 25 7b 9d b0 36 d0 6f 0a 2f
+0070  80 08 00 10 4e 48 33 f7 f3 af 14 19 a7 17 d2 60
+0080  6b b9 3e fd
+
+# datagram 4, 132 octets
+O
+0000  00 00 00 01 ee da e8 65 44 07 7c 0b 3f ff 12 34
+0010  ee da e8 65 44 03 cc 17 00 00 00 01 ee da e8 65
+0020  44 03 3f 28 00 01 00 00 ff 00 00 00 00 01 00 40
+0030  13 46 1f 21 d5 5a 05 64 5f 9c f0 1c 96 09 d7 4c
+0040  a7 8a 2b 0a 57 3f 86 af 72 94 6d 77 bd b8 e0 67
+0050  da 13 dc 43 ac 30 ee 80 7d 1d de 54 ee 93 3a d9
+0060  07 5e 51 c0 79 2f df 25 7b 9d b0 36 d0 6f 0a 2f
+0070  00 08 00 10 ff 20 99 d4 b3 cd ac af bc 1f 6b 4d
+0080  f3 91 cb 6a
+
+# datagram 39, 132 octets
+I ttl=255 tos=0
+0000  00 00 00 13 ee da e8 65 71 f6 76 dd 00 01 12 34
+0010  00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+0020  00 00 00 00 00 00 00 00 00 00 00 00 80 01 00 40
+0030  13 46 1f 21 d5 5a 05 64 5f 9c f0 1c 96 09 d7 4c
+0040  a7 8a 2b 0a 57 3f 86 af 72 94 6d 77 bd b8 e0 67
+0050  da 13 dc 43 ac 30 ee 80 7d 1d de 54 ee 93 3a d9
+0060  07 5e 51 c0 79 2f df 25 7b 9d b0 36 d0 6f 0a 2f
+0070  80 08 00 10 c5 f7 fc 05 a8 2e d8 d2 20 fa 30 c7
+0080  c4 4c d0 e1
+
+# datagram 40, 132 octets
+O
+0000  00 00 00 13 ee da e8 65 71 fc 21 8a 3f ff 12 34
+0010  ee da e8 65 71 f6 b4 2b 00 00 00 13 ee da e8 65
+0020  71 f6 76 dd 00 01 00 00 ff 00 00 00 00 01 00 40
+0030  13 46 1f 21 d5 5a 05 64 5f 9c f0 1c 96 09 d7 4c
+0040  a7 8a 2b 0a 57 3f 86 af 72 94 6d 77 bd b8 e0 67
+0050  da 13 dc 43 ac 30 ee 80 7d 1d de 54 ee 93 3a d9
+0060  07 5e 51 c0 79 2f df 25 7b 9d b0 36 d0 6f 0a 2f
+0070  00 08 00 10 22 86 c9 92 24 73 8c 4f 72 22 bb 61
+0080  d5 44 12 66

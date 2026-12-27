@@ -60,39 +60,38 @@ func TestConcurrencyLimits(t *testing.T) {
 		t.Error("RunTest after the first ended got no events")
 	}
 
-	// A long watch takes the only slot; a probe must then be refused. The
-	// two may reach the server in either order, so a long watch that was
-	// itself refused is opened again.
-	var ended chan error
-	open := func() {
-		w1, err := client.WatchResults(t.Context(), &gotwampv1.WatchResultsRequest{})
-		if err != nil {
-			t.Fatal(err)
-		}
-		ended = make(chan error, 1)
-		go func(done chan error) { // a watcher reads its stream, as the CLI does
-			for {
-				if _, err := w1.Recv(); err != nil {
-					done <- err
-					return
-				}
-			}
-		}(ended)
+	// The first result of a watch shows that the daemon admitted it. A session
+	// that never stops gives every watch one, so that none needs a deadline.
+	window := lightSpec(r.d.LightAddrs()[0], 0)
+	window.Count = nil
+	if _, err := client.CreateSession(t.Context(), &gotwampv1.CreateSessionRequest{Spec: &gotwampv1.SessionSpec{
+		Name: "windows", Spec: window,
+		Schedule: &gotwampv1.Schedule{Type: gotwampv1.ScheduleType_SCHEDULE_TYPE_CONTINUOUS, Window: durationpb.New(200 * time.Millisecond)},
+	}}); err != nil {
+		t.Fatal(err)
 	}
-	open()
-	waitFor(t, "a second WatchResults to be refused", func() bool {
-		select {
-		case <-ended:
-			open()
-		default:
-		}
-		ctx, cancel := context.WithTimeout(t.Context(), 200*time.Millisecond)
-		defer cancel()
-		w2, err := client.WatchResults(ctx, &gotwampv1.WatchResultsRequest{})
+	watch := func(ctx context.Context) error {
+		w, err := client.WatchResults(ctx, &gotwampv1.WatchResultsRequest{})
 		if err == nil {
-			_, err = w2.Recv()
+			_, err = w.Recv()
 		}
-		return status.Code(err) == codes.ResourceExhausted
+		return err
+	}
+	ctx, endWatch := context.WithCancel(t.Context())
+	defer endWatch()
+	if err := watch(ctx); err != nil {
+		t.Fatalf("first WatchResults: %v", err)
+	}
+	if err := watch(t.Context()); status.Code(err) != codes.ResourceExhausted {
+		t.Errorf("second WatchResults = %v, want ResourceExhausted", err)
+	}
+	endWatch() // the daemon learns of it a moment later
+	waitFor(t, "a WatchResults after the first ended", func() bool {
+		err := watch(t.Context())
+		if err != nil && status.Code(err) != codes.ResourceExhausted {
+			t.Fatalf("WatchResults after the first ended: %v", err)
+		}
+		return err == nil
 	})
 }
 

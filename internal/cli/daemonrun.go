@@ -183,6 +183,8 @@ func (e overdueError) Error() string {
 // start: count × interval + timeout + end_delay, plus slack for the
 // summary and the Stop-Sessions exchange. An exponential schedule may take
 // longer than count × interval.
+//
+//declscope:shared // run_test of "gotwamp mcp" bounds its runs with it
 func runDeadline(spec *gotwampv1.TestSpec, slack time.Duration) time.Duration {
 	sending := time.Duration(spec.GetCount()) * spec.GetInterval().AsDuration()
 	if spec.GetIntervalDistribution() == gotwampv1.IntervalDistribution_INTERVAL_DISTRIBUTION_EXPONENTIAL {

@@ -18,7 +18,7 @@ import (
 const (
 	captureFirst   = 4   // datagrams from the start of a run
 	captureLast    = 2   // and from its end
-	captureLongest = 128 // octets; a case with a longer one among them is left out
+	captureLongest = 136 // octets; a case with a longer one among them is left out
 )
 
 // Save writes the exchanges c recorded with peer, a name and a version, to a

@@ -27,7 +27,9 @@ settings:
     Information, Class of Service, Direct Measurement or Follow-Up Telemetry.
   stamp-other-tlvs: "STAMP packets with TLVs that gotwamp does not implement."
   stamp-tlv-malformed: "A TLV that breaks RFC 8972 Section 4: its Length runs past the packet, or the U flag is clear."
-  stamp-authenticated: "The peer uses the authenticated mode of STAMP, which gotwamp does not have."
+  stamp-authenticated: "The authenticated mode of STAMP (RFC 8762 Section 4.4) on both sides, with one key."
+  stamp-hmac-tlv: "STAMP packets with an HMAC TLV (RFC 8972 Section 4.8), and one key on both sides."
+  stamp-hmac-tlv-no-key: "STAMP packets with an HMAC TLV to a reflector that has no key for them."
   stamp-stateful: "The peer's reflector counts its replies itself."
   stamp-stateless: "The peer's reflector copies the Sequence Number of the request."
   stamp-sender-to-light: "A STAMP sender, and gotwampd's Light reflector without light.stamp."
@@ -1142,6 +1144,91 @@ records:
       - RFC5357-4.2.1-04
       - RFC5357-4.2.1-21
 
+  - id: stampsuite-sender-authenticated
+    case: I-13
+    level: independent-software
+    outcome: pass
+    date: "2026-12-27"
+    commit: "e7e67ea"
+    peer: *stamp-suite-reflector
+    direction: gotwamp-to-peer
+    profile: light
+    families: [ipv4]
+    security: [authenticated]
+    settings:
+      - stamp
+      - stamp-ssid
+      - stamp-authenticated
+      - stamp-hmac-tlv
+      - stamp-tlvs
+      - stamp-extra-padding
+      - stamp-stateful
+      - stamp-stateless
+    tests:
+      - test/interop/stamp.TestGotwampAuthenticated
+      - test/interop/stamp.TestGotwampWrongKey
+      - test/interop/stamp.TestBinariesAuthenticated
+    links: [docs/ops/interop.md, test/interop/fixtures/README.md]
+    observed: >-
+      The peer in its authenticated mode, stateless and stateful, with SSID 0x1234 and 20 packets each: base
+      packets of 112 octets, Extra Padding, the HMAC TLV alone, and all TLVs of stampsuite-sender-tlvs with it.
+      All answered with an HMAC that verifies, and with every TLV answered. The peer puts the Extra Padding TLV of
+      its reply in front of the HMAC TLV, whatever the order of the request. With another key it answered none of
+      10 packets.
+    unrecorded: *stamp-commit
+    verifies:
+      - RFC8762-4-04
+      - RFC8762-4.2-02
+      - RFC8762-4.2.2-01
+      - RFC8762-4.2.2-03
+      - RFC8762-4.3.2-01
+      - RFC8762-4.3.2-03
+      - RFC8762-4.4-01
+      - RFC8972-3-14
+      - RFC8972-4.8-01
+      - RFC8972-4.8-02
+      - RFC8972-4.8-06
+
+  - id: stampsuite-sender-hmac-tlv
+    case: I-13
+    level: independent-software
+    outcome: pass
+    date: "2026-12-27"
+    commit: "e7e67ea"
+    peer: *stamp-suite-reflector
+    direction: gotwamp-to-peer
+    profile: light
+    families: [ipv4]
+    security: [unauthenticated]
+    settings:
+      - stamp
+      - stamp-ssid
+      - stamp-hmac-tlv
+      - stamp-hmac-tlv-no-key
+      - stamp-tlvs
+      - stamp-extra-padding
+      - stamp-stateful
+      - stamp-stateless
+    tests:
+      - test/interop/stamp.TestGotwampAuthenticated
+      - test/interop/stamp.TestGotwampWrongKey
+      - test/interop/stamp.TestGotwampHMACWithoutKey
+    links: [docs/ops/interop.md, test/interop/fixtures/README.md]
+    observed: >-
+      Unauthenticated base packets with an HMAC TLV, alone and behind the TLVs of stampsuite-sender-tlvs. A peer
+      with the key verified it and answered every TLV, and the HMAC of its replies verified. A peer with another
+      key, or with none, answered the base packets and returned the TLVs with the I flag; gotwamp counted the
+      replies and used none of the TLVs.
+    unrecorded: *stamp-commit
+    verifies:
+      - RFC8762-4-04
+      - RFC8972-4-18
+      - RFC8972-4.8-02
+      - RFC8972-4.8-04
+      - RFC8972-4.8-05
+      - RFC8972-4.8-06
+      - RFC8972-4.8-09
+
   - id: stampsuite-sender-routed
     level: independent-software
     outcome: pass
@@ -1310,23 +1397,67 @@ records:
       - RFC5357-4.2.1-21
 
   - id: stampsuite-reflector-authenticated
+    case: I-12
     level: independent-software
-    outcome: fail
-    date: "2026-12-26"
-    commit: "eb52f48"
+    outcome: pass
+    date: "2026-12-27"
+    commit: "e7e67ea"
     peer: *stamp-suite-sender
     direction: peer-to-gotwamp
     profile: light
     families: [ipv4]
     security: [authenticated]
-    settings: [stamp-authenticated]
-    tests: [test/interop/stamp.TestAuthenticatedSenders]
+    settings: [stamp, stamp-ssid, stamp-authenticated, stamp-hmac-tlv, stamp-tlvs, stamp-extra-padding]
+    tests:
+      - test/interop/stamp.TestStampSuiteAuthenticated
+      - test/interop/stamp.TestBinariesAuthenticated
+      - test/interop/stamp.TestModesApart
     links: [docs/ops/interop.md, test/interop/fixtures/README.md]
     observed: >-
-      gotwamp has no authenticated mode of STAMP. gotwampd took the packets of 112 octets for unauthenticated ones and
-      answered them, with light.stamp and without it. The peer discarded every reply because the HMAC failed, and
-      reported 100% loss.
+      gotwampd with light.stamp_authenticated and a key for SSID 4660, 20 packets each: base packets, an Extra
+      Padding TLV of 64 octets, and all TLVs of stampsuite-reflector-tlvs, both with an HMAC TLV. The peer
+      verified the HMAC of every base packet and of every HMAC TLV. With another key, or with an SSID whose key is
+      another one, gotwampd answered nothing and counted the packets under auth. When only one side has the
+      authenticated mode nothing is measured: gotwampd without it answers in the unauthenticated format, which the
+      peer refuses, and with it drops unauthenticated packets.
     unrecorded: *stamp-commit
+    verifies:
+      - RFC8762-4-04
+      - RFC8762-4.2.2-01
+      - RFC8762-4.2.2-03
+      - RFC8762-4.3.2-01
+      - RFC8762-4.3.2-03
+      - RFC8762-4.4-01
+      - RFC8972-3-14
+      - RFC8972-4.8-01
+      - RFC8972-4.8-02
+      - RFC8972-4.8-06
+
+  - id: stampsuite-reflector-hmac-tlv
+    case: I-12
+    level: independent-software
+    outcome: pass
+    date: "2026-12-27"
+    commit: "e7e67ea"
+    peer: *stamp-suite-sender
+    direction: peer-to-gotwamp
+    profile: light
+    families: [ipv4]
+    security: [unauthenticated]
+    settings: [stamp, stamp-ssid, stamp-hmac-tlv, stamp-tlvs, stamp-extra-padding]
+    tests: [test/interop/stamp.TestStampSuiteAuthenticated]
+    links: [docs/ops/interop.md, test/interop/fixtures/README.md]
+    observed: >-
+      gotwampd with light.stamp_keys_file and without light.stamp_authenticated, 20 packets each: the peer sent
+      unauthenticated base packets with an HMAC TLV behind all its TLVs, and behind an Extra Padding TLV of 64
+      octets. It verified the HMAC TLV of every reply.
+    unrecorded: *stamp-commit
+    verifies:
+      - RFC8762-4-04
+      - RFC8972-4.8-02
+      - RFC8972-4.8-04
+      - RFC8972-4.8-05
+      - RFC8972-4.8-06
 
   - id: stampsuite-reflector-routed
     level: independent-software
@@ -1495,6 +1626,74 @@ records:
       zeros.
     unrecorded: *stamp-commit
 
+  - id: teaparty-sender-authenticated
+    case: I-13
+    level: independent-software
+    outcome: pass
+    date: "2026-12-27"
+    commit: "e7e67ea"
+    peer: *teaparty-reflector
+    direction: gotwamp-to-peer
+    profile: light
+    families: [ipv4]
+    security: [authenticated]
+    settings: [stamp, stamp-ssid, stamp-authenticated, stamp-hmac-tlv, stamp-tlvs, stamp-extra-padding, stamp-stateful]
+    tests: [test/interop/stamp.TestGotwampAuthenticated, test/interop/stamp.TestGotwampWrongKey]
+    links: [docs/ops/interop.md, test/interop/fixtures/README.md]
+    observed: >-
+      The peer had the key of the session, given over its REST API for SSID 0x1234. The cases of
+      stampsuite-sender-authenticated, 20 packets each: all answered with an HMAC that verifies, and every TLV but
+      Direct Measurement answered. With another key it answered none of 10 packets.
+    unrecorded: *stamp-commit
+    verifies:
+      - RFC8762-4-04
+      - RFC8762-4.2-02
+      - RFC8762-4.2.2-01
+      - RFC8762-4.2.2-03
+      - RFC8762-4.3.2-01
+      - RFC8762-4.3.2-03
+      - RFC8762-4.4-01
+      - RFC8972-3-14
+      - RFC8972-4.8-01
+      - RFC8972-4.8-02
+      - RFC8972-4.8-06
+
+  - id: teaparty-sender-hmac-tlv
+    case: I-13
+    level: independent-software
+    outcome: pass
+    date: "2026-12-27"
+    commit: "e7e67ea"
+    peer: *teaparty-reflector
+    direction: gotwamp-to-peer
+    profile: light
+    families: [ipv4]
+    security: [unauthenticated]
+    settings:
+      - stamp
+      - stamp-ssid
+      - stamp-hmac-tlv
+      - stamp-hmac-tlv-no-key
+      - stamp-tlvs
+      - stamp-extra-padding
+      - stamp-stateful
+      - stamp-stateless
+    tests: [test/interop/stamp.TestGotwampAuthenticated, test/interop/stamp.TestGotwampHMACWithoutKey]
+    links: [docs/ops/interop.md, test/interop/fixtures/README.md]
+    observed: >-
+      Unauthenticated base packets with an HMAC TLV, alone and behind the TLVs of teaparty-sender-tlvs, to a peer
+      with the key of the session: it answered them, and the HMAC of its replies verified. A peer without the key
+      answered the other TLVs and returned the HMAC of the request, which does not verify; gotwamp counted the
+      replies and used none of the TLVs.
+    unrecorded: *stamp-commit
+    verifies:
+      - RFC8762-4-04
+      - RFC8972-4.8-02
+      - RFC8972-4.8-04
+      - RFC8972-4.8-05
+      - RFC8972-4.8-06
+      - RFC8972-4.8-10
+
   - id: teaparty-sender-routed
     level: independent-software
     outcome: pass
@@ -1655,22 +1854,37 @@ records:
     unrecorded: *stamp-commit
 
   - id: teaparty-reflector-authenticated
+    case: I-12
     level: independent-software
-    outcome: fail
-    date: "2026-12-26"
-    commit: "eb52f48"
+    outcome: pass
+    date: "2026-12-27"
+    commit: "e7e67ea"
     peer: *teaparty-sender
     direction: peer-to-gotwamp
     profile: light
     families: [ipv4]
     security: [authenticated]
-    settings: [stamp-authenticated]
-    tests: [test/interop/stamp.TestAuthenticatedSenders]
+    settings: [stamp, stamp-ssid, stamp-authenticated, stamp-hmac-tlv, stamp-tlvs, stamp-extra-padding]
+    tests: [test/interop/stamp.TestTeapartyAuthenticated, test/interop/stamp.TestModesApart]
     links: [docs/ops/interop.md, test/interop/fixtures/README.md]
     observed: >-
-      gotwamp has no authenticated mode of STAMP. gotwampd took the packet of 112 octets for an unauthenticated one and
-      answered it, with light.stamp and without it. The peer could not read the reply.
+      gotwampd with light.stamp_authenticated and a key for SSID 4660: the peer accepted the replies to a base
+      packet, to one with an HMAC TLV, and to one with an Extra Padding TLV of 16 octets. It does not verify the
+      HMAC TLV of a reply; the test did. Its Class of Service TLV, which it sends without an HMAC TLV, came back
+      with the I flag, and it printed that the integrity check had failed. With another key it got no answer.
+      gotwampd without the authenticated mode answers in the unauthenticated format, which the peer refuses.
     unrecorded: *stamp-commit
+    verifies:
+      - RFC8762-4-04
+      - RFC8762-4.2.2-01
+      - RFC8762-4.2.2-03
+      - RFC8762-4.3.2-01
+      - RFC8762-4.3.2-03
+      - RFC8762-4.4-01
+      - RFC8972-3-14
+      - RFC8972-4-11
+      - RFC8972-4.8-01
+      - RFC8972-4.8-08
 
   - id: teaparty-reflector-routed
     level: independent-software

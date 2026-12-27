@@ -19,7 +19,6 @@ import (
 	"github.com/Akkanbe/gotwamp/internal/profile"
 	"github.com/Akkanbe/gotwamp/internal/stats"
 	"github.com/Akkanbe/gotwamp/internal/twamp/deviate"
-	"github.com/Akkanbe/gotwamp/internal/twamp/wire"
 )
 
 // Problem is one finding of Validate.
@@ -82,6 +81,9 @@ const (
 	maxLabelValue       = 256
 	maxConcurrency      = 1024
 	maxSessions         = 100_000
+	maxDelegatedRate    = 1000    // the shortest interval is 1 ms
+	maxDelegatedPackets = 100_000 // that of an ad hoc test
+	maxPacketBudget     = 1_000_000_000
 	maxKeyID            = 80 // RFC 4656 §3.1
 	maxOTLPQueue        = 1_000_000
 	maxOTLPBatch        = 1000
@@ -288,6 +290,43 @@ func (k *checker) daemon(d *Daemon) {
 	k.between("daemon.limits.max_concurrent_tests", d.Limits.MaxConcurrentTests, 1, maxConcurrency)
 	k.between("daemon.limits.max_watchers", d.Limits.MaxWatchers, 1, maxConcurrency)
 	k.between("daemon.limits.max_sessions", d.Limits.MaxSessions, 1, maxSessions)
+	k.delegation(d)
+}
+
+// delegation checks the bounds of the delegated tests.
+func (k *checker) delegation(d *Daemon) {
+	const path = "daemon.delegation"
+	l := &d.Delegation
+	for i, s := range l.Destinations {
+		p, err := ParsePrefix(s)
+		switch at := fmt.Sprintf("%s.destinations[%d]", path, i); {
+		case err != nil:
+			k.errorf(at, "%v", err)
+		case p.Addr().Is4In6():
+			// Targets are compared as IPv4: such a prefix would match none.
+			k.errorf(at, "%q is an IPv4 address in IPv6 form; write the IPv4 prefix", s)
+		case p.Bits() == 0:
+			k.warnf(at, "%s allows delegated clients to send test packets to every address of its family", p)
+		}
+	}
+	k.between(path+".max_rate_pps", l.MaxRatePPS, 1, maxDelegatedRate)
+	k.between(path+".max_packets", l.MaxPackets, 1, maxDelegatedPackets)
+	k.positive(path+".max_duration", l.MaxDuration)
+	k.atMost(path+".max_duration", l.MaxDuration, maxTestDuration)
+	k.between(path+".max_padding", l.MaxPadding, 0, maxPadding)
+	k.between(path+".max_concurrent", l.MaxConcurrent, 1, maxConcurrency)
+	k.between(path+".budget_packets", l.BudgetPackets, 1, maxPacketBudget)
+	k.positive(path+".budget_period", l.BudgetPeriod)
+	k.atMost(path+".budget_period", l.BudgetPeriod, maxScheduleDuration)
+	if len(l.Destinations) == 0 {
+		if d.API.TCP.Listen != "" && len(d.API.TCP.DelegatedNames) > 0 {
+			k.warnf(path+".destinations", "is empty: the clients of daemon.api.tcp.delegated_names may only read")
+		}
+		return
+	}
+	if d.Log.Level == "warn" || d.Log.Level == "error" {
+		k.warnf("daemon.log.level", "%s leaves the audit records of delegated tests out of the log, but for refusals at warn; they need info", d.Log.Level)
+	}
 }
 
 // interfaceName checks the name of a network interface; empty means none.
@@ -303,7 +342,7 @@ func (k *checker) interfaceName(path, name string) {
 func (k *checker) apiTCP(t *APITCP) {
 	const path = "daemon.api.tcp"
 	if t.Listen == "" {
-		if t.CA != "" || t.Cert != "" || t.Key != "" || len(t.AllowedNames) > 0 || len(t.ReadOnlyNames) > 0 {
+		if t.CA != "" || t.Cert != "" || t.Key != "" || len(t.AllowedNames) > 0 || len(t.DelegatedNames) > 0 || len(t.ReadOnlyNames) > 0 {
 			k.warnf(path, "TLS settings are ignored while daemon.api.tcp.listen is empty")
 		}
 		return
@@ -318,20 +357,27 @@ func (k *checker) apiTCP(t *APITCP) {
 			k.errorf(path+"."+f.key, "%q is not an absolute path", f.value)
 		}
 	}
-	for i, n := range t.AllowedNames {
-		if strings.TrimSpace(n) == "" {
-			k.errorf(fmt.Sprintf("%s.allowed_names[%d]", path, i), "is empty")
+	// A name has one level of access.
+	type list struct {
+		key   string
+		names []string
+	}
+	lists := []list{{"allowed_names", t.AllowedNames}, {"delegated_names", t.DelegatedNames}, {"read_only_names", t.ReadOnlyNames}}
+	for l, own := range lists {
+		for i, n := range own.names {
+			p := fmt.Sprintf("%s.%s[%d]", path, own.key, i)
+			if strings.TrimSpace(n) == "" {
+				k.errorf(p, "is empty")
+				continue
+			}
+			for _, other := range lists[:l] {
+				if slices.ContainsFunc(other.names, func(o string) bool { return strings.EqualFold(o, n) }) {
+					k.errorf(p, "%q is in %s too; list a name once", n, other.key)
+				}
+			}
 		}
 	}
-	for i, n := range t.ReadOnlyNames {
-		p := fmt.Sprintf("%s.read_only_names[%d]", path, i)
-		if strings.TrimSpace(n) == "" {
-			k.errorf(p, "is empty")
-		} else if slices.ContainsFunc(t.AllowedNames, func(a string) bool { return strings.EqualFold(a, n) }) {
-			k.errorf(p, "%q is in allowed_names too; list a name once", n)
-		}
-	}
-	if len(t.AllowedNames) == 0 && len(t.ReadOnlyNames) == 0 {
+	if len(t.AllowedNames)+len(t.DelegatedNames)+len(t.ReadOnlyNames) == 0 {
 		k.warnf(path+".allowed_names", "is empty: every client certificate the CA signs may manage gotwampd")
 	}
 }
@@ -353,6 +399,7 @@ func (k *checker) sender(s *Sender) {
 	k.readBuffer("sender.read_buffer", s.ReadBuffer)
 	k.params("sender.defaults", &s.Defaults, true)
 	k.security("sender.defaults", &s.Defaults, s.KeysFile)
+	k.stampSessions(s)
 	applied := s.Defaults.WithProfile(s.Defaults.Profile)
 	applied.Resolve(applied)
 	k.profile("sender.defaults", &applied)
@@ -392,6 +439,7 @@ func (k *checker) session(path string, ss *Session) {
 	k.endpoints(path, ss.Target, ss.IPV, ss.Source)
 	k.schedule(path, ss)
 	k.params(path, &ss.TestParams, ss.Schedule.Type != "continuous")
+	k.lightKey(path, &ss.TestParams)
 	k.profile(path, &ss.TestParams)
 	k.labels(path+".labels", ss.Labels)
 }
@@ -430,6 +478,7 @@ func ValidateTest(target, ipv, source string, p *TestParams) error {
 	var k checker
 	k.endpoints("test", target, ipv, source)
 	k.params("test", p, true)
+	k.lightKey("test", p)
 	k.evaluable("test", p, int64(p.Count))
 	k.profile("test", p)
 	return k.err()
@@ -501,14 +550,11 @@ func (k *checker) params(path string, p *TestParams, checkCount bool) {
 	header := 14
 	switch {
 	case p.STAMP:
-		header = 44
+		header = stampPacketSize(p)
 	case p.Security == "authenticated" || p.Security == "encrypted":
 		header = 48
 	}
 	size := header + p.Padding
-	if p.STAMP {
-		size += wire.TLVRequest{Types: STAMPTLVs(p.STAMPTLVs)}.Size()
-	}
 	// With DSCP and ECN Monitoring the reply holds every octet to reflect
 	// after its 44-octet header, and can be longer than the test packet.
 	if p.Mode == "full" && p.DSCPECNMonitoring && !p.STAMP && header == 14 && !slices.Contains(p.Extensions, "symmetrical_size") {
@@ -537,27 +583,9 @@ func (k *checker) params(path string, p *TestParams, checkCount bool) {
 	k.list(path+".require_extensions", p.RequireExtensions, offeredExtensions)
 	k.between(path+".octets_to_reflect", p.OctetsToReflect, 0, 65535)
 	k.between(path+".padding_to_reflect", p.PaddingToReflect, 0, 65535)
-	k.between(path+".ssid", p.SSID, 0, 65535)
-	k.list(path+".stamp_tlvs", p.STAMPTLVs, stampTLVs)
-	if p.STAMPReplyDSCP != "" {
-		if _, err := ParseDSCP(p.STAMPReplyDSCP); err != nil {
-			k.errorf(path+".stamp_reply_dscp", "%v", err)
-		}
-	}
 	k.oneOf(path+".timestamp_format", p.TimestampFormat, "ntp", "ptpv2")
 	k.criteria(path, p)
-	switch {
-	case p.STAMP && p.DSCPECNMonitoring:
-		k.errorf(path+".stamp", "excludes dscp_ecn_monitoring: STAMP keeps offset 41 MBZ (RFC 8762 §4.3.1)")
-	case p.STAMP && p.Padding > 0 && p.Padding < 4:
-		k.errorf(path+".padding", "%d is shorter than the 4-octet STAMP Extra Padding TLV header", p.Padding)
-	case p.SSID != 0 && !p.STAMP:
-		k.errorf(path+".ssid", "needs stamp")
-	case len(p.STAMPTLVs) > 0 && !p.STAMP:
-		k.errorf(path+".stamp_tlvs", "needs stamp")
-	case p.STAMPReplyDSCP != "" && !slices.Contains(p.STAMPTLVs, "class_of_service"):
-		k.errorf(path+".stamp_tlvs", "lacks class_of_service, the TLV that carries stamp_reply_dscp")
-	}
+	k.stamp(path, p)
 	for _, key := range p.otherModeKeys() {
 		k.errorf(path+"."+key, "does not apply to %s mode", p.Mode)
 	}
@@ -632,6 +660,20 @@ func runLength(count int, interval, timeout time.Duration) time.Duration {
 		return limit
 	}
 	return time.Duration(count)*interval + timeout + time.Second
+}
+
+// RunLength is how long a run of p can take: until the last packet is sent,
+// the timeout, the end_delay of a Full test, and a second for the rest. A
+// control connection that is slower than that adds to it.
+func (p *TestParams) RunLength() time.Duration {
+	length := runLength(p.Count, p.Interval, p.Timeout)
+	if p.IntervalDistribution == "exponential" {
+		length = runLength(1, deviate.Budget(p.Count, p.Interval), p.Timeout)
+	}
+	if p.Mode == "full" && p.EndDelay > 0 {
+		length += min(p.EndDelay, math.MaxInt64-length)
+	}
+	return length
 }
 
 // hostChar reports whether c may appear in a host name label.
@@ -725,9 +767,7 @@ func (k *checker) reflector(r *Reflector) {
 	k.list("reflector.control.extensions", c.Extensions, offeredExtensions)
 
 	l := r.Light
-	if l.STAMP && l.DSCPECNMonitoring {
-		k.errorf("reflector.light.stamp", "excludes dscp_ecn_monitoring: STAMP keeps offset 41 MBZ (RFC 8762 §4.3.1)")
-	}
+	k.lightSTAMP(&l)
 	k.lightListeners("reflector.light.listeners", l.Listeners)
 	k.prefixes("reflector.light.acl", l.ACL)
 	k.oneOf("reflector.light.sequence", l.Sequence, "per_flow", "copy_sender")
@@ -855,6 +895,7 @@ func (c *Config) checkSecretFiles() error {
 		{"daemon.api.tcp.key", c.Daemon.API.TCP.Key},
 		{"sender.keys_file", c.Sender.KeysFile},
 		{"reflector.control.keys_file", c.Reflector.Control.KeysFile},
+		{"reflector.light.stamp_keys_file", c.Reflector.Light.STAMPKeysFile},
 	}
 	if o := c.Export.OTLP; o.Enabled {
 		files = append(files, []struct{ key, path string }{

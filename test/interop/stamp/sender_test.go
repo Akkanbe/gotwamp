@@ -6,8 +6,10 @@ import (
 	"bytes"
 	"context"
 	"encoding/binary"
+	"encoding/hex"
 	"errors"
 	"net/netip"
+	"slices"
 	"testing"
 	"time"
 
@@ -440,6 +442,175 @@ func TestLossDirections(t *testing.T) {
 					}
 				})
 			}
+		}
+	})
+}
+
+// authCase is a peer as a reflector with authKey.
+type authCase struct {
+	reflectorCase
+	// open is the unauthenticated mode, with the key for the HMAC TLV.
+	open bool
+}
+
+// authCases are the reflectors gotwamp's authenticated sender runs against.
+// teaparty finds a session key only when it was given the session before, over
+// a REST API that knows IPv4 only. Without one its key is a single zero
+// octet, and it neither checks nor fills an HMAC TLV.
+func authCases(loopback netip.Addr) []authCase {
+	cases := []authCase{
+		{reflectorCase{name: "stamp-suite", peer: stampSuite, ttl: 255, start: func(t *testing.T, loopback netip.Addr) netip.AddrPort {
+			return startStampSuiteAuthenticated(t, loopback, []byte(authKey))
+		}}, false},
+		{reflectorCase{name: "stamp-suite stateful", peer: stampSuite, stateful: true, ttl: 255, start: func(t *testing.T, loopback netip.Addr) netip.AddrPort {
+			return startStampSuiteAuthenticated(t, loopback, []byte(authKey), "--stateful-reflector")
+		}}, false},
+		{reflectorCase{name: "stamp-suite unauthenticated", peer: stampSuite, stateful: true, ttl: 255, start: func(t *testing.T, loopback netip.Addr) netip.AddrPort {
+			return startStampSuite(t, loopback, "--stateful-reflector", "--hmac-key", hex.EncodeToString([]byte(authKey)), "--verify-tlv-hmac")
+		}}, true},
+	}
+	if loopback.Is4() {
+		start := func(t *testing.T, loopback netip.Addr) netip.AddrPort {
+			addr := startTeaparty(t, loopback, false)
+			provisionTeaparty(t, netip.AddrPortFrom(loopback, senderPort), authSSID, authKey)
+			return addr
+		}
+		cases = append(cases,
+			authCase{reflectorCase{name: "teaparty", peer: teaparty, stateful: true, first: 1, ttl: 64, start: start}, false},
+			authCase{reflectorCase{name: "teaparty unauthenticated", peer: teaparty, stateful: true, first: 1, ttl: 64, start: start}, true},
+		)
+	}
+	return cases
+}
+
+// authConfig is senderConfig with the key, in the mode of r.
+func (r authCase) authConfig(addr netip.AddrPort, count uint32) sender.Config {
+	cfg := senderConfig(addr, count)
+	cfg.STAMPAuthenticated, cfg.STAMPKey, cfg.SSID, cfg.StatelessReflector = !r.open, []byte(authKey), authSSID, !r.stateful
+	return cfg
+}
+
+// I-13 in the authenticated mode, and with the HMAC TLV in either mode: the
+// peers verify what gotwamp sends, and gotwamp what they answer.
+func TestGotwampAuthenticated(t *testing.T) {
+	const count = 20
+	cases := []struct {
+		name    string
+		padding int
+		tlvs    wire.TLVRequest
+	}{
+		{"base", 0, wire.TLVRequest{}},
+		{"extra padding 30", 30, wire.TLVRequest{}},
+		{"hmac tlv", 0, wire.TLVRequest{HMAC: true}},
+		{"all tlvs", 0, wire.TLVRequest{Types: wire.RequestTLVs, ReplyDSCP: 10, HMAC: true}},
+		// stamp-suite puts the Extra Padding TLV in front of the HMAC TLV of
+		// its reply, teaparty leaves it behind it.
+		{"all tlvs, extra padding 12", 12, wire.TLVRequest{Types: wire.RequestTLVs, ReplyDSCP: 10, HMAC: true}},
+	}
+	eachFamily(t, func(t *testing.T, loopback netip.Addr) {
+		for _, r := range authCases(loopback) {
+			t.Run(r.name, func(t *testing.T) {
+				for _, c := range cases {
+					if r.open && !c.tlvs.HMAC {
+						continue // the cases of the other tests
+					}
+					t.Run(c.name, func(t *testing.T) {
+						cfg := r.authConfig(r.start(t, loopback), count)
+						cfg.Padding, cfg.STAMPTLVs = c.padding, c.tlvs
+						sum, results, conn := measure(t, cfg)
+						checkMeasured(t, r.reflectorCase, sum)
+						if sum.AuthFailed != 0 || sum.STAMP.Authenticated == r.open || len(results) != count {
+							t.Errorf("%d failed their HMAC, authenticated %v, %d results", sum.AuthFailed, sum.STAMP.Authenticated, len(results))
+						}
+						requests, replies := conn.Capture()
+						if !r.open {
+							if len(requests) != count || len(replies) != count {
+								t.Fatalf("captured %d requests and %d replies", len(requests), len(replies))
+							}
+							for i := range requests {
+								checkAuthenticated(t, requests[i], replies[i], r.sequence(uint32(i)))
+							}
+						}
+						want := slices.Clone(c.tlvs.Types)
+						if c.tlvs.HMAC {
+							want = append(want, wire.TLVHMAC)
+						}
+						if c.padding > 0 {
+							want = append(want, wire.TLVExtraPadding)
+						}
+						if len(sum.STAMP.TLVs) != len(want) {
+							t.Fatalf("%+v, want %v", sum.STAMP.TLVs, want)
+						}
+						for i, typ := range want {
+							w := sender.STAMPTLVCount{Type: typ, Answered: count}
+							if r.peer == teaparty && typ == wire.TLVDirectMeasurement {
+								w.Answered, w.NotUnderstood = 0, count
+							}
+							if sum.STAMP.TLVs[i] != w {
+								t.Errorf("%+v, want %+v", sum.STAMP.TLVs[i], w)
+							}
+							if w.Answered > 0 {
+								checkPeerTLV(t, r.reflectorCase, typ, cfg, results)
+							}
+						}
+						// The captures of a stateless peer differ in the
+						// Sequence Number only.
+						if r.stateful {
+							save(t, conn, r.peer)
+						}
+					})
+				}
+			})
+		}
+	})
+}
+
+// With another key the peers answer nothing in the authenticated mode, and
+// what they say about the TLVs in the other counts as not verified.
+func TestGotwampWrongKey(t *testing.T) {
+	const count = 10
+	eachFamily(t, func(t *testing.T, loopback netip.Addr) {
+		for _, r := range authCases(loopback) {
+			t.Run(r.name, func(t *testing.T) {
+				cfg := r.authConfig(r.start(t, loopback), count)
+				cfg.STAMPKey = []byte(otherAuthKey)
+				cfg.STAMPTLVs = wire.TLVRequest{Types: []wire.TLVType{wire.TLVTimestampInformation}, HMAC: true}
+				sum, _, conn := measure(t, cfg)
+				if !r.open {
+					if _, replies := conn.Capture(); sum.Lost != count || len(replies) != 0 {
+						t.Errorf("lost %d with %d replies captured, want none answered", sum.Lost, len(replies))
+					}
+					return
+				}
+				checkMeasured(t, r.reflectorCase, sum)
+				for _, tlv := range sum.STAMP.TLVs {
+					if tlv.NotVerified != count {
+						t.Errorf("%+v, want none verified", tlv)
+					}
+				}
+			})
+		}
+	})
+}
+
+// stamp-suite without a key returns the TLVs beside an HMAC TLV with the I
+// flag. teaparty without a session key processes them and leaves the HMAC of
+// the request, which is no longer right. gotwamp takes nothing from either.
+func TestGotwampHMACWithoutKey(t *testing.T) {
+	const count = 10
+	eachFamily(t, func(t *testing.T, loopback netip.Addr) {
+		for _, r := range reflectorCases() {
+			t.Run(r.name, func(t *testing.T) {
+				cfg := authCase{r, true}.authConfig(r.start(t, loopback), count)
+				cfg.STAMPTLVs = wire.TLVRequest{Types: []wire.TLVType{wire.TLVClassOfService}, HMAC: true}
+				sum, _, _ := measure(t, cfg)
+				checkMeasured(t, r, sum)
+				for _, tlv := range sum.STAMP.TLVs {
+					if tlv.NotVerified != count {
+						t.Errorf("%+v, want none verified", tlv)
+					}
+				}
+			})
 		}
 	})
 }

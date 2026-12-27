@@ -31,7 +31,11 @@ func daemonCapabilities(cfg *config.Config, opts Options, ts tstamp.Mode) *gotwa
 			Modes: []gotwampv1.Mode{gotwampv1.Mode_MODE_FULL, gotwampv1.Mode_MODE_LIGHT}, Enabled: server || light,
 		})
 
-	c.GetStamp().ReflectorTlvs = testrun.STAMPTLVsProto(wire.ReflectedTLVs)
+	tlvs := slices.Clone(wire.ReflectedTLVs)
+	if l := cfg.Reflector.Light; l.STAMP && l.STAMPKeysFile != "" {
+		tlvs = append(tlvs, wire.TLVHMAC)
+	}
+	c.GetStamp().ReflectorTlvs = testrun.STAMPTLVsProto(tlvs)
 
 	control := cfg.Reflector.Control
 	for _, m := range c.GetSecurityModes() {

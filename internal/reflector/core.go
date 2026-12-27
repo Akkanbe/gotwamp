@@ -192,13 +192,17 @@ type replyFormat struct {
 	// a 44-octet base, the octets after it copied back. Light answers the
 	// TLVs among them afterwards (stamp.go).
 	stamp bool
+	// stampAuth is stamp for the authenticated mode (RFC 8762 §4.3.2), whose
+	// base has 112 octets.
+	stampAuth bool
 }
 
 // buildReply turns the Session-Sender packet in b[:n] into the reply in place
 // (SPEC §6.4 steps 4–6) in format f, with T2 as c has it, and returns the reply length, max(n, 41)
 // (44 with dscpecn or stamp; with dscpecn, 44 and the octets to be reflected).
 // The caller has checked n against the length limits; b must hold the reply,
-// at least 44 octets.
+// at least 44 octets. With stampAuth the caller has also checked that the
+// request has the 112-octet base, and the reply is as long as the request.
 //
 //declscope:shared // shared by the Light and Full reflectors
 func buildReply(b []byte, n int, seq uint32, c replyClock, rx tstamp.RxMeta, f replyFormat) (int, error) {
@@ -211,6 +215,9 @@ func buildReply(b []byte, n int, seq uint32, c replyClock, rx tstamp.RxMeta, f r
 		SymmetricalSize:  f.symmetric,
 		ReflectLength:    f.reflect,
 	}
+	if f.stampAuth {
+		return p.ReflectSTAMPAuth(b, n)
+	}
 	if f.stamp {
 		return p.ReflectSTAMP(b, n)
 	}
@@ -220,13 +227,17 @@ func buildReply(b []byte, n int, seq uint32, c replyClock, rx tstamp.RxMeta, f r
 	return p.Reflect(b, n)
 }
 
-// replySealer protects the replies of an authenticated or encrypted session.
-// It keeps the plaintext header, so that a retry can take T3 again and seal
-// anew: in encrypted mode T3 lies under the HMAC and the cipher.
+// replySealer protects the replies of an authenticated or encrypted session,
+// or of a STAMP one in the authenticated mode. It keeps the plaintext header,
+// so that a retry can take T3 again and seal anew: in encrypted mode T3 lies
+// under the HMAC and the cipher, and in STAMP under the HMAC.
 //
-//declscope:shared // the Full reflector builds one per session; sendReply uses it
+//declscope:shared // the Full reflector builds one per session, stamp.go one per key; sendReply uses it
 type replySealer struct {
-	crypto *wire.TestCrypto
+	// crypto protects the packets of TWAMP, stampAuth those of STAMP; one of
+	// them is set.
+	crypto    *wire.TestCrypto
+	stampAuth *wire.STAMPAuth
 	//declscope:private
 	plain [wire.AuthReflectorHeaderSize]byte
 }
@@ -235,6 +246,9 @@ type replySealer struct {
 func (r *replySealer) stamp(reply []byte, t3 ntptime.Timestamp) error {
 	copy(reply, r.plain[:])
 	_ = wire.PutAuthTimestamp(reply, t3) // cannot fail: the reply holds the header
+	if r.stampAuth != nil {
+		return r.stampAuth.SealBase(reply)
+	}
 	return r.crypto.SealReflector(reply)
 }
 

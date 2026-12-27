@@ -6,6 +6,7 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"net"
 	"runtime"
 	"sync/atomic"
 	"testing"
@@ -13,6 +14,7 @@ import (
 
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/peer"
 	"google.golang.org/grpc/status"
 
 	gotwampv1 "github.com/Akkanbe/gotwamp/internal/api/gen/gotwamp/v1"
@@ -33,8 +35,13 @@ type blockedStream struct {
 }
 
 func newBlockedStream(t *testing.T) *blockedStream {
-	ctx, end := context.WithCancel(t.Context())
+	ctx, end := context.WithCancel(fullAccess(t))
 	return &blockedStream{ctx: ctx, end: end, sending: new(atomic.Int64)}
+}
+
+// fullAccess is the context of an RPC over the Unix domain socket.
+func fullAccess(t *testing.T) context.Context {
+	return peer.NewContext(t.Context(), &peer.Peer{Addr: &net.UnixAddr{}, AuthInfo: accessInfo{caller{level: accessFull}}})
 }
 
 func (b *blockedStream) Context() context.Context { return b.ctx }
@@ -72,7 +79,7 @@ func testService(t *testing.T) (*senderService, *store.Memory) {
 	run := newRunner(func() (bool, time.Duration) { return true, time.Millisecond }, nil, nil, newRunSink(memory), nil)
 	sched := schedule.New(schedule.Config{Runner: run, Sink: memory, Logger: slog.New(slog.DiscardHandler)})
 	t.Cleanup(sched.Close)
-	return newSenderService(t.Context(), live, run, sched, memory, memory.Delete, slog.New(slog.DiscardHandler)), memory
+	return newSenderService(t.Context(), live, run, sched, memory, memory.Delete, func(string) {}, &delegation{}, slog.New(slog.DiscardHandler)), memory
 }
 
 // runID waits for the one ad-hoc run of s and returns its ID.
@@ -110,7 +117,7 @@ func TestStoppedHandlersEnd(t *testing.T) {
 			st.end() // gRPC ends the RPC when its handler returns
 			errc <- err
 		}()
-		if _, err := s.StopTest(t.Context(), &gotwampv1.StopTestRequest{RunId: s.runID(t)}); err != nil {
+		if _, err := s.StopTest(fullAccess(t), &gotwampv1.StopTestRequest{RunId: s.runID(t)}); err != nil {
 			t.Fatal(err)
 		}
 		select {
@@ -141,7 +148,7 @@ func TestDeliveryCap(t *testing.T) {
 	first := newBlockedStream(t)
 	firstErr := make(chan error, 1)
 	go func() { firstErr <- s.RunTest(req, first) }()
-	if _, err := s.StopTest(t.Context(), &gotwampv1.StopTestRequest{RunId: s.runID(t)}); err != nil {
+	if _, err := s.StopTest(fullAccess(t), &gotwampv1.StopTestRequest{RunId: s.runID(t)}); err != nil {
 		t.Fatal(err)
 	}
 	waitFor(t, "the first RPC to wait for its client", func() bool { return s.delivering.Load() == 1 })
@@ -150,7 +157,7 @@ func TestDeliveryCap(t *testing.T) {
 	defer second.end()
 	secondErr := make(chan error, 1)
 	go func() { secondErr <- s.RunTest(req, second) }()
-	if _, err := s.StopTest(t.Context(), &gotwampv1.StopTestRequest{RunId: s.runID(t)}); err != nil {
+	if _, err := s.StopTest(fullAccess(t), &gotwampv1.StopTestRequest{RunId: s.runID(t)}); err != nil {
 		t.Fatal(err)
 	}
 	select {
