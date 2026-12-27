@@ -5,6 +5,7 @@ package testrun
 import (
 	"context"
 	"errors"
+	"io"
 	"log/slog"
 	"net"
 	"net/netip"
@@ -349,6 +350,83 @@ func TestSharedRunFindsConnectionLost(t *testing.T) {
 		lose() // between joining and Request-TW-Session
 		return listen(network, local, opts, target)
 	}
+	a = p.run(t, "a", "g", nil)
+	a.waitStarted(t)
+	a.good(t, 1)
+	a.stop()
+	<-a.done
+	if n := p.logs.count("shared control connection opened"); n != 2 || p.open.Load() != 0 {
+		t.Errorf("%d connections opened, %d test sockets open", n, p.open.Load())
+	}
+}
+
+// forgetfulProxy forwards control connections to a server. After forget, a
+// connection that was open then closes when the client next sends on it, as
+// behind a middlebox that dropped it: the client learns of the loss only from
+// the answer to its command.
+type forgetfulProxy struct {
+	port      uint16
+	forgotten atomic.Int64
+}
+
+func newForgetfulProxy(t *testing.T, server uint16) *forgetfulProxy {
+	t.Helper()
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = ln.Close() })
+	p := &forgetfulProxy{port: ln.Addr().(*net.TCPAddr).AddrPort().Port()}
+	go func() {
+		for {
+			down, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			up, err := net.DialTCP("tcp", nil, net.TCPAddrFromAddrPort(netip.AddrPortFrom(netip.AddrFrom4([4]byte{127, 0, 0, 1}), server)))
+			if err != nil {
+				_ = down.Close()
+				continue
+			}
+			born := p.forgotten.Load()
+			go func() {
+				_, _ = io.Copy(down, up)
+				_ = down.Close()
+			}()
+			go func() {
+				defer down.Close()
+				defer up.Close()
+				b := make([]byte, 4096)
+				for {
+					n, err := down.Read(b)
+					if err != nil || p.forgotten.Load() != born {
+						return
+					}
+					if _, err := up.Write(b[:n]); err != nil {
+						return
+					}
+				}
+			}()
+		}
+	}()
+	return p
+}
+
+// forget drops the connections that are open.
+func (p *forgetfulProxy) forget() { p.forgotten.Add(1) }
+
+// TestSharedRunMeetsConnectionLost: a run that learns only from the answer to
+// its request that the open connection is gone connects once more as well.
+func TestSharedRunMeetsConnectionLost(t *testing.T) {
+	p := newSharedPeer(t, iscServer())
+	proxy := newForgetfulProxy(t, p.port)
+	p.port = proxy.port
+	a := p.run(t, "a", "g", nil)
+	a.waitStarted(t)
+	a.good(t, 1) // started, so that its stop is the last command of the run
+	a.stop()
+	<-a.done
+	proxy.forget()
 	a = p.run(t, "a", "g", nil)
 	a.waitStarted(t)
 	a.good(t, 1)

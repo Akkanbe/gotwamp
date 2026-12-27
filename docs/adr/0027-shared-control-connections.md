@@ -80,6 +80,9 @@ no second attempt: it would double the time that a silent Server can hold a run.
 - Sessions of a group fail together when the connection does. The documentation says so next to the key.
 - The commands of a group wait for each other. A Server that answers slowly delays the starts of the other sessions, not their packets. A run whose
   command waits longer than `control_timeout` fails, and the connection stays for the others.
+  A run that ends while the Server takes more than 2 seconds over the command of another session cannot tell in time that it
+  was stopped, and its results are marked invalid, which a connection of its own would have spared it. The stop is still sent.
+  Waiting longer would hold up the results of the run and the shutdown of gotwampd, which has 5 seconds.
 - `session show` and `GetSession` tell with whom a session shares, or why it does not. There is no new metric: `gotwamp_sender_control_setup_seconds`
   is the time to Start-Ack of the run, which is shorter when the connection was open.
 - The sharing has been tested against gotwamp's server only: no other implementation of RFC 5938 was at hand. The fallback has automated tests

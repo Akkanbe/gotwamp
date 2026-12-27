@@ -212,6 +212,10 @@ func (s *Shared) run() {
 	defer close(s.done)
 	defer s.cancel()
 	var cause error
+	// last are the calls of the exchange that closed the connection. Their
+	// callers learn the outcome once Err tells the loss, so that none takes
+	// the connection for open after its own call has failed on it.
+	var last []*sharedCall
 	for cause == nil {
 		calls := s.next()
 		if calls == nil {
@@ -225,10 +229,15 @@ func (s *Shared) run() {
 			continue
 		}
 		err := s.exchange(calls)
-		if s.c.State() == StateClosed {
-			if cause = err; s.ctx.Err() != nil || cause == nil {
-				cause = errSharedClosed
-			}
+		if s.c.State() != StateClosed {
+			s.mu.Lock()
+			s.settle(calls)
+			s.mu.Unlock()
+			continue
+		}
+		last = calls
+		if cause = err; s.ctx.Err() != nil || cause == nil {
+			cause = errSharedClosed
 		}
 	}
 	_ = s.c.Close()
@@ -239,6 +248,7 @@ func (s *Shared) run() {
 	defer s.mu.Unlock()
 	s.closed, s.err = true, cause
 	close(s.lost)
+	s.settle(last)
 	for _, calls := range s.queue {
 		for _, call := range calls {
 			call.err = cause
@@ -248,11 +258,14 @@ func (s *Shared) run() {
 	s.queue = [sharedKinds][]*sharedCall{}
 }
 
-// exchange carries out calls, all of one kind, and returns the failure that
-// closed the connection, if one did.
+// exchange carries out calls, all of one kind, and leaves the outcome in each
+// of them for settle. It returns the failure that closed the connection, if
+// one did.
 func (s *Shared) exchange(calls []*sharedCall) error {
 	if calls[0].kind == sharedRequest {
-		return s.request(calls[0])
+		call := calls[0]
+		call.sess, call.err = s.c.Request(s.ctx, call.req)
+		return call.err
 	}
 	stage, from, send := StageStart, s.c.pending, s.c.startN
 	if calls[0].kind == sharedStop {
@@ -272,8 +285,6 @@ func (s *Shared) exchange(calls []*sharedCall) error {
 	if len(sessions) > 0 {
 		_, refused, err = send(s.ctx, sessions)
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
 	for _, call := range calls {
 		if call.err == nil {
 			call.err = err
@@ -281,21 +292,17 @@ func (s *Shared) exchange(calls []*sharedCall) error {
 		if r := refused[call.sess]; r != nil && call.err == nil {
 			call.err = r
 		}
-		close(call.done)
 	}
 	return err
 }
 
-// request carries out a Request-TW-Session. The session of a caller that
-// left is stopped.
-func (s *Shared) request(call *sharedCall) error {
-	sess, err := s.c.Request(s.ctx, call.req)
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	call.sess, call.err = sess, err
-	close(call.done)
-	if call.left && sess != nil {
-		s.queue[sharedStop] = append(s.queue[sharedStop], &sharedCall{kind: sharedStop, sess: sess, done: make(chan struct{})})
+// settle tells the callers of calls the outcome that exchange left in them.
+// The session of a request whose caller left is stopped. s.mu is held.
+func (s *Shared) settle(calls []*sharedCall) {
+	for _, call := range calls {
+		close(call.done)
+		if call.kind == sharedRequest && call.left && call.sess != nil {
+			s.queue[sharedStop] = append(s.queue[sharedStop], &sharedCall{kind: sharedStop, sess: call.sess, done: make(chan struct{})})
+		}
 	}
-	return err
 }

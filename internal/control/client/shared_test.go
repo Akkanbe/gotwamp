@@ -205,6 +205,11 @@ func TestSharedLost(t *testing.T) {
 					if err := tt.do(t.Context(), sh, sess[1]); !errors.Is(err, tt.cause) {
 						t.Errorf("call: %v, want %v", err, tt.cause)
 					}
+					// The caller that met the loss must not find the
+					// connection open afterwards.
+					if sh.Err() == nil {
+						t.Error("the call failed on a connection that Err still takes for open")
+					}
 				}
 				<-sh.Lost()
 				if err := sh.Err(); !errors.Is(err, client.ErrControlLost) || !errors.Is(err, tt.cause) || stageOf(err) != client.StageTest {

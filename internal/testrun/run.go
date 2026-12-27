@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	mrand "math/rand/v2"
 	"net"
 	"net/netip"
@@ -187,12 +188,31 @@ func (r *Runner) runShared(ctx context.Context, p *Plan, cfg sender.Config, fc s
 			r.Controls.full(p.session, p.group)
 			fc.Control = nil
 			return sender.RunFull(ctx, cfg, fc, opts...)
-		case again && lease.reused && errors.Is(err, client.ErrControlLost) && !errors.Is(err, client.ErrTimeout):
+		case again && lease.reused && lease.control.Err() != nil && connectionEnded(err):
 			// Lost before the run had a session: once more.
 		default:
 			return sum, err
 		}
 	}
+}
+
+// connectionEnded reports whether err, the failure of a run that asked for its
+// session on a shared control connection, says that the connection had ended:
+// the connection told so, or the exchange of the run itself met its end, as on
+// one that a middlebox dropped while it was idle. A Server that did not answer
+// in time is not one of them, and neither is one that broke the protocol.
+func connectionEnded(err error) bool {
+	switch {
+	case errors.Is(err, client.ErrTimeout):
+		return false
+	case errors.Is(err, client.ErrControlLost), errors.Is(err, io.EOF), errors.Is(err, io.ErrUnexpectedEOF):
+		return true
+	case errors.Is(err, context.Canceled), errors.Is(err, context.DeadlineExceeded):
+		return false // a net.Error too
+	}
+	// syscall.Errno is a net.Error as well: a reset connection.
+	_, ok := errors.AsType[net.Error](err)
+	return ok
 }
 
 // target resolves the target of p in the address family the plan asks for,
