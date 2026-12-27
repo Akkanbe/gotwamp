@@ -137,6 +137,35 @@ func TestSessionThresholds(t *testing.T) {
 	}
 }
 
+// TestThresholdLogAfterRestart: the first result after a session starts is
+// logged (SPEC §9.8), also where the session was stopped and started again
+// with the outcome it had.
+func TestThresholdLogAfterRestart(t *testing.T) {
+	lp, cp := freePorts(t)
+	body := fmt.Sprintf("sender:\n  enabled: true\n  sessions:\n"+
+		"    - {name: windows, target: 127.0.0.1, mode: light, receiver_port: %d, interval: 10ms, timeout: 200ms, "+
+		"thresholds: \"rtt.max>=0s\", schedule: {type: continuous, window: 200ms}}\n", lp)
+	r, _ := sessionDaemonMetrics(t, "", body, lp, cp)
+	client := gotwampv1.NewSenderServiceClient(r.conn)
+	records := func() int { return strings.Count(r.logs.String(), "thresholds breached") }
+	windows := func() int { return strings.Count(r.logs.String(), "window ended") }
+
+	waitFor(t, "the record of the first window", func() bool { return records() == 1 })
+	// The windows that follow have the same outcome and no record.
+	seen := windows()
+	waitFor(t, "more windows", func() bool { return windows() >= seen+3 })
+	if n := records(); n != 1 {
+		t.Fatalf("%d records for windows with one outcome, want 1", n)
+	}
+	if _, err := client.StopSession(t.Context(), &gotwampv1.StopSessionRequest{Name: "windows"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := client.StartSession(t.Context(), &gotwampv1.StartSessionRequest{Name: "windows"}); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, "the record of the first window after the restart", func() bool { return records() == 2 })
+}
+
 // TestThresholdLog: a record names the conditions with their values and
 // reasons. Runs cut short or failed are left to their own records.
 func TestThresholdLog(t *testing.T) {

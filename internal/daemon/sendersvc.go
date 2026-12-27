@@ -34,6 +34,9 @@ type senderService struct {
 	store  store.Store
 	// drop frees the results and the metrics of a deleted session.
 	drop func(session string)
+	// stopped tells that a session was stopped and has no run any more.
+	// What it starts with after StartSession is a start, not a continuation.
+	stopped func(session string)
 	// delegation bounds the ad-hoc tests of delegated clients.
 	delegation *delegation
 	log        *slog.Logger
@@ -63,10 +66,10 @@ type adHocRun struct {
 // with runCtx.
 //
 //declscope:shared // Start registers it
-func newSenderService(runCtx context.Context, cfg *liveConfig, r *runner, sched *schedule.Scheduler, st store.Store, drop func(string), dg *delegation, log *slog.Logger) *senderService {
+func newSenderService(runCtx context.Context, cfg *liveConfig, r *runner, sched *schedule.Scheduler, st store.Store, drop, stopped func(string), dg *delegation, log *slog.Logger) *senderService {
 	limits := cfg.get().Daemon.Limits
 	return &senderService{
-		runCtx: runCtx, cfg: cfg, runner: r, sched: sched, store: st, drop: drop, delegation: dg, log: log,
+		runCtx: runCtx, cfg: cfg, runner: r, sched: sched, store: st, drop: drop, stopped: stopped, delegation: dg, log: log,
 		maxTests: max(limits.MaxConcurrentTests, 1), maxWatchers: max(limits.MaxWatchers, 1),
 		deliveryWait: finalDeliveryWait,
 		runs:         map[string]adHocRun{},
@@ -488,6 +491,8 @@ func (s *senderService) StopSession(_ context.Context, req *gotwampv1.StopSessio
 	if err != nil {
 		return nil, err
 	}
+	// Stop has waited for the run to end: no result of it comes later.
+	s.stopped(req.GetName())
 	return &gotwampv1.StopSessionResponse{Session: v}, nil
 }
 

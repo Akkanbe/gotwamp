@@ -67,9 +67,10 @@ func (l *thresholdLog) Publish(e store.Event) {
 	log.Warn(msg, "breached", values, "not_evaluated", reasons)
 }
 
-// forget drops the state of a deleted session.
+// forget drops the state of a session that was deleted or stopped: the
+// first result it has after that is logged as that of a new session.
 //
-//declscope:shared // Start's drop calls it
+//declscope:shared // Start's drop calls it, and StopSession
 func (l *thresholdLog) forget(session string) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
@@ -98,8 +99,8 @@ func (l *thresholdLog) due(session *store.SessionInfo, outcome stats.Outcome) (r
 
 // thresholdLogState is what a thresholdLog knows of a session.
 type thresholdLogState struct {
-	// info is the session as of its latest result. One that was redefined or
-	// started again has another, and starts afresh.
+	// info is the session as of its latest result. One that was redefined
+	// has another, and starts afresh; one that was stopped was forgotten.
 	info    *store.SessionInfo
 	outcome stats.Outcome
 	// logged is when the outcome was last logged, and results how many results

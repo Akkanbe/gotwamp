@@ -240,7 +240,7 @@ func Start(ctx context.Context, cfg *config.Config, opts Options) (_ *Daemon, er
 	d.grpc = grpc.NewServer(append(accessServerOptions(d.log.With("component", "api")), reflectionServerOptions(d.runCtx)...)...)
 	gotwampv1.RegisterDaemonServiceServer(d.grpc, newDaemonService(live, opts, started, d.clock, d.tsMode, d.sched, d.rl, d.results, open, d.jsonl, d.otlp, dg))
 	gotwampv1.RegisterReflectorServiceServer(d.grpc, reflectorService(d.refl))
-	gotwampv1.RegisterSenderServiceServer(d.grpc, newSenderService(d.runCtx, live, run, d.sched, d.results, drop, dg, d.log))
+	gotwampv1.RegisterSenderServiceServer(d.grpc, newSenderService(d.runCtx, live, run, d.sched, d.results, drop, thresholds.forget, dg, d.log))
 	registerReflection(d.grpc)
 
 	d.refl.serve(d.runCtx, &d.wg, d.fail)
