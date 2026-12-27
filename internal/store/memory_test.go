@@ -2,6 +2,7 @@ package store
 
 import (
 	"slices"
+	"strconv"
 	"testing"
 	"time"
 	"unsafe"
@@ -119,10 +120,37 @@ func TestPacketSample(t *testing.T) {
 	}
 }
 
+// TestWatchSessions: a watch of several sessions takes the events of those
+// alone: the others neither fill its buffer nor count as dropped (B31). Its
+// buffer does not grow with every name, since it is allocated at once.
+func TestWatchSessions(t *testing.T) {
+	m := NewMemory(10, 10)
+	w := m.Watch(WatchOptions{Sessions: []string{"a", "b", "a"}, Buffer: 2})
+	defer w.Close()
+	for _, name := range []string{"c", "c", "a", "b"} {
+		m.Publish(Event{Kind: EventRunSkipped, Time: time.Now(), Session: &SessionInfo{Name: name}})
+	}
+	if a, b := (<-w.C()).Session.Name, (<-w.C()).Session.Name; a != "a" || b != "b" || w.Dropped() != 0 {
+		t.Errorf("got %q and %q, dropped %d", a, b, w.Dropped())
+	}
+
+	names := make([]string, 1024)
+	for i := range names {
+		names[i] = "s" + strconv.Itoa(i)
+	}
+	for n, want := range map[int]int{0: 256, 1: 256, 3: 768, 16: 4096, 1024: 4096} {
+		w := m.Watch(WatchOptions{Sessions: names[:n]})
+		if got := cap(w.C()); got != want {
+			t.Errorf("a watch of %d sessions buffers %d events, want %d", n, got, want)
+		}
+		w.Close()
+	}
+}
+
 func TestWatch(t *testing.T) {
 	m := NewMemory(0, 0)
 	all := m.Watch(WatchOptions{Packets: true, Buffer: 10})
-	onlyAlpha := m.Watch(WatchOptions{Session: "alpha"})
+	onlyAlpha := m.Watch(WatchOptions{Sessions: []string{"alpha"}})
 	tiny := m.Watch(WatchOptions{Buffer: 1})
 
 	m.Publish(summaryAt(alpha, 1))

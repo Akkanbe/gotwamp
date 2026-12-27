@@ -683,24 +683,3 @@ func TestLightSocketFailureStage(t *testing.T) {
 		t.Errorf("events = %v, want one error in the test stage", evs)
 	}
 }
-
-// TestMergeWatchers: a watch of several sessions takes the events of those
-// alone, from one subscription each (B31).
-func TestMergeWatchers(t *testing.T) {
-	m := store.NewMemory(10, 10)
-	a := m.Watch(store.WatchOptions{Session: "a", Buffer: 1})
-	b := m.Watch(store.WatchOptions{Session: "b", Buffer: 1})
-	defer a.Close()
-	defer b.Close()
-	events := mergeWatchers(t.Context(), []*store.Watcher{a, b})
-	for _, name := range []string{"c", "c", "a", "b"} {
-		m.Publish(store.Event{Kind: store.EventRunSkipped, Time: time.Now(), Session: &store.SessionInfo{Name: name}})
-	}
-	got := map[string]bool{}
-	for range 2 {
-		got[(<-events).Session.Name] = true
-	}
-	if !got["a"] || !got["b"] || a.Dropped()+b.Dropped() != 0 {
-		t.Errorf("got %v, dropped %d/%d", got, a.Dropped(), b.Dropped())
-	}
-}

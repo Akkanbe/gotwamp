@@ -226,32 +226,6 @@ func (s *senderService) deliver(sent <-chan error, log *slog.Logger) error {
 	}
 }
 
-// mergeWatchers returns the events of every watcher on one channel, closed
-// once every watcher's is. A single watcher's channel is returned as is.
-func mergeWatchers(ctx context.Context, watchers []*store.Watcher) <-chan store.Event {
-	if len(watchers) == 1 {
-		return watchers[0].C()
-	}
-	out := make(chan store.Event)
-	var wg sync.WaitGroup
-	for _, w := range watchers {
-		wg.Go(func() {
-			for e := range w.C() {
-				select {
-				case out <- e:
-				case <-ctx.Done():
-					return
-				}
-			}
-		})
-	}
-	go func() {
-		wg.Wait()
-		close(out)
-	}()
-	return out
-}
-
 // StopTest ends an ad-hoc test; its stream then delivers the aborted summary.
 // A delegated client finds its own tests only.
 func (s *senderService) StopTest(ctx context.Context, req *gotwampv1.StopTestRequest) (*gotwampv1.StopTestResponse, error) {
@@ -595,28 +569,11 @@ func (s *senderService) WatchResults(req *gotwampv1.WatchResultsRequest, stream 
 		return status.Errorf(codes.ResourceExhausted, "%d watches are open (daemon.limits.max_watchers)", s.maxWatchers)
 	}
 	defer s.watchers.Add(-1)
-	// One subscription per session asked for, so that the events of the
+	// One subscription for the sessions asked for, so that the events of the
 	// others neither fill its buffer nor count as dropped (B31).
-	names := req.GetSessions()
-	var watchers []*store.Watcher
-	defer func() {
-		for _, w := range watchers {
-			w.Close()
-		}
-	}()
-	if len(names) == 0 {
-		watchers = append(watchers, s.store.Watch(store.WatchOptions{Packets: req.GetPackets()}))
-	}
-	seen := map[string]bool{}
-	for _, name := range names {
-		if !seen[name] {
-			seen[name] = true
-			watchers = append(watchers, s.store.Watch(store.WatchOptions{Session: name, Packets: req.GetPackets()}))
-		}
-	}
-	ctx, cancel := context.WithCancel(stream.Context())
-	defer cancel()
-	events := mergeWatchers(ctx, watchers)
+	w := s.store.Watch(store.WatchOptions{Sessions: req.GetSessions(), Packets: req.GetPackets()})
+	defer w.Close()
+	events := w.C()
 	var dropped uint64
 	for {
 		select {
@@ -631,11 +588,7 @@ func (s *senderService) WatchResults(req *gotwampv1.WatchResultsRequest, stream 
 			if e.Session == nil || e.Session.Name == "" {
 				continue
 			}
-			var d uint64
-			for _, w := range watchers {
-				d += w.Dropped()
-			}
-			if d > dropped {
+			if d := w.Dropped(); d > dropped {
 				if err := stream.Send(&gotwampv1.TestEvent{Event: &gotwampv1.TestEvent_Dropped{Dropped: &gotwampv1.EventsDropped{Count: d - dropped}}}); err != nil {
 					return err
 				}
