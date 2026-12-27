@@ -2,9 +2,9 @@
 
 | Item | Value |
 |------|------|
-| Version | 0.14 (draft) |
+| Version | 0.15 (draft) |
 | Created | 2026-10-03 |
-| Updated | 2026-12-27 (0.14) |
+| Updated | 2026-12-27 (0.15) |
 | Subject | gotwamp (a TWAMP Sender / Reflector implementation in Go) |
 | Related documents | [docs/PLAN.md](PLAN.md) implementation plan, [docs/research/](research/) research notes |
 
@@ -36,6 +36,7 @@ Version history:
 | 0.12 | 2026-12-26 | (Seventh update of the day.) Reflects the decisions on PLAN §11 #34–#38 and further items of the value phase: a packet-rate limit for each Full session (off by default), a configurable maximum Count, the stability rule of the JSON output (ADR 0022); `gotwamp mcp`, a read-only MCP server (new §10.8, ADR 0020); peer profiles (new §11.4, ADR 0021); nokia/twampy, stamp-suite and teaparty as peers in §11, with the knobs verified against them. Corrections: the sections of RFC 8972 cited in §6.7, and what offsets 41–43 hold for a STAMP sender with an SSID |
 | 0.13 | 2026-12-26 | (Eighth update of the day.) Reflects the decisions on PLAN §11 #25, #28 and #30: quality per metric in every summary and thresholds on the results (`--fail-on`, `thresholds`, exit statuses 5 and 6), the per-packet records of the store follow the latest summary, and STAMP TLVs and sessions by SSID (RFC 8972, without the authenticated mode). See the table of changes below |
 | 0.14 | 2026-12-27 | Reflects the decision on PLAN §11 #31 and the rest of #28: delegated measurements with `gotwamp mcp --allow-tests` (ADR 0026), the STAMP authenticated mode and HMAC TLV with keys by SSID (ADR 0025), `stamp_zero_ssid`, and the gaps the requirement inventory found. The threshold log tells changes; `jitter_rfc3550` is undefined below two samples in every output. Details in "Changes in 0.14" |
+| 0.15 | 2026-12-27 | Second update of the day. Reflects the decision on PLAN §11 #32 and the rest of P3 item 1: monitoring sessions that share a TWAMP-Control connection (`control_group`, ADR 0027), and comparisons of DSCP values or packet sizes in one ad hoc test with conditions against a baseline (`ping --compare`, ADR 0028). Details in "Changes in 0.15" |
 
 Changes in 0.2:
 
@@ -179,6 +180,13 @@ Changes in 0.11 (2026-12-26, the sixth update of the day. Reflects the first ite
 | §5.4 / §6.4 / §6.6 / §7.6 / §8.3 / §8.4 / §8.7 (new) / §9 / §10 / §11.2 / §13 / Appendix A | PTPv2 timestamps (RFC 8186): Modes bit 9, `timestamp_format`, reply in kind (CMP-24), the TAI offset (`daemon.clock.tai_offset`), the format reported for each end | PLAN P4 |
 | §11.2 / §11.3 | Each compatibility knob names the peers it was verified against, or "from documentation". The perfSONAR items of §11.3 are closed, and the RFC 5938 / 6038 / 7750 / STAMP, IPv4-mapped and SR Linux items are narrowed | PLAN P2, docs/conformance |
 
+
+Changes in 0.15 (2026-12-27, the second update of the day. Reflects the decision on docs/PLAN.md §11 #32 and the rest of §6 P3 item 1. What is implemented is taken as authoritative):
+
+| Section | Summary of changes | Source |
+|----|----------|------|
+| §3 / §4.4 / §5.6 / §5.6.1 (new) / §9.2 / §9.3 / §9.5 / §10.2 / §13 / Appendix A | Monitoring sessions can share a TWAMP-Control connection: sessions with the same `control_group` run on one connection when what belongs to the connection is the same and the Server offers Individual Session Control (RFC 5938), and on connections of their own otherwise, with the reason in the status. Off by default. A session leaves with Stop-N-Sessions; a lost connection invalidates every run on it | ADR 0027, PLAN §11 #32 |
+| §4.4 / §7.7 / §7.7.1 (new) / §9.5 / §9.8 / §10.3 / §10.4 / §10.8 / Appendix A | Comparisons of DSCP values or packet sizes in one ad hoc test (`compare`, `ping --compare`), whose rows share the schedule and the traffic of one test; conditions against the baseline (`METRIC>baseline+LIMIT`), and the reason `baseline_unusable`. The bounds of `daemon.limits` and `daemon.delegation` hold for the comparison as a whole | ADR 0028, PLAN §6 P3 item 1 |
 
 Changes in 0.14 (2026-12-27. Reflects the decision on docs/PLAN.md §11 #31 and the rest of #28. What is implemented is taken as authoritative):
 

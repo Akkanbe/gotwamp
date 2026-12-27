@@ -2,10 +2,10 @@
 
 | Item | Value |
 |------|------|
-| Version | 0.14 |
+| Version | 0.15 |
 | Created | 2026-10-03 |
 | Updated | 2026-12-27 |
-| Target specification | [docs/SPEC.md](SPEC.md) v0.14 |
+| Target specification | [docs/SPEC.md](SPEC.md) v0.15 |
 | Research notes | [docs/research/](research/) (RFC review / OSS implementation survey / vendor implementation survey) |
 
 Version history:
@@ -26,6 +26,7 @@ Version history:
 | 0.12 | 2026-12-26 | Third pass over the value phase. §11: #25, #28 and #30 are decided (the per-packet records follow the latest summary; STAMP TLVs and sessions by SSID now, the authenticated mode later; thresholds with exit statuses of their own). §6: P3 item 1 (thresholds, without the comparisons) and the quality per metric are done; in P4 the STAMP TLVs and the sessions by SSID are done. Also since 0.11: `ping` takes its mode from the profile or `sender.defaults` (`--full`), and a Light test reports `unauthenticated` where it inherits a security mode |
 | 0.13 | 2026-12-27 | §8.5: RFC 8762 and 8972 are in the requirement inventory, with a profile and totals of their own, and the STAMP runs are linked to the requirements they verify. §5: the interop suites share `test/interop/interoptest` |
 | 0.14 | 2026-12-27 | Second pass of the day. §11: #31 is decided (ADR 0026) and the rest of #28 (ADR 0025). §6 P3 item 2: delegated measurements and `gotwamp mcp --allow-tests`. §6 P4: the STAMP authenticated mode, the HMAC TLV and `stamp_zero_ssid`; eight of the nine STAMP gaps of the inventory are closed or named as a deviation. §8.5: new STAMP totals. Target SPEC v0.14 |
+| 0.15 | 2026-12-27 | Third pass of the day. §11: #32 is decided (ADR 0027); #27 and Kubernetes (§6 P3 item 6) are deferred. §6 P3 item 1: the comparisons (ADR 0028). §6 P4: shared control connections. Target SPEC v0.15 |
 
 Status as of 2026-12-26 in one paragraph: M0–M7 are implemented, OTLP export and `gotwamp ping --direct` included (they were the two
 open M7 items). On `main`, the scheduled `ci.yml` has passed 14 times in a row since 2026-12-12 and `interop.yml` every night since
@@ -541,8 +542,12 @@ inputs are available. New configuration keys, flags and API fields go to SPEC fi
     when a threshold could not be evaluated, the same with `--direct`; sessions take `thresholds`, `min_samples` and
     `accuracy_budget`, and a breach shows as a metric, a log record and in the events and JSON Lines. Without thresholds the exit
     statuses are unchanged. `ping` does not inherit `sender.defaults.thresholds`. Unverified: one-way delays between clocks that
-    really are synchronized, and the alert rules in a real Prometheus. Not started: the DSCP and payload-size comparisons, which
-    need a group of runs and conditions on differences
+    really are synchronized, and the alert rules in a real Prometheus. Comparisons (2026-12-27, ADR 0028):
+    `gotwamp ping --compare` over DSCP values or packet sizes, through gotwampd, with `--direct` and in the MCP tools; the rows
+    share the traffic of one test, and a condition can compare a row with the first. The DoD case is tested. Checked with the
+    real binaries on loopback and in a network namespace that drops one class or large packets. Limits: test packets are sent
+    without DF, so a padding comparison shows an MTU problem only where fragments are dropped; a comparison in Full opens a
+    control connection per row. Open: a comparison on a real network, and the PromQL examples in a real Prometheus
   - Item 2, entry points for AI agents: done are gRPC reflection (v1 and v1alpha, read-only, checked with `grpcurl`), the JSON
     Schema of the configuration (`gotwamp config schema`), `gotwamp capabilities` (RPC `GetCapabilities`), `gotwamp config resolve`
     and `gotwamp ping --dry-run` (RPC `ResolveTest`; no socket to the target and no DNS query, tested), docs/ops/output.md with
@@ -558,7 +563,7 @@ inputs are available. New configuration keys, flags and API fields go to SPEC fi
     Python SDK 2.4.1 against the real binaries: every bound refuses with a reason, and no packet is sent on a refusal. Known
     limits (ADR 0026): any port of an allowed address can be reached, a refused name has still been looked up, and one client
     can use up the shared budget. Unverified: IPv6, network namespaces and VRFs, an AI application
-  - Item 3, the public library: not started (§11 #27)
+  - Item 3, the public library: deferred (2026-12-27, §11 #27)
   - Item 4, interface binding: done for the sender (control connection and test socket), the Full reflector and each Light
     listener, with `--interface` / `-B` and the `interface` keys. The component test with two VRFs passes on Ubuntu kernels 6.8 and
     5.4 under QEMU; the development container's kernel has no VRF support, where it skips. `ci.yml` now loads the `vrf` module
@@ -567,7 +572,7 @@ inputs are available. New configuration keys, flags and API fields go to SPEC fi
   - Item 5, parity with twping: the exponential schedule is done and matches the vectors of RFC 4656 Appendix B
     (`interval_distribution`, `ping -i 0.1e`). `ping -M` / `-R` are written from twping's source and **have not been compared with
     the output of a real twping**: the DoD is open until `TestMachineKeys` and `TestRawFields` pass in `make interop`
-  - Item 6, Kubernetes: not started
+  - Item 6, Kubernetes: deferred (2026-12-27). It cannot be checked without a cluster, and nobody has asked for it
 
 #### P4: Protocol depth
 
@@ -601,8 +606,15 @@ source separately in the P3 results. The STAMP work needs the peers of P2 and an
     Error Estimate
   - Two SIDs start and stop independently. Losing a shared connection invalidates the affected runs and releases all sockets
   - The DoD of N6 is met
-- **Status (2026-12-27)**: RFC 8186, the STAMP TLVs, the sessions by SSID and the STAMP authenticated mode are done; connection
-  reuse awaits §11 #32
+- **Status (2026-12-27)**: RFC 8186, the STAMP TLVs, the sessions by SSID and the STAMP authenticated mode are done, and
+  so is connection reuse except for a check against another implementation of RFC 5938
+  - Shared control connections (ADR 0027, SPEC §5.6.1): monitoring sessions with the same `control_group` run on one
+    TWAMP-Control connection when the reflector offers Individual Session Control, and on separate ones otherwise. Off by
+    default. The DoD is tested: two SIDs start and stop independently with DSCP 0 and 46, and losing the connection invalidates
+    the runs on it and releases every test socket. Checked with two real gotwampd on loopback (one connection for three
+    sessions, a stop of one, a killed and restarted reflector) and against perfSONAR's twampd, which does not offer RFC 5938
+    and gets separate connections. Unverified: sharing with any implementation other than gotwamp, IPv6, a long run of a
+    group. Commands are not pipelined, so RFC5938-3.2-07 stays not implemented
   - STAMP authentication (ADR 0025, SPEC §6.7): the authenticated base packets and the HMAC TLV, HMAC-SHA-256 truncated to 128
     bits; the sender takes the key of `key_id` from its keys file, the reflector finds it by the SSID in
     `reflector.light.stamp_keys_file`; a packet that fails is dropped and counted, never reflected. Exchanged in both directions
@@ -825,7 +837,7 @@ and rows 30–33 in v0.9.
 | 1 | Go module path / GitHub owner, publication | `github.com/Akkanbe/gotwamp`, Apache-2.0. Published on GitHub on 2026-10-14, in one initial commit. SPEC.md, PLAN.md and research/ are now part of the public repository (the .gitignore exclusion was removed), and every document is in English | Decided |
 | 2 | Default padding | 27 octets for Unauthenticated, Mixed and Light (symmetric: sender 41 B / reflector 41 B). 64 octets for Authenticated / Encrypted when `padding` is not set (symmetric: 112 B / 112 B; ADR 0015, SPEC Appendix A). A written value is always honoured | Decided (2026-12-26) |
 | 3 | Light reflector sequence number scheme | Per-flow counter (default) + `copy_sender` option (ADR 0003) | Decided |
-| 4 | Whether to use multiple sessions per control connection in Full mode | The Control-Client can request several sessions on one connection and supports ISC (RFC 5938). The daemon still runs one session per run; a continuous Full session keeps one control connection (ADR 0007) | Decided for now (one session per run) |
+| 4 | Whether to use multiple sessions per control connection in Full mode | The Control-Client can request several sessions on one connection and supports ISC (RFC 5938). The daemon still runs one session per run; a continuous Full session keeps one control connection (ADR 0007) | Decided (one session per run; since 2026-12-27 several runs can share a connection, ADR 0027) |
 | 5 | Daemon-independent CLI mode | `gotwamp ping --direct` (ADR 0019, N5) | Decided (2026-12-26) |
 | 6 | Result persistence | `store.backend`: `memory` (default) or `sqlite` (ADR 0013), with retention and a size limit. Per-packet records are not persisted | Decided (M7) |
 | 7 | Remote exposure of gRPC (TCP + mTLS) | Opt-in `daemon.api.tcp` with mutual TLS 1.3 and `allowed_names` (ADR 0010); the UDS stays the default. Since 2026-12-26: `read_only_names` gives certificates a read-only level (every RPC is classified, and an unclassified one needs full access), and a reload re-reads the certificate, key and CA files, keeping those in use if the new ones cannot be used. What stays: the name lists and the other `daemon.api` keys take a restart, and so does closing the open connections of a client that was dropped | Decided (M7; authorization and certificate reload 2026-12-26) |
@@ -848,12 +860,12 @@ and rows 30–33 in v0.9.
 | 24 | Size of the `ListSessions` response | Paged, by name: at most 400 sessions a page (6,312 octets per session with every field at its longest), and a page ends before it exceeds 3MiB, because label names and error texts have no length limit; `sessions_total`. `gotwamp session list` follows the pages and shows every session. A gRPC client that does not follow the pages sees the first 400 | Decided (2026-12-26) |
 | 25 | The per-packet records when no reply arrives | The store keeps the records of "the latest run or window", but three cases disagree: a run that fails before sending keeps the records of the run before, a run that loses every packet leaves none, and a continuous run aborted just after a window opened discards the records of the window before. Nothing reads them through the API today (the store's `Packets` has no caller outside the tests and the SQLite store). Found by the review of #13 | Decided and implemented 2026-12-26 (SPEC §9.4): the records are always those of the run or window of the latest summary in the history. A run that fails before it sends has a run_error and no summary, so it changes nothing. Records are not persisted: after a restart a session has none until its next summary, which an API that exposes them must tell apart from "nothing sent" |
 | 26 | When to push `v0.1.0-rc.1` | Proposed: now, before P2. The release workflow, the signing and the ghcr.io package can only be verified by running them on a tag, and a release candidate promises nothing about interoperability. The alternative is to wait for the compatibility table of P2, so that the first release carries it | Open; the maintainer (P1) |
-| 27 | The scope of a public Go library | Proposed: the protocol layer first (`wire`, `ntptime`, `errest`, `stats`), which uses the standard library only and does no I/O; the sender and the reflector stay internal until their interfaces have settled, because a public API of them has to be kept stable through every refactoring of the daemon | Open; before P3 item 3 |
+| 27 | The scope of a public Go library | Proposed: the protocol layer first (`wire`, `ntptime`, `errest`, `stats`), which uses the standard library only and does no I/O; the sender and the reflector stay internal until their interfaces have settled, because a public API of them has to be kept stable through every refactoring of the daemon | Deferred (2026-12-27); the proposal stands for when a user of the library appears |
 | 28 | STAMP beyond the base packet | ADR 0012 limits STAMP to the base packet and the SSID. P4 proposes TLV processing, the authenticated mode and sessions by SSID, which reverses that decision and needs a new ADR. The reason to reconsider: STAMP is what SR Linux and Junos OS Evolved implement beside TWAMP, and where most new extensions go | Decided 2026-12-26 (ADR 0024): TLV processing and sessions by SSID. Decided 2026-12-27 (ADR 0025): the authenticated mode and the HMAC TLV, with the keys of the keys files and the reflector's key chosen by the SSID. The rule that tells TLVs from TWAMP padding by the U flag stays |
 | 29 | Other OSes | A non-goal since v0.1 (§1.3). For macOS and Windows, decide whether to start with remote access to Linux or also support local `ping --direct` with user-space timestamps | Open on demand (P5) |
 | 30 | Result quality and thresholds | Decide how callers specify an accuracy budget and minimum sample count. Define how unavailable observations, unknown clock bounds, partial runs and threshold breaches appear in the API and CLI. Preserve the current exit statuses for invocations without thresholds | Decided 2026-12-26 (ADR 0023): without thresholds nothing changes; a breach has exit status 5 and a threshold that cannot be evaluated 6, and neither passes. `min_samples` and `accuracy_budget` say which results count; a one-way delay with an unknown error bound is never usable |
 | 31 | Delegating measurements | ADR 0010 already separates read-only and full clients. Decide how to authorize bounded measurements without granting session writes or reloads. Enforce allowed destinations after resolution and limit rate, concurrency and duration at the daemon across clients | Decided 2026-12-27 (ADR 0026): a delegated access level; off by default on both sides; gotwampd enforces destinations, rate, packets, duration, concurrency and a packet budget for all clients together and audits every test |
-| 32 | Sharing Full connections | Define which peer, source, security identity and negotiated features must match. Specify cancellation, reconnect and failure handling per SID before sharing a connection across runs | Open before P4 reuse |
+| 32 | Sharing Full connections | Define which peer, source, security identity and negotiated features must match. Specify cancellation, reconnect and failure handling per SID before sharing a connection across runs | Decided (2026-12-27): opt-in with `control_group`, RFC 5938 required, otherwise separate connections (ADR 0027) |
 | 33 | Multi-site monitoring | Before building a mesh controller, test a small site matrix over existing mTLS APIs. Budget aggregate packets per second, ports, history and exporter capacity. Distinguish the 10,000 configured sessions of #23 from sustained concurrent measurements. Record drops, timing error and memory over a 72-hour follow-up to N7 | On demand after P3 |
 | 34 | A capacity limit for Full sessions | RFC 4656 §6.5 wants a limit on the network capacity a Server lets clients use, on by default. Connections, sessions and sizes are limited; the packet rate of a Full session is not (SPEC §5.10). Proposed: a packets-per-second key under `reflector.control`, off by default, which keeps the requirement at "partial"; on by default would comply and could break high-rate users | Decided 2026-12-26: `reflector.control.rate_limit_pps`, a token bucket for each Full session, off by default. Implemented; the requirement stays partial |
 | 35 | A newline in a passphrase | Since the RFC inventory, a keys file with a text passphrase that contains CR or LF stops gotwampd at startup (RFC 5357 §3.1, MUST NOT). Such a file, shared with perfSONAR, worked before. The alternative is a warning | Decided 2026-12-26: it stays an error |
