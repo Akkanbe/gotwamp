@@ -44,6 +44,8 @@ type fakeDaemon struct {
 	// resolve, when set, answers ResolveTest; without it, the fake is a
 	// gotwampd that does not have this RPC yet.
 	resolve func(*gotwampv1.TestSpec) *gotwampv1.ResolveTestResponse
+	// access is what GetStatus says the client may do.
+	access *gotwampv1.ClientAccess
 	// watch are the events WatchResults streams before it returns.
 	watch []*gotwampv1.TestEvent
 	// stop is signaled by StopTest.
@@ -77,6 +79,7 @@ func (f *fakeDaemon) GetStatus(context.Context, *gotwampv1.GetStatusRequest) (*g
 		Clock:            &gotwampv1.ClockStatus{Synchronized: true, MaxError: durationpb.New(250 * time.Microsecond), Source: gotwampv1.ClockSyncSource_CLOCK_SYNC_SOURCE_KERNEL},
 		Store:            &gotwampv1.StoreStatus{Backend: "sqlite", Path: "/var/lib/gotwamp/results.db", ResultsWritten: 12, ResultsDropped: 1},
 		Otlp:             &gotwampv1.OTLPStatus{Endpoint: "collector:4317", Protocol: "grpc", ResultsSent: 9, LastError: "down"},
+		Access:           f.access,
 	}, nil
 }
 

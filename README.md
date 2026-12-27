@@ -33,7 +33,8 @@ and reflects the test packets of other TWAMP implementations.
 - **For scripts and agents**: JSON on every command ([docs/ops/output.md](docs/ops/output.md)), reason codes on
   errors, `gotwamp capabilities`, `gotwamp ping --dry-run`, a JSON Schema of the configuration, gRPC reflection,
   and output in twping's `-M` / `-R` formats. `gotwamp mcp` serves the status, the sessions and the results of a
-  gotwampd to MCP clients, read-only ([docs/ops/mcp.md](docs/ops/mcp.md)).
+  gotwampd to MCP clients, read-only; with `--allow-tests` an agent can also run measurements within the bounds
+  that gotwampd sets ([docs/ops/mcp.md](docs/ops/mcp.md)).
 - **Diagnostics**: `gotwamp selftest` and `gotwamp doctor` tell whether a host can measure and how far a test
   to a target gets; results name the negotiated features and the replies that arrived but could not be used.
 - **Interoperability knobs** for the quirks of vendor implementations (Cisco, Juniper, Nokia, perfSONAR);
@@ -412,7 +413,7 @@ default and its validation are in [docs/ops/config.md](docs/ops/config.md).
 - [docs/ops/staging.md](docs/ops/staging.md): the docker compose staging environment (a sender, three reflectors,
   delay / jitter / loss experiments with tc / netem)
 - [docs/ops/output.md](docs/ops/output.md): the JSON output of every command
-- [docs/ops/mcp.md](docs/ops/mcp.md): `gotwamp mcp`, the read-only MCP server for AI agents
+- [docs/ops/mcp.md](docs/ops/mcp.md): `gotwamp mcp`, the MCP server for AI agents: read-only, and with `--allow-tests` bounded measurements
 - [docs/ops/interop.md](docs/ops/interop.md): the compatibility table and the interoperability tests (perfSONAR,
   getCUJO/twamp-light, nokia/twampy, stamp-suite and teaparty automated; SR Linux and vJunos-router in a containerlab lab)
 - [docs/conformance/README.md](docs/conformance/README.md): the RFC requirements, with what is implemented, tested

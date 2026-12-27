@@ -272,6 +272,72 @@ daemon:
 	}
 }
 
+// TestDelegation: the bounds of delegated tests have ranges, a name is in one
+// list only, and what leaves delegated clients without tests, the bounds
+// without an effect or the audit without records is warned of.
+func TestDelegation(t *testing.T) {
+	_, err := Parse([]byte(`
+daemon:
+  api: {tcp: {listen: "127.0.0.1:9443", ca: /a, cert: /b, key: /c, allowed_names: [admin], delegated_names: [Admin, agent], read_only_names: [agent]}}
+  delegation:
+    destinations: [reflector.example, "::ffff:192.0.2.0/120", "::ffff:192.0.2.1", 192.0.2.1]
+    max_rate_pps: 1001
+    max_packets: 0
+    max_duration: 61m
+    max_padding: 9001
+    max_concurrent: 0
+    budget_packets: 0
+    budget_period: 25h
+`))
+	for _, w := range []string{
+		`daemon.api.tcp.delegated_names[0]: "Admin" is in allowed_names too`, `daemon.api.tcp.read_only_names[0]: "agent" is in delegated_names too`,
+		`daemon.delegation.destinations[0]: "reflector.example"`, "daemon.delegation.destinations[1]: ", "daemon.delegation.destinations[2]: ",
+		"daemon.delegation.max_rate_pps: ", "daemon.delegation.max_packets: ", "daemon.delegation.max_duration: ", "daemon.delegation.max_padding: ",
+		"daemon.delegation.max_concurrent: ", "daemon.delegation.budget_packets: ", "daemon.delegation.budget_period: ",
+	} {
+		if err == nil || !strings.Contains(err.Error(), w) {
+			t.Errorf("missing %q in: %v", w, err)
+		}
+	}
+	if err == nil || strings.Contains(err.Error(), "destinations[3]") {
+		t.Errorf("a single address is refused: %v", err)
+	}
+	const tcp = `daemon: {api: {tcp: {listen: "127.0.0.1:9443", ca: /a, cert: /b, key: /c, delegated_names: [agent]}}`
+	for doc, path := range map[string]string{
+		tcp + `}`: "daemon.delegation.destinations",
+		tcp + `, delegation: {destinations: [192.0.2.0/24]}}`:                       "",
+		tcp + `, delegation: {destinations: ["::/0"]}}`:                             "daemon.delegation.destinations[0]",
+		tcp + `, delegation: {destinations: [192.0.2.0/24]}, log: {level: warn}}`:   "daemon.log.level",
+		`daemon: {delegation: {destinations: [192.0.2.0/24]}, log: {level: debug}}`: "",
+	} {
+		c, err := Parse([]byte(doc))
+		if err != nil {
+			t.Errorf("%s: %v", doc, err)
+			continue
+		}
+		if path == "" && len(c.Warnings()) > 0 || path != "" && !hasWarning(c, path) {
+			t.Errorf("%s: warnings %v, want one of %q", doc, c.Warnings(), path)
+		}
+	}
+}
+
+// TestRunLength: end_delay counts in Full only, and an exponential schedule
+// has the bound of the validation.
+func TestRunLength(t *testing.T) {
+	p := TestParams{Mode: "full", Count: 10, Interval: time.Second, Timeout: 2 * time.Second, EndDelay: 3 * time.Second}
+	if got := p.RunLength(); got != 16*time.Second {
+		t.Errorf("full: %v", got)
+	}
+	p.Mode = "light"
+	if got := p.RunLength(); got != 13*time.Second {
+		t.Errorf("light: %v", got)
+	}
+	p.IntervalDistribution = "exponential"
+	if got := p.RunLength(); got < 30*time.Second || got > 60*time.Second {
+		t.Errorf("exponential: %v", got)
+	}
+}
+
 // TestSecretFileModes: Load refuses a private key or a keys file others may
 // read, and one that does not exist.
 func TestSecretFileModes(t *testing.T) {

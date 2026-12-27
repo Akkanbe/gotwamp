@@ -272,15 +272,17 @@ type toolInfo struct {
 	Annotations map[string]any `json:"annotations"`
 }
 
-// toolList describes the tools. Each of them changes nothing, and reaches
-// nothing but what this server stands for.
+// toolList describes the tools. One that is not active changes nothing, and
+// reaches nothing but what this server stands for. An active one destroys
+// nothing, but reaches further, and does it once more when called again.
 func (c *connection) toolList() []toolInfo {
 	list := make([]toolInfo, 0, len(c.srv.Tools))
 	for _, t := range c.srv.Tools {
-		list = append(list, toolInfo{
-			Name: t.Name, Title: t.Title, Description: t.Description, InputSchema: t.InputSchema,
-			Annotations: map[string]any{"readOnlyHint": true, "openWorldHint": false},
-		})
+		hints := map[string]any{"readOnlyHint": true, "openWorldHint": false}
+		if t.Active {
+			hints = map[string]any{"readOnlyHint": false, "destructiveHint": false, "idempotentHint": false, "openWorldHint": true}
+		}
+		list = append(list, toolInfo{Name: t.Name, Title: t.Title, Description: t.Description, InputSchema: t.InputSchema, Annotations: hints})
 	}
 	return list
 }
@@ -331,32 +333,35 @@ func (c *connection) reply(id json.RawMessage, result any) {
 func (c *connection) fail(id json.RawMessage, err *wireError) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	c.send(response{Version: "2.0", ID: id, Error: err})
+	c.send(id, response{Version: "2.0", ID: id, Error: err})
 }
 
 // write sends a result. The caller holds mu.
 //
 //declscope:shared // call.go answers a call under the lock that ends it
 func (c *connection) write(id json.RawMessage, result any) {
-	c.send(response{Version: "2.0", ID: id, Result: result})
+	c.send(id, response{Version: "2.0", ID: id, Result: result})
 }
 
-// send writes one line. An output that fails ends the connection.
-func (c *connection) send(r response) {
-	b, err := encodeLine(r)
+// send writes one line, a message that answers the request id if that is not
+// nil. An output that fails ends the connection. The caller holds mu.
+//
+//declscope:shared // progress.go sends notifications
+func (c *connection) send(id json.RawMessage, message any) {
+	b, err := encodeLine(message)
 	if err != nil {
 		c.log.Error("cannot encode a result", "err", err)
-		b, _ = encodeLine(response{Version: "2.0", ID: r.ID, Error: errorf(codeInternal, "cannot encode the result: %v", err)})
+		b, _ = encodeLine(response{Version: "2.0", ID: id, Error: errorf(codeInternal, "cannot encode the result: %v", err)})
 	}
 	if _, err := c.out.Write(b); err != nil {
 		c.cancel(fmt.Errorf("write to the client: %w", err))
 	}
 }
 
-func encodeLine(r response) ([]byte, error) {
+func encodeLine(message any) ([]byte, error) {
 	var b bytes.Buffer
 	enc := json.NewEncoder(&b)
 	enc.SetEscapeHTML(false)
-	err := enc.Encode(r)
+	err := enc.Encode(message)
 	return b.Bytes(), err
 }

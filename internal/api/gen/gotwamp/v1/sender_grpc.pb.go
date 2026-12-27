@@ -41,14 +41,19 @@ const (
 type SenderServiceClient interface {
 	// RunTest runs one ad-hoc test and streams its events. The count field of
 	// the spec is required (at most 100,000). Cancelling the RPC aborts the run
-	// and sends Stop-Sessions.
+	// and sends Stop-Sessions. The test of a delegated caller has to be within
+	// daemon.delegation: PermissionDenied if it is not, ResourceExhausted if
+	// there is no room for it now. Nothing is sent then.
 	RunTest(ctx context.Context, in *RunTestRequest, opts ...grpc.CallOption) (grpc.ServerStreamingClient[TestEvent], error)
 	// StopTest ends an ad-hoc test early. Its RunTest stream delivers the
-	// aborted summary and closes, as when the test completes.
+	// aborted summary and closes, as when the test completes. A delegated caller
+	// can stop its own tests only.
 	StopTest(ctx context.Context, in *StopTestRequest, opts ...grpc.CallOption) (*StopTestResponse, error)
 	// ResolveTest checks a request as RunTest does and returns the parameters
 	// RunTest would use. It runs nothing: it sends no packet, opens no
-	// connection and does not look up the name of the target.
+	// connection and does not look up the name of the target. For a delegated
+	// caller it checks the bounds of one test, the destination only if it is an
+	// address.
 	ResolveTest(ctx context.Context, in *ResolveTestRequest, opts ...grpc.CallOption) (*ResolveTestResponse, error)
 	// ListSessions lists the monitoring sessions, in pages of at most 400.
 	ListSessions(ctx context.Context, in *ListSessionsRequest, opts ...grpc.CallOption) (*ListSessionsResponse, error)
@@ -224,14 +229,19 @@ type SenderService_WatchResultsClient = grpc.ServerStreamingClient[TestEvent]
 type SenderServiceServer interface {
 	// RunTest runs one ad-hoc test and streams its events. The count field of
 	// the spec is required (at most 100,000). Cancelling the RPC aborts the run
-	// and sends Stop-Sessions.
+	// and sends Stop-Sessions. The test of a delegated caller has to be within
+	// daemon.delegation: PermissionDenied if it is not, ResourceExhausted if
+	// there is no room for it now. Nothing is sent then.
 	RunTest(*RunTestRequest, grpc.ServerStreamingServer[TestEvent]) error
 	// StopTest ends an ad-hoc test early. Its RunTest stream delivers the
-	// aborted summary and closes, as when the test completes.
+	// aborted summary and closes, as when the test completes. A delegated caller
+	// can stop its own tests only.
 	StopTest(context.Context, *StopTestRequest) (*StopTestResponse, error)
 	// ResolveTest checks a request as RunTest does and returns the parameters
 	// RunTest would use. It runs nothing: it sends no packet, opens no
-	// connection and does not look up the name of the target.
+	// connection and does not look up the name of the target. For a delegated
+	// caller it checks the bounds of one test, the destination only if it is an
+	// address.
 	ResolveTest(context.Context, *ResolveTestRequest) (*ResolveTestResponse, error)
 	// ListSessions lists the monitoring sessions, in pages of at most 400.
 	ListSessions(context.Context, *ListSessionsRequest) (*ListSessionsResponse, error)

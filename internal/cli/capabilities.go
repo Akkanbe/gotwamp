@@ -249,4 +249,7 @@ func capabilityRows(b *strings.Builder, c *gotwampv1.Capabilities) {
 		exporters = append(exporters, x.GetName()+off(x.GetEnabled()))
 	}
 	list("exporters", exporters)
+	for _, r := range accessRows(c.GetAccess()) {
+		capabilityRow(b, r[0], r[1])
+	}
 }

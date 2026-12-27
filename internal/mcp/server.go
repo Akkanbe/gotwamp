@@ -1,8 +1,7 @@
 // Package mcp serves tools over the Model Context Protocol on a pair of
 // streams (the stdio transport: one JSON-RPC 2.0 message per line). It has
 // the part of the protocol that a server with tools and nothing else needs,
-// and only for tools that change nothing: it announces every tool as
-// read-only.
+// and announces every tool as read-only unless it is marked as active.
 //
 // It serves clients of both kinds of revisions: those that open with
 // initialize (2025-06-18 and 2025-11-25), and those that send the revision
@@ -30,8 +29,8 @@ type Server struct {
 	Log *slog.Logger
 }
 
-// Tool is something a model can call. It must not change anything: clients
-// may run it without asking the user.
+// Tool is something a model can call. It must not change anything unless it is
+// Active: clients may run it without asking the user.
 type Tool struct {
 	// Name identifies the tool; Title is for people.
 	Name, Title string
@@ -39,9 +38,13 @@ type Tool struct {
 	Description string
 	// InputSchema is the JSON Schema of the arguments, an object.
 	InputSchema any
+	// Active marks a tool that acts on something outside this server. It
+	// must not destroy anything.
+	Active bool
 	// Call runs the tool with the arguments, a JSON object that has not been
 	// checked against InputSchema. Its error goes to the model, which can
-	// correct the call. It must return soon after ctx is done.
+	// correct the call. It must return soon after ctx is done. One that
+	// takes long can use ReportProgress.
 	Call func(ctx context.Context, args json.RawMessage) (Result, error)
 }
 

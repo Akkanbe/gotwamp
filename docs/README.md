@@ -61,6 +61,7 @@ New records start from [0000-template.md](adr/0000-template.md).
 | [0022](adr/0022-json-output-stability.md) | The JSON output is additive between releases of v0.x; renames and removals are announced a minor version ahead |
 | [0023](adr/0023-thresholds.md) | Thresholds have exit statuses of their own; one that cannot be evaluated is neither a pass nor a breach |
 | [0024](adr/0024-stamp-tlvs-and-ssid-sessions.md) | STAMP: TLVs of RFC 8972 and sessions by SSID; authentication stays out |
+| [0026](adr/0026-delegated-measurements.md) | Delegated measurements: bounded ad hoc tests for clients such as AI agents, and `gotwamp mcp --allow-tests` |
 
 ### Operations ([ops/](ops/))
 

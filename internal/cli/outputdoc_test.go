@@ -583,6 +583,7 @@ var alwaysPresent = []string{
 	"ClockInfo.max_clock_error",
 	"Session.spec", "SessionSpec.spec", "SessionSpec.schedule",
 	"GetStatusResponse.started_at", "GetStatusResponse.uptime", "GetStatusResponse.clock", "GetStatusResponse.store", "ClockStatus.max_error",
+	"DelegationStatus.max_duration", "DelegationStatus.budget_period",
 	"FullReflectorSession.control_peer", "FullReflectorSession.sender", "FullReflectorSession.reflector", "FullReflectorSession.timeout", "FullReflectorSession.accepted_at",
 	"LightFlow.source", "LightFlow.destination", "LightFlow.first_received_at", "LightFlow.last_received_at",
 	"ResolveTestResponse.spec", "Capabilities.stamp",

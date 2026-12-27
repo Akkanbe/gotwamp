@@ -2,7 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-12-26
-- Related: PLAN P3 item 2, PLAN §11 #31, SPEC §4.3, §9.5, §10.8, ADR 0001, ADR 0010
+- Related: PLAN P3 item 2, PLAN §11 #31, SPEC §4.3, §9.5, §10.8, ADR 0001, ADR 0010, ADR 0026 (the active tools)
 
 ## Context
 
@@ -37,7 +37,7 @@ socket, where the connection has full access. `test/mcp` calls every tool over a
 gotwampd which RPCs it refuses to that client, and fails if a tool uses one of them. It fails as well for a tool that it does not know.
 
 **Active tools wait for PLAN §11 #31.** A tool that starts a measurement makes a host send packets to an address that a model chose, perhaps
-because of a text it read. Who may allow that, to which targets and how much is a decision of its own. There is no flag or hook for it here.
+because of a text it read. Who may allow that, to which targets and how much is a decision of its own. There is no flag or hook for it here. (Decided in ADR 0026.)
 
 **Results over time: one bounded tool.** A tool call has one result, so `WatchResults` cannot be passed on as a stream. `watch_results`
 returns after a number of events or a time, both limited, and tells how many events gotwampd dropped. It asks for `GetStatus` first, so that a

@@ -118,7 +118,7 @@ func decodeString(raw json.RawMessage) (string, bool) {
 // isID reports whether a valid JSON value can identify a request: MCP allows
 // strings and integers.
 //
-//declscope:shared(test) // server_test.go checks the answers with it
+//declscope:shared // progress.go checks the token of a client with it
 func isID(raw json.RawMessage) bool {
 	return len(raw) > 0 && (raw[0] == '"' || raw[0] != 'n' && raw[0] != 't' && raw[0] != 'f' && !bytes.ContainsAny(raw, "[{.eE"))
 }

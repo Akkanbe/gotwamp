@@ -1230,6 +1230,7 @@ daemon:
       cert: /etc/gotwamp/tls/server.pem
       key: /etc/gotwamp/tls/server-key.pem  # Startup fails unless 0600 or stricter
       allowed_names: [admin]             # CN / SAN (DNS, IP, URI, email). Empty = any certificate signed by the CA (warning)
+      delegated_names: []                # Matched the same way; these clients may read, and run tests within daemon.delegation (§9.5)
       read_only_names: []                # Matched the same way; these clients may only read (§9.5)
   metrics:
     listen: "127.0.0.1:9862"             # Prometheus /metrics, /healthz. Disabled if empty
@@ -1254,6 +1255,15 @@ daemon:
     max_concurrent_tests: 16             # Ad hoc measurements (RunTest) that can run concurrently
     max_watchers: 32                     # WatchResults streams that can be open concurrently
     max_sessions: 10000                  # Monitoring sessions, from this file and from the API together
+  delegation:                            # Bounds of the ad hoc measurements of delegated clients, for all of them together (§9.5, ADR 0026)
+    destinations: []                     # CIDR prefixes or addresses that may be measured. Empty = nothing is delegated
+    max_rate_pps: 50                     # Packets per second of a test
+    max_packets: 1000                    # Packets of a test
+    max_duration: 60s                    # How long a test may take
+    max_padding: 1400                    # Octets of padding per packet
+    max_concurrent: 2                    # Tests at once
+    budget_packets: 10000                # Packets of all tests within any budget_period
+    budget_period: 1h
 
 sender:
   enabled: true
@@ -1430,7 +1440,8 @@ Validation rules (excerpt):
 - `max_pbkdf2_count` is 1024–4,194,304. TWAMP Light, which has no Server Greeting, ignores it
 - `reflector.control.dscp` (the DSCP of control connections) is a reserved key and is not accepted in v0.x (§5.1)
 - DSCP values such as `dscp` are decimal (a leading 0 does not make them octal: `010` is 10), hexadecimal with a `0x` prefix, or a name
-- If `daemon.api.tcp.listen` is specified, `ca` / `cert` / `key` are required and must be absolute paths. A warning if `allowed_names` and `read_only_names` are both empty. An empty name, or a name in both lists (compared without case), is an error. A warning if `listen` is empty but TLS items are present
+- If `daemon.api.tcp.listen` is specified, `ca` / `cert` / `key` are required and must be absolute paths. A warning if `allowed_names`, `delegated_names` and `read_only_names` are all empty. An empty name, or a name in two of the lists (compared without case), is an error. A warning if `listen` is empty but TLS items are present
+- `daemon.delegation`: `destinations` are CIDR prefixes or addresses; an IPv4 prefix in IPv6 form (`::ffff:192.0.2.0/120`) is an error. `max_rate_pps` is 1–1000, `max_packets` 1–100,000, `max_duration` at most 1h, `max_padding` 0–9000, `max_concurrent` 1–1024, `budget_packets` 1–1,000,000,000 and `budget_period` at most 24h; the durations are greater than 0. Warnings: a prefix of length 0, `delegated_names` without `destinations`, and `daemon.log.level` above info with `destinations`, which leaves audit records out
 - With `export.otlp.enabled`: `endpoint` is host:port; `tls.insecure` excludes the other `tls` items; `cert` and `key` go together; the paths are absolute; `timeout` and `flush_interval` are at most 5m, `queue_size` 1–1,000,000 and `batch_size` 1–1000. Header names the transport sets itself (`content-type`, `user-agent`, `grpc-*`, ...) are an error. Warnings: a name in `headers` that looks like a secret, and `headers_file` over plaintext
 - Secret files (`daemon.api.tcp.key`, `sender.keys_file`, `reflector.control.keys_file` and, when enabled, `export.otlp.tls.key` and `export.otlp.headers_file`) must exist and be unreadable by anyone other than the owner (0600 or stricter). A violation is a configuration error
 - If `security` is anything other than unauthenticated, `key_id` and `sender.keys_file` are required. If the keys file cannot be read, or the `key_id` in defaults is not in the file, it is a configuration error (exit code 1). If a session in the configuration file has an unknown `key_id`, startup fails, and a reload fails as a whole (InvalidArgument for RunTest / the session API). The keys file read at startup is retained and is not re-read on reload
@@ -1461,6 +1472,7 @@ Validation rules (excerpt):
 - Applying reload differences: sessions are matched by name, and only those whose spec changed are stopped and re-created. Sessions being stopped are aborted together before waiting for them to finish (Full Stop-Sessions are not waited for serially). Reflector listener changes involve re-binding, so a warning is logged
 - A changed `interface` of a session, or of `sender.defaults` for the sessions that inherit it, is a changed spec: the session is re-created. The `interface` keys of `reflector` take a restart, like every `reflector` key
 - A changed `sender.read_buffer` applies to the sockets opened from then on (ad hoc measurements and the next run of every session, API sessions included) and re-creates no session. A continuous session keeps its socket until its run ends (e.g. `gotwamp session stop` and `start`)
+- `daemon.delegation` takes a restart, like `daemon.limits` and the name lists of `daemon.api.tcp`. The use of the budget is not stored: a restart starts with a whole one
 - `daemon.limits.max_sessions` counts the sessions of both sources. Like the other `daemon.limits` it is read at startup, and a changed value takes a restart. A reload fails as a whole, changing nothing, if the file has more sessions than its own `max_sessions`, or if its sessions and those of the API together exceed the value in effect
 - Reload failures are logged by the daemon whether triggered by SIGHUP or `ReloadConfig` (`gotwamp config reload`). If the level is fixed with `gotwampd --log-level`, a reload does not apply `daemon.log.level` and returns a warning
 - A reload re-reads the files of `daemon.api.tcp.ca` / `cert` / `key` and, if their contents changed, uses them for the TLS handshakes from then on; open connections go on. If they cannot be used (unreadable, not PEM, key and certificate do not match, a new server certificate outside its validity), the reload fails as a whole and the certificates in use stay. The keys of `daemon.api` themselves take a restart; if the file names other paths, the certificates are not re-read (ADR 0010)
@@ -1498,14 +1510,33 @@ Validation rules (excerpt):
 
 Package `gotwamp.v1`. Connections are over UDS (default) and, when `daemon.api.tcp` is configured, TCP + mTLS (TLS 1.3, client certificates required, ADR 0010). The same gRPC server answers on both listeners. Authorization is by file permissions for UDS, and by the CA signature and the name lists of `daemon.api.tcp` for TCP.
 
-Clients over the UDS, and those over TCP that `allowed_names` lets in, may call every RPC. Those in `read_only_names` may call only the RPCs that change nothing and send no test packet; the others return `PermissionDenied`. This holds for unary and streaming RPCs alike. An RPC that is not classified needs full access.
+Clients over the UDS, and those over TCP that `allowed_names` lets in, may call every RPC. Those in `read_only_names` may call only the RPCs that change nothing and send no test packet; those in `delegated_names` may also run ad hoc measurements within the bounds of `daemon.delegation`, and stop their own (ADR 0026). The other RPCs return `PermissionDenied`. This holds for unary and streaming RPCs alike. An RPC that is not classified needs full access.
 
 | Access | RPCs |
 |------|------|
-| Read-only and full | GetStatus, GetCapabilities, ResolveTest (sends nothing), ListSessions, GetSession, GetSessionStats, WatchResults, GetReflectorStatus, ListReflectorSessions, and `ServerReflectionInfo` of the reflection service |
-| Full only | ReloadConfig, RunTest (sends test packets), StopTest, CreateSession, UpdateSession, DeleteSession, StartSession, StopSession |
+| Read-only, delegated and full | GetStatus, GetCapabilities, ResolveTest (sends nothing), ListSessions, GetSession, GetSessionStats, WatchResults, GetReflectorStatus, ListReflectorSessions, and `ServerReflectionInfo` of the reflection service |
+| Delegated and full | RunTest (sends test packets), StopTest |
+| Full only | ReloadConfig, CreateSession, UpdateSession, DeleteSession, StartSession, StopSession |
 
-`gotwamp mcp` (§10.8) is a client of this API that uses RPCs of the first row only, whatever access it has.
+**Asking for less access.** A client can have a call treated as one of a lower level with the request metadata `gotwamp-access: read-only` or `gotwamp-access: delegated`. The level in effect is the lower of the two, so it never gives more access. Another value is InvalidArgument. An older gotwampd ignores the metadata; `GetStatusResponse.access` tells the level in effect, and is unset there. `gotwamp mcp` (§10.8) sends it with every call: it uses RPCs of the first row only, or with `--allow-tests` those of the first two, whatever access its connection has.
+
+**Delegated measurements.** `RunTest` of a caller at the delegated level is held to `daemon.delegation` (§9.2), whatever the request asks for. The bounds hold for all delegated callers together. A test that exceeds one is refused before anything is sent, and the message names the bound and its value:
+
+| Bound | What counts | Status |
+|------|------|------|
+| `destinations` | The address the test connects and sends to. A name is looked up once (within 10 s), the address is checked, and the test uses that address: it is not looked up again. An IPv4 address in IPv6 form counts as the IPv4 address, and an IPv6 zone does not count. An unspecified or multicast address and 255.255.255.255 are always refused. Without `destinations` every test is refused | PermissionDenied |
+| `max_packets` | `count` | PermissionDenied |
+| `max_rate_pps` | 1 / `interval`, which is the mean rate of an exponential schedule | PermissionDenied |
+| `max_duration` | `count × interval + timeout + 1s` (with an exponential schedule the bound of §9.2), and `compat.end_delay` in Full. A test that takes longer all the same, such as one whose control connection is slow, is stopped at `max_duration`: the stream has the aborted summary, if there is one, and ends with ResourceExhausted | PermissionDenied |
+| `max_padding` | `padding`. Large packets are sent as several fragments, which the bounds on packets would not see | PermissionDenied |
+| (no key) | `source_address`, and an `interface` other than that of `sender.defaults`: another path can lead to another host of the same address | PermissionDenied |
+| `max_concurrent` | Tests at once. They count towards `daemon.limits.max_concurrent_tests` too, whose excess is also ResourceExhausted | ResourceExhausted |
+| `budget_packets` | The `count` of every test that ran within the last `budget_period`. A test takes its whole count when it starts, sent or not, and it counts until `budget_period` after its end | ResourceExhausted, with the time until there is room if that is known |
+
+- `ResolveTest` of a delegated caller checks the bounds of one test, and gives the same errors. It does not look up names, and does not check `max_concurrent` and the budget
+- `StopTest` of a delegated caller reaches the tests that the same client started as a delegated one, and is NotFound for others. The client is told by its certificate, or by its user over the UDS
+- Each `RunTest` of a delegated caller leaves audit records in the log (§9.8), a refused one too
+- `GetStatusResponse.access = 25` and `Capabilities.access = 23` are a `ClientAccess{level, delegation}`: the level of the caller, and the bounds with what is in use of them (`DelegationStatus{destinations, max_rate_pps, max_packets, max_duration, max_padding, max_concurrent, running, budget_packets, budget_period, budget_remaining}`). `delegation` is unset for a read-only caller and where nothing is delegated. `AccessLevel` has `ACCESS_LEVEL_READ_ONLY`, `ACCESS_LEVEL_DELEGATED` and `ACCESS_LEVEL_FULL`
 
 The server also offers gRPC server reflection (`grpc.reflection.v1.ServerReflection`, and `grpc.reflection.v1alpha.ServerReflection` with the same content for older clients), over the UDS and over TCP + mTLS. Tools such as `grpcurl` and AI agents list the services and resolve the request and response types with it, without the proto files. It answers with the definition of the API only, which is public in this repository, so it is always on and has no configuration key, and a read-only client may use it. A client that nothing lets in cannot reach it: authentication comes first, as for every RPC. A reflection stream that a client leaves open ends with Unavailable when gotwampd stops, so that it does not delay the shutdown (§4.4, NFR-05).
 
@@ -1787,7 +1818,7 @@ message TestEvent {
 
 ### 9.6 Prometheus Metrics
 
-Labels: `session`, `target`, `mode` (+ user-defined labels). Ad hoc measurements are not included in metrics.
+Labels: `session`, `target`, `mode` (+ user-defined labels). The results of ad hoc measurements are not included in metrics; those of delegated clients are counted (`gotwamp_delegated_*`).
 
 | Name | Type | Description |
 |------|----|------|
@@ -1832,6 +1863,11 @@ Labels: `session`, `target`, `mode` (+ user-defined labels). Ad hoc measurements
 | `gotwamp_timestamping_hardware_rejected_total` | counter | Only with `daemon.timestamping: hardware`. NIC receive times not used because they disagreed with the kernel's (§8.1) |
 | `gotwamp_build_info{version,commit,go_version}` | gauge | 1 |
 | `gotwamp_store_results_written_total` / `_dropped_total` / `_failed_total` | counter | Only with `store.backend: sqlite`. Results written to the DB / results not stored because the writer fell behind / results the DB rejected (§9.4) |
+| `gotwamp_delegated_tests_total{result="completed\|stopped\|time_limit\|failed"}` | counter | Only with `daemon.delegation.destinations`, like the four below. Delegated tests that ended (§9.5) |
+| `gotwamp_delegated_tests_refused_total{reason="invalid\|disabled\|destination\|path\|rate\|packets\|duration\|padding\|concurrency\|budget"}` | counter | Delegated tests refused before anything was sent. `invalid` would be refused to any client, `path` is a source address or an interface, `disabled` a sender role that is off |
+| `gotwamp_delegated_tests_running` | gauge | |
+| `gotwamp_delegated_packets_sent_total` | counter | Test packets of delegated tests that ended |
+| `gotwamp_delegated_budget_remaining_packets` | gauge | What is left of `budget_packets` now |
 | `gotwamp_jsonl_dropped_total` | counter | Records dropped while writing JSON Lines (buffer overflow, write failure, shutdown deadline exceeded. §9.7) |
 | `gotwamp_otlp_results_sent_total` / `_dropped_total` / `_failed_total` | counter | Only with `export.otlp.enabled`. Results the receiver took / dropped because the queue was full or gotwampd stopped / refused by the receiver or retried in vain (§9.11) |
 | `gotwamp_otlp_points_rejected_total` | counter | Only with `export.otlp.enabled`. Data points refused out of requests that were otherwise taken (OTLP partial success) |
@@ -1871,6 +1907,7 @@ One record per line. Common fields: `type`, `time` (RFC 3339 with nanoseconds), 
 - The outcome of the thresholds of a monitoring session (§7.7) is logged when it changes, and with the first run or window that completes after the session starts, is created or is redefined: `thresholds breached` and `thresholds not evaluated` at warn, with the values in `breached` and the reasons in `not_evaluated`, by condition, and `thresholds passed` at info. While a session stays breached or not evaluated, the record is repeated at most once per hour (fixed), with the values of the latest result. `results` is the number of results with that outcome since the record before, this one included. Every result is in the metrics, the events and the JSON Lines records. Aborted and invalid runs do not count: they have records of their own
 - Peer address, port, and SID are output as structured fields. Packet content dumps are debug only
 - Monitoring session logs carry session, run_id, and target (plus SID for Full); ad hoc measurement logs carry run_id, target, and mode. The startup log includes the actual timestamping mode
+- Delegated measurements (§9.5) leave audit records with `component` `audit`: `delegated test started` and `delegated test ended` at info, `delegated test refused` at warn. Each has `client` (the CN of the certificate, or `uid:N` over the UDS), `client_id` (`sha256:` and the fingerprint of the certificate, or `uid:N`), `remote` and `target`, with `source_address` if the request has one; unless the request is invalid, `run_id` and the parameters (`mode`, `control_port`, `receiver_port`, `packets`, `interval`, `interval_distribution`, `timeout`, `padding`, `interface`, `dscp`, `security`, `key_id`, `profile`); and `address`, once the target was looked up. The end has `outcome` (`completed`, `stopped`, `time_limit`, `failed`), `sent`, `received`, `lost`, `sid`, `error` and `budget_remaining`; a refusal has `reason`, as in the metric, and `error`
 - Time values are output as strings of the form `43.5ms` in both JSON and text (not as nanosecond integers)
 - Failures to read the clock state are logged once at Warn when they begin and once at Info on recovery (even if the state itself does not change)
 - Secrets (keys, passphrases, pfs contents, OTLP header values) appear in neither logs nor errors
@@ -1902,7 +1939,7 @@ One record per line. Common fields: `type`, `time` (RFC 3339 with nanoseconds), 
 - Binding sockets to an interface (`interface`, §6.1.1) requires no privilege since Linux 5.7. On older kernels add `CAP_NET_RAW` to `AmbientCapabilities=` and `CapabilityBoundingSet=`; the distributed systemd unit does not grant it
 - The systemd unit sets `NoNewPrivileges=yes`, `ProtectSystem=strict`, `ProtectHome=yes`, `PrivateTmp=yes`, `RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK`, `SystemCallFilter=@system-service` plus `adjtimex` / `clock_adjtime` (which `@system-service` does not include; `ProtectClock=` stays off, as it would forbid them)
 - The UDS is `0660` + group `gotwamp`. Users of the CLI are added to the group
-- gRPC is exposed over TCP only when explicitly configured with `daemon.api.tcp`, and mTLS is mandatory (ADR 0010). TLS 1.3 only, and client certificates must be signed by the CA in `ca`. If `allowed_names` or `read_only_names` is set, a connection is allowed only when the certificate's CN or any SAN (DNS, IP, URI, email) matches one of them; a match in `read_only_names` limits it to the read-only RPCs (§9.5), also if another name of the certificate is in `allowed_names`. Certificate revocation (CRL / OCSP) is not checked, so to revoke a client, remove its name and restart, or replace the CA. The certificate, key and CA files are re-read on reload (§9.3), which does not close open connections; changes of the `daemon.api.tcp` keys require a restart. TLS session resumption is off. TLS handshakes must complete within 10 seconds, with up to 64 concurrent (excess connections are closed immediately, with at most one Warn line per second). Transient Accept failures (EMFILE, etc.) are retried with a 5ms–1s backoff. Rejected connections are logged at Warn with the reason
+- gRPC is exposed over TCP only when explicitly configured with `daemon.api.tcp`, and mTLS is mandatory (ADR 0010). TLS 1.3 only, and client certificates must be signed by the CA in `ca`. If `allowed_names`, `delegated_names` or `read_only_names` is set, a connection is allowed only when the certificate's CN or any SAN (DNS, IP, URI, email) matches one of them; a match in `read_only_names` limits it to the read-only RPCs, and one in `delegated_names` to these and bounded tests (§9.5). A certificate with names in several lists gets the lowest of their levels. Certificate revocation (CRL / OCSP) is not checked, so to revoke a client, remove its name and restart, or replace the CA. The certificate, key and CA files are re-read on reload (§9.3), which does not close open connections; changes of the `daemon.api.tcp` keys require a restart. TLS session resumption is off. TLS handshakes must complete within 10 seconds, with up to 64 concurrent (excess connections are closed immediately, with at most one Warn line per second). Transient Accept failures (EMFILE, etc.) are retried with a 5ms–1s backoff. Rejected connections are logged at Warn with the reason
 - The Prometheus listen address is loopback by default
 - The systemd unit uses `Restart=on-failure` but with `RestartPreventExitStatus=1`, so it does not restart repeatedly on configuration errors
 - The container image uses `gotwamp status --rpc-timeout 3s` as its HEALTHCHECK (healthy if the API responds). The image's configuration uses `socket_group: ""` (because the image has no gotwamp group)
@@ -1950,9 +1987,9 @@ With `export.otlp.enabled`, the results of the monitoring sessions are sent as O
 | `gotwamp session start NAME` / `stop NAME` | Pause / resume |
 | `gotwamp stats NAME [--last N] [--since DURATION]` | Recent run/window summaries |
 | `gotwamp watch [NAME ...] [--packets]` | Stream results |
-| `gotwamp mcp` | Serve the state and the results of gotwampd to an AI agent, over the Model Context Protocol on stdin and stdout. Read-only (§10.8) |
-| `gotwamp status` | Daemon status (version, uptime, roles, timestamping, clock sync, max error, number of sessions, store, exporters). The store line is `memory` or `sqlite <path> (N results written, N dropped, N failed)`. Each exporter that is on has a line: `otlp` is `<protocol> <endpoint> (N results sent, N dropped, N failed, N queued[, N points rejected])[, last error at <time>: "..."]`, and `jsonl` is `<path> (N records written, N dropped)[, last error: "..."]` |
-| `gotwamp capabilities` | What this binary supports and, when gotwampd can be reached, what gotwampd supports and has enabled (`GetCapabilities`, §9.5): roles, security modes, extensions, STAMP, timestamp sources, stores, exporters, and the reasons of run errors. Also the commands, the peer profiles (§11.4), the `--output` formats and the exit codes (§10.4) of this binary. Nothing is sent to a peer. Without a gotwampd, or with one that does not know the RPC, its part is reported as not known with the reason, and the exit code is 0. What peers support is always reported as not known |
+| `gotwamp mcp` | Serve the state and the results of gotwampd to an AI agent, over the Model Context Protocol on stdin and stdout. Read-only, unless `--allow-tests` lets the agent run bounded measurements (§10.8) |
+| `gotwamp status` | Daemon status (version, uptime, roles, timestamping, clock sync, max error, number of sessions, store, access, exporters). The `access` line is what the caller may do (`read-only`, `delegated` or `full`), followed, unless it is read-only and if something is delegated, by the bounds of delegated tests and what is in use of them (§9.5). The store line is `memory` or `sqlite <path> (N results written, N dropped, N failed)`. Each exporter that is on has a line: `otlp` is `<protocol> <endpoint> (N results sent, N dropped, N failed, N queued[, N points rejected])[, last error at <time>: "..."]`, and `jsonl` is `<path> (N records written, N dropped)[, last error: "..."]` |
+| `gotwamp capabilities` | What this binary supports and, when gotwampd can be reached, what gotwampd supports and has enabled (`GetCapabilities`, §9.5): the access of the caller as in `gotwamp status`, roles, security modes, extensions, STAMP, timestamp sources, stores, exporters, and the reasons of run errors. Also the commands, the peer profiles (§11.4), the `--output` formats and the exit codes (§10.4) of this binary. Nothing is sent to a peer. Without a gotwampd, or with one that does not know the RPC, its part is reported as not known with the reason, and the exit code is 0. What peers support is always reported as not known |
 | `gotwamp reflector status` | Listeners, number of connections, number of flows, counters. The INTERFACE column shows what a listener is bound to (§6.1.1), `-` for none; `reflector sessions` has it for the Light flows |
 | `gotwamp reflector sessions [--limit N]` | List of Full sessions (the SECURITY column shows the mode) and Light flows, oldest first. Shows 1,000 entries by default, Full sessions first; `--limit 0` shows all. The SSID column of the Light flows is that of a STAMP session (§6.7), `-` for none. The CLI follows the pages of `ListReflectorSessions` (§9.5). When entries are left out, a last line tells the numbers shown and in total; with JSON output it goes to the standard error, and `next_page_token` is not empty |
 | `gotwamp config validate -f FILE` | Validate a configuration file (no daemon required) |
@@ -2191,14 +2228,14 @@ Without TARGET, checks this host only: it sends nothing to another host, binds s
 
 ### 10.8 `gotwamp mcp`
 
-A server of the Model Context Protocol (MCP): an MCP client, such as an AI agent, starts the command and calls its tools. It is a client of gotwampd's API with the connection flags of every command (§10.1). It offers tools only, and they only read (ADR 0020). [docs/ops/mcp.md](ops/mcp.md) tells how to set it up.
+A server of the Model Context Protocol (MCP): an MCP client, such as an AI agent, starts the command and calls its tools. It is a client of gotwampd's API with the connection flags of every command (§10.1). It offers tools only, and they only read (ADR 0020), unless it is started with `--allow-tests`: then `run_test` is there too, which has gotwampd run a measurement within the bounds of `daemon.delegation` (ADR 0026). [docs/ops/mcp.md](ops/mcp.md) tells how to set it up.
 
 **Transport**: stdio. Each line of stdin and stdout is one JSON-RPC 2.0 message in UTF-8. stdout holds nothing else; the log goes to stderr as text. `--output` has no effect.
 
 **Protocol revisions**: 2026-07-28, in which every request names its revision in `_meta`, and 2025-11-25 and 2025-06-18, which open with `initialize`. Both kinds may use one process.
 
 - `initialize` with another revision is answered with 2025-11-25. A request that names another revision in `_meta` gets the error -32022 with the supported one
-- Served: `initialize`, `ping` (handshake revisions), `server/discover` (2026-07-28), `tools/list` (one page, no `listChanged`), `tools/call`, and the notification `notifications/cancelled`, which ends the call and its RPC; the call is not answered. Other notifications are ignored. Any other method, `subscriptions/listen` included, gets -32601
+- Served: `initialize`, `ping` (handshake revisions), `server/discover` (2026-07-28), `tools/list` (one page, no `listChanged`), `tools/call`, and the notification `notifications/cancelled`, which ends the call and its RPC; the call is not answered. A call with a `progressToken` in `_meta` gets `notifications/progress` while `run_test` runs, at most one per second. Other notifications are ignored. Any other method, `subscriptions/listen` included, gets -32601
 
 **Tools**. Each is named after its RPC (§9.5). A name that is not in this list gets -32602.
 
@@ -2213,12 +2250,15 @@ A server of the Model Context Protocol (MCP): an MCP client, such as an AI agent
 | `resolve_test` | The fields of `TestSpec`, `target`* | `ResolveTestResponse` |
 | `get_reflector_status` | | `GetReflectorStatusResponse` |
 | `list_reflector_sessions` | `kind`, `limit` (50, at most 1000), `page_token` | `ListReflectorSessionsResponse` |
+| `run_test` (only with `--allow-tests`) | The fields of `TestSpec`, `target`* | `run_id`, `summary` (`RunSummary`), `error` (`RunError`, if the test failed after it had results) |
 
 - **Arguments** are the request in the JSON form of Protocol Buffers. The input schema of a tool describes each of them and refuses others. A value above its maximum is an error, not cut
 - **Results** have the shapes of [docs/ops/output.md](ops/output.md), as `structuredContent` and as the first text block. Further text blocks are notes for the model: that there are more entries, with the page token that leads to them, that there are older summaries, or that events were dropped
 - `watch_results` ends after `max_events` events or `max_seconds` seconds (`ended_by`), with an empty list if nothing came. If the stream breaks after the first event, the result has the events up to then, `ended_by: error` and the reason. It has no per-packet events. While it runs it counts towards `max_watchers`
-- **Errors**: wrong arguments, a gotwampd that cannot be reached or that refuses, and an RPC that an older gotwampd does not know are results with `isError` and the reason, so that the model sees them. The server goes on. Each call has its own connection to gotwampd, so a gotwampd that comes back, and a renewed client certificate, need no restart. `--rpc-timeout` applies to each RPC other than `WatchResults`
-- **Read-only**: the tools can reach the RPCs that a client in `read_only_names` may call, and no others, also over the UDS, where the connection itself has full access
+- `run_test` answers when the test is over. It first asks for `GetStatus` and `ResolveTest`, and refuses a test that can take more than 5 minutes, and any test if gotwampd does not report the delegated level: an older one would not bound it. A test that `ResolveTest` refuses is asked for all the same, so that `RunTest` refuses it and leaves an audit record. A test does not outlive its call: canceling the call, or the end of the process, stops it, so there is no tool to stop one. A test that ended early has its aborted summary and a note; one without a summary is an error with the stage, the reason and the message. Per-packet events are not returned
+- **Annotations**: `run_test` has `readOnlyHint: false`, `destructiveHint: false`, `idempotentHint: false` and `openWorldHint: true`; the other tools have `readOnlyHint: true` and `openWorldHint: false`
+- **Errors**: wrong arguments, a gotwampd that cannot be reached or that refuses, and an RPC that an older gotwampd does not know are results with `isError` and the reason, so that the model sees them. The server goes on. Each call has its own connection to gotwampd, so a gotwampd that comes back, and a renewed client certificate, need no restart. `--rpc-timeout` applies to each RPC other than `WatchResults` and `RunTest`
+- **Access**: the read-only tools can reach the RPCs that a client in `read_only_names` may call, and no others; `run_test` can reach `RunTest` as well. Every call also asks gotwampd for no more than the read-only level, or the delegated level with `--allow-tests` (§9.5), so the bounds and the audit records hold over the UDS too, where the connection itself has full access
 - **Robustness**: a line that is not JSON gets -32700; one that is no request (a batch, an id that is neither a string nor an integer) or is longer than 1 MiB gets -32600. The server goes on with the next line. At most 8 calls are in progress; one more gets an error result. A call with the id of one in progress gets -32600
 
 **Exit codes**: 0 at the end of stdin; calls in progress have 2 s to finish and are then canceled. 1 when stdin or stdout fails. 2 for wrong arguments and unusable TLS files. 130 interrupted.
@@ -2359,8 +2399,8 @@ A peer profile holds what §11.1 and §11.2 say of one kind of peer, for the tes
 - Control connections: a peer that does not complete the set-up loses its connection after `setup_timeout`, and `max_connections_per_source` keeps one address from taking every slot (§5.10). After an unauthenticated set-up a connection may still idle for SERVWAIT; the per-source limit and the ACL cover that
 - Reflection loops and third parties: with the default `sender_address: any`, a client the ACL allows can make two Full reflectors loop, or point one at a third party. `sender_address: peer`, authenticated or encrypted modes only (not mixed), and an ACL limited to trusted clients each prevent it (§6.4.1)
 - An unknown KeyID costs the same key derivation as a wrong passphrase and gets the same Accept, so neither the reply nor its timing tells which identities exist
-- API clients: over TCP, `read_only_names` limits a client to the RPCs that change nothing (§9.5). What one client can make the daemon hold is bounded by `daemon.limits`: ad hoc tests (`max_concurrent_tests`), watches (`max_watchers`) and monitoring sessions (`max_sessions`). Session lists are paged by number and size, so that no set of sessions makes them exceed the gRPC message limit; the one exception is a single session of more than 3 MiB, which is a page of its own
-- AI agents: `gotwamp mcp` cannot make gotwampd send a packet or change anything (§10.8). What it returns contains text of others, such as session labels and the error messages of peers, and a model may take such text for instructions. The server tells the model not to; what the agent can do with other tools is up to its operator
+- API clients: over TCP, `read_only_names` limits a client to the RPCs that change nothing (§9.5), and `delegated_names` to these and to ad hoc tests within `daemon.delegation`. The destinations are checked on the address the test really uses. Within them any port can be reached, by a TCP connection to `control_port` and by UDP; the name of a target that is refused has been looked up. What one client can make the daemon hold is bounded by `daemon.limits`: ad hoc tests (`max_concurrent_tests`), watches (`max_watchers`) and monitoring sessions (`max_sessions`). Session lists are paged by number and size, so that no set of sessions makes them exceed the gRPC message limit; the one exception is a single session of more than 3 MiB, which is a page of its own
+- AI agents: `gotwamp mcp` cannot make gotwampd send a packet or change anything (§10.8). With `--allow-tests` it can have it send test packets, within bounds that gotwampd enforces and that are off until `daemon.delegation.destinations` is set. An agent that can run other commands as a user with access to the UDS is not held by this: `gotwamp ping` has full access there. Give it a certificate in `delegated_names`, on an account without access to the socket. What it returns contains text of others, such as session labels and the error messages of peers, and a model may take such text for instructions. The server tells the model not to; what the agent can do with other tools is up to its operator
 - Dependency vulnerabilities are detected with govulncheck. The cryptography for Auth/Encrypted is limited to the standard library (`crypto/aes`, `crypto/hmac`, `crypto/sha1`, `crypto/pbkdf2`) (M7)
 - TWAMP Light is unauthenticated only (RFC 5357 Appendix I does not define key distribution)
 
@@ -2440,10 +2480,13 @@ A peer profile holds what §11.1 and §11.2 say of one kind of peer, for the tes
 | daemon | hardware_interface | (empty. For the Light sender, the interface on the route to the destination) |
 | daemon | UDS / metrics listen | /run/gotwamp/gotwampd.sock / 127.0.0.1:9862 |
 | daemon | api.tcp.listen | (empty = disabled) |
-| daemon | api.tcp.allowed_names / read_only_names | (empty = every certificate the CA signed has full access) |
+| daemon | api.tcp.allowed_names / delegated_names / read_only_names | (empty = every certificate the CA signed has full access) |
 | daemon | API over TCP: TLS handshake deadline / concurrency | 10s / 64 |
 | daemon | result_history / max_samples_per_run | 1440 / 100,000 |
 | daemon | max_concurrent_tests / max_watchers / max_sessions | 16 / 32 / 10,000 |
+| daemon | delegation.destinations | (empty = nothing is delegated) |
+| daemon | delegation: max_rate_pps / max_packets / max_duration / max_padding / max_concurrent | 50 / 1000 / 60s / 1400 / 2 |
+| daemon | delegation: budget_packets / budget_period / time for the lookup of a target | 10,000 / 1h / 10s (constant) |
 | daemon | export.jsonl: path / records / rotate.max_size / rotate.max_files / rotate.daily | /var/lib/gotwamp/results.jsonl / run_summary, window_summary, run_error / 100MiB / 10 / false |
 | daemon | export.otlp: enabled / protocol / url_path / compression / tls.insecure / temporality | false / grpc / /v1/metrics / gzip / false / cumulative |
 | daemon | export.otlp: timeout / queue_size / batch_size / flush_interval | 10s / 2048 / 64 / 5s |
@@ -2459,6 +2502,7 @@ A peer profile holds what §11.1 and §11.2 say of one kind of peer, for the tes
 | CLI | `reflector sessions --limit` | 1000 |
 | CLI | `mcp`: message length / calls in progress / time to finish after the end of stdin | 1 MiB / 8 / 2s (constants) |
 | CLI | `mcp` tools: sessions, summaries, events per call / reflector sessions per call / `watch_results` time | 5 (at most 100) / 50 (at most 1000) / 30s (at most 300s) |
+| CLI | `mcp`: `--allow-tests` / longest test of `run_test` | false / 5 min (constant) |
 | CLI | `ping --direct`: timestamping / TAI offset / keys file / other test parameters | auto / auto / (empty) / the Sender rows above |
 
 ### Appendix B. Packet Size Quick Reference (Unauthenticated / Mixed)

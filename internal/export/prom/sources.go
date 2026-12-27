@@ -60,3 +60,18 @@ type ReflectorDrops struct {
 	// Count is the number of packets.
 	Count uint64
 }
+
+// DelegationStats describe the ad hoc tests of delegated clients.
+type DelegationStats struct {
+	// Tests counts the tests that ended, by result: completed, stopped,
+	// time_limit or failed.
+	Tests map[string]uint64
+	// Refused counts the tests refused, by the bound they exceed.
+	Refused map[string]uint64
+	// Running is the number of tests now.
+	Running int
+	// PacketsSent counts the test packets of the tests that ended.
+	PacketsSent uint64
+	// BudgetRemaining is what is left of the packet budget.
+	BudgetRemaining int
+}

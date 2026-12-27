@@ -631,3 +631,42 @@ gotwamp_otlp_results_sent_total 5
 		t.Errorf("lint: %v, %v", problems, err)
 	}
 }
+
+// TestDelegation: the delegated tests are counted by result and reason, and
+// have no series where nothing is delegated.
+func TestDelegation(t *testing.T) {
+	c := New(Config{Delegation: func() DelegationStats {
+		return DelegationStats{
+			Tests: map[string]uint64{"completed": 3, "failed": 0}, Refused: map[string]uint64{"budget": 2},
+			Running: 1, PacketsSent: 30, BudgetRemaining: 70,
+		}
+	}})
+	want := `
+# HELP gotwamp_delegated_budget_remaining_packets Packets that delegated clients can still ask for now.
+# TYPE gotwamp_delegated_budget_remaining_packets gauge
+gotwamp_delegated_budget_remaining_packets 70
+# HELP gotwamp_delegated_packets_sent_total Test packets sent for delegated clients.
+# TYPE gotwamp_delegated_packets_sent_total counter
+gotwamp_delegated_packets_sent_total 30
+# HELP gotwamp_delegated_tests_refused_total Ad hoc tests of delegated clients refused before anything was sent, by the bound.
+# TYPE gotwamp_delegated_tests_refused_total counter
+gotwamp_delegated_tests_refused_total{reason="budget"} 2
+# HELP gotwamp_delegated_tests_running Ad hoc tests of delegated clients running now.
+# TYPE gotwamp_delegated_tests_running gauge
+gotwamp_delegated_tests_running 1
+# HELP gotwamp_delegated_tests_total Ad hoc tests of delegated clients, by how they ended.
+# TYPE gotwamp_delegated_tests_total counter
+gotwamp_delegated_tests_total{result="completed"} 3
+gotwamp_delegated_tests_total{result="failed"} 0
+`
+	names := []string{
+		"gotwamp_delegated_tests_total", "gotwamp_delegated_tests_refused_total", "gotwamp_delegated_tests_running",
+		"gotwamp_delegated_packets_sent_total", "gotwamp_delegated_budget_remaining_packets",
+	}
+	if err := testutil.CollectAndCompare(c, strings.NewReader(want), names...); err != nil {
+		t.Error(err)
+	}
+	if err := testutil.CollectAndCompare(New(Config{}), strings.NewReader(""), names...); err != nil {
+		t.Errorf("where nothing is delegated: %v", err)
+	}
+}

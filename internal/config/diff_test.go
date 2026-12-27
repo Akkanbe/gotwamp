@@ -196,3 +196,14 @@ func TestDiffMaxSessions(t *testing.T) {
 		t.Errorf("Diff = %+v, want %+v", got, want)
 	}
 }
+
+// TestDiffDelegation: the bounds of delegated tests are taken at startup.
+func TestDiffDelegation(t *testing.T) {
+	next, err := Parse([]byte("daemon: {delegation: {destinations: [192.0.2.0/24]}}"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, want := Diff(Default(), next), (Changes{Restart: []string{"daemon.delegation"}}); !reflect.DeepEqual(got, want) {
+		t.Errorf("Diff = %+v, want %+v", got, want)
+	}
+}

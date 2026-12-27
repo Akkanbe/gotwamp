@@ -61,6 +61,9 @@ type Daemon struct {
 	Clock             Clock    `yaml:"clock"`
 	Realtime          Realtime `yaml:"realtime"`
 	Limits            Limits   `yaml:"limits"`
+	// Delegation bounds the tests of clients that may measure and do nothing
+	// else.
+	Delegation Delegation `yaml:"delegation"`
 }
 
 // DefaultSocketGroup is the default daemon.api.socket_group, the group the
@@ -91,12 +94,16 @@ type APITCP struct {
 	Key  string `yaml:"key"`
 	// AllowedNames are the client identities allowed in: the Common Name
 	// or a DNS, IP, URI or email Subject Alternative Name of the client
-	// certificate. They may call every RPC. Empty, with ReadOnlyNames empty
-	// too, allows every certificate CA signed.
+	// certificate. They may call every RPC. Empty, with DelegatedNames and
+	// ReadOnlyNames empty too, allows every certificate CA signed.
 	AllowedNames []string `yaml:"allowed_names"`
+	// DelegatedNames are client identities, matched as AllowedNames are,
+	// that may read and run ad hoc tests within daemon.delegation. They win
+	// over AllowedNames for a certificate that carries names of both.
+	DelegatedNames []string `yaml:"delegated_names"`
 	// ReadOnlyNames are client identities, matched as AllowedNames are,
-	// that may only call the RPCs that change nothing. They win over
-	// AllowedNames for a certificate that carries names of both.
+	// that may only call the RPCs that change nothing. They win over the
+	// other lists for a certificate that carries names of several.
 	ReadOnlyNames []string `yaml:"read_only_names"`
 }
 
@@ -143,6 +150,26 @@ type Limits struct {
 	// MaxSessions caps the monitoring sessions, those of Sender.Sessions and
 	// those created through the API together.
 	MaxSessions int `yaml:"max_sessions"`
+}
+
+// Delegation bounds the ad hoc tests of delegated clients: those of
+// APITCP.DelegatedNames, and those with more access that ask for no more
+// (SPEC §9.5). The bounds hold for all of these clients together.
+type Delegation struct {
+	// Destinations are the addresses that may be measured, as CIDR prefixes
+	// or single addresses. Without any, nothing is delegated.
+	Destinations []string `yaml:"destinations"`
+	// MaxRatePPS, MaxPackets, MaxDuration and MaxPadding bound one run.
+	MaxRatePPS  int           `yaml:"max_rate_pps"`
+	MaxPackets  int           `yaml:"max_packets"`
+	MaxDuration time.Duration `yaml:"max_duration"`
+	MaxPadding  int           `yaml:"max_padding"`
+	// MaxConcurrent caps the runs going on at once.
+	MaxConcurrent int `yaml:"max_concurrent"`
+	// BudgetPackets is the most packets that all runs together may send
+	// within any BudgetPeriod.
+	BudgetPackets int           `yaml:"budget_packets"`
+	BudgetPeriod  time.Duration `yaml:"budget_period"`
 }
 
 // Sender configures the sender role.
@@ -470,6 +497,10 @@ func Default() *Config {
 				HardwareError: time.Microsecond, TAIOffset: "auto",
 			},
 			Limits: Limits{MaxSamplesPerRun: 100_000, ResultHistory: 1440, MaxConcurrentTests: 16, MaxWatchers: 32, MaxSessions: 10_000},
+			Delegation: Delegation{
+				MaxRatePPS: 50, MaxPackets: 1000, MaxDuration: time.Minute, MaxPadding: 1400, MaxConcurrent: 2,
+				BudgetPackets: 10_000, BudgetPeriod: time.Hour,
+			},
 		},
 		Sender: Sender{
 			Defaults: TestParams{

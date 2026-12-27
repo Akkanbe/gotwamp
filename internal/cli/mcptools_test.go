@@ -16,6 +16,8 @@ import (
 )
 
 // mcpAnswer is what a client gets from a tool.
+//
+//declscope:shared // mcprun_test.go calls run_test
 type mcpAnswer struct {
 	Content []struct {
 		Text string `json:"text"`
@@ -25,6 +27,8 @@ type mcpAnswer struct {
 }
 
 // callMCP calls one tool of "gotwamp mcp", run with run.
+//
+//declscope:shared // mcprun_test.go calls run_test
 func callMCP(t *testing.T, run func(input io.Reader) (int, string, string), tool, args string) mcpAnswer {
 	t.Helper()
 	code, out, errs := run(strings.NewReader(fmt.Sprintf(`{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":%q,"arguments":%s,`+
@@ -37,6 +41,8 @@ func callMCP(t *testing.T, run func(input io.Reader) (int, string, string), tool
 }
 
 // notes are the texts after the result.
+//
+//declscope:shared // mcprun_test.go calls run_test
 func (a mcpAnswer) notes() string {
 	var texts []string
 	for _, c := range a.Content[1:] {

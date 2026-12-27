@@ -82,6 +82,9 @@ const (
 	maxLabelValue       = 256
 	maxConcurrency      = 1024
 	maxSessions         = 100_000
+	maxDelegatedRate    = 1000    // the shortest interval is 1 ms
+	maxDelegatedPackets = 100_000 // that of an ad hoc test
+	maxPacketBudget     = 1_000_000_000
 	maxKeyID            = 80 // RFC 4656 §3.1
 	maxOTLPQueue        = 1_000_000
 	maxOTLPBatch        = 1000
@@ -288,6 +291,43 @@ func (k *checker) daemon(d *Daemon) {
 	k.between("daemon.limits.max_concurrent_tests", d.Limits.MaxConcurrentTests, 1, maxConcurrency)
 	k.between("daemon.limits.max_watchers", d.Limits.MaxWatchers, 1, maxConcurrency)
 	k.between("daemon.limits.max_sessions", d.Limits.MaxSessions, 1, maxSessions)
+	k.delegation(d)
+}
+
+// delegation checks the bounds of the delegated tests.
+func (k *checker) delegation(d *Daemon) {
+	const path = "daemon.delegation"
+	l := &d.Delegation
+	for i, s := range l.Destinations {
+		p, err := ParsePrefix(s)
+		switch at := fmt.Sprintf("%s.destinations[%d]", path, i); {
+		case err != nil:
+			k.errorf(at, "%v", err)
+		case p.Addr().Is4In6():
+			// Targets are compared as IPv4: such a prefix would match none.
+			k.errorf(at, "%q is an IPv4 address in IPv6 form; write the IPv4 prefix", s)
+		case p.Bits() == 0:
+			k.warnf(at, "%s allows delegated clients to send test packets to every address of its family", p)
+		}
+	}
+	k.between(path+".max_rate_pps", l.MaxRatePPS, 1, maxDelegatedRate)
+	k.between(path+".max_packets", l.MaxPackets, 1, maxDelegatedPackets)
+	k.positive(path+".max_duration", l.MaxDuration)
+	k.atMost(path+".max_duration", l.MaxDuration, maxTestDuration)
+	k.between(path+".max_padding", l.MaxPadding, 0, maxPadding)
+	k.between(path+".max_concurrent", l.MaxConcurrent, 1, maxConcurrency)
+	k.between(path+".budget_packets", l.BudgetPackets, 1, maxPacketBudget)
+	k.positive(path+".budget_period", l.BudgetPeriod)
+	k.atMost(path+".budget_period", l.BudgetPeriod, maxScheduleDuration)
+	if len(l.Destinations) == 0 {
+		if d.API.TCP.Listen != "" && len(d.API.TCP.DelegatedNames) > 0 {
+			k.warnf(path+".destinations", "is empty: the clients of daemon.api.tcp.delegated_names may only read")
+		}
+		return
+	}
+	if d.Log.Level == "warn" || d.Log.Level == "error" {
+		k.warnf("daemon.log.level", "%s leaves the audit records of delegated tests out of the log, but for refusals at warn; they need info", d.Log.Level)
+	}
 }
 
 // interfaceName checks the name of a network interface; empty means none.
@@ -303,7 +343,7 @@ func (k *checker) interfaceName(path, name string) {
 func (k *checker) apiTCP(t *APITCP) {
 	const path = "daemon.api.tcp"
 	if t.Listen == "" {
-		if t.CA != "" || t.Cert != "" || t.Key != "" || len(t.AllowedNames) > 0 || len(t.ReadOnlyNames) > 0 {
+		if t.CA != "" || t.Cert != "" || t.Key != "" || len(t.AllowedNames) > 0 || len(t.DelegatedNames) > 0 || len(t.ReadOnlyNames) > 0 {
 			k.warnf(path, "TLS settings are ignored while daemon.api.tcp.listen is empty")
 		}
 		return
@@ -318,20 +358,27 @@ func (k *checker) apiTCP(t *APITCP) {
 			k.errorf(path+"."+f.key, "%q is not an absolute path", f.value)
 		}
 	}
-	for i, n := range t.AllowedNames {
-		if strings.TrimSpace(n) == "" {
-			k.errorf(fmt.Sprintf("%s.allowed_names[%d]", path, i), "is empty")
+	// A name has one level of access.
+	type list struct {
+		key   string
+		names []string
+	}
+	lists := []list{{"allowed_names", t.AllowedNames}, {"delegated_names", t.DelegatedNames}, {"read_only_names", t.ReadOnlyNames}}
+	for l, own := range lists {
+		for i, n := range own.names {
+			p := fmt.Sprintf("%s.%s[%d]", path, own.key, i)
+			if strings.TrimSpace(n) == "" {
+				k.errorf(p, "is empty")
+				continue
+			}
+			for _, other := range lists[:l] {
+				if slices.ContainsFunc(other.names, func(o string) bool { return strings.EqualFold(o, n) }) {
+					k.errorf(p, "%q is in %s too; list a name once", n, other.key)
+				}
+			}
 		}
 	}
-	for i, n := range t.ReadOnlyNames {
-		p := fmt.Sprintf("%s.read_only_names[%d]", path, i)
-		if strings.TrimSpace(n) == "" {
-			k.errorf(p, "is empty")
-		} else if slices.ContainsFunc(t.AllowedNames, func(a string) bool { return strings.EqualFold(a, n) }) {
-			k.errorf(p, "%q is in allowed_names too; list a name once", n)
-		}
-	}
-	if len(t.AllowedNames) == 0 && len(t.ReadOnlyNames) == 0 {
+	if len(t.AllowedNames)+len(t.DelegatedNames)+len(t.ReadOnlyNames) == 0 {
 		k.warnf(path+".allowed_names", "is empty: every client certificate the CA signs may manage gotwampd")
 	}
 }
@@ -632,6 +679,20 @@ func runLength(count int, interval, timeout time.Duration) time.Duration {
 		return limit
 	}
 	return time.Duration(count)*interval + timeout + time.Second
+}
+
+// RunLength is how long a run of p can take: until the last packet is sent,
+// the timeout, the end_delay of a Full test, and a second for the rest. A
+// control connection that is slower than that adds to it.
+func (p *TestParams) RunLength() time.Duration {
+	length := runLength(p.Count, p.Interval, p.Timeout)
+	if p.IntervalDistribution == "exponential" {
+		length = runLength(1, deviate.Budget(p.Count, p.Interval), p.Timeout)
+	}
+	if p.Mode == "full" && p.EndDelay > 0 {
+		length += min(p.EndDelay, math.MaxInt64-length)
+	}
+	return length
 }
 
 // hostChar reports whether c may appear in a host name label.

@@ -998,8 +998,8 @@ What the peer supports cannot be known without asking it, so there is no `negoti
   "version": "v0.1.0",
   "commit": "5d15731",
   "go_version": "go1.27.5",
-  "started_at": "2026-12-26T15:59:54.873726667Z",
-  "uptime": "4.202650465s",
+  "started_at": "2026-12-27T01:11:54.584086710Z",
+  "uptime": "3.268697765s",
   "sender_enabled": true,
   "reflector_enabled": true,
   "timestamping_mode": "TIMESTAMPING_MODE_KERNEL",
@@ -1017,7 +1017,10 @@ What the peer supports cannot be known without asking it, so there is no `negoti
     "results_dropped": "0",
     "results_failed": "0"
   },
-  "hardware_timestamps_rejected": "0"
+  "hardware_timestamps_rejected": "0",
+  "access": {
+    "level": "ACCESS_LEVEL_FULL"
+  }
 }
 ```
 
@@ -1361,7 +1364,7 @@ Every list is shortened to one entry in the examples.
 - `daemon`: `state` is `known`, with the `capabilities` of gotwampd, or `not_known`, with the reason in `error`. That gotwampd cannot be reached is not an error of this command
 - `peers`: always `not_known`. What a peer supports is in the `negotiation` of a run against it
 
-In `daemon.capabilities`, `enabled` and `offered` say what the configuration turns on; `offered` is absent in `local`, which has no server. In `timestamping`, `AVAILABILITY_UNKNOWN` means that gotwampd did not try, and `detail` says why.
+In `daemon.capabilities`, `enabled` and `offered` say what the configuration turns on; `offered` is absent in `local`, which has no server. `access` is what this client may do, and the bounds of delegated tests ([Delegated tests](config.md#delegated-tests)). In `timestamping`, `AVAILABILITY_UNKNOWN` means that gotwampd did not try, and `detail` says why.
 
 Every list is shortened to one entry in the examples.
 
@@ -1511,7 +1514,10 @@ Every list is shortened to one entry in the examples.
       ],
       "run_error_reasons": [
         "RUN_ERROR_REASON_UNSPECIFIED"
-      ]
+      ],
+      "access": {
+        "level": "ACCESS_LEVEL_FULL"
+      }
     }
   },
   "peers": {
@@ -1568,8 +1574,11 @@ In the messages of the API that the commands print. Fields that are not in the t
 | `Schedule` | `frequency`, `jitter` | The session is continuous |
 | `Schedule` | `window` | The session is periodic |
 | `GetStatusResponse` | `otlp`, `jsonl` | The exporter is off |
+| `GetStatusResponse` | `access` | Not known: it comes from an older gotwampd |
+| `ClientAccess` | `delegation` | This client may only read, or gotwampd delegates no tests |
 | `OTLPStatus` | `last_error_at` | There was no error |
 | `FullReflectorSession` | `last_received_at` | No test packet has arrived yet |
+| `Capabilities` | `access` | In `local` of `capabilities`, or it comes from an older gotwampd |
 | `SecurityModeCapability` | `offered` | In `local` of `capabilities` |
 | `ExtensionCapability` | `offered` | In `local` of `capabilities` |
 

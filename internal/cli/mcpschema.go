@@ -120,7 +120,7 @@ func decodeStrict(b []byte, v any) error {
 	return dec.Decode(v)
 }
 
-// mcpTestFields describe a test, the arguments of resolve_test.
+// mcpTestFields describe a test, the arguments of resolve_test and run_test.
 //
 //declscope:shared // the tools describe their arguments with it
 var mcpTestFields = mcpFields{

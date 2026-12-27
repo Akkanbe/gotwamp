@@ -70,6 +70,7 @@ func Diff(cur, next *Config) Changes {
 		{"daemon.clock", cur.Daemon.Clock, next.Daemon.Clock},
 		{"daemon.realtime", cur.Daemon.Realtime, next.Daemon.Realtime},
 		{"daemon.limits", cur.Daemon.Limits, next.Daemon.Limits},
+		{"daemon.delegation", cur.Daemon.Delegation, next.Daemon.Delegation},
 		{"sender.enabled", cur.Sender.Enabled, next.Sender.Enabled},
 		{"sender.keys_file", cur.Sender.KeysFile, next.Sender.KeysFile},
 		{"reflector", cur.Reflector, next.Reflector},

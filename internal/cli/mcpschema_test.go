@@ -36,7 +36,7 @@ func TestMCPSchemas(t *testing.T) {
 			check(path+"."+name, p)
 		}
 	}
-	for _, tool := range mcpTools(&globals{}) {
+	for _, tool := range mcpTools(&mcpHost{globals: &globals{}, allowTests: true}) {
 		if tool.Title == "" || tool.Description == "" {
 			t.Errorf("%s has no title or description", tool.Name)
 		}

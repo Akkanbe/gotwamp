@@ -25,7 +25,7 @@ On the other hand, the API can start measurements and create or delete sessions,
   1. The client certificate is signed by the CA in `ca`.
   2. If `allowed_names` is set, the Common Name or one of the SANs (DNS, IP, URI, email address) is in the list. DNS names are case-insensitive.
 
-  If `allowed_names` is empty, a CA signature alone is enough, and config validation emits a warning. A peer authorized by `allowed_names` has the same privileges as a member of the UDS group. A read-only level was added later (see "Amendment: read-only names and certificate reload").
+  If `allowed_names` is empty, a CA signature alone is enough, and config validation emits a warning. A peer authorized by `allowed_names` has the same privileges as a member of the UDS group. A read-only level was added later (see "Amendment: read-only names and certificate reload"), and a level between the two in ADR 0026.
 - **Handshake**: Runs in a goroutine separate from Accept, with a 10-second deadline. Slow or malicious peers cannot block acceptance of other connections.
   - Refused connections are logged at Warn (`API client refused`) with the peer address and reason.
   - Accepted connections are logged at Info with the peer name.

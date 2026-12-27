@@ -35,13 +35,20 @@ import (
 
 const sessions = 7
 
-// site is a gotwampd on loopback that measures itself, and the files of a
-// client in its read_only_names.
+// site is a gotwampd on loopback that measures itself, and the files of its
+// clients, by access: one in read_only_names, one in delegated_names and one
+// in allowed_names.
+//
+//declscope:shared // delegated_test.go runs tests against one
 type site struct {
 	api, light string
-	ca         string
+	socket     string
 	reader     testpki.Pair
+	delegated  testpki.Pair
+	admin      testpki.Pair
 	logs       lockedBuffer
+	//declscope:private
+	ca string
 }
 
 // lockedBuffer takes the logs of a daemon while a test reads them.
@@ -62,14 +69,20 @@ func (l *lockedBuffer) String() string {
 	return l.b.String()
 }
 
+//declscope:shared // delegated_test.go runs tests against one
 func startSite(t *testing.T) *site {
 	t.Helper()
 	ca := testpki.NewCA(t, "test")
 	server := ca.Server("gotwampd")
-	s := &site{ca: ca.Path, reader: ca.Client("agent")}
+	s := &site{ca: ca.Path, reader: ca.Client("agent"), delegated: ca.Client("tester"), admin: ca.Client("admin")}
 	c := config.Default()
 	c.Daemon.API.Socket = filepath.Join(t.TempDir(), "d.sock")
-	c.Daemon.API.TCP = config.APITCP{Listen: "127.0.0.1:0", CA: ca.Path, Cert: server.Cert, Key: server.Key, ReadOnlyNames: []string{"agent"}}
+	c.Daemon.API.TCP = config.APITCP{
+		Listen: "127.0.0.1:0", CA: ca.Path, Cert: server.Cert, Key: server.Key,
+		AllowedNames: []string{"admin"}, DelegatedNames: []string{"tester"}, ReadOnlyNames: []string{"agent"},
+	}
+	c.Daemon.Delegation.Destinations = []string{"127.0.0.1"}
+	c.Daemon.Delegation.MaxPackets, c.Daemon.Delegation.BudgetPackets = 20, 60
 	c.Daemon.Metrics.Listen = ""
 	c.Sender.Enabled = true
 	c.Reflector.Control.Listen = []string{"127.0.0.1:0"}
@@ -86,6 +99,7 @@ func startSite(t *testing.T) *site {
 			t.Errorf("gotwampd: %v", err)
 		}
 	})
+	s.socket = c.Daemon.API.Socket
 	s.api, s.light = d.RemoteAddr().String(), fmt.Sprint(d.LightAddrs()[0].Port())
 
 	// The sessions come from an administrator, over the socket. Each runs
@@ -103,20 +117,24 @@ func startSite(t *testing.T) *site {
 	return s
 }
 
-// flags connect a command as the read-only client.
-func (s *site) flags() []string {
-	return []string{"--server", s.api, "--tls-ca", s.ca, "--tls-cert", s.reader.Cert, "--tls-key", s.reader.Key}
+// flags connect a command as one of the clients.
+//
+//declscope:shared // delegated_test.go connects its commands with it
+func (s *site) flags(as testpki.Pair) []string {
+	return []string{"--server", s.api, "--tls-ca", s.ca, "--tls-cert", as.Cert, "--tls-key", as.Key}
 }
 
-// dial connects as the read-only client.
-func (s *site) dial(opts ...grpc.DialOption) (*grpc.ClientConn, error) {
+// dial connects as one of the clients.
+//
+//declscope:shared // delegated_test.go records the RPCs of the tools with it
+func (s *site) dial(as testpki.Pair, opts ...grpc.DialOption) (*grpc.ClientConn, error) {
 	pem, err := os.ReadFile(s.ca)
 	if err != nil {
 		return nil, err
 	}
 	pool := x509.NewCertPool()
 	pool.AppendCertsFromPEM(pem)
-	pair, err := tls.LoadX509KeyPair(s.reader.Cert, s.reader.Key)
+	pair, err := tls.LoadX509KeyPair(as.Cert, as.Key)
 	if err != nil {
 		return nil, err
 	}
@@ -124,11 +142,13 @@ func (s *site) dial(opts ...grpc.DialOption) (*grpc.ClientConn, error) {
 	return grpc.NewClient(s.api, append(opts, grpc.WithTransportCredentials(creds))...)
 }
 
-// refused are the RPCs that gotwampd refuses this client: those that send
-// packets or change something. It asks for every RPC of the API.
-func (s *site) refused(t *testing.T) map[string]bool {
+// refused are the RPCs that gotwampd refuses a client whatever it asks for.
+// It asks for every RPC of the API.
+//
+//declscope:shared // delegated_test.go classifies the active tools with it
+func (s *site) refused(t *testing.T, as testpki.Pair) map[string]bool {
 	t.Helper()
-	conn, err := s.dial()
+	conn, err := s.dial(as)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -145,9 +165,6 @@ func (s *site) refused(t *testing.T) map[string]bool {
 				}
 			}
 		}
-	}
-	if !refused[gotwampv1.SenderService_RunTest_FullMethodName] || !refused[gotwampv1.SenderService_DeleteSession_FullMethodName] {
-		t.Fatalf("this client is not read-only; it is refused %v", slices.Collect(maps.Keys(refused)))
 	}
 	return refused
 }
@@ -170,15 +187,64 @@ func callEmpty(t *testing.T, conn *grpc.ClientConn, method string, m protoreflec
 	return status.Code(stream.RecvMsg(resp)) // the sessions give a watch an event soon
 }
 
+// recorder notes the RPCs that are called over a connection.
+//
+//declscope:shared // delegated_test.go classifies the active tools with it
+type recorder struct {
+	//declscope:private
+	mu sync.Mutex
+	//declscope:private
+	called map[string]bool
+}
+
+func (r *recorder) note(method string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.called == nil {
+		r.called = map[string]bool{}
+	}
+	r.called[method] = true
+}
+
+// take returns the RPCs called since the last take.
+//
+//declscope:shared // delegated_test.go classifies the active tools with it
+func (r *recorder) take() map[string]bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	called := r.called
+	r.called = nil
+	return called
+}
+
+//declscope:shared // delegated_test.go classifies the active tools with it
+func (r *recorder) options() []grpc.DialOption {
+	return []grpc.DialOption{
+		grpc.WithChainUnaryInterceptor(func(ctx context.Context, method string, req, reply any, cc *grpc.ClientConn, next grpc.UnaryInvoker, opts ...grpc.CallOption) error {
+			r.note(method)
+			return next(ctx, method, req, reply, cc, opts...)
+		}),
+		grpc.WithChainStreamInterceptor(func(ctx context.Context, desc *grpc.StreamDesc, cc *grpc.ClientConn, method string, next grpc.Streamer, opts ...grpc.CallOption) (grpc.ClientStream, error) {
+			r.note(method)
+			return next(ctx, desc, cc, method, opts...)
+		}),
+	}
+}
+
 // client talks to a running "gotwamp mcp".
+//
+//declscope:shared // delegated_test.go calls run_test with it
 type client struct {
 	t   *testing.T
 	in  io.Writer
 	out *bufio.Reader
-	id  int
+	//declscope:private
+	id int
 }
 
-// startMCP runs "gotwamp mcp" until the test ends.
+// startMCP runs "gotwamp mcp" with flags until the test ends.
+//
+//declscope:shared // delegated_test.go calls run_test with it
 func startMCP(t *testing.T, env cli.Env, flags ...string) *client {
 	t.Helper()
 	in, inW := io.Pipe()
@@ -189,7 +255,11 @@ func startMCP(t *testing.T, env cli.Env, flags ...string) *client {
 	// t.Context ends before the cleanup does, and the server has to end with
 	// its input.
 	ctx := context.WithoutCancel(t.Context())
-	go func() { end <- cli.Main(ctx, append(flags, "mcp"), cli.BuildInfo{}, env) }()
+	go func() {
+		code := cli.Main(ctx, append([]string{"mcp"}, flags...), cli.BuildInfo{}, env)
+		_, _ = in.Close(), outW.Close() // a test that still talks to it fails
+		end <- code
+	}()
 	t.Cleanup(func() {
 		_ = inW.Close()
 		_ = out.Close()
@@ -207,6 +277,8 @@ func startMCP(t *testing.T, env cli.Env, flags ...string) *client {
 
 // request sends a request and decodes its result into result. It returns the
 // message of an error.
+//
+//declscope:shared // delegated_test.go makes calls that fail
 func (c *client) request(method, params string, result any) string {
 	c.t.Helper()
 	c.id++
@@ -236,6 +308,8 @@ func (c *client) request(method, params string, result any) string {
 }
 
 // call calls a tool that must succeed, and decodes its result.
+//
+//declscope:shared // delegated_test.go calls run_test with it
 func (c *client) call(tool, args string, result any) {
 	c.t.Helper()
 	var r struct {
@@ -253,7 +327,10 @@ func (c *client) call(tool, args string, result any) {
 	}
 }
 
-func (c *client) tools() []string {
+// tools returns the names of the tools, and whether each is read-only.
+//
+//declscope:shared // delegated_test.go looks for the active tools
+func (c *client) tools() (names []string, readOnly map[string]bool) {
 	c.t.Helper()
 	var list struct {
 		Tools []struct {
@@ -264,17 +341,17 @@ func (c *client) tools() []string {
 		} `json:"tools"`
 	}
 	c.request("tools/list", "{}", &list)
-	var names []string
+	readOnly = map[string]bool{}
 	for _, t := range list.Tools {
-		if !t.Annotations.ReadOnly {
-			c.t.Errorf("%s is not announced as read-only", t.Name)
-		}
 		names = append(names, t.Name)
+		readOnly[t.Name] = t.Annotations.ReadOnly
 	}
-	return names
+	return names, readOnly
 }
 
-// arguments has a call of every tool that succeeds.
+// arguments has a call of every read-only tool that succeeds.
+//
+//declscope:shared // delegated_test.go calls the tools with them
 func (s *site) arguments() map[string]string {
 	return map[string]string{
 		"get_status":              `{}`,
@@ -293,34 +370,24 @@ func (s *site) arguments() map[string]string {
 // read-only client. A new tool fails here until it has arguments above.
 func TestToolsCallReadOnlyRPCs(t *testing.T) {
 	s := startSite(t)
-	refused := s.refused(t)
-	var mu sync.Mutex
-	called := map[string]bool{}
-	record := func(method string) {
-		mu.Lock()
-		defer mu.Unlock()
-		called[method] = true
+	refused := s.refused(t, s.reader)
+	if !refused[gotwampv1.SenderService_RunTest_FullMethodName] || !refused[gotwampv1.SenderService_DeleteSession_FullMethodName] {
+		t.Fatalf("this client is not read-only; it is refused %v", slices.Collect(maps.Keys(refused)))
 	}
-	c := startMCP(t, cli.Env{Dial: func(string) (*grpc.ClientConn, error) {
-		return s.dial(
-			grpc.WithChainUnaryInterceptor(func(ctx context.Context, method string, req, reply any, cc *grpc.ClientConn, next grpc.UnaryInvoker, opts ...grpc.CallOption) error {
-				record(method)
-				return next(ctx, method, req, reply, cc, opts...)
-			}),
-			grpc.WithChainStreamInterceptor(func(ctx context.Context, desc *grpc.StreamDesc, cc *grpc.ClientConn, method string, next grpc.Streamer, opts ...grpc.CallOption) (grpc.ClientStream, error) {
-				record(method)
-				return next(ctx, desc, cc, method, opts...)
-			}),
-		)
-	}})
-	tools := c.tools()
+	rec := &recorder{}
+	c := startMCP(t, cli.Env{Dial: func(string) (*grpc.ClientConn, error) { return s.dial(s.reader, rec.options()...) }})
+	tools, readOnly := c.tools()
 	args := s.arguments()
 	if want := slices.Sorted(maps.Keys(args)); !slices.Equal(slices.Sorted(slices.Values(tools)), want) {
 		t.Fatalf("the server offers %q, this test knows %q", tools, want)
 	}
 	for _, tool := range tools {
-		clear(called)
+		if !readOnly[tool] {
+			t.Errorf("%s is not announced as read-only", tool)
+		}
+		rec.take()
 		c.call(tool, args[tool], new(map[string]any))
+		called := rec.take()
 		// Each tool is named after its RPC.
 		own := false
 		for method := range called {
@@ -340,7 +407,7 @@ func TestToolsCallReadOnlyRPCs(t *testing.T) {
 // statistics, and cannot send packets.
 func TestReadOnlyClient(t *testing.T) {
 	s := startSite(t)
-	c := startMCP(t, cli.Env{}, s.flags()...)
+	c := startMCP(t, cli.Env{}, s.flags(s.reader)...)
 
 	var names []string
 	for token, pages := "", 1; ; pages++ {
@@ -418,7 +485,7 @@ func TestReadOnlyClient(t *testing.T) {
 		t.Errorf("gotwampd refused a call:\n%s", s.logs.String())
 	}
 	var errs bytes.Buffer
-	if code := cli.Main(t.Context(), append(s.flags(), "ping", "-c", "1", "127.0.0.1"), cli.BuildInfo{}, cli.Env{Stderr: &errs}); code != cli.ExitFailure || !strings.Contains(errs.String(), "PermissionDenied") {
+	if code := cli.Main(t.Context(), append(s.flags(s.reader), "ping", "-c", "1", "127.0.0.1"), cli.BuildInfo{}, cli.Env{Stderr: &errs}); code != cli.ExitFailure || !strings.Contains(errs.String(), "PermissionDenied") {
 		t.Errorf("ping with the same certificate: exit %d %s", code, errs.String())
 	}
 }
@@ -427,7 +494,7 @@ func TestReadOnlyClient(t *testing.T) {
 // so.
 func TestWatchTimeLimit(t *testing.T) {
 	s := startSite(t)
-	c := startMCP(t, cli.Env{}, s.flags()...)
+	c := startMCP(t, cli.Env{}, s.flags(s.reader)...)
 	var watched map[string]any
 	start := time.Now()
 	c.call("watch_results", `{"sessions":["unknown"],"max_seconds":1}`, &watched)

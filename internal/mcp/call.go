@@ -73,7 +73,7 @@ func (c *connection) startCall(m message, stateless bool) *wireError {
 	c.calls[id] = running
 	c.running.Go(func() {
 		defer cancel()
-		result, err := c.srv.Tools[i].Call(ctx, args)
+		result, err := c.srv.Tools[i].Call(c.withProgress(ctx, m, running), args)
 		r := toolResult(result)
 		if err != nil {
 			r = textResult(err.Error())

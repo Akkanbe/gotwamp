@@ -13,6 +13,7 @@ import (
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/credentials"
+	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/peer"
 	reflectionv1 "google.golang.org/grpc/reflection/grpc_reflection_v1"
 	reflectionv1alpha "google.golang.org/grpc/reflection/grpc_reflection_v1alpha"
@@ -24,6 +25,8 @@ import (
 
 // accessLevel is what a client of the API may do. The levels are ordered:
 // each includes the ones before it.
+//
+//declscope:shared // the RPCs of ad hoc tests differ by it
 type accessLevel int
 
 const (
@@ -34,8 +37,17 @@ const (
 	accessNone accessLevel = iota
 	// accessReadOnly may call the RPCs that change nothing and send no
 	// test packet.
+	//
+	//declscope:shared // delegation.go shows such a client no bounds
 	accessReadOnly
+	// accessDelegated may also run ad hoc tests within daemon.delegation,
+	// and stop its own.
+	//
+	//declscope:shared // sendersvc.go bounds the tests of such a client
+	accessDelegated
 	// accessFull may call every RPC.
+	//
+	//declscope:shared // delegation.go shows such a client what is delegated
 	accessFull
 )
 
@@ -44,6 +56,8 @@ func (a accessLevel) String() string {
 	switch a {
 	case accessReadOnly:
 		return "read-only"
+	case accessDelegated:
+		return "delegated"
 	case accessFull:
 		return "full"
 	default:
@@ -62,9 +76,10 @@ var rpcAccess = map[string]accessLevel{
 	gotwampv1.ReflectorService_ListReflectorSessions_FullMethodName: accessReadOnly,
 
 	// RunTest only streams results to its caller, but it sends test packets
-	// to a target the caller chose.
-	gotwampv1.SenderService_RunTest_FullMethodName:  accessFull,
-	gotwampv1.SenderService_StopTest_FullMethodName: accessFull,
+	// to a target the caller chose. The handlers bound what a delegated
+	// client does with the two (delegation.go).
+	gotwampv1.SenderService_RunTest_FullMethodName:  accessDelegated,
+	gotwampv1.SenderService_StopTest_FullMethodName: accessDelegated,
 	// ResolveTest cannot reach the network, not even to look up a name.
 	gotwampv1.SenderService_ResolveTest_FullMethodName:     accessReadOnly,
 	gotwampv1.SenderService_ListSessions_FullMethodName:    accessReadOnly,
@@ -84,18 +99,20 @@ var rpcAccess = map[string]accessLevel{
 }
 
 // clientAccess returns the level of a client certificate the CA signed. A
-// certificate that matches both lists, by different names, is read-only.
-// Without any list every certificate has full access; with only
-// read_only_names, no one has.
+// certificate that matches several lists, by different names, gets the lowest
+// of their levels. Without any list every certificate has full access; with
+// lists but no allowed_names, no one has.
 //
 //declscope:shared // remote.go authorizes connections with it
 func clientAccess(c *x509.Certificate, t config.APITCP) accessLevel {
 	switch {
 	case hasName(c, t.ReadOnlyNames):
 		return accessReadOnly
+	case hasName(c, t.DelegatedNames):
+		return accessDelegated
 	case hasName(c, t.AllowedNames):
 		return accessFull
-	case len(t.AllowedNames) == 0 && len(t.ReadOnlyNames) == 0:
+	case len(t.AllowedNames)+len(t.DelegatedNames)+len(t.ReadOnlyNames) == 0:
 		return accessFull
 	default:
 		return accessNone
@@ -145,37 +162,85 @@ func accessServerOptions(log *slog.Logger) []grpc.ServerOption {
 	}
 }
 
-// authorizeRPC refuses an RPC that needs more than the level of the
-// connection ctx belongs to.
-func authorizeRPC(ctx context.Context, method string, log *slog.Logger) error {
-	have, remote := accessNone, ""
+// caller is the client that an RPC came from.
+//
+//declscope:shared // the RPCs of ad hoc tests differ by it
+type caller struct {
+	// level is what it may do in this RPC.
+	level accessLevel
+	// name is for people: the Common Name of its certificate, or the user
+	// at the other end of the socket.
+	name string
+	// id tells the client from the others: the fingerprint of its
+	// certificate, or the user.
+	id string
+	// remote is the address it is connected from.
+	remote string
+}
+
+// accessHeader is the request metadata with which a client asks for less
+// access than it has: "read-only" or "delegated". "gotwamp mcp" does, so that
+// the bounds of delegated tests hold for an agent over the socket too.
+//
+//declscope:shared(test) // the tests of delegated clients ask for less with it
+const accessHeader = "gotwamp-access"
+
+// callerOf returns the client that an RPC came from. An error means that it
+// asked for a level that does not exist; it has no access then.
+//
+//declscope:shared // the RPCs of ad hoc tests differ by it
+func callerOf(ctx context.Context) (caller, error) {
+	var c caller
 	if p, ok := peer.FromContext(ctx); ok {
 		if a, ok := p.AuthInfo.(accessInfo); ok {
-			have = a.level
+			c = a.caller
 		}
-		remote = p.Addr.String()
+		c.remote = p.Addr.String()
+	}
+	for _, v := range metadata.ValueFromIncomingContext(ctx, accessHeader) {
+		switch v {
+		case accessReadOnly.String():
+			c.level = min(c.level, accessReadOnly)
+		case accessDelegated.String():
+			c.level = min(c.level, accessDelegated)
+		default:
+			c.level = accessNone
+			return c, status.Errorf(codes.InvalidArgument, "%s: %q is neither %v nor %v", accessHeader, v, accessReadOnly, accessDelegated)
+		}
+	}
+	return c, nil
+}
+
+// authorizeRPC refuses an RPC that needs more than the level of the client
+// that ctx belongs to.
+func authorizeRPC(ctx context.Context, method string, log *slog.Logger) error {
+	c, err := callerOf(ctx)
+	if err != nil {
+		return err
 	}
 	need, ok := rpcAccess[method]
 	if !ok {
 		need = accessFull
 	}
-	if have >= need {
+	if c.level >= need {
 		return nil
 	}
-	log.Warn("API call refused", "remote", remote, "method", method, "access", have.String())
-	return status.Errorf(codes.PermissionDenied, "%s needs %v access; this client certificate has %v access (daemon.api.tcp.read_only_names)", method, need, have)
+	log.Warn("API call refused", "remote", c.remote, "client", c.name, "method", method, "access", c.level.String())
+	return status.Errorf(codes.PermissionDenied, "%s needs %v access; this client has, or asked for, %v access only (daemon.api.tcp)", method, need, c.level)
 }
 
-// accessConn is a connection with the level its client authenticated for.
+// accessConn is a connection with the client that authenticated on it.
 //
 //declscope:shared // remote.go hands them to gRPC
 type accessConn struct {
 	net.Conn
-	level accessLevel
+	client caller
 }
 
-// accessInfo carries the level of a connection to its RPCs.
-type accessInfo struct{ level accessLevel }
+// accessInfo carries the client of a connection to its RPCs.
+//
+//declscope:shared(test) // delivery_test.go calls the RPCs outside of a server
+type accessInfo struct{ caller caller }
 
 // AuthType implements credentials.AuthInfo.
 func (accessInfo) AuthType() string { return "gotwampd" }
@@ -189,9 +254,10 @@ type accessCreds struct{}
 func (accessCreds) ServerHandshake(c net.Conn) (net.Conn, credentials.AuthInfo, error) {
 	switch c := c.(type) {
 	case *accessConn:
-		return c, accessInfo{level: c.level}, nil
+		return c, accessInfo{c.client}, nil
 	case *net.UnixConn:
-		return c, accessInfo{level: accessFull}, nil
+		user := peerUser(c)
+		return c, accessInfo{caller{level: accessFull, name: user, id: user}}, nil
 	default:
 		return nil, nil, fmt.Errorf("API connection of an unknown kind %T", c)
 	}

@@ -97,8 +97,9 @@ At least one of `sender.enabled` and `reflector.enabled` must be `true`.
 | `api.tcp.ca` | (empty) | Absolute path. Required when `listen` is set | Certificate(s) of the CA that signed the client certificates (PEM, multiple allowed) |
 | `api.tcp.cert` | (empty) | Absolute path. Required when `listen` is set | gotwampd server certificate (PEM, may include intermediate certificates) |
 | `api.tcp.key` | (empty) | Absolute path. Required when `listen` is set. **Permissions 0600 or stricter** | Private key of the server certificate (PEM). Startup fails if it is readable by group or others |
-| `api.tcp.allowed_names` | `[]` | Empty strings not allowed | Names of client certificates allowed to connect. A match on the Common Name, or on any SAN DNS name (case-insensitive), IP, URI, or email address is enough. They may call every RPC. If this and `read_only_names` are empty, every certificate signed by the CA is allowed (a warning is logged) |
-| `api.tcp.read_only_names` | `[]` | Empty strings not allowed. A name must not be in `allowed_names` too (compared without case) | Names of client certificates that may only read (see [Read-Only Clients](#read-only-clients)). Matched as in `allowed_names`. A certificate that matches both lists, by different names, is read-only. If only this list is set, no other certificate is allowed |
+| `api.tcp.allowed_names` | `[]` | Empty strings not allowed | Names of client certificates allowed to connect. A match on the Common Name, or on any SAN DNS name (case-insensitive), IP, URI, or email address is enough. They may call every RPC. If this, `delegated_names` and `read_only_names` are empty, every certificate signed by the CA is allowed (a warning is logged) |
+| `api.tcp.delegated_names` | `[]` | Empty strings not allowed. A name must not be in `allowed_names` too (compared without case) | Names of client certificates that may read, and run ad hoc measurements within `delegation` (see [Delegated Tests](#delegated-tests)). Matched as in `allowed_names`. A certificate that matches several lists, by different names, gets the lowest level |
+| `api.tcp.read_only_names` | `[]` | Empty strings not allowed. A name must not be in `allowed_names` or `delegated_names` too (compared without case) | Names of client certificates that may only read (see [Read-Only Clients](#read-only-clients)). Matched as in `allowed_names`. A certificate that matches this list and another, by different names, is read-only. If only this list is set, no other certificate is allowed |
 | `metrics.listen` | `127.0.0.1:9862` | `host:port`, port 1–65535 | Prometheus `/metrics` and `/healthz`. Empty disables it |
 | `metrics.rtt_buckets` | `[50us, 100us, 200us, 500us, 1ms, 2ms, 5ms, 10ms, 20ms, 50ms, 100ms, 200ms, 500ms, 1s]` | Positive and strictly increasing | Bucket boundaries of the delay histograms |
 | `log.level` | `info` | `debug` / `info` / `warn` / `error` | Can be overridden with `--log-level`. When overridden, a reload does not revert to the file's value (a warning is logged) |
@@ -117,11 +118,19 @@ At least one of `sender.enabled` and `reflector.enabled` must be `true`.
 | `limits.max_concurrent_tests` | `16` | 1–1,024 | Number of ad hoc measurements (`RunTest`) that can run concurrently. Excess requests get `ResourceExhausted` |
 | `limits.max_watchers` | `32` | 1–1,024 | Number of `WatchResults` (`gotwamp watch`) streams that can be open concurrently. Excess requests get `ResourceExhausted` |
 | `limits.max_sessions` | `10000` | 1–100,000 | Number of monitoring sessions, those of `sender.sessions` and those created through the API (`gotwamp session add`) together. `CreateSession` beyond it gets `ResourceExhausted`. A configuration file with more sessions is an error. A reload is refused, and changes nothing, if its sessions and those of the API together exceed the value gotwampd started with: remove API sessions (`gotwamp session remove`), or raise the value and restart. The limit reserves nothing: the memory follows `limits.result_history`, and more than 8,192 test sockets open at once, with no `source` or with the same one, need a wider `sender_port_range`. Above the default, the answer to `gotwamp config reload` can exceed the 4MiB of a gRPC message when a reload replaces most sessions; the reload itself is applied, as the log shows |
+| `delegation.destinations` | `[]` | CIDR prefixes or addresses. IPv4 prefixes in IPv4 form | Addresses that delegated clients may measure ([Delegated Tests](#delegated-tests)). Empty: they may run no test. A prefix of length 0 allows every address of the family (a warning is logged) |
+| `delegation.max_rate_pps` | `50` | 1–1,000 | Most packets per second of a delegated test |
+| `delegation.max_packets` | `1000` | 1–100,000 | Most packets of a delegated test |
+| `delegation.max_duration` | `60s` | Greater than 0, up to `1h` | Longest delegated test: packets × interval + timeout + 1s. One that takes longer all the same is stopped then |
+| `delegation.max_padding` | `1400` | 0–9,000 | Most octets of padding in the packets of a delegated test. The default keeps a packet within one Ethernet frame. A test that sets no padding has 27 octets, or 64 with authentication or encryption |
+| `delegation.max_concurrent` | `2` | 1–1,024 | Delegated tests at once, of all clients together. They count toward `limits.max_concurrent_tests` too |
+| `delegation.budget_packets` | `10000` | 1–1,000,000,000 | Packets that the delegated tests of all clients together may send within any `delegation.budget_period` |
+| `delegation.budget_period` | `1h` | Greater than 0, up to `24h` | See `delegation.budget_packets` |
 
 ### Remote Management (`daemon.api.tcp`)
 
-Exposing the gRPC API over TCP lets you operate gotwampd with `gotwamp` from another host (ADR 0010). TLS 1.3 mutual authentication (mTLS) is required: connections without a client certificate, certificates signed by a different CA, and names in neither `allowed_names` nor `read_only_names` are rejected during the handshake, and `API client refused` is logged as a warning.
-A client in `allowed_names` has the full API, the same as over the UDS, so list there only the parties you trust with management, and put those that only watch in `read_only_names`.
+Exposing the gRPC API over TCP lets you operate gotwampd with `gotwamp` from another host (ADR 0010). TLS 1.3 mutual authentication (mTLS) is required: connections without a client certificate, certificates signed by a different CA, and names in none of `allowed_names`, `delegated_names` and `read_only_names` are rejected during the handshake, and `API client refused` is logged as a warning.
+A client in `allowed_names` has the full API, the same as over the UDS, so list there only the parties you trust with management, put those that only watch in `read_only_names`, and those that also measure now and then in `delegated_names`.
 
 ```yaml
 daemon:
@@ -146,6 +155,37 @@ A client in `read_only_names` may call the RPCs that change nothing and send no 
 Such a client may also use gRPC server reflection, with which tools such as `grpcurl` list and describe the API without its proto files. It tells the definition of the API only, which is public. Reflection is always on, over the UDS as well.
 
 Refused calls are logged as a warning, `API call refused`, with the peer address and the RPC. A read-only client still sees targets, addresses, key IDs and results, and its `watch` streams count toward `limits.max_watchers`. Clients of the UDS are not affected.
+
+<a id="delegated-tests"></a>
+#### Delegated Tests
+
+A client in `delegated_names` may do what a read-only client may, and also run ad hoc measurements (`gotwamp ping`, `run_test` of [`gotwamp mcp`](mcp.md)) within the bounds of `daemon.delegation`, and stop its own. It is meant for programs that decide by themselves what to measure, such as AI agents (ADR 0026). Nothing is delegated until `destinations` is set:
+
+```yaml
+daemon:
+  api:
+    tcp:
+      # listen, ca, cert, key as above
+      delegated_names: [ai-agent]
+  delegation:
+    destinations: [192.0.2.0/24, "2001:db8:10::/48"]
+    max_packets: 600
+    budget_packets: 20000
+```
+
+- **The bounds hold for all delegated clients together**, whatever a test asks for. A test beyond one is refused before anything is sent, with the name and the value of the bound in the error
+- **Destinations** are checked on the address that the test goes to. For a name, gotwampd looks it up, checks the address and uses that address, so a name that changes between the two does no harm. Any port of an allowed address can be measured, so list reflectors rather than whole networks where other services would mind. Leave out NAT64 and 6to4 prefixes, whose addresses stand for IPv4 ones
+- **The path** is that of `sender.defaults`: a delegated test cannot choose a source address or another interface
+- **The budget** counts the packets a test asks for from its start until `budget_period` after its end, also if it is stopped or fails. It is not stored: a restart starts with a whole one
+- `gotwamp status` with the client's certificate shows its access, the bounds and what is left. `gotwamp status` over the UDS shows them too
+
+**Audit records.** Each delegated test leaves records in the log with `component=audit`: `delegated test started` and `delegated test ended` at info, or `delegated test refused` at warn. They have the name and the fingerprint of the certificate, the address of the client, the target and its address, the parameters, and the outcome or the reason:
+
+```sh
+journalctl -u gotwampd -o cat | jq -c 'select(.component == "audit")'
+```
+
+**Over the UDS** a client has full access, since whoever may open the socket may do everything. A client can ask gotwampd to treat it as a delegated one, as `gotwamp mcp --allow-tests` does with every call; the bounds and the audit records then hold for it, with `uid:N` as the name.
 
 #### Creating Certificates (Example: openssl)
 
@@ -174,7 +214,7 @@ sudo install -o root -g gotwamp -m 644 gotwampd.pem ca.pem /etc/gotwamp/tls/
 
 - Set `daemon.api.tcp.ca` to **the CA that signed the client certificates** (the same `ca.pem` in the example above).
 - Set the CLI's `--tls-ca` to **the CA that signed the gotwampd certificate**.
-- There is no certificate revocation mechanism (CRL / OCSP). For a leaked client certificate, remove its name from `allowed_names` / `read_only_names` and restart, or replace the whole CA. A reload is enough to shut out new connections of the old CA, but connections that are already open stay until gotwampd restarts.
+- There is no certificate revocation mechanism (CRL / OCSP). For a leaked client certificate, remove its name from `allowed_names` / `delegated_names` / `read_only_names` and restart, or replace the whole CA. A reload is enough to shut out new connections of the old CA, but connections that are already open stay until gotwampd restarts.
 
 On the CLI side, specify `--server` and the three TLS files (the environment variables `GOTWAMP_SERVER`, `GOTWAMP_TLS_CA`, `GOTWAMP_TLS_CERT`, and `GOTWAMP_TLS_KEY` also work). The gotwampd certificate is verified against the host name in `--server` (an IP SAN for an IP address); use `--tls-server-name` to verify against a different name.
 
@@ -190,7 +230,7 @@ Replace the files of `ca`, `cert` and `key` in place and reload: `systemctl relo
 - gotwampd does not watch the files. Without a reload it keeps serving the old certificate.
 - To change the client CA without an interruption, put the old and the new CA in the `ca` file, reload, replace the client certificates, then remove the old CA and reload again.
 - In a container, mount the directory of the files rather than each file: a file mounted by itself keeps its old contents when a tool replaces it by renaming.
-- Changes to the keys of `daemon.api` themselves (other paths, `allowed_names`, `read_only_names`, `listen`) take effect on restart. While the configuration file names other paths than the running gotwampd, a reload does not re-read the certificates.
+- Changes to the keys of `daemon.api` themselves (other paths, `allowed_names`, `delegated_names`, `read_only_names`, `listen`) take effect on restart. While the configuration file names other paths than the running gotwampd, a reload does not re-read the certificates.
 
 ## `sender`
 

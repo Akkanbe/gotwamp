@@ -34,7 +34,9 @@ type senderService struct {
 	store  store.Store
 	// drop frees the results and the metrics of a deleted session.
 	drop func(session string)
-	log  *slog.Logger
+	// delegation bounds the ad-hoc tests of delegated clients.
+	delegation *delegation
+	log        *slog.Logger
 
 	// maxTests and maxWatchers are daemon.limits.max_concurrent_tests and
 	// max_watchers; watchers counts the open watches.
@@ -46,37 +48,52 @@ type senderService struct {
 	delivering   atomic.Int64
 
 	mu   sync.Mutex
-	runs map[string]context.CancelFunc // ad-hoc runs in progress by run ID
+	runs map[string]adHocRun // ad-hoc runs in progress by run ID
+}
+
+// adHocRun is an ad-hoc run in progress.
+type adHocRun struct {
+	cancel context.CancelFunc
+	// delegatedTo is the ID of the delegated client that asked for it, empty
+	// for one with full access.
+	delegatedTo string
 }
 
 // newSenderService returns the SenderService of a daemon whose runs end
 // with runCtx.
 //
 //declscope:shared // Start registers it
-func newSenderService(runCtx context.Context, cfg *liveConfig, r *runner, sched *schedule.Scheduler, st store.Store, drop func(string), log *slog.Logger) *senderService {
+func newSenderService(runCtx context.Context, cfg *liveConfig, r *runner, sched *schedule.Scheduler, st store.Store, drop func(string), dg *delegation, log *slog.Logger) *senderService {
 	limits := cfg.get().Daemon.Limits
 	return &senderService{
-		runCtx: runCtx, cfg: cfg, runner: r, sched: sched, store: st, drop: drop, log: log,
+		runCtx: runCtx, cfg: cfg, runner: r, sched: sched, store: st, drop: drop, delegation: dg, log: log,
 		maxTests: max(limits.MaxConcurrentTests, 1), maxWatchers: max(limits.MaxWatchers, 1),
 		deliveryWait: finalDeliveryWait,
-		runs:         map[string]context.CancelFunc{},
+		runs:         map[string]adHocRun{},
 	}
 }
 
 // RunTest runs one ad-hoc test, Full or Light, and streams its events (SPEC
 // §9.5). Invalid requests fail with a gRPC status; failures during the run
 // are a RunError event.
+//
+// The test of a delegated client is held within daemon.delegation, and
+// refused before anything is sent.
 func (s *senderService) RunTest(req *gotwampv1.RunTestRequest, stream gotwampv1.SenderService_RunTestServer) error {
-	cfg, err := s.adHocConfig()
+	c, err := callerOf(stream.Context())
 	if err != nil {
 		return err
 	}
-	test, err := testrun.NewAdHoc(cfg, s.cfg.keys, req.GetSpec())
-	if err != nil {
-		return invalid("%v", err)
+	dt := s.delegation.request(c, req.GetSpec()) // nil for a client with full access
+	test, err := s.planTest(req.GetSpec(), dt != nil)
+	if test != nil {
+		dt.describe(test)
 	}
-	if err := test.ResolveTarget(stream.Context(), &s.runner.tests); err != nil {
-		return invalid("%v", err)
+	if err != nil {
+		return dt.refused(err)
+	}
+	if err := dt.admit(stream.Context(), test, &s.runner.tests); err != nil {
+		return dt.refused(err)
 	}
 
 	// The run ends when the client goes away, StopTest is called or the
@@ -84,16 +101,21 @@ func (s *senderService) RunTest(req *gotwampv1.RunTestRequest, stream gotwampv1.
 	ctx, cancel := context.WithCancel(stream.Context())
 	defer cancel()
 	defer context.AfterFunc(s.runCtx, cancel)()
+	run := adHocRun{cancel: cancel}
+	if dt != nil {
+		run.delegatedTo = c.id
+	}
 	s.mu.Lock()
 	if len(s.runs) >= s.maxTests {
 		s.mu.Unlock()
-		return status.Errorf(codes.ResourceExhausted, "%d ad-hoc tests are running (daemon.limits.max_concurrent_tests)", s.maxTests)
+		return dt.refused(status.Errorf(codes.ResourceExhausted, "%d ad-hoc tests are running (daemon.limits.max_concurrent_tests)", s.maxTests))
 	}
-	s.runs[test.ID] = cancel
+	s.runs[test.ID] = run
 	s.mu.Unlock()
 
 	log := s.log.With("run_id", test.ID, "target", req.GetSpec().GetTarget(), "mode", test.Params.Mode)
 	log.Info("ad-hoc test started", "count", test.Params.Count)
+	dt.started(cancel)
 	// The run goes on its own goroutine and only queues its events; another
 	// one sends them on the stream.
 	done := make(chan error, 1)
@@ -106,6 +128,7 @@ func (s *senderService) RunTest(req *gotwampv1.RunTestRequest, stream gotwampv1.
 		s.mu.Unlock()
 		log.Info("ad-hoc test ended", "remote", sum.Remote, "sid", hex.EncodeToString(test.SID()), "sent", sum.Sent,
 			"received", sum.Received, "lost", sum.Lost, "aborted", sum.Aborted, "error", err)
+		dt.ended(&sum, test.SID(), err)
 		done <- err
 	}()
 
@@ -120,7 +143,31 @@ func (s *senderService) RunTest(req *gotwampv1.RunTestRequest, stream gotwampv1.
 		err = errors.New("gotwampd is shutting down")
 	}
 	test.End(err)
-	return s.deliver(sent, log)
+	if err := s.deliver(sent, log); err != nil {
+		return err
+	}
+	return dt.overtime()
+}
+
+// planTest checks and plans the ad-hoc test spec, which has to be within
+// daemon.delegation if delegated is set. It does not touch the network.
+// RunTest and ResolveTest both go through it. A valid test beyond a bound is
+// returned with the error.
+func (s *senderService) planTest(spec *gotwampv1.TestSpec, delegated bool) (*testrun.AdHoc, error) {
+	cfg, err := s.adHocConfig()
+	if err != nil {
+		return nil, err
+	}
+	test, err := testrun.NewAdHoc(cfg, s.cfg.keys, spec)
+	if err != nil {
+		return nil, invalid("%v", err)
+	}
+	if delegated {
+		if err := s.delegation.check(&test.Params, &cfg.Sender.Defaults, spec); err != nil {
+			return test, err
+		}
+	}
+	return test, nil
 }
 
 // adHocConfig returns the configuration in effect for an ad-hoc test, or an
@@ -134,7 +181,14 @@ func (s *senderService) adHocConfig() (*config.Config, error) {
 }
 
 // ResolveTest returns the test that RunTest would run, without running it.
-func (s *senderService) ResolveTest(_ context.Context, req *gotwampv1.ResolveTestRequest) (*gotwampv1.ResolveTestResponse, error) {
+func (s *senderService) ResolveTest(ctx context.Context, req *gotwampv1.ResolveTestRequest) (*gotwampv1.ResolveTestResponse, error) {
+	c, err := callerOf(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if _, err := s.planTest(req.GetSpec(), c.level == accessDelegated); err != nil {
+		return nil, err
+	}
 	cfg, err := s.adHocConfig()
 	if err != nil {
 		return nil, err
@@ -204,17 +258,22 @@ func mergeWatchers(ctx context.Context, watchers []*store.Watcher) <-chan store.
 }
 
 // StopTest ends an ad-hoc test; its stream then delivers the aborted summary.
-func (s *senderService) StopTest(_ context.Context, req *gotwampv1.StopTestRequest) (*gotwampv1.StopTestResponse, error) {
+// A delegated client finds its own tests only.
+func (s *senderService) StopTest(ctx context.Context, req *gotwampv1.StopTestRequest) (*gotwampv1.StopTestResponse, error) {
 	if err := checkRunID(req.GetRunId()); err != nil {
 		return nil, err
 	}
+	c, err := callerOf(ctx)
+	if err != nil {
+		return nil, err
+	}
 	s.mu.Lock()
-	cancel, ok := s.runs[req.GetRunId()]
+	run, ok := s.runs[req.GetRunId()]
 	s.mu.Unlock()
-	if !ok {
+	if !ok || (c.level < accessFull && (c.id == "" || run.delegatedTo != c.id)) {
 		return nil, status.Errorf(codes.NotFound, "no ad-hoc test %q is running", req.GetRunId())
 	}
-	cancel()
+	run.cancel()
 	return &gotwampv1.StopTestResponse{}, nil
 }
 

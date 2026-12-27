@@ -83,6 +83,7 @@ func printStatus(w io.Writer, st *gotwampv1.GetStatusResponse) error {
 	if j := st.GetJsonl(); j != nil {
 		rows = append(rows, [2]string{"jsonl", jsonlText(j)})
 	}
+	rows = append(rows, accessRows(st.GetAccess())...)
 	rows = append(rows, [2]string{"config", cfg})
 	for _, r := range rows {
 		if _, err := fmt.Fprintf(w, "%-13s %s\n", r[0], r[1]); err != nil {
