@@ -131,7 +131,6 @@ func TestSenderTimestampFormatRead(t *testing.T) {
 			for ptpv2, want := range map[bool]string{false: "Ntp", true: "Ptp"} {
 				t.Run(profile+", "+want, func(t *testing.T) {
 					addr, log := startTeapartyLogging(t, loopback)
-					probed := len(log.String())
 					cfg := senderConfig(addr, count)
 					cfg.STAMP, cfg.PTPv2Timestamps = stamp, ptpv2
 					if !stamp {
@@ -141,7 +140,7 @@ func TestSenderTimestampFormatRead(t *testing.T) {
 					if sum.Received != count || sum.Timestamps.Reflector != sender.TimestampNTP {
 						t.Fatalf("sent %d received %d, answered in %v", sum.Sent, sum.Received, sum.Timestamps.Reflector)
 					}
-					read := teapartySentEstimates(log.String()[probed:])
+					read := teapartySentEstimates(log, count)
 					sent, _ := conn.Capture()
 					if len(read) != count || len(sent) != count {
 						t.Fatalf("teaparty read %d Error Estimates of %d packets, want %d:\n%s", len(read), len(sent), count, log)

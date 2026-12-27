@@ -200,9 +200,10 @@ func (tp *topology) exec(ns string, args ...string) string {
 }
 
 // netem sets the netem qdisc on the egress of namespace ns's veth, for
-// example netem(tp.a, "delay", "10ms") delays A→B. It fails the test unless
-// tc then shows the netem qdisc on the device, and logs the qdisc with its
-// counters when the test ends (shown when the test fails).
+// example netem(tp.a, "delay", "10ms") delays A→B. It skips the test on a
+// kernel without netem and fails it unless tc then shows the netem qdisc on
+// the device, and logs the qdisc with its counters when the test ends (shown
+// when the test fails).
 //
 // Delay on the sender's own egress does not show in a TWAMP run that uses
 // kernel transmit timestamps: the kernel takes T1' when the packet leaves
@@ -216,7 +217,13 @@ func (tp *topology) netem(ns string, params ...string) {
 	if ns == tp.b {
 		dev = "vb"
 	}
-	tp.exec(ns, append([]string{"tc", "qdisc", "replace", "dev", dev, "root", "netem"}, params...)...)
+	replace := append([]string{"netns", "exec", ns, "tc", "qdisc", "replace", "dev", dev, "root", "netem"}, params...)
+	if out, err := exec.Command("ip", replace...).CombinedOutput(); err != nil {
+		if strings.Contains(string(out), "qdisc kind is unknown") {
+			skipUnmet(tp.t, "the kernel has no netem (CONFIG_NET_SCH_NETEM, module sch_netem): %s", strings.TrimSpace(string(out)))
+		}
+		tp.t.Fatalf("ip %s: %v\n%s", strings.Join(replace, " "), err, out)
+	}
 	show := tp.exec(ns, "tc", "qdisc", "show", "dev", dev)
 	logLines(tp.t, ns+" "+dev+" qdisc: ", show)
 	if !strings.Contains(show, "qdisc netem") {

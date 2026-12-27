@@ -211,7 +211,7 @@ docker compose -f test/interop/perfsonar/compose.yaml down
 
 ### Test contents
 
-`test/interop/perfsonar/perfsonar_test.go` (`//go:build interop`) uses gotwamp's internal packages directly, so protocol interoperability can be verified without waiting for the release binaries. The tests are skipped if the container is not running.
+`test/interop/perfsonar/perfsonar_test.go` (`//go:build interop`) uses gotwamp's internal packages directly, so protocol interoperability can be verified without waiting for the release binaries. The tests are skipped if the container is not running; with `GOTWAMP_INTEROP_STRICT=1`, as in CI, they fail.
 
 | Case | Test | Description | Pass criteria |
 |--------|--------|------|------|
@@ -227,7 +227,7 @@ The authenticated cases (I-05 / I-06) check all of the following against perfSON
 - It creates a temporary configuration from `gotwampd.yaml.in`. For the authenticated cases, it copies `conf/twamp-server-test-only.pfs` into the working directory with mode 0600 and sets it as `sender.keys_file` and `reflector.control.keys_file`.
 - It starts gotwampd and runs twping against it (`twping -A A|E|M -u gotwamp -k ...`), and measures twampd with `gotwamp ping --output jsonl [--security ... --key-id gotwamp]`.
 - I-01 and I-05 run twice, through gotwampd and with `gotwamp ping --direct` (`--keys-file` for I-05).
-- I-01 runs again with `--profile perfsonar`, and I-05 only with it. These runs are new: none has been made against twampd yet. The profile sets what the default is (`accept_alternate_port: true`).
+- I-01 runs again with `--profile perfsonar`, and I-05 only with it. First run on 2026-12-27, over IPv4, with a twampd built from the source of 5.2.6: every case passed. The profile sets what the default is (`accept_alternate_port: true`).
 - I-01 and I-05 end with a comparison (`--compare`, 8 paddings and 2 DSCPs), whose rows twampd has to take on one control connection
 - It can be tuned with the environment variables `CASES` (`"I-01 I-02 I-05 I-06"`), `COUNT`, and `GOTWAMPD` / `GOTWAMP` (to use existing binaries).
 
@@ -247,7 +247,7 @@ Steps for testing against your own perfSONAR node. Both sides can use the same k
 
 ### CI
 
-`.github/workflows/interop.yml` runs `make interop` nightly (18:47 UTC) and on manual dispatch (`workflow_dispatch`). Enabling `cli` on manual dispatch also runs the CLI script. On failure, the twampd log is printed. The twamp-light suite is a separate job of the same workflow, and so are the twampy and emirica suites.
+`.github/workflows/interop.yml` runs `make interop` nightly (18:47 UTC) and on manual dispatch (`workflow_dispatch`), each time with the CLI script (`cli` on manual dispatch turns it off). `GOTWAMP_INTEROP_STRICT=1` is set for every suite: a peer that does not run, or a port that the tests may not bind, fails them instead of skipping. On failure, the twampd log is printed. The twamp-light suite is a separate job of the same workflow, and so are the twampy and emirica suites.
 
 ## getCUJO/twamp-light interoperability tests
 

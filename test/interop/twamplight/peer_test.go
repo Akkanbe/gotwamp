@@ -63,7 +63,7 @@ type family struct {
 func eachFamily(t *testing.T, cases func(t *testing.T, f family)) {
 	t.Helper()
 	if peerBin == "" && peerImage == "" {
-		t.Skip("neither TWAMPLIGHT_BIN nor TWAMPLIGHT_IMAGE is set: use make interop-twamplight")
+		interoptest.SkipUnmet(t, "neither TWAMPLIGHT_BIN nor TWAMPLIGHT_IMAGE is set: use make interop-twamplight")
 	}
 	t.Run("ipv4", func(t *testing.T) {
 		cases(t, family{loopback: netip.MustParseAddr("127.0.0.1"), ip: "4"})

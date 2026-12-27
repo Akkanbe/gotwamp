@@ -62,7 +62,7 @@ func (f family) at(port uint16) netip.AddrPort { return netip.AddrPortFrom(f.loo
 func eachFamily(t *testing.T, cases func(t *testing.T, f family)) {
 	t.Helper()
 	if peerDir == "" && peerImage == "" {
-		t.Skip("neither TWAMPY_DIR nor TWAMPY_IMAGE is set: use make interop-twampy")
+		interoptest.SkipUnmet(t, "neither TWAMPY_DIR nor TWAMPY_IMAGE is set: use make interop-twampy")
 	}
 	t.Run("ipv4", func(t *testing.T) {
 		cases(t, family{loopback: netip.MustParseAddr("127.0.0.1")})

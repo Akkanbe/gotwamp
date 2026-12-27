@@ -67,7 +67,9 @@ func daemonMain(path string) int {
 //declscope:shared // the tests start gotwampd with it
 func processCommand(ns, program string, args ...string) *exec.Cmd {
 	cmd := exec.Command("ip", append([]string{"netns", "exec", ns, os.Args[0]}, args...)...)
-	cmd.Env = append(os.Environ(), processEnv+"="+program)
+	// The race detector sleeps for a second at the exit of a process, unless
+	// it is told otherwise.
+	cmd.Env = append(os.Environ(), processEnv+"="+program, "GORACE=atexit_sleep_ms=0 "+os.Getenv("GORACE"))
 	return cmd
 }
 

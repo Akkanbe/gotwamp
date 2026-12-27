@@ -167,14 +167,16 @@ endif
 		CGO_ENABLED=1 $(GO) test $(RACE) -tags interop -count=1 -v ./test/interop/stamp/...
 
 .PHONY: cover
-cover: ## Run the tests with coverage and print the per-function summary
+cover: ## Run the tests with coverage, print it and fail below the limits of PLAN §9
 	CGO_ENABLED=1 $(GO) test $(RACE) -coverprofile=coverage.out ./...
-	$(GO) tool cover -func=coverage.out | tail -n 1
+	.github/scripts/coverage.sh coverage.out
 
+# -count=1: some tests build and run the binaries, and go test does not see
+# that a change of those outdates a cached result.
 .PHONY: cover-json
-cover-json: ## Run make cover as CI does: with the events of go test -json, for .github/scripts/go-test-json.sh
-	CGO_ENABLED=1 $(GO) test $(RACE) -json -coverprofile=coverage.out ./...
-	$(GO) tool cover -func=coverage.out | tail -n 1
+cover-json: ## Run make cover as CI does: uncached, with the events of go test -json, for .github/scripts/go-test-json.sh
+	CGO_ENABLED=1 $(GO) test $(RACE) -count=1 -json -coverprofile=coverage.out ./...
+	.github/scripts/coverage.sh coverage.out
 
 # Kernels that make test-kernels boots, by the version of an Ubuntu kernel;
 # empty for those that test/kernels/run.sh names.
@@ -280,11 +282,14 @@ clean: ## Remove build and coverage artifacts
 	rm -rf $(BIN_DIR) dist coverage.out coverage.html
 
 .PHONY: tools
-tools: ## Install the development tools into GOBIN
+tools: tools-vuln ## Install the development tools into GOBIN
 	$(GO) install github.com/bufbuild/buf/cmd/buf@$(BUF_VERSION)
 	$(GO) install google.golang.org/protobuf/cmd/protoc-gen-go@$(PROTOC_GEN_GO_VERSION)
 	$(GO) install google.golang.org/grpc/cmd/protoc-gen-go-grpc@$(PROTOC_GEN_GO_GRPC_VERSION)
 	$(GO) install mvdan.cc/gofumpt@$(GOFUMPT_VERSION)
 	$(GO) install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@$(GOLANGCI_LINT_VERSION)
-	$(GO) install golang.org/x/vuln/cmd/govulncheck@$(GOVULNCHECK_VERSION)
 	$(GO) install github.com/mpyw/declscope/cmd/declscope@$(DECLSCOPE_VERSION)
+
+.PHONY: tools-vuln
+tools-vuln: ## Install govulncheck alone into GOBIN
+	$(GO) install golang.org/x/vuln/cmd/govulncheck@$(GOVULNCHECK_VERSION)

@@ -420,7 +420,8 @@ default and its validation are in [docs/ops/config.md](docs/ops/config.md).
 - [docs/ops/output.md](docs/ops/output.md): the JSON output of every command
 - [docs/ops/mcp.md](docs/ops/mcp.md): `gotwamp mcp`, the MCP server for AI agents: read-only, and with `--allow-tests` bounded measurements
 - [docs/ops/interop.md](docs/ops/interop.md): the compatibility table and the interoperability tests (perfSONAR,
-  getCUJO/twamp-light, nokia/twampy, stamp-suite and teaparty automated; SR Linux and vJunos-router in a containerlab lab)
+  getCUJO/twamp-light, nokia/twampy, emirica/twamp-protocol, stamp-suite and teaparty automated; SR Linux and
+  vJunos-router in a containerlab lab)
 - [docs/conformance/README.md](docs/conformance/README.md): the RFC requirements, with what is implemented, tested
   and verified against other implementations
 - [docs/ops/release.md](docs/ops/release.md): cutting and verifying a release
@@ -500,10 +501,11 @@ gotwamp/
 │   ├── golden/              # fixed byte sequences taken from the RFC figures
 │   ├── component/           # loopback, netns + netem component tests (netns ones behind the integration tag)
 │   ├── soak/                # long-running leak test (build tag soak)
-│   ├── load/                # load test of the Light reflector (build tag load)
+│   ├── load/                # load test of the reflector, Light and Full (build tag load)
+│   ├── kernels/             # runs the socket tests on other kernels in QEMU
 │   ├── conformance/         # checks and generates the RFC inventory of docs/conformance
 │   ├── mcp/                 # gotwamp mcp against a daemon, with read-only access
-│   └── interop/             # interoperability tests (build tag interop): perfsonar, twamplight, twampy, stamp; fixtures
+│   └── interop/             # interoperability tests (build tag interop): perfsonar, twamplight, twampy, emirica, stamp; fixtures
 ├── deploy/
 │   ├── systemd/             # gotwampd.service
 │   ├── docker/              # Dockerfile and the container configuration
@@ -517,7 +519,7 @@ gotwamp/
 │   ├── conformance/         # RFC requirements and evidence records
 │   ├── adr/                 # Architecture Decision Records
 │   └── ops/                 # operations guide (configuration, metrics, troubleshooting, interop)
-└── .github/workflows/       # CI (build / test / lint / proto / vulncheck) and the nightly interop tests
+└── .github/workflows/       # CI, the nightly interop tests and fuzzing, the release
 ```
 
 Dependencies point one way, from the outside in:

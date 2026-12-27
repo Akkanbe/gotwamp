@@ -26,7 +26,7 @@ host without root.
 ```sh
 make test                                   # every test, with the race detector
 go test -race ./internal/reflector/         # one package
-make cover                                  # the same tests, with the total coverage
+make cover                                  # the same tests; fails below the coverage limits
 make fuzz FUZZTIME=30s                      # every fuzz target in turn
 ```
 
@@ -46,7 +46,7 @@ timestamps, `make test-kernels` runs the tests on kernels from Linux 5.4 on, wit
 What is expected of the tests:
 
 - `go test -race ./...` passes. Coverage is 90% or more in `internal/twamp` and `internal/stats`, and 70% or more
-  overall.
+  overall; `make cover` and CI check it.
 - Logic that depends on time is tested with `testing/synctest`, not with sleeps.
 - Decoders of anything that comes from outside have a fuzz test.
 - A packet format has a byte sequence in `test/golden/`, transcribed from the figure of the RFC and not produced by

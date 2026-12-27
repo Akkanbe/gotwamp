@@ -50,8 +50,8 @@ These are flags and not environment variables because `sudo` clears the environm
 `make test-component` runs the measurement too, together with the other component tests. It then runs with the race
 detector and writes no report.
 
-On a kernel without `sch_netem` the test fails, but only after the bare veth runs, and the report has their
-figures.
+On a kernel without `sch_netem` the test fails (with `make test-component` it is skipped), but only after the bare
+veth runs, and the report has their figures.
 
 ## Results in CI
 

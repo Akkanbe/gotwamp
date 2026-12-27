@@ -24,6 +24,7 @@ import (
 	"github.com/Akkanbe/gotwamp/internal/reflector"
 	"github.com/Akkanbe/gotwamp/internal/sender"
 	"github.com/Akkanbe/gotwamp/internal/twamp/wire"
+	"github.com/Akkanbe/gotwamp/test/interop/interoptest"
 )
 
 // Environment of the tests; make interop sets it up (see compose.yaml).
@@ -60,7 +61,7 @@ func requirePerfSONAR(t *testing.T) {
 	t.Helper()
 	out, err := exec.Command("docker", "inspect", "-f", "{{.State.Running}}", container).Output()
 	if err != nil || strings.TrimSpace(string(out)) != "true" {
-		t.Skipf("perfSONAR container %q is not running: start it with make interop", container)
+		interoptest.SkipUnmet(t, "perfSONAR container %q is not running: start it with make interop", container)
 	}
 }
 

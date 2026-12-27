@@ -13,9 +13,9 @@ on:
   workflow_dispatch:
     inputs:
       cli:
-        description: Also run the perfSONAR CLI script (gotwampd + gotwamp ping); needs TWAMP Full in gotwampd
+        description: Also run the perfSONAR CLI script (gotwampd + gotwamp ping), as the nightly run does
         type: boolean
-        default: false
+        default: true
 
 permissions:
   contents: read
@@ -23,6 +23,11 @@ permissions:
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: false
+
+env:
+  # A peer that does not run or a port the tests may not bind fails them,
+  # instead of skipping.
+  GOTWAMP_INTEROP_STRICT: "1"
 
 jobs:
   perfsonar:
@@ -37,7 +42,7 @@ jobs:
         run: docker compose -f test/interop/perfsonar/compose.yaml pull
       - name: perfSONAR interoperability
         env:
-          INTEROP_CLI: ${{ inputs.cli && '1' || '' }}
+          INTEROP_CLI: ${{ (github.event_name == 'schedule' || inputs.cli) && '1' || '' }}
           INTEROP_KEEP: "1"
         run: make interop
       - name: perfSONAR logs

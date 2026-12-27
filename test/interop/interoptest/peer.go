@@ -22,6 +22,17 @@ func RequireIPv6Loopback(t *testing.T, reason string) {
 	_ = conn.Close()
 }
 
+// SkipUnmet skips the test for want of something its peer needs. With
+// GOTWAMP_INTEROP_STRICT set, as in the nightly workflow, it fails the test
+// instead.
+func SkipUnmet(t *testing.T, format string, args ...any) {
+	t.Helper()
+	if os.Getenv("GOTWAMP_INTEROP_STRICT") != "" {
+		t.Fatalf("GOTWAMP_INTEROP_STRICT is set, but "+format, args...)
+	}
+	t.Skipf(format, args...)
+}
+
 // SkipWithoutIPv6 skips the test on a host that lacks the IPv6 it needs. With
 // GOTWAMP_REQUIRE_IPV6 set it fails the test instead. What a peer cannot do
 // over IPv6 is not its subject: that is a plain skip.
