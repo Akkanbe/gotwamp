@@ -25,6 +25,12 @@ import (
 // (SPEC §6.5: the shorter of interval and 100 ms).
 const maxExpirePeriod = 100 * time.Millisecond
 
+// minClockStep is the difference between the wall clock and the monotonic one
+// that is taken for a step of the wall clock. Slewing is no difference, as it
+// changes the rate of both, and between its two readings time.Now is rarely
+// interrupted for as long; time daemons step by more (ntpd from 128 ms).
+const minClockStep = 100 * time.Millisecond
+
 // maxReply is the receive buffer size. A reflector reply is never longer
 // than the largest UDP payload.
 const maxReply = 65535
@@ -759,18 +765,21 @@ func (r *run) closeDecided(now time.Time) {
 }
 
 func (r *run) emit(w *window, now time.Time, aborted bool) {
+	// The clock is read here, once a window: any earlier reading may be from
+	// before a step that the window ended with.
+	read := time.Now()
+	started, ended := onWallClock(w.started, read), onWallClock(now, read)
 	// A run may be canceled ahead of the first packet, whose time an
 	// exponential schedule puts after the start. The two are compared as the
 	// wall-clock times they are reported as.
-	started := w.started
-	if started.After(now.Round(0)) {
-		started = now
+	if started.After(ended.Round(0)) {
+		started = ended
 	}
 	r.last = Summary{
 		Summary:           w.acc.Summary(),
 		Window:            w.index,
 		StartedAt:         started,
-		EndedAt:           now,
+		EndedAt:           ended,
 		Aborted:           aborted,
 		NotSentTooLarge:   w.notSentTooLarge,
 		NotSentMTU:        w.notSentMTU,
@@ -791,4 +800,16 @@ func (r *run) emit(w *window, now time.Time, aborted bool) {
 	if r.hooks.Summary != nil {
 		r.hooks.Summary(r.last)
 	}
+}
+
+// onWallClock returns the instant t in the time of the wall clock at read, a
+// reading of the clock. They differ if the wall clock was stepped after the
+// reading that t derives from, such as the start of the session. Without a
+// step, or without a monotonic reading in t, the result is t itself.
+func onWallClock(t, read time.Time) time.Time {
+	step := read.Round(0).Sub(t.Round(0)) - read.Sub(t)
+	if step.Abs() < minClockStep {
+		return t
+	}
+	return t.Round(0).Add(step)
 }

@@ -16,6 +16,7 @@ import (
 	"testing"
 	"testing/synctest"
 	"time"
+	"unsafe"
 
 	"github.com/Akkanbe/gotwamp/internal/stats"
 	"github.com/Akkanbe/gotwamp/internal/tstamp"
@@ -1428,6 +1429,108 @@ func TestClockStepWindows(t *testing.T) {
 				}
 			})
 		})
+	}
+}
+
+// beforeStep returns the reading of the clock t as it would be if the wall
+// clock had been set forward by step since: with the same monotonic reading and
+// an earlier wall time. Package time has no way to make one.
+func beforeStep(t *testing.T, now time.Time, step time.Duration) time.Time {
+	t.Helper()
+	before := now
+	(*struct { // time.Time with a monotonic reading
+		wall uint64
+		ext  int64
+		loc  *time.Location
+	})(unsafe.Pointer(&before)).ext += int64(step)
+	before = before.Add(-step)
+	if d := now.Round(0).Sub(before.Round(0)); d != step || now.Sub(before) != 0 {
+		t.Fatalf("the layout of time.Time has changed: %v and %v apart", d, now.Sub(before))
+	}
+	return before
+}
+
+// TestClockStepTimes: the windows after a step of the wall clock are reported
+// in its time, although the schedule is from before the step, and without one
+// they start at their scheduled time to the nanosecond. It runs in real time,
+// as the clock of a synctest bubble has no monotonic reading.
+func TestClockStepTimes(t *testing.T) {
+	const tolerance = minClockStep / 2
+	for _, step := range []time.Duration{0, time.Hour, -time.Hour, time.Second, -time.Second} {
+		t.Run(step.String(), func(t *testing.T) {
+			t.Parallel()
+			l := newLink()
+			l.behave = func(seq uint32) behavior { // window 1 ends with a timeout
+				return behavior{drop: seq == 19, fwd: time.Millisecond, rev: time.Millisecond}
+			}
+			cfg := testConfig(0)
+			cfg.Interval, cfg.Window, cfg.Timeout = 5*time.Millisecond, 50*time.Millisecond, 200*time.Millisecond
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			var t0 time.Time
+			windows := 0
+			snd, err := New(cfg, WithConn(l), WithStart(func(context.Context) (time.Time, error) {
+				t0 = time.Now()
+				return beforeStep(t, t0, step), nil
+			}), WithHooks(Hooks{Summary: func(s Summary) {
+				now := time.Now().Round(0)
+				windows++
+				if windows == 5 {
+					cancel()
+				}
+				want := t0.Round(0).Add(time.Duration(s.Window) * cfg.Window)
+				started, ended := s.StartedAt.Round(0), s.EndedAt.Round(0)
+				if d := started.Sub(want).Abs(); d > tolerance || step == 0 && d != 0 {
+					t.Errorf("window %d started at %v, want %v", s.Window, started, want)
+				}
+				if ended.Before(started) || ended.After(now.Add(tolerance)) {
+					t.Errorf("window %d from %v to %v, reported at %v", s.Window, started, ended, now)
+				}
+				if !s.Aborted && ended.Sub(started) < 9*cfg.Interval-tolerance/10 {
+					t.Errorf("window %d took %v", s.Window, ended.Sub(started))
+				}
+			}}))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := snd.Run(ctx); !errors.Is(err, context.Canceled) || windows < 5 {
+				t.Errorf("Run: %v, %d windows", err, windows)
+			}
+		})
+	}
+}
+
+// TestClockStepInWindow: a window with a step in it ends on the clock as it is
+// then, and its start is told by the same clock. A difference that is no step
+// changes nothing, to the nanosecond.
+func TestClockStepInWindow(t *testing.T) {
+	const tolerance = minClockStep / 2
+	now := time.Now()
+	scheduled := now.Add(-2 * time.Second)
+	for _, tc := range []struct {
+		name  string
+		step  time.Duration
+		ended time.Time
+	}{
+		{"reply after a step forward", time.Hour, now.Round(0)},
+		{"reply after a step back", -time.Hour, now.Round(0)},
+		{"timeout across a step forward", time.Hour, beforeStep(t, now, time.Hour)},
+		{"timeout across a step back", -time.Hour, beforeStep(t, now, -time.Hour)},
+		{"small step", 2 * minClockStep, now},
+	} {
+		r := newRun(testConfig(0), newLink(), nil, nil, Hooks{})
+		r.emit(r.newWindow(0, 0, beforeStep(t, scheduled, tc.step)), tc.ended, false)
+		started, ended := r.last.StartedAt.Round(0).Sub(scheduled.Round(0)), r.last.EndedAt.Round(0).Sub(now.Round(0))
+		if started.Abs() > tolerance || ended.Abs() > tolerance {
+			t.Errorf("%s: started %v and ended %v off", tc.name, started, ended)
+		}
+	}
+	for _, step := range []time.Duration{0, minClockStep / 2, -minClockStep / 2} {
+		start := beforeStep(t, scheduled, step)
+		r := newRun(testConfig(0), newLink(), nil, nil, Hooks{})
+		if r.emit(r.newWindow(0, 0, start), now, false); r.last.StartedAt != start || r.last.EndedAt != now {
+			t.Errorf("%v apart: %v to %v, want %v to %v", step, r.last.StartedAt, r.last.EndedAt, start, now)
+		}
 	}
 }
 
