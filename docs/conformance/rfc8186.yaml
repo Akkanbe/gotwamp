@@ -1,0 +1,420 @@
+# Normative requirements of RFC 8186. See README.md in this directory for the format and the counting rules.
+rfc: 8186
+title: "Support of the IEEE 1588 Timestamp Format in a Two-Way Active Measurement Protocol (TWAMP)"
+errata:
+  - id: 8662
+    status: held
+    section: "2.2"
+    effect: >-
+      The Control-Client sets the PTPv2 Timestamp flag where the Server offers it only if the Session-Sender supports
+      the format and wishes to use it. Without the correction it would have to set the flag wherever it is offered.
+sections:
+  - section: "1"
+    review: reviewed
+    note: "Introduction and conventions, 1.1 with 1.1.1 and 1.1.2, without a requirement."
+  - section: "2"
+    review: reviewed
+  - section: "2.1"
+    review: reviewed
+    note: "The negotiation in OWAMP-Control, which gotwamp does not implement."
+  - section: "2.2"
+    review: reviewed
+  - section: "2.3"
+    review: reviewed
+    note: >-
+      It gives the values of the Z field and no figure. The layout of the Error Estimate is that of RFC 4656 Section
+      4.1.2, and that of the truncated PTPv2 timestamp is not described (SPEC 8.7 takes it from RFC 8877 Section 4.3).
+      RFC 8762 Section 4.2.1 refers to this section, which is how its rules bind STAMP.
+  - section: "2.3.1"
+    review: reviewed
+  - section: "3"
+    review: reviewed
+    note: "IANA considerations."
+  - section: "4"
+    review: reviewed
+    note: "Security considerations; no requirement."
+requirements:
+  - id: RFC8186-2-01
+    section: "2"
+    level: MUST
+    text: >-
+      The endpoint of the test session, Session-Sender and Session-Receiver (for OWAMP) or Session-Reflector (for
+      TWAMP), that supports this extension MUST be capable of interpreting the NTP and PTPv2 timestamp formats.
+    full:
+      session-sender:
+        status: implemented
+        spec: ["7.6", "8.7"]
+        code: [internal/sender/timestamps.go#windowFormat.read, internal/twamp/wire/timeformat.go#TimeFormat.Decode]
+        tests: [internal/sender.TestTimestampFormats, internal/twamp/wire.TestTimeFormat]
+        note: "Each timestamp is read by the Z bit beside it, whatever was negotiated."
+      session-reflector:
+        status: implemented
+        spec: ["6.4", "8.7"]
+        code: [internal/reflector/core.go#buildReply, internal/reflector/full.go#buildAuthReply]
+        tests: [internal/reflector.TestFullTimestampFormat]
+        note: >-
+          The reflector needs no value from the timestamp of the Session-Sender: it takes packets in either format and
+          copies the timestamp and the Error Estimate unread.
+    light:
+      session-sender:
+        status: implemented
+        spec: ["7.6", "8.7"]
+        code: [internal/sender/timestamps.go#windowFormat.read, internal/twamp/wire/timeformat.go#TimeFormat.Decode]
+        tests: [internal/sender.TestTimestampFormats, internal/twamp/wire.TestTimeFormat]
+        note: "Each timestamp is read by the Z bit beside it."
+      session-reflector:
+        status: implemented
+        spec: ["6.4", "6.6"]
+        code: [internal/reflector/stamp.go#Light.readRequest, internal/reflector/core.go#buildReply]
+        tests: [internal/reflector.TestLightTimestampFormat]
+        note: "It reads the Z bit, to answer in kind, and copies the timestamp unread."
+
+  - id: RFC8186-2-02
+    section: "2"
+    level: MUST
+    text: >-
+      If the endpoint does not support this extension, then the value of the PTPv2 Timestamp flag MUST be 0 because it
+      is in Must Be Zero field.
+    note: >-
+      gotwamp supports the extension. The rule applies where the configuration turns it off: timestamp_format ntp, or
+      reflector.control.extensions without ptpv2_timestamp.
+    full:
+      control-client:
+        status: implemented
+        spec: ["5.4"]
+        code: [internal/control/client/client.go#Client.setUp]
+        tests: [internal/control/server.TestPTPv2Timestamp, internal/control/client.TestFullExchange]
+      server:
+        status: implemented
+        spec: ["5.4"]
+        code: [internal/daemon/reflectors.go#controlConfig]
+        tests: [internal/control/server.TestPTPv2Timestamp, internal/daemon.TestNegotiationReported]
+
+  - id: RFC8186-2-03
+    section: "2"
+    level: STATED
+    text: >-
+      If the value of the PTPv2 Timestamp flag is 0, then the advertising node can use and interpret only the NTP
+      timestamp format.
+    full:
+      session-sender:
+        status: implemented
+        spec: ["5.4", "8.7"]
+        code: [internal/sender/full.go#RunFull]
+        tests: [internal/cli.TestExtensionFallback, internal/daemon.TestNegotiationReported]
+        note: "Without the flag in the Server Greeting it sends NTP timestamps too, whatever timestamp_format asks for."
+
+  - id: RFC8186-2-04
+    section: "2"
+    level: MAY
+    text: >-
+      Implementations of OWAMP and/or TWAMP MAY provide a configuration knob to bypass the timestamp format negotiation
+      process and use the locally configured values instead.
+    full:
+      control-client:
+        status: partial
+        spec: ["5.4"]
+        code: [internal/config/config.go#TestParams]
+        tests: [internal/config.TestTimestampFormatKeys]
+        note: >-
+          timestamp_format ntp, the default, uses NTP whatever the Server offers. No setting uses PTPv2 where the Server
+          does not offer it.
+      server:
+        status: partial
+        spec: ["5.4"]
+        code: [internal/daemon/reflectors.go#controlConfig]
+        tests: [internal/control/server.TestPTPv2Timestamp]
+        note: >-
+          reflector.control.extensions without ptpv2_timestamp uses NTP whatever the client asks for. No setting answers
+          in PTPv2 a client that did not set the flag.
+
+  - id: RFC8186-2.2-01
+    section: "2.2"
+    level: STATED
+    text: "The choice of the timestamp format to be used by the Session-Sender is a local decision."
+    full:
+      session-sender:
+        status: implemented
+        spec: ["5.4", "8.7"]
+        code: [internal/sender/full.go#RunFull, internal/sender/timestamps.go#newWindowFormat]
+        tests: [internal/config.TestTimestampFormatKeys, internal/sender.TestTimestampFormats]
+        note: >-
+          gotwamp decides to use the format it negotiated for the replies (SPEC 5.4), so in Full both directions have
+          the same.
+
+  - id: RFC8186-2.2-02
+    section: "2.2"
+    level: MUST
+    text: >-
+      The Server MUST set the PTPv2 Timestamp flag value to 1 in its greeting message if the Session-Reflector can set
+      the timestamp in the PTPv2 format. Otherwise, the PTPv2 Timestamp flag MUST be set to 0.
+    full:
+      server:
+        status: implemented
+        spec: ["5.4", "8.7"]
+        code: [internal/config/config.go#Default, internal/daemon/reflectors.go#controlConfig]
+        tests: [internal/daemon.TestNegotiationReported, internal/control/server.TestPTPv2Timestamp]
+        note: >-
+          By default. The operator can take the extension out of reflector.control.extensions; the reflector then does
+          not use the format. The flag is set also while the TAI offset is not known: the replies then have the format
+          with seconds of UTC, and say so with S = 0 and a larger error (SPEC 8.7).
+
+  - id: RFC8186-2.2-03
+    section: "2.2"
+    level: SHOULD
+    text: >-
+      If the value of the PTPv2 Timestamp flag in the received Server Greeting message is 0, then the Session-Reflector
+      does not support this extension and will use the NTP timestamp format. The Control-Client SHOULD set the PTPv2
+      Timestamp flag to 0 in the Set-Up-Response message in accordance with [RFC4656].
+    full:
+      control-client:
+        status: implemented
+        spec: ["5.4"]
+        code: [internal/control/client/client.go#Client.setUp]
+        tests: [internal/control/server.TestPTPv2Timestamp]
+        note: "With require_extensions [ptpv2_timestamp] it does not go on: it sends Mode 0 and closes the connection."
+
+  - id: RFC8186-2.2-04
+    section: "2.2"
+    level: MUST
+    text: >-
+      The Control-Client MUST set the PTPv2 Timestamp flag value to 1 in the Modes field in the Set-Up-Response message
+      if the Server advertised that the Session-Reflector has the ability to use the PTPv2 format for timestamps.
+    errata: [8662]
+    corrected: >-
+      The Control-Client MUST set the PTPv2 Timestamp flag value to 1 [...] if the Server advertised that the
+      Session-Reflector has the ability to use the PTPv2 format for timestamps and the Session-Sender can also support
+      and wish to use this format.
+    when:
+      features: [ptpv2-timestamp]
+    full:
+      control-client:
+        status: implemented
+        spec: ["5.4"]
+        code: [internal/control/client/client.go#Client.setUp, internal/sender/full.go#RunFull]
+        tests: [internal/control/server.TestPTPv2Timestamp, internal/cli.TestExtensionFallback]
+        note: >-
+          As corrected: the wish is timestamp_format ptpv2. By default gotwamp leaves the flag at 0 where the Server
+          offers it, which the text without the erratum does not allow (SPEC 5.4).
+
+  - id: RFC8186-2.2-05
+    section: "2.2"
+    level: MUST
+    text: "Otherwise, the flag MUST be set to 0."
+    errata: [8662]
+    corrected: >-
+      Otherwise, that is also when the Session-Sender does not wish to use the format, the flag MUST be set to 0.
+    full:
+      control-client:
+        status: implemented
+        spec: ["5.4"]
+        code: [internal/control/client/client.go#Client.setUp]
+        tests: [internal/control/server.TestPTPv2Timestamp]
+
+  - id: RFC8186-2.2-06
+    section: "2.2"
+    level: STATED
+    text: >-
+      The Control-Client inspects the Modes field and sets timestamp flag values to indicate the format that will be
+      used by the Session-Reflector.
+    note: "With the flag at 1 the Session-Reflector answers in PTPv2."
+    when:
+      features: [ptpv2-timestamp]
+    full:
+      server:
+        status: implemented
+        spec: ["5.4"]
+        code: [internal/control/server/conn.go#conn.handleRequest]
+        tests: [internal/control/server.TestPTPv2Timestamp]
+      session-reflector:
+        status: implemented
+        spec: ["5.4", "6.4", "8.7"]
+        code: [internal/reflector/full.go#fullSession.serve]
+        tests: [internal/reflector.TestFullTimestampFormat]
+        note: "Whatever the format of the Session-Sender's packets."
+
+  - id: RFC8186-2.2-07
+    section: "2.2"
+    level: MUST
+    text: >-
+      If the value of the PTPv2 Timestamp flag in the Set-Up-Response message is 0, then that means that the
+      Session-Sender can only interpret the NTP timestamp format. Therefore, the Session-Reflector MUST use the NTP
+      timestamp format.
+    full:
+      server:
+        status: implemented
+        spec: ["5.4"]
+        code: [internal/control/server/conn.go#conn.handleRequest]
+        tests: [internal/control/server.TestPTPv2Timestamp]
+        note: "Also when the client set a flag that was not offered, which the server ignores."
+      session-reflector:
+        status: implemented
+        spec: ["5.4", "6.4", "8.7"]
+        code: [internal/reflector/full.go#fullSession.serve, internal/reflector/core.go#estimator.replyClock]
+        tests: [internal/reflector.TestFullTimestampFormat]
+        note: "Whatever the format of the Session-Sender's packets."
+
+  - id: RFC8186-2.2-08
+    section: "2.2"
+    level: MUST
+    text: >-
+      If the Session-Reflector does not support the NTP format, then the Server MUST close the TCP connection associated
+      with the TWAMP-Control session.
+    full:
+      server:
+        status: not-applicable
+        note: "The Session-Reflector always supports the NTP format."
+
+  - id: RFC8186-2.3-01
+    section: "2.3"
+    level: MUST
+    text: >-
+      This specification also changes the semantics of the Z bit field (the field between S and Scale fields) to be
+      referred to as the Timestamp format; the value MUST be set as follows: 0 - NTP 64-bit format of a timestamp. 1 -
+      PTPv2-truncated format of a timestamp.
+    note: >-
+      For STAMP the values are also in RFC8762-4.2.1-07. While the TAI offset is not known, PTPv2 timestamps hold seconds
+      of UTC and the Error Estimate says so with S = 0 and a larger error (SPEC 8.7).
+    full:
+      session-sender:
+        status: implemented
+        spec: ["8.4", "8.7"]
+        code: [internal/sender/timestamps.go#windowFormat.estimate, internal/twamp/errest/errest.go#ComputePTPv2]
+        tests:
+          - internal/sender.TestTimestampFormats
+          - internal/twamp/errest.TestComputePTPv2
+          - internal/twamp/wire.TestGoldenPTPv2
+      session-reflector:
+        status: implemented
+        spec: ["8.4", "8.7"]
+        code: [internal/reflector/core.go#estimator.refresh, internal/twamp/errest/errest.go#ComputePTPv2]
+        tests: [internal/reflector.TestFullTimestampFormat, internal/twamp/wire.TestGoldenPTPv2]
+    light:
+      session-sender:
+        status: implemented
+        spec: ["8.4", "8.7"]
+        code: [internal/sender/timestamps.go#windowFormat.estimate, internal/twamp/errest/errest.go#ComputePTPv2]
+        tests:
+          - internal/sender.TestTimestampFormats
+          - internal/twamp/errest.TestComputePTPv2
+          - internal/twamp/wire.TestGoldenPTPv2
+      session-reflector:
+        status: implemented
+        spec: ["6.6", "8.4", "8.7"]
+        code: [internal/reflector/core.go#estimator.refresh, internal/twamp/errest/errest.go#ComputePTPv2]
+        tests: [internal/reflector.TestLightTimestampFormat, internal/reflector.TestLightUnknownTAIOffset]
+    stamp:
+      session-sender:
+        status: implemented
+        spec: ["8.4", "8.7"]
+        code: [internal/sender/timestamps.go#windowFormat.estimate, internal/twamp/errest/errest.go#ComputePTPv2]
+        tests: [internal/sender.TestTimestampFormats, internal/twamp/errest.TestComputePTPv2]
+      session-reflector:
+        status: implemented
+        spec: ["6.6", "8.4", "8.7"]
+        code: [internal/reflector/core.go#estimator.refresh, internal/twamp/errest/errest.go#ComputePTPv2]
+        tests: [internal/reflector.TestLightTimestampFormat]
+
+  - id: RFC8186-2.3-02
+    section: "2.3"
+    level: SHOULD NOT
+    text: >-
+      As a result of this value of the Z field from the Error Estimate, the Sender Error Estimate (in TWAMP) or Send
+      Error Estimate (in OWAMP) and Receive Error Estimate SHOULD NOT be ignored
+    full:
+      session-sender:
+        status: implemented
+        spec: ["7.6"]
+        code: [internal/sender/timestamps.go#windowFormat.read]
+        tests: [internal/sender.TestTimestampFormats, internal/sender.TestInconsistentTimestampFormat]
+        note: "A Multiplier of zero leaves the size of the error unknown (CMP-05), but the Z and S bits still count."
+    light:
+      session-sender:
+        status: implemented
+        spec: ["7.6"]
+        code: [internal/sender/timestamps.go#windowFormat.read]
+        tests: [internal/sender.TestTimestampFormats, internal/sender.TestInconsistentTimestampFormat]
+        note: "A Multiplier of zero leaves the size of the error unknown (CMP-05), but the Z and S bits still count."
+    stamp:
+      session-sender:
+        status: implemented
+        spec: ["7.6"]
+        code: [internal/sender/timestamps.go#windowFormat.read]
+        tests: [internal/sender.TestTimestampFormats, internal/sender.TestInconsistentTimestampFormat]
+        note: "A Multiplier of zero leaves the size of the error unknown (CMP-05), but the Z and S bits still count."
+
+  - id: RFC8186-2.3-03
+    section: "2.3"
+    level: MUST
+    text: >-
+      [the Sender Error Estimate and Receive Error Estimate] MUST be used when calculating delay and delay-variation
+      metrics based on collected timestamps.
+    full:
+      session-sender:
+        status: implemented
+        spec: ["7.4", "7.6"]
+        code: [internal/sender/timestamps.go#windowFormat.read]
+        tests: [internal/sender.TestTimestampFormats, internal/sender.TestInconsistentTimestampFormat]
+        note: >-
+          The Z bits select how the timestamps are read, and the S bits whether the one-way delays are valid. A reply
+          whose timestamps contradict the Z bits gives no delays.
+    light:
+      session-sender:
+        status: implemented
+        spec: ["7.4", "7.6"]
+        code: [internal/sender/timestamps.go#windowFormat.read]
+        tests: [internal/sender.TestTimestampFormats, internal/sender.TestInconsistentTimestampFormat]
+        note: >-
+          The Z bits select how the timestamps are read, and the S bits whether the one-way delays are valid. A reply
+          whose timestamps contradict the Z bits gives no delays.
+    stamp:
+      session-sender:
+        status: implemented
+        spec: ["7.4", "7.6"]
+        code: [internal/sender/timestamps.go#windowFormat.read]
+        tests: [internal/sender.TestTimestampFormats, internal/sender.TestInconsistentTimestampFormat]
+        note: >-
+          The Z bits select how the timestamps are read, and the S bits whether the one-way delays are valid. A reply
+          whose timestamps contradict the Z bits gives no delays.
+
+  - id: RFC8186-2.3.1-01
+    section: "2.3.1"
+    level: STATED
+    text: >-
+      It is assumed that, for example, configuration could be used to direct the Session-Sender and Session-Reflector to
+      use the timestamp format per their capabilities and rules listed in Section 2.2.
+    note: "The RFC does not specify how the two ends of TWAMP Light learn the format."
+    light:
+      session-sender:
+        status: implemented
+        spec: ["6.6", "8.7"]
+        code: [internal/config/config.go#TestParams]
+        tests: [internal/config.TestTimestampFormatKeys, internal/cli.TestDirectTimestampFormat]
+        note: "timestamp_format, for each test."
+      session-reflector:
+        status: implemented
+        spec: ["6.6", "8.7"]
+        code: [internal/daemon/reflectors.go#lightConfig, internal/reflector/light.go#Light.replyPTPv2]
+        tests: [internal/config.TestTimestampFormatKeys, internal/reflector.TestLightTimestampFormat]
+        note: >-
+          light.timestamp_format ntp or ptpv2 fixes the format. The default, match_sender, answers each packet in the
+          format its Z bit names, which a sender that supports the extension can read (CMP-24).
+
+  - id: RFC8186-3-01
+    section: "3"
+    level: STATED
+    text: >-
+      IANA has registered a new PTPv2 Timestamp in the "TWAMP-Modes" registry [RFC5618] as follows: Bit Pos 9, PTPv2
+      Timestamp Capability
+    note: "The value 512 of the Modes field."
+    full:
+      control-client:
+        status: implemented
+        spec: ["5.4"]
+        code: [internal/twamp/wire/modes.go#ModePTPv2Timestamp]
+        tests: [internal/twamp/wire.TestModesDefinition, internal/control/server.TestPTPv2Timestamp]
+      server:
+        status: implemented
+        spec: ["5.4"]
+        code: [internal/twamp/wire/modes.go#ModePTPv2Timestamp]
+        tests: [internal/twamp/wire.TestModesDefinition, internal/control/server.TestPTPv2Timestamp]

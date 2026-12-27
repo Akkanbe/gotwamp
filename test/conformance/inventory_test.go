@@ -54,7 +54,7 @@ var (
 	statuses      = []string{statusImplemented, statusPartial, statusNotImplemented, statusNotApplicable, "unreviewed"}
 	reviews       = []string{reviewReviewed, reviewPartial, reviewUnreviewed}
 	securityModes = []string{"unauthenticated", "authenticated", "encrypted", "mixed"}
-	features      = []string{"individual-session-control", "reflect-octets", "symmetrical-size", "dscp-ecn-monitoring"}
+	features      = []string{"individual-session-control", "reflect-octets", "symmetrical-size", "dscp-ecn-monitoring", "ptpv2-timestamp"}
 )
 
 // inventory is the content of docs/conformance.

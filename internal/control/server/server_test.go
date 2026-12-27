@@ -1340,6 +1340,34 @@ func TestPrivilegedRequestedPort(t *testing.T) {
 	})
 }
 
+// TestWellKnownReceiverPort: a Control-Client asks for the TWAMP-Test Receiver
+// Port 862 for two sessions at a time (RFC 8545 §5.1). The first gets it, and
+// the second an alternate port, with which it goes on.
+func TestWellKnownReceiverPort(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		hs := newHarness(t, server.Config{})
+		c, _, done := hs.handshake()
+		for i, want := range []uint16{862, 20000} {
+			s, err := c.Request(t.Context(), client.Request{SenderPort: 50000 + uint16(i), ReceiverPort: 862})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if s.Request.ReceiverPort != 862 || s.Reflector != netip.AddrPortFrom(serverAddr.Addr(), want) || s.AlternatePort != (want != 862) {
+				t.Errorf("session %d: %+v, want port %d", i, s, want)
+			}
+			hs.h.inUse[862] = true
+		}
+		if err := c.Start(t.Context()); err != nil {
+			t.Error(err)
+		}
+		if got := hs.s.Sessions(); len(got) != 2 || got[0].State != server.SessionActive || got[1].State != server.SessionActive {
+			t.Errorf("sessions after the start: %+v", got)
+		}
+		_ = c.Close()
+		<-done
+	})
+}
+
 // TestInjectedClockDoesNotShiftDeadlines checks that SERVWAIT follows the
 // real clock even when Config.Now is far from it (xreview m4).
 func TestInjectedClockDoesNotShiftDeadlines(t *testing.T) {

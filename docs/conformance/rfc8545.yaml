@@ -1,0 +1,310 @@
+# Normative requirements of RFC 8545. See README.md in this directory for the format and the counting rules.
+rfc: 8545
+title: >-
+  Well-Known Port Assignments for the One-Way Active Measurement Protocol (OWAMP) and the Two-Way Active Measurement
+  Protocol (TWAMP)
+sections:
+  - section: "1"
+    review: reviewed
+    note: "Introduction, without a requirement."
+  - section: "2"
+    review: reviewed
+    note: "Requirements language."
+  - section: "3"
+    review: reviewed
+    note: "Scope, without a requirement."
+  - section: "4"
+    review: reviewed
+    note: "What it requires of an implementation of OWAMP is out of scope: gotwamp does not implement OWAMP."
+  - section: "5"
+    review: reviewed
+  - section: "5.1"
+    review: reviewed
+    note: "The definition of the Receiver Port that it quotes from RFC 5357 Section 3.5 is in rfc5357.yaml."
+  - section: "5.2"
+    review: reviewed
+    note: "OWAMP-Control, which gotwamp does not implement."
+  - section: "5.3"
+    review: reviewed
+    note: "RFC 8762 Section 5 applies it to STAMP."
+  - section: "6"
+    review: reviewed
+    note: >-
+      RFC 8762 Section 7 applies it to STAMP. That an implementation can use the authenticated and encrypted modes
+      against a man in the middle refers to the modes of RFC 5357 Section 4, which are in rfc5357.yaml.
+  - section: "7"
+    review: reviewed
+    note: >-
+      IANA considerations. What uses the port of twamp-test, 862/udp, is in RFC8545-4-02 and RFC8545-5-01, and for STAMP
+      in RFC8762-4.1-01 and 04. The ports of OWAMP, 861/tcp and 861/udp, are out of scope.
+  - section: A
+    review: reviewed
+    note: "Informative: why TWAMP Light is in an appendix of RFC 5357."
+requirements:
+  - id: RFC8545-4-01
+    section: "4"
+    level: MUST
+    text: >-
+      For avoidance of doubt, the implementation of both TWAMP-Control and TWAMP-Test is REQUIRED for Standards Track
+      TWAMP as specified in [RFC5357]
+    full:
+      control-client:
+        status: implemented
+        spec: ["1.2", "5.6"]
+        code: [internal/control/client/client.go#Client, internal/sender/full.go#RunFull]
+        tests: [internal/daemon.TestNegotiationReported]
+      server:
+        status: implemented
+        spec: ["1.2", "5.7"]
+        code: [internal/control/server/server.go#Server]
+        tests: [internal/daemon.TestNegotiationReported]
+      session-sender:
+        status: implemented
+        spec: ["1.2", "6.5"]
+        code: [internal/sender/full.go#RunFull]
+        tests: [internal/daemon.TestNegotiationReported]
+      session-reflector:
+        status: implemented
+        spec: ["1.2", "6.4"]
+        code: [internal/reflector/full.go#Full.Open]
+        tests: [internal/daemon.TestNegotiationReported]
+
+  - id: RFC8545-4-02
+    section: "4"
+    level: STATED
+    text: >-
+      Since the idea of TWAMP Light clearly includes the TWAMP-Test component of TWAMP, it is considered reasonable for
+      future systems to use the TWAMP-Test well-known UDP port (whose reallocated assignment is specified in this
+      document).
+    note: "Port 862/udp (Section 7)."
+    light:
+      session-sender:
+        status: implemented
+        spec: ["6.6", "9.2"]
+        code: [internal/testrun/plan.go#NewPlan]
+        tests: [internal/testrun.TestPlanDefaults]
+        note: "The default destination port; receiver_port sets another."
+      session-reflector:
+        status: implemented
+        spec: ["6.6", "9.2"]
+        code: [internal/reflector/config.go#DefaultListeners, internal/config/config.go#Default]
+        tests: [internal/reflector.TestListenDefaults, internal/config.TestSchemaRules]
+        note: "The default port of the listeners; light.listeners sets others."
+
+  - id: RFC8545-5-01
+    section: "5"
+    level: MAY
+    text: "The use of this UDP port is OPTIONAL in Standards Track OWAMP and TWAMP."
+    note: "Port 862/udp. The part of the Control-Client is RFC8545-5.1-05."
+    full:
+      server:
+        status: implemented
+        spec: ["5.8"]
+        code: [internal/control/server/ports.go#Server.honors]
+        tests: [internal/control/server.TestPrivilegedRequestedPort, internal/control/server.TestPortAllocation]
+        note: "gotwampd takes it for a session when a client asks for it and it is free, and never chooses it by itself."
+
+  - id: RFC8545-5.1-01
+    section: "5.1"
+    level: STATED
+    text: >-
+      The Control-Client, acting on behalf of the Session-Sender, proposes the Receiver Port number from the Dynamic
+      Ports range [RFC6335]
+    full:
+      control-client:
+        status: implemented
+        spec: ["5.9"]
+        code: [internal/control/client/client.go#Client.buildRequest, internal/sender/full.go#FullConfig.bindSender]
+        tests: [internal/testrun.TestPlanDefaults, internal/control/client.TestRequestFields]
+        note: >-
+          By default it proposes the Sender Port, one of 49152 to 57343. receiver_port, sender_port and
+          sender_port_range can name ports outside the Dynamic Ports.
+
+  - id: RFC8545-5.1-02
+    section: "5.1"
+    level: MAY
+    text: >-
+      the Server at the Session-Reflector MAY suggest an alternate and available port for this session in the Port
+      field.
+    note: "When the proposed port is not available. Updates RFC 5357 Section 3.5; the same as RFC5357-3.5-16."
+    full:
+      server:
+        status: implemented
+        spec: ["5.8"]
+        code: [internal/control/server/ports.go#Server.openSession]
+        tests: [internal/control/server.TestPortAllocation, internal/control/server.TestWellKnownReceiverPort]
+
+  - id: RFC8545-5.1-03
+    section: "5.1"
+    level: STATED
+    text: >-
+      The Control-Client either accepts the alternate port or composes a new Session-Request message with suitable
+      parameters.
+    note: "Updates RFC 5357 Section 3.5; the same as RFC5357-3.5-17 with Erratum 1587."
+    when:
+      settings: [alternate-port]
+    full:
+      control-client:
+        status: implemented
+        spec: ["5.6", "5.9"]
+        code: [internal/control/client/client.go#Client.Request]
+        tests: [internal/control/client.TestFullExchange, internal/control/server.TestWellKnownReceiverPort]
+        note: "Accepted by default. With accept_alternate_port false the run ends instead of asking again."
+
+  - id: RFC8545-5.1-04
+    section: "5.1"
+    level: MUST NOT
+    text: >-
+      Otherwise, the Server uses the Accept field to convey other forms of session rejection or failure to the
+      Control-Client and MUST NOT suggest an alternate port; in this case, the Port field MUST be set to zero.
+    note: "Updates RFC 5357 Section 3.5; the same as RFC5357-3.5-18 with Erratum 1587."
+    full:
+      server:
+        status: implemented
+        spec: ["5.8"]
+        code: [internal/control/server/conn.go#conn.handleRequest]
+        tests: [internal/control/server.TestPortAllocation, internal/control/server.TestRequestValidation]
+
+  - id: RFC8545-5.1-05
+    section: "5.1"
+    level: MAY
+    text: >-
+      A Control-Client that supports the use of the allocated TWAMP-Test Receiver Port (Section 7) MAY request to use
+      that port number in the Request-TW-Session command.
+    full:
+      control-client:
+        status: implemented
+        spec: ["5.9"]
+        code: [internal/control/client/client.go#Client.buildRequest]
+        tests: [internal/control/client.TestRequestFields, internal/control/server.TestWellKnownReceiverPort]
+        note: "With receiver_port 862. The default is the Sender Port."
+
+  - id: RFC8545-5.1-06
+    section: "5.1"
+    level: STATED
+    text: >-
+      If the Server does not support the allocated TWAMP-Test Receiver Port, then it sends an alternate port number in
+      the Accept-Session message with Accept field = 0.
+    full:
+      server:
+        status: implemented
+        spec: ["5.8"]
+        code: [internal/control/server/ports.go#Server.openSession]
+        tests: [internal/control/server.TestPortAllocation, internal/control/server.TestWellKnownReceiverPort]
+        note: >-
+          Also when the port is taken: by the Light listener, which has it by default, or by another session at that
+          address until the Timeout after its Stop-Sessions. With no free port in test_port_range the answer is Accept 5.
+
+  - id: RFC8545-5.3-01
+    section: "5.3"
+    level: STATED
+    text: >-
+      When attempting to monitor different paths in an ECMP network, it is sufficient to vary only one of five
+      parameters, e.g., the source port number. Thus, there will be no negative impact on the ability to arrange
+      concurrent OWAMP/TWAMP test sessions between the same test points to monitor different paths in the ECMP network
+      when using the reallocated UDP port number as the Receiver Port, as using the port is optional.
+    full:
+      server:
+        status: implemented
+        spec: ["5.8"]
+        code: [internal/control/server/ports.go#Server.openSession]
+        tests: [internal/control/server.TestWellKnownReceiverPort]
+        note: >-
+          The concurrent sessions run, but only one of those at an address has the Receiver Port 862: gotwampd has a
+          socket for each session, and gives the others an alternate port (SPEC 5.8).
+    light:
+      session-sender:
+        status: implemented
+        spec: ["6.5", "6.6"]
+        code: [internal/testrun/run.go#Runner.openLight]
+        tests: [internal/testrun.TestOpenLightPorts]
+        note: "Each run has a socket and a source port of its own, which sender_port can fix."
+      session-reflector:
+        status: implemented
+        spec: ["6.6"]
+        code: [internal/reflector/flows.go#flowTable.receive]
+        tests: [internal/reflector.TestSequencePerFlow]
+        note: "The source port is part of the flow key."
+    stamp:
+      session-sender:
+        status: implemented
+        spec: ["6.5", "6.6"]
+        code: [internal/testrun/run.go#Runner.openLight]
+        tests: [internal/testrun.TestOpenLightPorts]
+        note: "Each run has a socket and a source port of its own, which sender_port can fix."
+      session-reflector:
+        status: implemented
+        spec: ["6.6", "6.7"]
+        code: [internal/reflector/flows.go#flowTable.receive]
+        tests: [internal/reflector.TestSequencePerFlow]
+        note: "The source port is part of the flow key, with the SSID beside it."
+
+  - id: RFC8545-6-01
+    section: "6"
+    level: STATED
+    text: >-
+      To improve protection against DoS, the following methods are recommended: filtering access to the OWAMP/TWAMP
+      Receiver Port via an access list.
+    note: "Written in lower case, so not a RECOMMENDED of RFC 2119."
+    full:
+      session-reflector:
+        status: implemented
+        spec: ["5.10", "6.4.1"]
+        code: [internal/reflector/full.go#fullSession.admit, internal/control/server/server.go#Server.allowed]
+        tests: [internal/reflector.TestFullVerifySender, internal/control/server.TestConnectionRefused]
+        note: >-
+          The Receiver Port of a session takes packets from the Sender Address only, unless control.verify_sender is
+          none. reflector.control.acl says which clients can set up a session; it is empty by default, which allows all.
+    light:
+      session-reflector:
+        status: implemented
+        spec: ["6.6"]
+        code: [internal/reflector/light.go#Light.allowed]
+        tests: [internal/reflector.TestACL]
+        note: "reflector.light.acl. It is empty by default, which allows every source."
+    stamp:
+      session-reflector:
+        status: implemented
+        spec: ["6.6"]
+        code: [internal/reflector/light.go#Light.allowed]
+        tests: [internal/reflector.TestACL]
+        note: "reflector.light.acl. It is empty by default, which allows every source."
+
+  - id: RFC8545-6-02
+    section: "6"
+    level: STATED
+    text: >-
+      [the following methods are recommended:] using a non-globally routable IP address for the OWAMP/TWAMP
+      Session-Reflector address.
+    note: "Written in lower case, so not a RECOMMENDED of RFC 2119."
+    full:
+      session-reflector:
+        status: not-applicable
+        note: "Binds the operator who numbers the host. reflector.control.listen can name one address."
+    light:
+      session-reflector:
+        status: not-applicable
+        note: "Binds the operator who numbers the host. light.listeners can name one address."
+    stamp:
+      session-reflector:
+        status: not-applicable
+        note: "Binds the operator who numbers the host. light.listeners can name one address."
+
+  - id: RFC8545-7-01
+    section: "7"
+    level: STATED
+    text: "twamp-control, 862, tcp, TWAMP-Control, RFC 5357"
+    note: "A row of the table. The RFC leaves the assignment of the TCP port as it was."
+    full:
+      control-client:
+        status: implemented
+        spec: ["5.1", "9.2"]
+        code: [internal/config/config.go#Default, internal/sender/full.go#FullConfig.dial]
+        tests: [internal/config.TestSchemaRules]
+        note: "The default of control_port."
+      server:
+        status: implemented
+        spec: ["5.1", "9.2"]
+        code: [internal/config/config.go#Default]
+        tests: [internal/config.TestSchemaRules]
+        note: "The default of reflector.control.listen."

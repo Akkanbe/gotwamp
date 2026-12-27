@@ -32,17 +32,17 @@ the security modes the requirement applies to.
 
 | Profile, role | Applicable | Implemented | Partial | Not implemented | Unreviewed | Tested | Verified | NOS | Hardware | Not applicable |
 |---|--:|--:|--:|--:|--:|--:|--:|--:|--:|--:|
-| full, Control-Client | 92 | 86 | 3 | 3 | 0 | 80 | 15 | 0 | 0 | 0 |
-| full, Server | 107 | 95 | 6 | 6 | 0 | 94 | 17 | 0 | 0 | 1 |
-| full, Session-Sender | 57 | 54 | 3 | 0 | 0 | 45 | 18 | 0 | 0 | 0 |
-| full, Session-Reflector | 92 | 87 | 4 | 1 | 0 | 76 | 23 | 0 | 0 | 2 |
-| **All of full** | 348 | 322 | 16 | 10 | 0 | 295 | 73 | 0 | 0 | 3 |
-| light, Session-Sender | 21 | 19 | 2 | 0 | 0 | 17 | 8 | 0 | 0 | 0 |
-| light, Session-Reflector | 44 | 43 | 0 | 1 | 0 | 38 | 18 | 0 | 0 | 5 |
-| **All of light** | 65 | 62 | 2 | 1 | 0 | 55 | 26 | 0 | 0 | 5 |
-| stamp, Session-Sender | 112 | 107 | 3 | 2 | 0 | 107 | 52 | 0 | 0 | 15 |
-| stamp, Session-Reflector | 122 | 108 | 9 | 5 | 0 | 105 | 45 | 0 | 0 | 2 |
-| **All of stamp** | 234 | 215 | 12 | 7 | 0 | 212 | 97 | 0 | 0 | 17 |
+| full, Control-Client | 103 | 96 | 4 | 3 | 0 | 90 | 15 | 0 | 0 | 0 |
+| full, Server | 120 | 107 | 7 | 6 | 0 | 106 | 17 | 0 | 0 | 2 |
+| full, Session-Sender | 64 | 61 | 3 | 0 | 0 | 52 | 18 | 0 | 0 | 0 |
+| full, Session-Reflector | 98 | 93 | 4 | 1 | 0 | 82 | 23 | 0 | 0 | 3 |
+| **All of full** | 385 | 357 | 18 | 10 | 0 | 330 | 73 | 0 | 0 | 5 |
+| light, Session-Sender | 28 | 26 | 2 | 0 | 0 | 24 | 8 | 0 | 0 | 0 |
+| light, Session-Reflector | 50 | 49 | 0 | 1 | 0 | 44 | 18 | 0 | 0 | 6 |
+| **All of light** | 78 | 75 | 2 | 1 | 0 | 68 | 26 | 0 | 0 | 6 |
+| stamp, Session-Sender | 116 | 111 | 3 | 2 | 0 | 111 | 52 | 0 | 0 | 15 |
+| stamp, Session-Reflector | 125 | 111 | 9 | 5 | 0 | 108 | 45 | 0 | 0 | 3 |
+| **All of stamp** | 241 | 222 | 12 | 7 | 0 | 219 | 97 | 0 | 0 | 18 |
 
 ## TWAMP Full: totals by RFC and role
 
@@ -72,6 +72,14 @@ the security modes the requirement applies to.
 | 7750, Server | 1 | 1 | 0 | 0 | 0 | 1 | 0 | 0 | 0 | 0 |
 | 7750, Session-Sender | 3 | 3 | 0 | 0 | 0 | 3 | 0 | 0 | 0 | 0 |
 | 7750, Session-Reflector | 8 | 8 | 0 | 0 | 0 | 8 | 0 | 0 | 0 | 1 |
+| 8186, Control-Client | 6 | 5 | 1 | 0 | 0 | 5 | 0 | 0 | 0 | 0 |
+| 8186, Server | 6 | 5 | 1 | 0 | 0 | 5 | 0 | 0 | 0 | 1 |
+| 8186, Session-Sender | 6 | 6 | 0 | 0 | 0 | 6 | 0 | 0 | 0 | 0 |
+| 8186, Session-Reflector | 4 | 4 | 0 | 0 | 0 | 4 | 0 | 0 | 0 | 0 |
+| 8545, Control-Client | 5 | 5 | 0 | 0 | 0 | 5 | 0 | 0 | 0 | 0 |
+| 8545, Server | 7 | 7 | 0 | 0 | 0 | 7 | 0 | 0 | 0 | 0 |
+| 8545, Session-Sender | 1 | 1 | 0 | 0 | 0 | 1 | 0 | 0 | 0 | 0 |
+| 8545, Session-Reflector | 2 | 2 | 0 | 0 | 0 | 2 | 0 | 0 | 0 | 1 |
 
 ## TWAMP Light: totals by RFC and role
 
@@ -83,11 +91,19 @@ the security modes the requirement applies to.
 | 5357, Session-Reflector | 29 | 29 | 0 | 0 | 0 | 25 | 16 | 0 | 0 | 4 |
 | 7750, Session-Sender | 1 | 1 | 0 | 0 | 0 | 1 | 0 | 0 | 0 | 0 |
 | 7750, Session-Reflector | 8 | 8 | 0 | 0 | 0 | 8 | 0 | 0 | 0 | 1 |
+| 8186, Session-Sender | 5 | 5 | 0 | 0 | 0 | 5 | 0 | 0 | 0 | 0 |
+| 8186, Session-Reflector | 3 | 3 | 0 | 0 | 0 | 3 | 0 | 0 | 0 | 0 |
+| 8545, Session-Sender | 2 | 2 | 0 | 0 | 0 | 2 | 0 | 0 | 0 | 0 |
+| 8545, Session-Reflector | 3 | 3 | 0 | 0 | 0 | 3 | 0 | 0 | 0 | 1 |
 
 ## STAMP: totals by RFC and role
 
 | RFC, role | Applicable | Implemented | Partial | Not implemented | Unreviewed | Tested | Verified | NOS | Hardware | Not applicable |
 |---|--:|--:|--:|--:|--:|--:|--:|--:|--:|--:|
+| 8186, Session-Sender | 3 | 3 | 0 | 0 | 0 | 3 | 0 | 0 | 0 | 0 |
+| 8186, Session-Reflector | 1 | 1 | 0 | 0 | 0 | 1 | 0 | 0 | 0 | 0 |
+| 8545, Session-Sender | 1 | 1 | 0 | 0 | 0 | 1 | 0 | 0 | 0 | 0 |
+| 8545, Session-Reflector | 2 | 2 | 0 | 0 | 0 | 2 | 0 | 0 | 0 | 1 |
 | 8762, Session-Sender | 30 | 30 | 0 | 0 | 0 | 30 | 16 | 0 | 0 | 5 |
 | 8762, Session-Reflector | 37 | 35 | 2 | 0 | 0 | 35 | 23 | 0 | 0 | 2 |
 | 8972, Session-Sender | 82 | 77 | 3 | 2 | 0 | 77 | 36 | 0 | 0 | 10 |
@@ -97,23 +113,24 @@ the security modes the requirement applies to.
 
 | Profile, level | Applicable | Implemented | Partial | Not implemented | Unreviewed | Tested | Verified | NOS | Hardware | Not applicable |
 |---|--:|--:|--:|--:|--:|--:|--:|--:|--:|--:|
-| full, MUST | 188 | 177 | 9 | 2 | 0 | 158 | 23 | 0 | 0 | 3 |
-| full, MUST NOT | 21 | 17 | 4 | 0 | 0 | 17 | 6 | 0 | 0 | 0 |
-| full, SHOULD | 47 | 39 | 3 | 5 | 0 | 36 | 4 | 0 | 0 | 0 |
-| full, SHOULD NOT | 5 | 3 | 0 | 2 | 0 | 3 | 0 | 0 | 0 | 0 |
-| full, MAY | 26 | 25 | 0 | 1 | 0 | 23 | 1 | 0 | 0 | 0 |
-| full, STATED | 61 | 61 | 0 | 0 | 0 | 58 | 39 | 0 | 0 | 0 |
-| light, MUST | 22 | 22 | 0 | 0 | 0 | 19 | 3 | 0 | 0 | 2 |
+| full, MUST | 204 | 193 | 9 | 2 | 0 | 174 | 23 | 0 | 0 | 4 |
+| full, MUST NOT | 22 | 18 | 4 | 0 | 0 | 18 | 6 | 0 | 0 | 0 |
+| full, SHOULD | 48 | 40 | 3 | 5 | 0 | 37 | 4 | 0 | 0 | 0 |
+| full, SHOULD NOT | 6 | 4 | 0 | 2 | 0 | 4 | 0 | 0 | 0 | 0 |
+| full, MAY | 31 | 28 | 2 | 1 | 0 | 26 | 1 | 0 | 0 | 0 |
+| full, STATED | 74 | 74 | 0 | 0 | 0 | 71 | 39 | 0 | 0 | 1 |
+| light, MUST | 27 | 27 | 0 | 0 | 0 | 24 | 3 | 0 | 0 | 2 |
 | light, MUST NOT | 4 | 4 | 0 | 0 | 0 | 4 | 4 | 0 | 0 | 0 |
 | light, SHOULD | 13 | 10 | 2 | 1 | 0 | 8 | 4 | 0 | 0 | 3 |
-| light, SHOULD NOT | 2 | 2 | 0 | 0 | 0 | 2 | 0 | 0 | 0 | 0 |
+| light, SHOULD NOT | 3 | 3 | 0 | 0 | 0 | 3 | 0 | 0 | 0 | 0 |
 | light, MAY | 7 | 7 | 0 | 0 | 0 | 7 | 1 | 0 | 0 | 0 |
-| light, STATED | 17 | 17 | 0 | 0 | 0 | 15 | 14 | 0 | 0 | 0 |
-| stamp, MUST | 129 | 116 | 8 | 5 | 0 | 114 | 36 | 0 | 0 | 15 |
+| light, STATED | 24 | 24 | 0 | 0 | 0 | 22 | 14 | 0 | 0 | 1 |
+| stamp, MUST | 132 | 119 | 8 | 5 | 0 | 117 | 36 | 0 | 0 | 15 |
 | stamp, MUST NOT | 2 | 1 | 1 | 0 | 0 | 1 | 0 | 0 | 0 | 0 |
 | stamp, SHOULD | 3 | 3 | 0 | 0 | 0 | 3 | 1 | 0 | 0 | 2 |
+| stamp, SHOULD NOT | 1 | 1 | 0 | 0 | 0 | 1 | 0 | 0 | 0 | 0 |
 | stamp, MAY | 26 | 23 | 1 | 2 | 0 | 22 | 13 | 0 | 0 | 0 |
-| stamp, STATED | 74 | 72 | 2 | 0 | 0 | 72 | 47 | 0 | 0 | 0 |
+| stamp, STATED | 77 | 75 | 2 | 0 | 0 | 75 | 47 | 0 | 0 | 1 |
 
 ## Open requirements
 
@@ -165,6 +182,8 @@ What gotwamp does not do, or not in full. A MAY that is not used is not a deviat
 | Requirement | Level | Profile, role | Status | Text | What is missing |
 |---|---|---|---|---|---|
 | RFC5938-3.2-07 | MAY | full, Control-Client | not-implemented | multiple Start-N-Sessions commands MAY be sent without waiting for acknowledgement, and the Start-N-sessions commands MAY arrive in any order. | The client waits for the acknowledgement of each command. |
+| RFC8186-2-04 | MAY | full, Control-Client | partial | Implementations of OWAMP and/or TWAMP MAY provide a configuration knob to bypass the timestamp format negotiation process and use the locally configured values instead. | timestamp_format ntp, the default, uses NTP whatever the Server offers. No setting uses PTPv2 where the Server does not offer it. |
+| RFC8186-2-04 | MAY | full, Server | partial | Implementations of OWAMP and/or TWAMP MAY provide a configuration knob to bypass the timestamp format negotiation process and use the locally configured values instead. | reflector.control.extensions without ptpv2_timestamp uses NTP whatever the client asks for. No setting answers in PTPv2 a client that did not set the flag. |
 | RFC8972-3-01 | MAY | stamp, Session-Sender | partial | A STAMP Session-Sender MAY generate a locally unique STAMP Session Identifier (SSID). | The user gives the SSID of a test (ssid). gotwamp generates none, and warns when two sessions have the same. |
 | RFC8972-4.1-06 | MAY | stamp, Session-Sender | not-implemented | The Extra Padding TLV MAY be present more than one time in an extended STAMP test packet. | gotwamp sends at most one. |
 | RFC8972-4.6-01 | MAY | stamp, Session-Sender | not-implemented | A STAMP Session-Sender MAY include an Access Report TLV (Figure 14) to indicate changes to the access network status to the Session-Reflector. | gotwamp knows nothing of a 3GPP or non-3GPP access. ADR 0024 leaves the TLV out. |
@@ -223,11 +242,11 @@ The requirements of a section that is not reviewed are in no total.
 | [5938](rfc5938.yaml), Individual Session Control Feature for the Two-Way Active Measurement Protocol (TWAMP) | 38 | 17 | – | – |
 | [6038](rfc6038.yaml), Two-Way Active Measurement Protocol (TWAMP) Reflect Octets and Symmetrical Size Features | 44 | 21 | – | – |
 | [7750](rfc7750.yaml), Differentiated Service Code Point and Explicit Congestion Notification Monitoring in the Two-Way Active Measurement Protocol (TWAMP) | 14 | 9 | – | – |
+| [8186](rfc8186.yaml), Support of the IEEE 1588 Timestamp Format in a Two-Way Active Measurement Protocol (TWAMP) | 17 | 8 | – | – |
+| [8545](rfc8545.yaml), Well-Known Port Assignments for the One-Way Active Measurement Protocol (OWAMP) and the Two-Way Active Measurement Protocol (TWAMP) | 13 | 11 | – | – |
 | [8762](rfc8762.yaml), Simple Two-Way Active Measurement Protocol | 51 | 17 | – | – |
 | [8972](rfc8972.yaml), Simple Two-Way Active Measurement Protocol Optional Extensions | 128 | 16 | – | – |
 | 7717, IKEv2-Derived Shared Secret Key for the One-Way Active Measurement Protocol (OWAMP) and Two-Way Active Measurement Protocol (TWAMP) | 0 | 0 | – | all |
-| 8186, Support of the IEEE 1588 Timestamp Format in a Two-Way Active Measurement Protocol (TWAMP) | 0 | 0 | – | all |
-| 8545, Well-Known Port Assignments for the One-Way Active Measurement Protocol (OWAMP) and the Two-Way Active Measurement Protocol (TWAMP) | 0 | 0 | – | all |
 | 8913, Two-Way Active Measurement Protocol (TWAMP) YANG Data Model | 0 | 0 | – | all |
 | 9503, Simple Two-Way Active Measurement Protocol (STAMP) Extensions for Segment Routing Networks | 0 | 0 | – | all |
 | 9533, One-Way and Two-Way Active Measurement Protocol Extensions for Performance Measurement on a Link Aggregation Group | 0 | 0 | – | all |
@@ -250,8 +269,6 @@ Why a section is not reviewed, or only in part:
 - RFC 4656 Section B (unreviewed): Test vectors for the exponential deviates. TestAppendixB of internal/twamp/deviate checks the generator against the four of them.
 - RFC 5618 Section 6 (partial): IANA considerations. Only the assignment of bit 3 was checked.
 - RFC 7717: Not implemented. Not read beyond a keyword scan.
-- RFC 8186: Implemented (SPEC section 8.7, CMP-24); its requirements are not extracted.
-- RFC 8545: Sections 4 to 7 were read for the errata of RFC 5357. The use of UDP port 862 is implemented; its requirements are not extracted.
 - RFC 8913: Not implemented.
 - RFC 9503: Not implemented.
 - RFC 9533: Not implemented.
@@ -328,7 +345,7 @@ Why a section is not reviewed, or only in part:
 | loopback-security | loopback | gotwamp | both | full | authenticated, encrypted, mixed | – | ipv4 | 2026-12-26 | pass | 0 |
 | loopback-light | loopback | gotwamp | both | light | unauthenticated | – | ipv4 | 2026-12-26 | pass | 0 |
 
-Extensions without independent evidence: individual-session-control, reflect-octets, symmetrical-size, dscp-ecn-monitoring.
+Extensions without independent evidence: individual-session-control, reflect-octets, symmetrical-size, dscp-ecn-monitoring, ptpv2-timestamp.
 
 ## Changing the data
 
