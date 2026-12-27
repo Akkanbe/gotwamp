@@ -90,6 +90,15 @@ func discardsProto(s sender.Summary) *gotwampv1.RepliesDiscarded {
 // SummaryProto converts the summary of a run or window. session is empty for
 // an ad-hoc test; sid is nil for Light.
 func SummaryProto(s sender.Summary, session, runID string, spec *gotwampv1.TestSpec, sid []byte, kind gotwampv1.SummaryKind) *gotwampv1.RunSummary {
+	p := summaryFields(s, session, runID, spec, sid, kind)
+	p.Quality, p.Thresholds = verdictProto(s, spec)
+	return p
+}
+
+// summaryFields converts the measurements before the caller judges them.
+//
+//declscope:shared // a comparison judges each row with its baseline
+func summaryFields(s sender.Summary, session, runID string, spec *gotwampv1.TestSpec, sid []byte, kind gotwampv1.SummaryKind) *gotwampv1.RunSummary {
 	j := s.Jitter
 	if sid == nil && s.SID != (wire.SID{}) {
 		sid = s.SID[:]
@@ -98,7 +107,6 @@ func SummaryProto(s sender.Summary, session, runID string, spec *gotwampv1.TestS
 	if d := s.DSCPReflected; d.Count > 0 {
 		dscp = &gotwampv1.DscpReflected{Count: d.Count, Mode: uint32(d.Mode), Remarked: d.Remarked, Ce: d.CE}
 	}
-	quality, thresholds := verdictProto(s, spec)
 	return &gotwampv1.RunSummary{
 		Session:          session,
 		RunId:            runID,
@@ -170,8 +178,6 @@ func SummaryProto(s sender.Summary, session, runID string, spec *gotwampv1.TestS
 		ReflectedMismatch:          s.ReflectedMismatch,
 		Negotiation:                negotiationProto(s.Negotiation),
 		Timestamps:                 timestampInfoProto(s.Timestamps),
-		Quality:                    quality,
-		Thresholds:                 thresholds,
 	}
 }
 

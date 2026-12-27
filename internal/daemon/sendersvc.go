@@ -16,7 +16,6 @@ import (
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	gotwampv1 "github.com/Akkanbe/gotwamp/internal/api/gen/gotwamp/v1"
-	"github.com/Akkanbe/gotwamp/internal/config"
 	"github.com/Akkanbe/gotwamp/internal/schedule"
 	"github.com/Akkanbe/gotwamp/internal/store"
 	"github.com/Akkanbe/gotwamp/internal/testrun"
@@ -157,9 +156,9 @@ func (s *senderService) RunTest(req *gotwampv1.RunTestRequest, stream gotwampv1.
 // RunTest and ResolveTest both go through it. A valid test beyond a bound is
 // returned with the error.
 func (s *senderService) planTest(spec *gotwampv1.TestSpec, delegated bool) (*testrun.AdHoc, error) {
-	cfg, err := s.adHocConfig()
-	if err != nil {
-		return nil, err
+	cfg := s.cfg.get()
+	if !cfg.Sender.Enabled {
+		return nil, status.Error(codes.FailedPrecondition, "the sender role is disabled (sender.enabled: false)")
 	}
 	test, err := testrun.NewAdHoc(cfg, s.cfg.keys, spec)
 	if err != nil {
@@ -173,30 +172,18 @@ func (s *senderService) planTest(spec *gotwampv1.TestSpec, delegated bool) (*tes
 	return test, nil
 }
 
-// adHocConfig returns the configuration in effect for an ad-hoc test, or an
-// error when the sender role is off.
-func (s *senderService) adHocConfig() (*config.Config, error) {
-	cfg := s.cfg.get()
-	if !cfg.Sender.Enabled {
-		return nil, status.Error(codes.FailedPrecondition, "the sender role is disabled (sender.enabled: false)")
-	}
-	return cfg, nil
-}
-
 // ResolveTest returns the test that RunTest would run, without running it.
 func (s *senderService) ResolveTest(ctx context.Context, req *gotwampv1.ResolveTestRequest) (*gotwampv1.ResolveTestResponse, error) {
 	c, err := callerOf(ctx)
 	if err != nil {
 		return nil, err
 	}
-	if _, err := s.planTest(req.GetSpec(), c.level == accessDelegated); err != nil {
-		return nil, err
-	}
-	cfg, err := s.adHocConfig()
+	test, err := s.planTest(req.GetSpec(), c.level == accessDelegated)
 	if err != nil {
 		return nil, err
 	}
-	resp, err := testrun.Resolve(cfg, s.cfg.keys, req.GetSpec())
+	// Report the same plan that passed the checks, even across a reload.
+	resp, err := test.Resolved(req.GetSpec())
 	if err != nil {
 		return nil, invalid("%v", err)
 	}

@@ -620,3 +620,45 @@ func TestComparisonResolved(t *testing.T) {
 		t.Errorf("exponential: takes %v, %v", a.Length(), err)
 	}
 }
+
+func TestComparisonDiscardedReply(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		spec := byDSCP(0, 46)
+		spec.Timeout = durationpb.New(50 * time.Millisecond)
+		p := &comparePath{fate: func(_ int, _ int, seq uint32) (bool, time.Duration) {
+			if seq == 0 {
+				return false, 100 * time.Millisecond
+			}
+			return false, 10 * time.Millisecond
+		}}
+		evs, _, err := compared(t.Context(), t, p, spec)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, row := range evs[len(evs)-1].GetComparison().GetRows() {
+			if got := row.GetDscpReceived().GetCount(); got != 4 || row.GetSummary().GetReceived() != 4 {
+				t.Errorf("row %d: DSCP of %d replies for %d received, want 4", row.GetValue(), got, row.GetSummary().GetReceived())
+			}
+		}
+	})
+}
+
+func BenchmarkComparisonSummary(b *testing.B) {
+	spec := byDSCP(0, 8, 10, 18, 26, 34, 44, 46)
+	spec.Thresholds = proto.String("loss>50%,rtt.p95>baseline+5ms")
+	c, _, err := newComparison(config.Default(), nil, spec)
+	if err != nil {
+		b.Fatal(err)
+	}
+	var total sender.Summary
+	for _, row := range c.rows {
+		row.summary = &sender.Summary{}
+		row.summary.Sent, row.summary.Received, row.summary.RTT.Count = 1, 1, 1
+		total.Sent++
+		total.Received++
+	}
+	b.ReportAllocs()
+	for b.Loop() {
+		c.summaryProto(&total, "run")
+	}
+}

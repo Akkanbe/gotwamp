@@ -96,6 +96,10 @@ func TestMCPRunTestRefused(t *testing.T) {
 		{"no target", func(*fakeDaemon) {}, `{}`, `"target" is required`},
 		{"unknown argument", func(*fakeDaemon) {}, `{"target":"192.0.2.1","force":true}`, "unknown field"},
 		{"an old gotwampd", func(f *fakeDaemon) { f.access = nil }, `{"target":"192.0.2.1"}`, "too old"},
+		{"no ResolveTest RPC", func(f *fakeDaemon) { f.resolve = nil }, `{"target":"192.0.2.1","dont_fragment":true}`, "ResolveTest"},
+		{"no resolved spec", func(f *fakeDaemon) {
+			f.resolve = func(*gotwampv1.TestSpec) *gotwampv1.ResolveTestResponse { return &gotwampv1.ResolveTestResponse{} }
+		}, `{"target":"192.0.2.1","dont_fragment":true}`, "ResolveTest"},
 		// It cannot be, but such an answer would mean that nothing is bounded.
 		{"full access", func(f *fakeDaemon) { f.access.Level = gotwampv1.AccessLevel_ACCESS_LEVEL_FULL }, `{"target":"192.0.2.1"}`, "too old"},
 		// The harness resolves a test without compare.

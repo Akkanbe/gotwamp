@@ -554,3 +554,20 @@ func TestRequireExtensionFlag(t *testing.T) {
 		}
 	}
 }
+
+func TestPingFailureAfterReplies(t *testing.T) {
+	h := newHarness(t)
+	run := scriptedRun()
+	s := run[5].GetSummary()
+	s.Aborted = true
+	h.fake.events = append(run, &gotwampv1.TestEvent{Event: &gotwampv1.TestEvent_Error{
+		Error: &gotwampv1.RunError{Stage: gotwampv1.RunStage_RUN_STAGE_TEST, Message: "read failed"},
+	}})
+	if code, out, errs := h.run(t.Context(), "ping", "--light", "x"); code != ExitFailure || !strings.Contains(out, "error in test: read failed") || errs != "" {
+		t.Errorf("partial results: exit %d, stdout %q, stderr %q", code, out, errs)
+	}
+	s.Thresholds = &gotwampv1.ThresholdVerdict{Outcome: gotwampv1.ThresholdOutcome_THRESHOLD_OUTCOME_NOT_EVALUATED}
+	if code, _, errs := h.run(t.Context(), "ping", "--light", "--json", "x"); code != ExitFailure || !strings.Contains(errs, "test: read failed") {
+		t.Errorf("partial results with thresholds: exit %d, stderr %q", code, errs)
+	}
+}

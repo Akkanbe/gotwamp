@@ -86,32 +86,14 @@ func rowName(c *gotwampv1.TestComparison, v uint32) string {
 }
 
 // rowNames are the names of the rows of c in their order.
+//
+//declscope:shared // the ping printer labels the packet lines by row
 func rowNames(c *gotwampv1.TestComparison) []string {
-	var names []string
+	names := make([]string, 0, len(c.GetValues()))
 	for _, v := range c.GetValues() {
 		names = append(names, rowName(c, v))
 	}
 	return names
-}
-
-// rowPrefix starts a line about the row that ev belongs to. It is empty for
-// a test that is no comparison. With align the lines of all rows have the
-// same width.
-//
-//declscope:shared // the ping printer marks its lines with it
-func rowPrefix(c *gotwampv1.TestComparison, ev *gotwampv1.TestEvent, align bool) string {
-	names := rowNames(c)
-	if ev.Row == nil || int(ev.GetRow()) >= len(names) {
-		return ""
-	}
-	name, width := names[ev.GetRow()], 0
-	if !align {
-		return name + ": "
-	}
-	for _, n := range names {
-		width = max(width, len(n))
-	}
-	return fmt.Sprintf("%-*s  ", width, name)
 }
 
 // comparisonStart is the first line of a comparison whose rows have all
@@ -152,8 +134,9 @@ func comparisonSummary(s *gotwampv1.ComparisonSummary) (string, error) {
 		title += " (aborted)"
 	}
 	loss := 0.0
-	if s.GetSent() > 0 {
-		loss = 100 * float64(s.GetLost()) / float64(s.GetSent())
+	// Received plus lost excludes packets still pending at interruption (§7.2).
+	if decided := uint64(s.GetReceived()) + uint64(s.GetLost()); decided > 0 {
+		loss = 100 * float64(s.GetLost()) / float64(decided)
 	}
 	fmt.Fprintf(&b, "--- %s %s ---\n%d sent, %d lost (%.3f%%), %d rows of %s, compared with %s\n",
 		s.GetSpec().GetTarget(), title, s.GetSent(), s.GetLost(), loss, len(names), comparedName(c), names[0])
@@ -253,15 +236,12 @@ func comparisonStatus(s *gotwampv1.ComparisonSummary, spec *gotwampv1.TestSpec, 
 	}
 	var local error
 	for i, r := range s.GetRows() {
-		e := r.GetError()
-		switch {
-		case r.GetSummary().GetInvalid() && e == nil:
-			return exit(ExitProtocol, "%s: the results are invalid", names[i])
-		case e == nil:
-		case !localStage(e.GetStage()) || e.GetReason() == gotwampv1.RunErrorReason_RUN_ERROR_REASON_SSID_NOT_RETURNED || r.GetSummary().GetInvalid():
-			return exit(ExitProtocol, "%s: %s", names[i], errorText(e))
-		case local == nil:
-			local = exit(ExitFailure, "%s: %s", names[i], errorText(e))
+		code, msg := runFailure(r.GetSummary(), r.GetError())
+		if code == ExitProtocol {
+			return exit(code, "%s: %s", names[i], msg)
+		}
+		if code == ExitFailure && local == nil {
+			local = exit(code, "%s: %s", names[i], msg)
 		}
 	}
 	switch {

@@ -278,6 +278,10 @@ In the result store (#13):
 - When a test packet that could not be sent expired, the record of a later packet sent with the same sequence number was dropped with it, and the reply to that packet counted as stray.
 - Documentation: `docs/ops/config.md` now lists the `store` section at the top level, says that a duration of zero needs a unit (`0s`), gives the upper bounds the validation enforces (1h for `interval`, `timeout`, `control_timeout` and `end_delay`, 1s for `tx_timestamp_wait`, 24h for the `schedule` durations, 15 octets for `hardware_interface`, 256 octets for `resource_attributes` values), and names `store` and `daemon.hardware_interface` among the keys that need a restart. `docs/ops/troubleshooting.md` explains Accept=3 from a gotwampd behind published container ports or destination NAT.
 - Tests: the hardware-timestamping fallback test of a wildcard socket is skipped on a kernel without IPv6; it failed there.
+- `ping` now exits with code 1 when a local error ends a measurement after replies have arrived, even when a threshold could not be evaluated.
+- In a comparison, a shorter row starting last could cut the RPC short. The loss percentage now excludes packets still pending when the comparison ended, and the received DSCP counts exclude discarded replies.
+- `ResolveTest` now reports the plan it checked even if the configuration is reloaded during the request.
+- `gotwamp mcp` no longer starts a test after a failed `ResolveTest` RPC. Explicit refusals still go through `RunTest` for auditing. Incomplete test plans and comparison summaries now produce errors instead of panics in the CLI.
 
 ### Security
 

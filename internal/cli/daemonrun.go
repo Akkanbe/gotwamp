@@ -27,6 +27,7 @@ type daemonRun struct {
 	// deadline cancels the RPC when gotwampd overstays the run's length;
 	// expired tells that it did.
 	deadline *time.Timer
+	longest  time.Duration // longest run announced so far
 	expired  atomic.Bool
 	// runID is what StopTest takes, known from the first event.
 	runID atomic.Pointer[string]
@@ -91,6 +92,9 @@ func (g *globals) resolveTest(ctx context.Context, spec *gotwampv1.TestSpec) (*g
 	if err != nil {
 		return nil, g.rpcError(err)
 	}
+	if incompleteResolution(resp.GetSpec()) {
+		return nil, exitf(ExitProtocol, "gotwampd returned an incomplete ResolveTest response")
+	}
 	// One that knows a field always sets it.
 	if spec.GetProfile() != "" && resp.GetSpec().Profile == nil {
 		return nil, errProfileUnknown()
@@ -105,6 +109,13 @@ func (g *globals) resolveTest(ctx context.Context, spec *gotwampv1.TestSpec) (*g
 		return nil, errDontFragmentUnknown()
 	}
 	return resp, nil
+}
+
+// incompleteResolution reports a missing test or a comparison without rows.
+//
+//declscope:shared // run_test also checks the plan before starting a measurement
+func incompleteResolution(s *gotwampv1.TestSpec) bool {
+	return s == nil || s.GetCompare() != nil && len(s.GetCompare().GetValues()) == 0
 }
 
 // checkKnown makes sure that gotwampd applies the peer profile, the thresholds,
@@ -160,7 +171,10 @@ func (r *daemonRun) recv() (*gotwampv1.TestEvent, error) {
 		if ev.Row != nil {
 			slack += 2 * r.g.timeout // the other rows can still be setting up
 		}
-		r.deadline.Reset(runDeadline(s.GetSpec(), slack))
+		// Rows start in any order. The last one may have one fewer
+		// packet, but the RPC must last until the longest row ends.
+		r.longest = max(r.longest, runDeadline(s.GetSpec(), slack))
+		r.deadline.Reset(r.longest)
 	}
 	if id := ev.GetRunId(); id != "" && r.runID.Load() == nil {
 		r.runID.Store(&id)
