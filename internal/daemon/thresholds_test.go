@@ -66,14 +66,26 @@ func TestSessionThresholds(t *testing.T) {
 		}
 	}
 
-	page := httpGet(t, "http://"+r.d.MetricsAddr().String()+"/metrics")
+	// A summary reaches the watch before it reaches the collector, so
+	// /metrics can lag the event by a moment.
+	const last = `gotwamp_sender_last_run_thresholds{mode="light",result="breached",session="windows",target="127.0.0.1"} 1`
+	var page string
+	waitFor(t, "the thresholds of every session on /metrics", func() bool {
+		page = httpGet(t, "http://"+r.d.MetricsAddr().String()+"/metrics")
+		for _, session := range []string{"breached", "unknown", "passed", "windows"} {
+			if !strings.Contains(page, `result="breached",session="`+session+`"`) {
+				return false
+			}
+		}
+		return strings.Contains(page, last+"\n")
+	})
 	for _, line := range []string{
 		`gotwamp_sender_last_run_thresholds{mode="light",result="breached",session="breached",target="127.0.0.1"} 1`,
 		`gotwamp_sender_last_run_thresholds{mode="light",result="not_evaluated",session="breached",target="127.0.0.1"} 1`,
 		`gotwamp_sender_last_run_thresholds{mode="light",result="passed",session="breached",target="127.0.0.1"} 1`,
 		`gotwamp_sender_last_run_thresholds{mode="full",result="not_evaluated",session="unknown",target="127.0.0.1"} 1`,
 		`gotwamp_sender_last_run_thresholds{mode="full",result="breached",session="passed",target="127.0.0.1"} 0`,
-		`gotwamp_sender_last_run_thresholds{mode="light",result="breached",session="windows",target="127.0.0.1"} 1`,
+		last,
 	} {
 		if !strings.Contains(page, line+"\n") {
 			t.Errorf("/metrics lacks %s", line)
