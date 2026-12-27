@@ -148,17 +148,18 @@ func (c *compatibility) rfcs() {
 	c.linef("How many of the requirements that apply to gotwamp a run with other software has confirmed. The")
 	c.linef("[inventory](../conformance/README.md#how-to-read-the-totals) says how they are counted. An RFC without numbers is not in it.")
 	c.linef("")
-	c.linef("| RFC | TWAMP Full | TWAMP Light | Strongest evidence |")
-	c.linef("|---|---|---|---|")
+	c.linef("| RFC | TWAMP Full | TWAMP Light | STAMP | Strongest evidence |")
+	c.linef("|---|---|---|---|---|")
 	for _, f := range c.inv.files {
 		var units []unit
 		for _, r := range f.Requirements {
 			units = append(units, r.units(f)...)
 		}
-		c.linef("| %d, %s | %s | %s | %s |", f.RFC, cell(f.Title), c.verified(units, profileFull), c.verified(units, profileLight), c.strongest(f, units))
+		c.linef("| %d, %s | %s | %s | %s | %s |", f.RFC, cell(f.Title), c.verified(units, profileFull), c.verified(units, profileLight),
+			c.verified(units, profileSTAMP), c.strongest(f, units))
 	}
 	for _, u := range c.inv.scope.Unreviewed {
-		c.linef("| %d, %s | – | – | **None**. %s |", u.RFC, cell(u.Title), cell(u.Note))
+		c.linef("| %d, %s | – | – | – | **None**. %s |", u.RFC, cell(u.Title), cell(u.Note))
 	}
 }
 
@@ -267,8 +268,8 @@ func TestWithCompatibility(t *testing.T) {
 		"| IPv4 | padding | **Not tested**: attempted, no usable peer | independent software | 2026-01-02 | peer-gone |",
 		"- `padding`: With padding.",
 		`| peer-gone | Peer 1.0 | **Not tested**: attempted, no usable peer | It did \| not start. |`,
-		"| 9000, Sample | 1 of 2 | 0 of 1 | independent software |",
-		"| 9001, Other | – | – | **None**. Not read. |",
+		"| 9000, Sample | 1 of 2 | 0 of 1 | – | independent software |",
+		"| 9001, Other | – | – | – | **None**. Not read. |",
 		"**No run with a network operating system or a hardware device has passed yet.** Independent software is another implementation of the",
 		compatibilityEnd + "\nz",
 	} {
@@ -298,14 +299,14 @@ func TestWithCompatibility(t *testing.T) {
 		line, _, _ := strings.Cut(rest, "\n")
 		return line
 	}
-	if got, want := row(), "| 0 of 2 | 0 of 1 | **None** |"; got != want {
+	if got, want := row(), "| 0 of 2 | 0 of 1 | – | **None** |"; got != want {
 		t.Errorf("without a run: %s, want %s", got, want)
 	}
 	inv.files[0].Requirements[1].When.Features = []string{"reflect-octets"}
 	add(func(r *record) {
 		r.Level, r.Outcome, r.Features = evidenceLoopback, outcomePass, []string{"reflect-octets"}
 	})
-	if got, want := row(), "| 0 of 2 | 0 of 1 | **None with other software**: gotwamp against itself only |"; got != want {
+	if got, want := row(), "| 0 of 2 | 0 of 1 | – | **None with other software**: gotwamp against itself only |"; got != want {
 		t.Errorf("with a loopback run: %s, want %s", got, want)
 	}
 

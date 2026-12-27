@@ -1,0 +1,2251 @@
+# Normative requirements of RFC 8972. See README.md in this directory for the format and the counting rules.
+rfc: 8972
+title: "Simple Two-Way Active Measurement Protocol Optional Extensions"
+errata:
+  - id: 8199
+    status: verified
+    section: "4.4"
+    effect: >-
+      The Session-Reflector copies the DSCP and the ECN of the received packet into the DSCP2 and ECN fields,
+      respectively, not both into DSCP2.
+  - id: 8339
+    status: verified
+    section: "4.7"
+    effect: "The Session-Reflector validates the Length of the Follow-Up Telemetry TLV, not of the test packet."
+  - id: 8591
+    status: verified
+    section: "4.3"
+    effect: >-
+      Editorial. Timestamp In and Timestamp Out characterize the method by which timestamps are obtained at the
+      ingress and the egress of the Session-Reflector, without naming T2 and T3.
+  - id: 8592
+    status: verified
+    section: "4.7"
+    effect: >-
+      Editorial. The "SW Local" timestamp of the first paragraph is the one in the Timestamp field of the reflected
+      packet (Figure 2), not the Follow-Up Timestamp. No requirement recorded here changes.
+sections:
+  - section: "1"
+    review: reviewed
+    note: "Introduction, without a requirement."
+  - section: "2"
+    review: reviewed
+    note: "Acronyms and requirements language, 2.1 and 2.2."
+  - section: "3"
+    review: reviewed
+    note: "The symmetrical size it repeats is RFC8762-4-05."
+  - section: "4"
+    review: reviewed
+  - section: "4.1"
+    review: reviewed
+  - section: "4.2"
+    review: reviewed
+  - section: "4.2.1"
+    review: reviewed
+  - section: "4.2.2"
+    review: reviewed
+  - section: "4.3"
+    review: reviewed
+    note: "The optional sub-TLVs have no defined type; the reflector returns one with the U flag."
+  - section: "4.4"
+    review: reviewed
+  - section: "4.5"
+    review: reviewed
+  - section: "4.6"
+    review: reviewed
+  - section: "4.7"
+    review: reviewed
+  - section: "4.8"
+    review: reviewed
+  - section: "5"
+    review: reviewed
+    note: >-
+      IANA registries, 5.1 to 5.6. The types, flags and codes that gotwamp uses are recorded with the sections that
+      use them.
+  - section: "6"
+    review: reviewed
+    note: "The rule for the operator who picks the CoS values of a domain has no keyword."
+requirements:
+  - id: RFC8972-3-01
+    section: "3"
+    level: MAY
+    text: "A STAMP Session-Sender MAY generate a locally unique STAMP Session Identifier (SSID)."
+    when:
+      settings: [stamp-ssid]
+    stamp:
+      session-sender:
+        status: partial
+        spec: ["6.7"]
+        code: [internal/config/config.go#TestParams]
+        tests: [internal/sender.TestSTAMPSender]
+        note: "The user gives the SSID of a test (ssid). gotwamp generates none and does not check that it is unique."
+
+  - id: RFC8972-3-02
+    section: "3"
+    level: STATED
+    text: "The SSID is a two-octet, non-zero unsigned integer."
+    when:
+      settings: [stamp-ssid]
+    stamp:
+      session-sender:
+        status: implemented
+        spec: ["6.7"]
+        code: [internal/twamp/wire/stamp.go#STAMPSenderPacket.PutHeader]
+        tests: [internal/twamp/wire.TestGoldenSTAMP, internal/sender.TestSTAMPSender]
+        note: "ssid 0, the default, sends none."
+
+  - id: RFC8972-3-03
+    section: "3"
+    level: MUST NOT
+    text: "An implementation MUST NOT assign the same identifier to different STAMP test sessions."
+    when:
+      settings: [stamp-ssid]
+    stamp:
+      session-sender:
+        status: not-implemented
+        spec: ["6.7", "9.2"]
+        code: [internal/config/validate.go#checker.params]
+        note: >-
+          gotwamp assigns no identifier; it sends the one the user gives, and accepts the same ssid in two sessions
+          without a warning. Their addresses or source ports still tell them apart.
+
+  - id: RFC8972-3-04
+    section: "3"
+    level: MAY
+    text: "A Session-Sender MAY use the SSID to identify a STAMP test session."
+    when:
+      settings: [stamp-ssid]
+    stamp:
+      session-sender:
+        status: implemented
+        spec: ["6.7"]
+        code: [internal/sender/run.go#run.stamp, internal/sender/run.go#run.handle]
+        tests: [internal/sender.TestSTAMPSender]
+
+  - id: RFC8972-3-05
+    section: "3"
+    level: MUST
+    text: "If the SSID is used, it MUST be present in each test packet of the given test session."
+    when:
+      settings: [stamp-ssid]
+    stamp:
+      session-sender:
+        status: implemented
+        spec: ["6.7"]
+        code: [internal/sender/run.go#run.stamp, internal/twamp/wire/stamp.go#STAMPSenderPacket.PutHeader]
+        tests: [internal/sender.TestSTAMPSender]
+
+  - id: RFC8972-3-06
+    section: "3"
+    level: STATED
+    text: "The Format of an Extended STAMP Session-Sender Test Packet in Unauthenticated Mode"
+    note: "Figure 1."
+    when:
+      security: [unauthenticated]
+      settings: [stamp-ssid]
+    stamp:
+      session-sender:
+        status: implemented
+        spec: ["6.7"]
+        code: [internal/twamp/wire/stamp.go#STAMPSenderPacket.PutHeader]
+        tests: [internal/twamp/wire.TestGoldenSTAMP]
+      session-reflector:
+        status: implemented
+        spec: ["6.7"]
+        code: [internal/twamp/wire/stamp.go#STAMPSSID, internal/twamp/wire/stamp.go#ReflectorPacket.ReflectSTAMP]
+        tests: [internal/twamp/wire.TestGoldenSTAMP]
+
+  - id: RFC8972-3-07
+    section: "3"
+    level: MUST
+    text: >-
+      An implementation of the STAMP Session-Reflector that supports this specification MUST identify a STAMP Session
+      using the SSID in combination with elements of the usual 4-tuple for the session.
+    when:
+      settings: [stamp-ssid]
+    stamp:
+      session-reflector:
+        status: implemented
+        spec: ["6.6", "6.7"]
+        code: [internal/reflector/stamp.go#Light.sessionSSID, internal/reflector/light.go#Light.handle]
+        tests: [internal/reflector.TestLightSTAMPSessions]
+        note: "The SSID counts when the MBZ octets behind it are zero (RFC8762-4.2.1-11)."
+
+  - id: RFC8972-3-08
+    section: "3"
+    level: MUST
+    text: >-
+      Before a test session commences, a Session-Reflector MUST be provisioned with all the elements that identify the
+      STAMP Session.
+    stamp:
+      session-reflector:
+        status: not-implemented
+        spec: ["6.7"]
+        note: >-
+          gotwampd has no list of sessions: the first packet starts one, as in TWAMP Light. SPEC 6.7 says so (ADR
+          0024).
+
+  - id: RFC8972-3-09
+    section: "3"
+    level: MUST
+    text: "A STAMP Session-Reflector MUST discard non-matching STAMP test packets."
+    stamp:
+      session-reflector:
+        status: not-implemented
+        spec: ["6.7"]
+        code: [internal/reflector/light.go#Light.allowed]
+        tests: [internal/reflector.TestACL]
+        note: >-
+          Without provisioned sessions there is nothing to match. The ACL takes their place: what it admits is
+          answered. SPEC 6.7 says so (ADR 0024).
+
+  - id: RFC8972-3-10
+    section: "3"
+    level: MUST
+    text: >-
+      A conforming implementation of a STAMP Session-Reflector MUST copy the SSID value from the received test packet
+      and put it into the reflected packet, as displayed in Figure 2.
+    when:
+      settings: [stamp-ssid]
+    stamp:
+      session-reflector:
+        status: implemented
+        spec: ["6.7"]
+        code: [internal/twamp/wire/stamp.go#ReflectorPacket.ReflectSTAMP]
+        tests: [internal/twamp/wire.TestGoldenSTAMP, internal/reflector.TestLightSTAMP]
+
+  - id: RFC8972-3-11
+    section: "3"
+    level: STATED
+    text: "The Format of an Extended STAMP Session-Reflector Test Packet in Unauthenticated Mode"
+    note: "Figure 2."
+    when:
+      security: [unauthenticated]
+      settings: [stamp-ssid]
+    stamp:
+      session-sender:
+        status: implemented
+        spec: ["6.7"]
+        code: [internal/sender/run.go#run.handle, internal/twamp/wire/reflector.go#ReflectorPacket.Decode]
+        tests: [internal/twamp/wire.TestGoldenSTAMP, internal/sender.TestSTAMPSender]
+      session-reflector:
+        status: implemented
+        spec: ["6.7"]
+        code: [internal/twamp/wire/stamp.go#ReflectorPacket.ReflectSTAMP]
+        tests: [internal/twamp/wire.TestGoldenSTAMP]
+
+  - id: RFC8972-3-12
+    section: "3"
+    level: MAY
+    text: "The Session-Sender MAY stop the session if it receives a zeroed SSID field."
+    when:
+      settings: [stamp-ssid]
+    stamp:
+      session-sender:
+        status: not-implemented
+        spec: ["6.7"]
+        code: [internal/sender/run.go#run.handle]
+        tests: [internal/sender.TestSTAMPTLVsUnanswered]
+        note: "gotwamp goes on with the session and counts the replies (ssid_not_returned)."
+
+  - id: RFC8972-3-13
+    section: "3"
+    level: MUST
+    text: "An implementation of a Session-Sender MUST support control of its behavior in such a scenario."
+    note: "When the SSID comes back as zero."
+    when:
+      settings: [stamp-ssid]
+    stamp:
+      session-sender:
+        status: not-implemented
+        spec: ["6.7"]
+        note: "There is no setting: gotwamp always goes on. SPEC 6.7 says so (ADR 0024)."
+
+  - id: RFC8972-3-14
+    section: "3"
+    level: STATED
+    text: "The location of the SSID field in the authenticated mode is shown in Figures 3 and 4."
+    when:
+      security: [authenticated]
+    stamp:
+      session-sender:
+        status: not-implemented
+        spec: ["6.7"]
+        note: "gotwamp has no authenticated mode of STAMP. SPEC 6.7 leaves it to an ADR of its own."
+      session-reflector:
+        status: not-implemented
+        spec: ["6.7"]
+        note: "gotwamp has no authenticated mode of STAMP. SPEC 6.7 leaves it to an ADR of its own."
+
+  - id: RFC8972-4-01
+    section: "4"
+    level: MAY
+    text: "Multiple TLVs MAY be placed in a STAMP test packet."
+    when:
+      settings: [stamp-tlvs]
+    stamp:
+      session-sender:
+        status: implemented
+        spec: ["6.7"]
+        code: [internal/twamp/wire/tlvrequest.go#TLVRequest.Put]
+        tests: [internal/twamp/wire.TestGoldenSTAMPTLVs, internal/sender.TestSTAMPTLVs]
+      session-reflector:
+        status: implemented
+        spec: ["6.7"]
+        code: [internal/twamp/wire/tlvreflect.go#TLVFacts.ReflectTLVs]
+        tests: [internal/twamp/wire.TestGoldenSTAMPTLVs, internal/reflector.TestLightSTAMPTLVs]
+
+  - id: RFC8972-4-02
+    section: "4"
+    level: STATED
+    text: >-
+      TLVs have a one-octet STAMP TLV Flags field, a one-octet Type field, and a two-octet Length field that is equal
+      to the length of the Value field in octets.
+    stamp:
+      session-sender:
+        status: implemented
+        spec: ["6.7"]
+        code: [internal/twamp/wire/stamptlv.go#putTLV, internal/twamp/wire/stamptlv.go#NextTLV]
+        tests: [internal/twamp/wire.TestGoldenSTAMPTLVs]
+      session-reflector:
+        status: implemented
+        spec: ["6.7"]
+        code: [internal/twamp/wire/stamptlv.go#NextTLV]
+        tests: [internal/twamp/wire.TestGoldenSTAMPTLVs, internal/twamp/wire.TestReflectTLVs]
+
+  - id: RFC8972-4-03
+    section: "4"
+    level: MUST
+    text: >-
+      If a Type value for a TLV or sub-TLV is in the range for Private Use [RFC8126], the length MUST be at least 4,
+      and the first four octets MUST be that vendor's Structure of Management Information (SMI) Private Enterprise
+      Code
+    stamp:
+      session-sender:
+        status: not-applicable
+        note: "gotwamp sends no TLV for Private Use."
+      session-reflector:
+        status: not-implemented
+        spec: ["6.7"]
+        code: [internal/twamp/wire/stamptlv.go#TLV.Malformed]
+        note: >-
+          A TLV for Private Use shorter than 4 octets comes back like any unknown type, with the U flag but not the M
+          flag.
+
+  - id: RFC8972-4-04
+    section: "4"
+    level: STATED
+    text: "All multi-byte fields in TLVs defined in this specification are in network byte order."
+    when:
+      settings: [stamp-tlvs]
+    stamp:
+      session-sender:
+        status: implemented
+        spec: ["6.7"]
+        code:
+          - internal/twamp/wire/tlvrequest.go#TLVRequest.Put
+          - internal/twamp/wire/stamptlv.go#TLV.Location
+          - internal/twamp/wire/stamptlv.go#TLV.FollowUp
+        tests: [internal/twamp/wire.TestGoldenSTAMPTLVs]
+      session-reflector:
+        status: implemented
+        spec: ["6.7"]
+        code: [internal/twamp/wire/tlvreflect.go#TLVFacts.answer, internal/twamp/wire/stamptlv.go#TLV.putFollowUp]
+        tests: [internal/twamp/wire.TestGoldenSTAMPTLVs]
+
+  - id: RFC8972-4-05
+    section: "4"
+    level: MUST
+    text: "A Session-Sender MUST set the U flag to 1 before transmitting an extended STAMP test packet."
+    stamp:
+      session-sender:
+        status: implemented
+        spec: ["6.7"]
+        code: [internal/twamp/wire/stamptlv.go#putTLV]
+        tests: [internal/twamp/wire.TestGoldenSTAMPTLVs, internal/sender.TestSTAMPSender]
+
+  - id: RFC8972-4-06
+    section: "4"
+    level: MUST
+    text: "A Session-Reflector MUST set the U flag to 1 if the Session-Reflector has not understood the TLV."
+    stamp:
+      session-reflector:
+        status: partial
+        spec: ["6.7"]
+        code: [internal/twamp/wire/tlvreflect.go#TLVFacts.ReflectTLVs, internal/twamp/wire/stamptlv.go#HasTLVs]
+        tests: [internal/twamp/wire.TestReflectTLVs, internal/reflector.TestLightSTAMP]
+        note: >-
+          The octets behind the base packet are taken for TLVs only when the first one has the flags every
+          Session-Sender must set (100xxxxx). So a first TLV that a sender sends without the U flag comes back without
+          it, as TWAMP padding would. The maintainer chose this deviation, which affects only senders that break their
+          own MUST (SPEC 6.7, ADR 0024).
+
+  - id: RFC8972-4-07
+    section: "4"
+    level: MUST
+    text: "Otherwise, the Session-Reflector MUST set the U flag in the reflected packet to 0."
+    note: "When it has understood the TLV."
+    stamp:
+      session-reflector:
+        status: implemented
+        spec: ["6.7"]
+        code: [internal/twamp/wire/tlvreflect.go#TLVFacts.ReflectTLVs]
+        tests: [internal/twamp/wire.TestGoldenSTAMPTLVs, internal/twamp/wire.TestReflectTLVs]
+        note: "A malformed TLV keeps the U flag beside the M flag, since it was not processed."
+
+  - id: RFC8972-4-08
+    section: "4"
+    level: MUST
+    text: "A Session-Sender MUST set the M flag to 0 before transmitting an extended STAMP test packet."
+    stamp:
+      session-sender:
+        status: implemented
+        spec: ["6.7"]
+        code: [internal/twamp/wire/stamptlv.go#putTLV]
+        tests: [internal/twamp/wire.TestGoldenSTAMPTLVs]
+
+  - id: RFC8972-4-09
+    section: "4"
+    level: MUST
+    text: >-
+      A Session-Reflector MUST set the M flag to 1 if the Session-Reflector determined the TLV is malformed, i.e., the
+      Length field value is not valid for the particular type, or the remaining length of the extended STAMP packet is
+      less than the size of the TLV. Otherwise, the Session-Reflector MUST set the M flag in the reflected packet to
+      0.
+    stamp:
+      session-reflector:
+        status: partial
+        spec: ["6.7"]
+        code:
+          - internal/twamp/wire/tlvreflect.go#TLVFacts.ReflectTLVs
+          - internal/twamp/wire/tlvreflect.go#TLV.markMalformed
+          - internal/twamp/wire/stamptlv.go#TLV.Malformed
+        tests: [internal/twamp/wire.TestReflectTLVs]
+        note: >-
+          Done for the TLVs of a sender that sets the flags as it must. When the first octet behind the base packet is
+          not 100xxxxx, nothing is marked or cleared (RFC8972-4-06). One to three octets at the end, too few for the
+          header of a TLV, come back without a mark. A wrong Length is not looked for in the types the reflector does
+          not process, nor in any TLV beside an HMAC TLV, unless the TLV runs past the packet.
+
+  - id: RFC8972-4-10
+    section: "4"
+    level: MUST
+    text: "A Session-Sender MUST set the I flag to 0 before transmitting an extended STAMP test packet."
+    stamp:
+      session-sender:
+        status: implemented
+        spec: ["6.7"]
+        code: [internal/twamp/wire/stamptlv.go#putTLV]
+        tests: [internal/twamp/wire.TestGoldenSTAMPTLVs]
+
+  - id: RFC8972-4-11
+    section: "4"
+    level: MUST
+    text: >-
+      A Session-Reflector MUST set the I flag to 1 if the STAMP extensions have failed HMAC verification (Section
+      4.8).
+    stamp:
+      session-reflector:
+        status: not-implemented
+        spec: ["6.7"]
+        note: "The reflector has no key and verifies no HMAC. SPEC 6.7 leaves it to an ADR of its own."
+
+  - id: RFC8972-4-12
+    section: "4"
+    level: MUST
+    text: "Otherwise, the Session-Reflector MUST set the I flag in the reflected packet to 0."
+    note: "When HMAC verification has not failed."
+    stamp:
+      session-reflector:
+        status: partial
+        spec: ["6.7"]
+        code: [internal/twamp/wire/tlvreflect.go#TLVFacts.ReflectTLVs]
+        tests: [internal/twamp/wire.TestReflectTLVs]
+        note: >-
+          Cleared in the TLVs of a sender that sets the flags of the first one as it must. When the first octet behind
+          the base packet is not 100xxxxx, a flag set comes back (RFC8972-4-06).
+
+  - id: RFC8972-4-13
+    section: "4"
+    level: MUST
+    text: "These flags MUST be zeroed on transmit and ignored on receipt."
+    note: "The reserved flags R."
+    stamp:
+      session-sender:
+        status: implemented
+        spec: ["6.7"]
+        code: [internal/twamp/wire/stamptlv.go#putTLV, internal/twamp/wire/tlvrequest.go#ReadTLVs]
+        tests: [internal/twamp/wire.TestGoldenSTAMPTLVs, internal/twamp/wire.TestReadTLVs]
+      session-reflector:
+        status: implemented
+        spec: ["6.7"]
+        code: [internal/twamp/wire/tlvreflect.go#TLVFacts.ReflectTLVs, internal/twamp/wire/stamptlv.go#HasTLVs]
+        tests: [internal/twamp/wire.TestReflectTLVs]
+
+  - id: RFC8972-4-14
+    section: "4"
+    level: MUST
+    text: >-
+      A STAMP node, whether Session-Sender or Session-Reflector, receiving a test packet MUST determine whether the
+      packet is a base STAMP packet or whether it includes one or more TLVs. The node MUST compare the value in the
+      Length field of the UDP header and the length of the base STAMP test packet in the mode, unauthenticated or
+      authenticated, based on the configuration of the particular STAMP test session.
+    stamp:
+      session-sender:
+        status: partial
+        spec: ["6.7"]
+        code: [internal/sender/stamp.go#newSTAMPTLVs, internal/twamp/wire/tlvrequest.go#ReadTLVs]
+        tests: [internal/twamp/wire.TestReadTLVs, internal/sender.TestSTAMPTLVsUnanswered]
+        note: >-
+          The sender looks behind the base packet of a reply only when the test asks with stamp_tlvs, and then for the
+          TLVs it sent.
+      session-reflector:
+        status: partial
+        spec: ["6.7"]
+        code: [internal/reflector/stamp.go#Light.answerTLVs, internal/twamp/wire/stamptlv.go#HasTLVs]
+        tests: [internal/twamp/wire.TestReflectTLVs, internal/reflector.TestLightSTAMP]
+        note: >-
+          The length alone does not decide: the octets behind the base packet are taken for TLVs only when the first
+          one has the flags every Session-Sender must set (100xxxxx). Otherwise they are the padding of a TWAMP Light
+          sender (SPEC 6.7, ADR 0024).
+
+  - id: RFC8972-4-15
+    section: "4"
+    level: MUST
+    text: >-
+      A STAMP Session-Sender that has received a reflected STAMP test packet with extension TLVs MUST validate each
+      TLV
+    stamp:
+      session-sender:
+        status: partial
+        spec: ["6.7"]
+        code: [internal/sender/stamp.go#stampTLVs.read, internal/twamp/wire/tlvrequest.go#ReadTLVs]
+        tests: [internal/twamp/wire.TestReadTLVs, internal/sender.TestSTAMPTLVs]
+        note: >-
+          The TLVs of stamp_tlvs are validated. Of the Extra Padding TLV only the I flag is looked at, and nothing
+          when the test sends no other TLV.
+
+  - id: RFC8972-4-16
+    section: "4"
+    level: MUST
+    text: "If the U flag is set, the STAMP system MUST skip the processing of the TLV."
+    when:
+      settings: [stamp-tlvs]
+    stamp:
+      session-sender:
+        status: implemented
+        spec: ["6.7"]
+        code: [internal/twamp/wire/tlvrequest.go#ReadTLVs]
+        tests: [internal/twamp/wire.TestReadTLVs, internal/sender.TestSTAMPTLVsUnanswered]
+
+  - id: RFC8972-4-17
+    section: "4"
+    level: MUST
+    text: "If the M flag is set, the STAMP system MUST stop processing the remainder of the extended STAMP packet."
+    stamp:
+      session-sender:
+        status: implemented
+        spec: ["6.7"]
+        code: [internal/twamp/wire/tlvrequest.go#ReadTLVs]
+        tests: [internal/twamp/wire.TestReadTLVs, internal/sender.TestSTAMPTLVsUnanswered]
+
+  - id: RFC8972-4-18
+    section: "4"
+    level: MUST
+    text: >-
+      If the I flag is set, the STAMP system MUST discard all TLVs and MUST stop processing the remainder of the
+      extended STAMP packet.
+    stamp:
+      session-sender:
+        status: implemented
+        spec: ["6.7"]
+        code: [internal/twamp/wire/tlvrequest.go#ReadTLVs, internal/twamp/wire/tlvrequest.go#integrityFailed]
+        tests: [internal/twamp/wire.TestReadTLVs, internal/sender.TestSTAMPTLVsUnanswered]
+
+  - id: RFC8972-4-19
+    section: "4"
+    level: MUST
+    text: >-
+      If an implementation of a Session-Reflector does not recognize the Type field value, it MUST include a copy of
+      the TLV in the reflected STAMP packet. [...] The Session-Reflector MUST skip the processing of the unrecognized
+      TLV.
+    note: "The U flag, which it also asks for, is RFC8972-4-06."
+    when:
+      settings: [stamp-other-tlvs]
+    stamp:
+      session-reflector:
+        status: implemented
+        spec: ["6.7"]
+        code: [internal/twamp/wire/tlvreflect.go#TLVFacts.ReflectTLVs]
+        tests: [internal/twamp/wire.TestReflectTLVs, internal/twamp/wire.TestGoldenSTAMP]
+
+  - id: RFC8972-4-20
+    section: "4"
+    level: MUST
+    text: >-
+      If a TLV is malformed, the processing of extension TLVs MUST be stopped. The Session-Reflector MUST copy the
+      remainder of the received extended STAMP packet into the reflected STAMP packet.
+    note: "The M flag, which it also asks for, is RFC8972-4-09."
+    stamp:
+      session-sender:
+        status: implemented
+        spec: ["6.7"]
+        code: [internal/twamp/wire/tlvrequest.go#ReadTLVs]
+        tests: [internal/twamp/wire.TestReadTLVs]
+      session-reflector:
+        status: implemented
+        spec: ["6.7"]
+        code: [internal/twamp/wire/tlvreflect.go#TLVFacts.ReflectTLVs]
+        tests: [internal/twamp/wire.TestReflectTLVs]
+
+  - id: RFC8972-4.1-01
+    section: "4.1"
+    level: STATED
+    text: "Length: A two-octet field equal to the length of the Extra Padding field in octets."
+    note: "Figure 7, with the type 1."
+    when:
+      settings: [stamp-extra-padding]
+    stamp:
+      session-sender:
+        status: implemented
+        spec: ["6.7"]
+        code: [internal/twamp/wire/stamp.go#PutExtraPadding]
+        tests: [internal/twamp/wire.TestGoldenSTAMP, internal/sender.TestSTAMPSender]
+      session-reflector:
+        status: implemented
+        spec: ["6.7"]
+        code: [internal/twamp/wire/tlvreflect.go#TLVFacts.answer]
+        tests: [internal/twamp/wire.TestGoldenSTAMP, internal/twamp/wire.TestReflectTLVs]
+
+  - id: RFC8972-4.1-02
+    section: "4.1"
+    level: SHOULD
+    text: "This field SHOULD be filled by a sequence of pseudorandom numbers."
+    when:
+      settings: [stamp-extra-padding]
+    stamp:
+      session-sender:
+        status: partial
+        spec: ["6.2"]
+        code: [internal/sender/sender.go#Sender.fillPadding]
+        tests: [internal/sender.TestPadding]
+        note: >-
+          Light pads with zeros by default (padding_fill auto). padding_fill random gives pseudorandom octets. SPEC
+          6.2 records the choice for the padding of TWAMP Light; the same default holds inside the TLV.
+
+  - id: RFC8972-4.1-03
+    section: "4.1"
+    level: MAY
+    text: "The field MAY be filled with all zeros."
+    when:
+      settings: [stamp-extra-padding]
+    stamp:
+      session-sender:
+        status: implemented
+        spec: ["6.2"]
+        code: [internal/sender/sender.go#Sender.fillPadding]
+        tests: [internal/sender.TestPadding]
+        note: "The default of Light."
+
+  - id: RFC8972-4.1-04
+    section: "4.1"
+    level: MUST
+    text: "An implementation MUST control the content of the Extra Padding field."
+    when:
+      settings: [stamp-extra-padding]
+    stamp:
+      session-sender:
+        status: implemented
+        spec: ["6.2", "9.2"]
+        code: [internal/sender/sender.go#Sender.fillPadding]
+        tests: [internal/sender.TestPadding]
+        note: "padding_fill."
+
+  - id: RFC8972-4.1-05
+    section: "4.1"
+    level: SHOULD
+    text: >-
+      The use of the Extra Padding TLV is RECOMMENDED to perform a STAMP test using test packets that are larger than
+      the base STAMP packet [RFC8762].
+    when:
+      settings: [stamp-extra-padding]
+    stamp:
+      session-sender:
+        status: implemented
+        spec: ["6.7"]
+        code: [internal/sender/sender.go#Sender.finishPadding]
+        tests: [internal/sender.TestSTAMPSender]
+        note: "padding is sent as an Extra Padding TLV, whose header it includes."
+
+  - id: RFC8972-4.1-06
+    section: "4.1"
+    level: MAY
+    text: "The Extra Padding TLV MAY be present more than one time in an extended STAMP test packet."
+    stamp:
+      session-sender:
+        status: not-implemented
+        spec: ["6.7"]
+        note: "gotwamp sends at most one."
+      session-reflector:
+        status: implemented
+        spec: ["6.7"]
+        code: [internal/twamp/wire/tlvreflect.go#TLVFacts.ReflectTLVs]
+        note: "Each is answered by itself."
+
+  - id: RFC8972-4.2-01
+    section: "4.2"
+    level: MAY
+    text: >-
+      STAMP Session-Senders MAY include the variable-size Location TLV to query location information from the
+      Session-Reflector.
+    when:
+      settings: [stamp-tlvs]
+    stamp:
+      session-sender:
+        status: implemented
+        spec: ["6.7"]
+        code: [internal/twamp/wire/tlvrequest.go#TLVRequest.Put]
+        tests: [internal/twamp/wire.TestGoldenSTAMPTLVs, internal/sender.TestSTAMPTLVs]
+        note: "A test asks for the TLV with stamp_tlvs."
+
+  - id: RFC8972-4.2-02
+    section: "4.2"
+    level: MUST NOT
+    text: >-
+      The Session-Sender MUST NOT fill any information fields except for the STAMP TLV Flags, Type, and Length fields.
+    when:
+      settings: [stamp-tlvs]
+    stamp:
+      session-sender:
+        status: implemented
+        spec: ["6.7"]
+        code: [internal/twamp/wire/tlvrequest.go#TLVRequest.Put]
+        tests: [internal/twamp/wire.TestGoldenSTAMPTLVs]
+
+  - id: RFC8972-4.2-03
+    section: "4.2"
+    level: MUST
+    text: >-
+      The Session-Reflector MUST verify that the TLV is well formed. If it is not, the Session-Reflector follows the
+      procedure defined in Section 4 for a malformed TLV.
+    when:
+      settings: [stamp-tlvs]
+    stamp:
+      session-reflector:
+        status: implemented
+        spec: ["6.7"]
+        code: [internal/twamp/wire/stamptlv.go#TLV.Malformed, internal/twamp/wire/stamptlv.go#malformedSubTLV]
+        tests: [internal/twamp/wire.TestReflectTLVs]
+
+  - id: RFC8972-4.2-04
+    section: "4.2"
+    level: STATED
+    text: >-
+      Destination Port: A two-octet UDP destination port number of the received STAMP packet. Source Port: A two-octet
+      UDP source port number of the received STAMP packet.
+    when:
+      settings: [stamp-tlvs]
+    stamp:
+      session-sender:
+        status: implemented
+        spec: ["6.7"]
+        code: [internal/twamp/wire/stamptlv.go#TLV.Location]
+        tests: [internal/twamp/wire.TestGoldenSTAMPTLVs, internal/sender.TestSTAMPTLVs]
+      session-reflector:
+        status: implemented
+        spec: ["6.7"]
+        code: [internal/twamp/wire/tlvreflect.go#TLVFacts.answerLocation]
+        tests: [internal/twamp/wire.TestGoldenSTAMPTLVs, internal/reflector.TestLightSTAMPTLVs]
+
+  - id: RFC8972-4.2-05
+    section: "4.2"
+    level: STATED
+    text: >-
+      all fields not filled by either a Session-Sender or Session-Reflector are transmitted with all bits set to zero.
+    when:
+      settings: [stamp-tlvs]
+    stamp:
+      session-sender:
+        status: implemented
+        spec: ["6.7"]
+        code: [internal/twamp/wire/tlvrequest.go#TLVRequest.Put]
+        tests: [internal/twamp/wire.TestGoldenSTAMPTLVs]
+      session-reflector:
+        status: implemented
+        spec: ["6.7"]
+        code:
+          - internal/twamp/wire/tlvreflect.go#TLVFacts.answerLocation
+          - internal/twamp/wire/tlvreflect.go#TLVFacts.putAddress
+        tests: [internal/twamp/wire.TestReflectTLVs, internal/reflector.TestLightSTAMPTLVPolicies]
+
+  - id: RFC8972-4.2.1-01
+    section: "4.2.1"
+    level: STATED
+    text: "Handling of the U and M flags in the sub-TLV is as defined in Section 4."
+    when:
+      settings: [stamp-tlvs]
+    stamp:
+      session-sender:
+        status: implemented
+        spec: ["6.7"]
+        code: [internal/twamp/wire/tlvrequest.go#TLVRequest.Put, internal/twamp/wire/stamptlv.go#TLV.Location]
+        tests: [internal/twamp/wire.TestGoldenSTAMPTLVs]
+      session-reflector:
+        status: implemented
+        spec: ["6.7"]
+        code:
+          - internal/twamp/wire/tlvreflect.go#TLVFacts.answerLocation
+          - internal/twamp/wire/tlvreflect.go#TLV.markMalformed
+        tests: [internal/twamp/wire.TestReflectTLVs]
+
+  - id: RFC8972-4.2.1-02
+    section: "4.2.1"
+    level: MUST
+    text: >-
+      The I flag MUST be set by a Session-Sender and Session-Reflector to 0 before transmission and its value ignored
+      on receipt.
+    when:
+      settings: [stamp-tlvs]
+    stamp:
+      session-sender:
+        status: implemented
+        spec: ["6.7"]
+        code: [internal/twamp/wire/tlvrequest.go#TLVRequest.Put, internal/twamp/wire/stamptlv.go#TLV.Location]
+        tests: [internal/twamp/wire.TestGoldenSTAMPTLVs]
+      session-reflector:
+        status: implemented
+        spec: ["6.7"]
+        code: [internal/twamp/wire/tlvreflect.go#TLVFacts.answerLocation]
+        tests: [internal/twamp/wire.TestGoldenSTAMPTLVs]
+        note: >-
+          In a Location TLV that is not processed, because it is malformed or an HMAC TLV is in the packet, the
+          sub-TLVs come back as received.
+
+  - id: RFC8972-4.2.1-03
+    section: "4.2.1"
+    level: MUST
+    text: >-
+      Source MAC Address sub-TLV: A 12-octet sub-TLV. The Type value is 1. The value of the Length field MUST be equal
+      to 8. The Value field is an 8-octet MBZ field that MUST be zeroed on transmission and ignored on receipt.
+    when:
+      settings: [stamp-tlvs]
+    stamp:
+      session-sender:
+        status: implemented
+        spec: ["6.7"]
+        code: [internal/twamp/wire/tlvrequest.go#locationRequest, internal/twamp/wire/tlvrequest.go#TLVRequest.Put]
+        tests: [internal/twamp/wire.TestGoldenSTAMPTLVs]
+      session-reflector:
+        status: implemented
+        spec: ["6.7"]
+        code:
+          - internal/twamp/wire/stamptlv.go#locationSubTLVSize
+          - internal/twamp/wire/tlvreflect.go#TLVFacts.answerLocation
+        tests: [internal/twamp/wire.TestGoldenSTAMPTLVs, internal/twamp/wire.TestReflectTLVs]
+
+  - id: RFC8972-4.2.1-04
+    section: "4.2.1"
+    level: MUST
+    text: >-
+      Source EUI-48 Address sub-TLV: A 12-octet sub-TLV that includes the EUI-48 source MAC address. The Type value is
+      2. The value of the Length field MUST be equal to 8. [...] MBZ: A two-octet field. It MUST be zeroed on
+      transmission and ignored on receipt.
+    when:
+      settings: [stamp-tlvs]
+    stamp:
+      session-sender:
+        status: implemented
+        spec: ["6.7"]
+        code: [internal/twamp/wire/stamptlv.go#TLV.Location]
+        tests: [internal/twamp/wire.TestGoldenSTAMPTLVs]
+      session-reflector:
+        status: not-implemented
+        spec: ["6.7"]
+        code: [internal/twamp/wire/tlvreflect.go#TLVFacts.answerLocation]
+        tests: [internal/twamp/wire.TestGoldenSTAMPTLVs]
+        note: >-
+          gotwampd never sends it: a UDP socket does not see the source MAC address (SPEC 6.7). The codec can write
+          it.
+
+  - id: RFC8972-4.2.1-05
+    section: "4.2.1"
+    level: MUST
+    text: >-
+      Source EUI-64 Address sub-TLV: A 12-octet sub-TLV that includes the EUI-64 source MAC address. The Type value is
+      3. The value of the Length field MUST be equal to 8. The Value field consists of an eight-octet EUI-64 field.
+    when:
+      settings: [stamp-tlvs]
+    stamp:
+      session-sender:
+        status: implemented
+        spec: ["6.7"]
+        code: [internal/twamp/wire/stamptlv.go#TLV.Location]
+        tests: [internal/twamp/wire.TestReflectLocation]
+      session-reflector:
+        status: implemented
+        spec: ["6.7"]
+        code: [internal/twamp/wire/tlvreflect.go#TLVFacts.answerLocation]
+        tests: [internal/twamp/wire.TestReflectTLVs, internal/twamp/wire.TestReflectLocation]
+        note: "Its address is always zero."
+
+  - id: RFC8972-4.2.1-06
+    section: "4.2.1"
+    level: MUST
+    text: >-
+      Destination IP Address sub-TLV: A 20-octet sub-TLV. The Type value is 4. The value of the Length field MUST be
+      equal to 16. The Value field consists of a 16-octet MBZ field that MUST be zeroed on transmit and ignored on
+      receipt.
+    when:
+      settings: [stamp-tlvs]
+    stamp:
+      session-sender:
+        status: implemented
+        spec: ["6.7"]
+        code: [internal/twamp/wire/tlvrequest.go#locationRequest, internal/twamp/wire/tlvrequest.go#TLVRequest.Put]
+        tests: [internal/twamp/wire.TestGoldenSTAMPTLVs]
+      session-reflector:
+        status: implemented
+        spec: ["6.7"]
+        code:
+          - internal/twamp/wire/stamptlv.go#locationSubTLVSize
+          - internal/twamp/wire/tlvreflect.go#TLVFacts.putAddress
+        tests: [internal/twamp/wire.TestGoldenSTAMPTLVs]
+
+  - id: RFC8972-4.2.1-07
+    section: "4.2.1"
+    level: MUST
+    text: >-
+      Destination IPv4 Address sub-TLV: A 20-octet sub-TLV that includes the IPv4 destination address. The Type value
+      is 5. The value of the Length field MUST be equal to 16. [...] The Value field consists of the following fields
+      (Figure 10): IPv4 Address: A four-octet field. MBZ: A 12-octet field. It MUST be zeroed on transmit and ignored
+      on receipt.
+    when:
+      settings: [stamp-tlvs]
+    stamp:
+      session-sender:
+        status: implemented
+        spec: ["6.7"]
+        code: [internal/twamp/wire/stamptlv.go#TLV.Location]
+        tests: [internal/twamp/wire.TestGoldenSTAMPTLVs]
+      session-reflector:
+        status: implemented
+        spec: ["6.7"]
+        code:
+          - internal/twamp/wire/tlvreflect.go#TLVFacts.answerLocation
+          - internal/twamp/wire/tlvreflect.go#TLVFacts.putAddress
+        tests: [internal/twamp/wire.TestGoldenSTAMPTLVs]
+
+  - id: RFC8972-4.2.1-08
+    section: "4.2.1"
+    level: MUST
+    text: >-
+      Destination IPv6 Address sub-TLV: A 20-octet sub-TLV that includes the IPv6 destination address. The Type value
+      is 6. The value of the Length field MUST be equal to 16. The Value field is a 16-octet IPv6 Address field.
+    when:
+      settings: [stamp-tlvs]
+    stamp:
+      session-sender:
+        status: implemented
+        spec: ["6.7"]
+        code: [internal/twamp/wire/stamptlv.go#TLV.Location]
+        tests: [internal/twamp/wire.TestReflectLocation]
+      session-reflector:
+        status: implemented
+        spec: ["6.7"]
+        code:
+          - internal/twamp/wire/tlvreflect.go#TLVFacts.answerLocation
+          - internal/twamp/wire/tlvreflect.go#TLVFacts.putAddress
+        tests: [internal/twamp/wire.TestReflectLocation]
+
+  - id: RFC8972-4.2.1-09
+    section: "4.2.1"
+    level: MUST
+    text: >-
+      Source IP Address sub-TLV: A 20-octet sub-TLV. The Type value is 7. The value of the Length field MUST be equal
+      to 16. The Value field is a 16-octet MBZ field that MUST be zeroed on transmit and ignored on receipt.
+    when:
+      settings: [stamp-tlvs]
+    stamp:
+      session-sender:
+        status: implemented
+        spec: ["6.7"]
+        code: [internal/twamp/wire/tlvrequest.go#locationRequest, internal/twamp/wire/tlvrequest.go#TLVRequest.Put]
+        tests: [internal/twamp/wire.TestGoldenSTAMPTLVs]
+      session-reflector:
+        status: implemented
+        spec: ["6.7"]
+        code:
+          - internal/twamp/wire/stamptlv.go#locationSubTLVSize
+          - internal/twamp/wire/tlvreflect.go#TLVFacts.putAddress
+        tests: [internal/twamp/wire.TestGoldenSTAMPTLVs]
+
+  - id: RFC8972-4.2.1-10
+    section: "4.2.1"
+    level: MUST
+    text: >-
+      Source IPv4 Address sub-TLV: A 20-octet sub-TLV that includes the IPv4 source address. The Type value is 8. The
+      value of the Length field MUST be equal to 16. The Value field consists of the following fields (Figure 10):
+      IPv4 Address: A four-octet field. MBZ: A 12-octet field. It MUST be zeroed on transmit and ignored on receipt.
+    when:
+      settings: [stamp-tlvs]
+    stamp:
+      session-sender:
+        status: implemented
+        spec: ["6.7"]
+        code: [internal/twamp/wire/stamptlv.go#TLV.Location]
+        tests: [internal/twamp/wire.TestGoldenSTAMPTLVs]
+      session-reflector:
+        status: implemented
+        spec: ["6.7"]
+        code:
+          - internal/twamp/wire/tlvreflect.go#TLVFacts.answerLocation
+          - internal/twamp/wire/tlvreflect.go#TLVFacts.putAddress
+        tests: [internal/twamp/wire.TestGoldenSTAMPTLVs]
+
+  - id: RFC8972-4.2.1-11
+    section: "4.2.1"
+    level: MUST
+    text: >-
+      Source IPv6 Address sub-TLV: A 20-octet sub-TLV that includes the IPv6 source address. The Type value is 9. The
+      value of the Length field MUST be equal to 16. The Value field is a 16-octet IPv6 Address field.
+    when:
+      settings: [stamp-tlvs]
+    stamp:
+      session-sender:
+        status: implemented
+        spec: ["6.7"]
+        code: [internal/twamp/wire/stamptlv.go#TLV.Location]
+        tests: [internal/twamp/wire.TestReflectLocation]
+      session-reflector:
+        status: implemented
+        spec: ["6.7"]
+        code:
+          - internal/twamp/wire/tlvreflect.go#TLVFacts.answerLocation
+          - internal/twamp/wire/tlvreflect.go#TLVFacts.putAddress
+        tests: [internal/twamp/wire.TestReflectLocation]
+
+  - id: RFC8972-4.2.2-01
+    section: "4.2.2"
+    level: MUST
+    text: >-
+      The Session-Reflector that received an extended STAMP packet with the Location TLV MUST include in the reflected
+      packet the Location TLV with a length equal to the Location TLV length in the received packet.
+    when:
+      settings: [stamp-tlvs]
+    stamp:
+      session-reflector:
+        status: implemented
+        spec: ["6.7"]
+        code: [internal/twamp/wire/tlvreflect.go#TLVFacts.answerLocation]
+        tests: [internal/twamp/wire.TestGoldenSTAMPTLVs, internal/reflector.TestLightSTAMPTLVs]
+
+  - id: RFC8972-4.2.2-02
+    section: "4.2.2"
+    level: MAY
+    text: >-
+      Based on the local policy, the Session-Reflector MAY leave some fields unreported by filling them with zeroes.
+    when:
+      settings: [stamp-tlvs]
+    stamp:
+      session-reflector:
+        status: implemented
+        spec: ["6.7"]
+        code:
+          - internal/reflector/stamp.go#Light.answerTLVs
+          - internal/twamp/wire/tlvreflect.go#TLVFacts.answerLocation
+        tests: [internal/reflector.TestLightSTAMPTLVPolicies, internal/twamp/wire.TestReflectLocation]
+        note: "light.stamp_location false."
+
+  - id: RFC8972-4.2.2-03
+    section: "4.2.2"
+    level: MUST
+    text: "An implementation of the stateful Session-Reflector MUST provide control for managing such policies."
+    when:
+      settings: [stamp-tlvs]
+    stamp:
+      session-reflector:
+        status: implemented
+        spec: ["6.7", "9.2"]
+        code: [internal/config/config.go#LightReflector, internal/reflector/stamp.go#Light.answerTLVs]
+        tests: [internal/reflector.TestLightSTAMPTLVPolicies, internal/config.TestExtensionKeys]
+        note: "light.stamp_location reports all of the location or nothing."
+
+  - id: RFC8972-4.2.2-04
+    section: "4.2.2"
+    level: MAY
+    text: "A Session-Sender MAY include the Source MAC Address sub-TLV in the Location TLV."
+    when:
+      settings: [stamp-tlvs]
+    stamp:
+      session-sender:
+        status: implemented
+        spec: ["6.7"]
+        code: [internal/twamp/wire/tlvrequest.go#locationRequest]
+        tests: [internal/twamp/wire.TestGoldenSTAMPTLVs]
+        note: "Always, in the Location TLV."
+
+  - id: RFC8972-4.2.2-05
+    section: "4.2.2"
+    level: MUST
+    text: >-
+      If the Session-Reflector receives the Location TLV that includes the Source MAC Address sub-TLV, it MUST include
+      the Source EUI-48 Address sub-TLV if the source MAC address of the received extended test packet is in EUI-48
+      format. And the Session-Reflector MUST copy the value of the source MAC address in the EUI-48 field.
+    when:
+      settings: [stamp-tlvs]
+    stamp:
+      session-reflector:
+        status: not-implemented
+        spec: ["6.7"]
+        code:
+          - internal/reflector/stamp.go#Light.answerTLVs
+          - internal/twamp/wire/tlvreflect.go#TLVFacts.answerLocation
+        tests: [internal/reflector.TestLightSTAMPTLVs]
+        note: >-
+          A UDP socket does not see the source MAC address: the answer is always a zero EUI-64. SPEC 6.7 says so (ADR
+          0024).
+
+  - id: RFC8972-4.2.2-06
+    section: "4.2.2"
+    level: MUST
+    text: >-
+      Otherwise, the Session-Reflector MUST use the Source EUI-64 Address sub-TLV and MUST copy the value of the
+      Source MAC Address from the received packet into the EUI-64 field.
+    when:
+      settings: [stamp-tlvs]
+    stamp:
+      session-reflector:
+        status: partial
+        spec: ["6.7"]
+        code:
+          - internal/reflector/stamp.go#Light.answerTLVs
+          - internal/twamp/wire/tlvreflect.go#TLVFacts.answerLocation
+        tests: [internal/twamp/wire.TestReflectTLVs, internal/reflector.TestLightSTAMPTLVs]
+        note: >-
+          The sub-TLV is used, but the address in it is zero: a UDP socket does not see it. SPEC 6.7 says so (ADR
+          0024).
+
+  - id: RFC8972-4.2.2-07
+    section: "4.2.2"
+    level: MUST
+    text: >-
+      If the received extended STAMP test packet does not have the Source MAC Address, the Session-Reflector MUST zero
+      the EUI-64 field before transmitting the reflected packet.
+    when:
+      settings: [stamp-tlvs]
+    stamp:
+      session-reflector:
+        status: implemented
+        spec: ["6.7"]
+        code: [internal/twamp/wire/tlvreflect.go#TLVFacts.answerLocation]
+        tests: [internal/twamp/wire.TestReflectTLVs, internal/reflector.TestLightSTAMPTLVs]
+
+  - id: RFC8972-4.2.2-08
+    section: "4.2.2"
+    level: MAY
+    text: "A Session-Sender MAY include the Destination IP Address sub-TLV in the Location TLV."
+    when:
+      settings: [stamp-tlvs]
+    stamp:
+      session-sender:
+        status: implemented
+        spec: ["6.7"]
+        code: [internal/twamp/wire/tlvrequest.go#locationRequest]
+        tests: [internal/twamp/wire.TestGoldenSTAMPTLVs]
+        note: "Always, in the Location TLV."
+
+  - id: RFC8972-4.2.2-09
+    section: "4.2.2"
+    level: MUST
+    text: >-
+      If the Session-Reflector receives the Location TLV that includes the Destination IP Address sub-TLV, it MUST
+      include the Destination IPv4 Address sub-TLV if the source IP address of the received extended test packet is of
+      the IPv4 address family. And the Session-Reflector MUST copy the value of the destination IP address in the IPv4
+      Address field.
+    when:
+      settings: [stamp-tlvs]
+    stamp:
+      session-reflector:
+        status: implemented
+        spec: ["6.7"]
+        code:
+          - internal/reflector/stamp.go#Light.answerTLVs
+          - internal/twamp/wire/tlvreflect.go#TLVFacts.answerLocation
+        tests: [internal/twamp/wire.TestGoldenSTAMPTLVs, internal/reflector.TestLightSTAMPTLVs]
+        note: "Zero when a socket on the wildcard address cannot tell the destination."
+
+  - id: RFC8972-4.2.2-10
+    section: "4.2.2"
+    level: MUST
+    text: >-
+      Otherwise, the Session-Reflector MUST use the Destination IPv6 Address sub-TLV and MUST copy the value of the
+      destination IP address from the received packet into the IPv6 Address field.
+    when:
+      settings: [stamp-tlvs]
+    stamp:
+      session-reflector:
+        status: implemented
+        spec: ["6.7"]
+        code:
+          - internal/reflector/stamp.go#Light.answerTLVs
+          - internal/twamp/wire/tlvreflect.go#TLVFacts.answerLocation
+        tests: [internal/twamp/wire.TestReflectLocation]
+        note: "Zero when a socket on the wildcard address cannot tell the destination."
+
+  - id: RFC8972-4.2.2-11
+    section: "4.2.2"
+    level: MAY
+    text: "A Session-Sender MAY include the Source IP Address sub-TLV in the Location TLV."
+    when:
+      settings: [stamp-tlvs]
+    stamp:
+      session-sender:
+        status: implemented
+        spec: ["6.7"]
+        code: [internal/twamp/wire/tlvrequest.go#locationRequest]
+        tests: [internal/twamp/wire.TestGoldenSTAMPTLVs]
+        note: "Always, in the Location TLV."
+
+  - id: RFC8972-4.2.2-12
+    section: "4.2.2"
+    level: MUST
+    text: >-
+      If the Session-Reflector receives the Location TLV that includes the Source IP Address sub-TLV, it MUST include
+      the Source IPv4 Address sub-TLV if the source IP address of the received extended test packet is of the IPv4
+      address family. And the Session-Reflector MUST copy the value of the source IP address in the IPv4 Address
+      field.
+    when:
+      settings: [stamp-tlvs]
+    stamp:
+      session-reflector:
+        status: implemented
+        spec: ["6.7"]
+        code:
+          - internal/reflector/stamp.go#Light.answerTLVs
+          - internal/twamp/wire/tlvreflect.go#TLVFacts.answerLocation
+        tests: [internal/twamp/wire.TestGoldenSTAMPTLVs, internal/reflector.TestLightSTAMPTLVs]
+
+  - id: RFC8972-4.2.2-13
+    section: "4.2.2"
+    level: MUST
+    text: >-
+      Otherwise, the Session-Reflector MUST use the Source IPv6 Address sub-TLV and MUST copy the value of the source
+      IP address from the received packet into the IPv6 Address field.
+    when:
+      settings: [stamp-tlvs]
+    stamp:
+      session-reflector:
+        status: implemented
+        spec: ["6.7"]
+        code:
+          - internal/reflector/stamp.go#Light.answerTLVs
+          - internal/twamp/wire/tlvreflect.go#TLVFacts.answerLocation
+        tests: [internal/twamp/wire.TestReflectLocation]
+
+  - id: RFC8972-4.2.2-14
+    section: "4.2.2"
+    level: MAY
+    text: >-
+      The Location TLV MAY be used to determine the last-hop IP addresses, ports, and last-hop MAC address for STAMP
+      packets.
+    when:
+      settings: [stamp-tlvs]
+    stamp:
+      session-sender:
+        status: implemented
+        spec: ["6.7", "9.5"]
+        code: [internal/sender/stamp.go#STAMPSummary.add]
+        tests: [internal/sender.TestSTAMPTLVs]
+        note: "The results have the last location and how often it changed."
+
+  - id: RFC8972-4.3-01
+    section: "4.3"
+    level: MAY
+    text: >-
+      The STAMP Session-Sender MAY include the Timestamp Information TLV to request information from the
+      Session-Reflector.
+    when:
+      settings: [stamp-tlvs]
+    stamp:
+      session-sender:
+        status: implemented
+        spec: ["6.7"]
+        code: [internal/twamp/wire/tlvrequest.go#TLVRequest.Put]
+        tests: [internal/twamp/wire.TestGoldenSTAMPTLVs, internal/sender.TestSTAMPTLVs]
+        note: "A test asks for the TLV with stamp_tlvs."
+
+  - id: RFC8972-4.3-02
+    section: "4.3"
+    level: MUST
+    text: >-
+      The Session-Sender MUST NOT fill any information fields except for STAMP TLV Flags, Type, and Length. All other
+      fields MUST be filled with zeroes.
+    when:
+      settings: [stamp-tlvs]
+    stamp:
+      session-sender:
+        status: implemented
+        spec: ["6.7"]
+        code: [internal/twamp/wire/tlvrequest.go#TLVRequest.Put]
+        tests: [internal/twamp/wire.TestGoldenSTAMPTLVs]
+
+  - id: RFC8972-4.3-03
+    section: "4.3"
+    level: MUST
+    text: >-
+      The Session-Reflector MUST validate the Length value of the TLV. If the value of the Length field is invalid,
+      the Session-Reflector follows the procedure defined in Section 4 for a malformed TLV.
+    when:
+      settings: [stamp-tlvs]
+    stamp:
+      session-reflector:
+        status: implemented
+        spec: ["6.7"]
+        code: [internal/twamp/wire/stamptlv.go#TLV.Malformed]
+        tests: [internal/twamp/wire.TestReflectTLVs]
+
+  - id: RFC8972-4.3-04
+    section: "4.3"
+    level: STATED
+    text: >-
+      Sync Src In: A one-octet field that characterizes the source of clock synchronization at the ingress of a
+      Session-Reflector. [...] Sync Src Out: A one-octet field that characterizes the source of clock synchronization
+      at the egress of the Session-Reflector.
+    when:
+      settings: [stamp-tlvs]
+    stamp:
+      session-sender:
+        status: implemented
+        spec: ["6.7"]
+        code: [internal/twamp/wire/stamptlv.go#TLV.TimestampInfo]
+        tests: [internal/twamp/wire.TestGoldenSTAMPTLVs, internal/sender.TestSTAMPTLVs]
+      session-reflector:
+        status: partial
+        spec: ["6.7", "8.3"]
+        code: [internal/reflector/core.go#estimator.refresh, internal/reflector/stamp.go#Light.answerTLVs]
+        tests: [internal/reflector.TestLightSTAMPTLVs, internal/reflector.TestLightSTAMPTLVPolicies]
+        note: >-
+          "Local free-running" when the clock is not synchronized, else 0: the kernel says that the clock is
+          synchronized, not with what. SPEC 6.7 says so (ADR 0024).
+
+  - id: RFC8972-4.3-05
+    section: "4.3"
+    level: STATED
+    text: >-
+      Timestamp In: A one-octet field that characterizes the method by which the ingress of the Session-Reflector
+      obtained the timestamp T2. [...] Timestamp Out: A one-octet field that characterizes the method by which the
+      egress of the Session-Reflector obtained the timestamp T3.
+    errata: [8591]
+    corrected: >-
+      The method by which timestamps are obtained at the ingress, and at the egress, of the Session-Reflector.
+    when:
+      settings: [stamp-tlvs]
+    stamp:
+      session-sender:
+        status: implemented
+        spec: ["6.7"]
+        code: [internal/twamp/wire/stamptlv.go#TLV.TimestampInfo]
+        tests: [internal/twamp/wire.TestGoldenSTAMPTLVs, internal/sender.TestSTAMPTLVs]
+      session-reflector:
+        status: implemented
+        spec: ["6.7", "8.1"]
+        code: [internal/reflector/stamp.go#Light.answerTLVs]
+        tests: [internal/reflector.TestLightSTAMPTLVs]
+        note: >-
+          "HW Assist" for T2 from a network card, else "SW Local". T3 is always taken in user space.
+
+  - id: RFC8972-4.4-01
+    section: "4.4"
+    level: MAY
+    text: "The STAMP Session-Sender MAY include a Class of Service (CoS) TLV in the STAMP test packet."
+    when:
+      settings: [stamp-tlvs]
+    stamp:
+      session-sender:
+        status: implemented
+        spec: ["6.7"]
+        code: [internal/twamp/wire/tlvrequest.go#TLVRequest.Put]
+        tests: [internal/twamp/wire.TestGoldenSTAMPTLVs, internal/sender.TestSTAMPTLVs]
+        note: "A test asks for the TLV with stamp_tlvs."
+
+  - id: RFC8972-4.4-02
+    section: "4.4"
+    level: STATED
+    text: "Class of Service TLV [...] Length: A two-octet field, set equal to the value 4."
+    note: "Figure 12, with the type 4."
+    when:
+      settings: [stamp-tlvs]
+    stamp:
+      session-sender:
+        status: implemented
+        spec: ["6.7"]
+        code:
+          - internal/twamp/wire/stamptlv.go#TLV.putClassOfService
+          - internal/twamp/wire/stamptlv.go#TLV.ClassOfService
+        tests: [internal/twamp/wire.TestGoldenSTAMPTLVs]
+      session-reflector:
+        status: implemented
+        spec: ["6.7"]
+        code: [internal/twamp/wire/stamptlv.go#TLV.putClassOfService, internal/twamp/wire/stamptlv.go#TLV.Malformed]
+        tests: [internal/twamp/wire.TestGoldenSTAMPTLVs, internal/twamp/wire.TestReflectTLVs]
+
+  - id: RFC8972-4.4-03
+    section: "4.4"
+    level: MUST
+    text: "A Session-Sender MUST set the value of the RP field to 0 on transmission."
+    when:
+      settings: [stamp-tlvs]
+    stamp:
+      session-sender:
+        status: implemented
+        spec: ["6.7"]
+        code: [internal/twamp/wire/tlvrequest.go#TLVRequest.Put]
+        tests: [internal/twamp/wire.TestGoldenSTAMPTLVs]
+
+  - id: RFC8972-4.4-04
+    section: "4.4"
+    level: MUST
+    text: "A 16-bit field that MUST be zeroed on transmission and ignored on receipt."
+    note: "Reserved."
+    when:
+      settings: [stamp-tlvs]
+    stamp:
+      session-sender:
+        status: implemented
+        spec: ["6.7"]
+        code: [internal/twamp/wire/stamptlv.go#TLV.putClassOfService]
+        tests: [internal/twamp/wire.TestGoldenSTAMPTLVs]
+      session-reflector:
+        status: implemented
+        spec: ["6.7"]
+        code: [internal/twamp/wire/stamptlv.go#TLV.putClassOfService]
+        tests: [internal/twamp/wire.TestGoldenSTAMPTLVs]
+
+  - id: RFC8972-4.4-05
+    section: "4.4"
+    level: MUST
+    text: >-
+      A STAMP Session-Reflector that receives a test packet with the CoS TLV MUST include the CoS TLV in the reflected
+      test packet.
+    when:
+      settings: [stamp-tlvs]
+    stamp:
+      session-reflector:
+        status: implemented
+        spec: ["6.7"]
+        code: [internal/twamp/wire/tlvreflect.go#TLVFacts.answer]
+        tests: [internal/twamp/wire.TestGoldenSTAMPTLVs, internal/reflector.TestLightSTAMPTLVs]
+        note: "With the U flag when the socket does not tell the TOS octet."
+
+  - id: RFC8972-4.4-06
+    section: "4.4"
+    level: MUST
+    text: >-
+      the Session-Reflector MUST copy the value of the DSCP and ECN fields of the IP header of the received STAMP test
+      packet into the DSCP2 field in the reflected test packet.
+    errata: [8199]
+    corrected: "Into the DSCP2 and ECN fields, respectively."
+    when:
+      settings: [stamp-tlvs]
+    stamp:
+      session-reflector:
+        status: implemented
+        spec: ["6.7"]
+        code: [internal/twamp/wire/tlvreflect.go#TLVFacts.answer]
+        tests: [internal/twamp/wire.TestReflectClassOfService, internal/reflector.TestLightSTAMPTLVs]
+
+  - id: RFC8972-4.4-07
+    section: "4.4"
+    level: MUST
+    text: >-
+      the Session-Reflector MUST use the local policy to verify whether the CoS corresponding to the value of the
+      DSCP1 field is permitted in the domain.
+    when:
+      settings: [stamp-tlvs]
+    stamp:
+      session-reflector:
+        status: implemented
+        spec: ["6.7"]
+        code: [internal/reflector/stamp.go#Light.answerTLVs]
+        tests: [internal/twamp/wire.TestReflectClassOfService, internal/reflector.TestLightSTAMPTLVPolicies]
+        note: "The policy is light.dscp_policy: copy permits every DSCP, fixed only light.dscp_fixed."
+
+  - id: RFC8972-4.4-08
+    section: "4.4"
+    level: MUST
+    text: >-
+      If it is, the Session-Reflector MUST set the DSCP field's value in the IP header of the reflected test packet
+      equal to the value of the DSCP1 field of the received test packet.
+    note: "When the DSCP is permitted."
+    when:
+      settings: [stamp-tlvs]
+    stamp:
+      session-reflector:
+        status: implemented
+        spec: ["6.7"]
+        code: [internal/reflector/stamp.go#Light.answerTLVs]
+        tests: [internal/twamp/wire.TestReflectClassOfService, internal/reflector.TestLightSTAMPTLVs]
+
+  - id: RFC8972-4.4-09
+    section: "4.4"
+    level: MUST
+    text: >-
+      Otherwise, the Session-Reflector MUST use the DSCP value of the received STAMP packet and set the value of the
+      RP field to 1.
+    note: "When the DSCP is not permitted."
+    when:
+      settings: [stamp-tlvs]
+    stamp:
+      session-reflector:
+        status: partial
+        spec: ["6.7"]
+        code: [internal/twamp/wire/tlvreflect.go#TLVFacts.answer, internal/reflector/stamp.go#Light.answerTLVs]
+        tests: [internal/twamp/wire.TestReflectClassOfService, internal/reflector.TestLightSTAMPTLVPolicies]
+        note: >-
+          RP is set to 1, but the reply has the fixed DSCP of light.dscp_policy fixed, not the one received: the
+          configured policy comes first. SPEC 6.7 says so (ADR 0024).
+
+  - id: RFC8972-4.4-10
+    section: "4.4"
+    level: STATED
+    text: >-
+      if the value of the RP field is 0, the Session-Sender will save the DSCP and ECN values for analysis of the CoS
+      in the reverse direction.
+    when:
+      settings: [stamp-tlvs]
+    stamp:
+      session-sender:
+        status: partial
+        spec: ["6.7", "9.5"]
+        code: [internal/sender/stamp.go#STAMPSummary.add]
+        tests: [internal/sender.TestSTAMPTLVs]
+        note: >-
+          The results have the DSCP each reply arrived with and count those that were remarked (reply_dscp_remarked),
+          but not the ECN of the replies.
+
+  - id: RFC8972-4.4-11
+    section: "4.4"
+    level: STATED
+    text: >-
+      If the value of the RP field in the received reflected packet is 1, only CoS in the forward direction can be
+      analyzed.
+    when:
+      settings: [stamp-tlvs]
+    stamp:
+      session-sender:
+        status: implemented
+        spec: ["6.7", "9.5"]
+        code: [internal/sender/stamp.go#STAMPSummary.add]
+        tests: [internal/sender.TestSTAMPTLVs]
+        note: "Such replies are counted as refused (reply_dscp_refused), not as remarked."
+
+  - id: RFC8972-4.5-01
+    section: "4.5"
+    level: MUST
+    text: "The Length field value MUST equal 12 octets."
+    when:
+      settings: [stamp-tlvs]
+    stamp:
+      session-sender:
+        status: implemented
+        spec: ["6.7"]
+        code: [internal/twamp/wire/tlvrequest.go#TLVRequest.Put]
+        tests: [internal/twamp/wire.TestGoldenSTAMPTLVs]
+      session-reflector:
+        status: implemented
+        spec: ["6.7"]
+        code: [internal/twamp/wire/stamptlv.go#TLV.Malformed]
+        tests: [internal/twamp/wire.TestReflectTLVs]
+
+  - id: RFC8972-4.5-02
+    section: "4.5"
+    level: MUST
+    text: "The Session-Sender MUST set its value equal to the number of the transmitted in-profile packets."
+    note: "S_TxC."
+    when:
+      settings: [stamp-tlvs]
+    stamp:
+      session-sender:
+        status: implemented
+        spec: ["6.7"]
+        code: [internal/sender/stamp.go#stampTLVs.count]
+        tests: [internal/sender.TestSTAMPTLVs]
+        note: "The in-profile packets are the test packets of the run, the present one included."
+
+  - id: RFC8972-4.5-03
+    section: "4.5"
+    level: MUST
+    text: >-
+      It MUST be zeroed by the Session-Sender on transmit and ignored by the Session-Reflector on receipt. The
+      Session-Reflector MUST fill it with the value of in-profile packets received.
+    note: "R_RxC."
+    when:
+      settings: [stamp-tlvs]
+    stamp:
+      session-sender:
+        status: implemented
+        spec: ["6.7"]
+        code: [internal/sender/stamp.go#stampTLVs.count]
+        tests: [internal/twamp/wire.TestGoldenSTAMPTLVs]
+      session-reflector:
+        status: implemented
+        spec: ["6.7"]
+        code: [internal/reflector/stamp.go#Light.answerTLVs, internal/twamp/wire/tlvreflect.go#TLVFacts.answer]
+        tests: [internal/twamp/wire.TestGoldenSTAMPTLVs, internal/reflector.TestLightSTAMPTLVs]
+        note: >-
+          The test packets of the session, the present one included. A session beyond light.max_flows has no counters,
+          and its TLV comes back with the U flag.
+
+  - id: RFC8972-4.5-04
+    section: "4.5"
+    level: MUST
+    text: >-
+      It MUST be zeroed by the Session-Sender and ignored by the Session-Reflector on receipt. The Session-Reflector
+      MUST fill it with the value of the transmitted in-profile packets.
+    note: "R_TxC."
+    when:
+      settings: [stamp-tlvs]
+    stamp:
+      session-sender:
+        status: implemented
+        spec: ["6.7"]
+        code: [internal/sender/stamp.go#stampTLVs.count]
+        tests: [internal/twamp/wire.TestGoldenSTAMPTLVs]
+      session-reflector:
+        status: implemented
+        spec: ["6.7"]
+        code: [internal/reflector/stamp.go#Light.answerTLVs, internal/twamp/wire/tlvreflect.go#TLVFacts.answer]
+        tests: [internal/twamp/wire.TestGoldenSTAMPTLVs, internal/reflector.TestLightSTAMPTLVs]
+        note: >-
+          The replies of the session, the present one included. A session beyond light.max_flows has no counters, and
+          its TLV comes back with the U flag.
+
+  - id: RFC8972-4.5-05
+    section: "4.5"
+    level: MAY
+    text: "A Session-Sender MAY include the Direct Measurement TLV in a STAMP test packet."
+    when:
+      settings: [stamp-tlvs]
+    stamp:
+      session-sender:
+        status: implemented
+        spec: ["6.7"]
+        code: [internal/twamp/wire/tlvrequest.go#TLVRequest.Put]
+        tests: [internal/twamp/wire.TestGoldenSTAMPTLVs, internal/sender.TestSTAMPTLVs]
+        note: "A test asks for the TLV with stamp_tlvs."
+
+  - id: RFC8972-4.5-06
+    section: "4.5"
+    level: MUST
+    text: >-
+      If the received STAMP test packet includes the Direct Measurement TLV, the Session-Reflector MUST include it in
+      the reflected test packet.
+    when:
+      settings: [stamp-tlvs]
+    stamp:
+      session-reflector:
+        status: implemented
+        spec: ["6.7"]
+        code: [internal/twamp/wire/tlvreflect.go#TLVFacts.answer]
+        tests:
+          - internal/twamp/wire.TestGoldenSTAMPTLVs
+          - internal/reflector.TestLightSTAMPTLVs
+          - internal/reflector.TestLightSTAMPNoFlowState
+
+  - id: RFC8972-4.5-07
+    section: "4.5"
+    level: MUST
+    text: >-
+      The Session-Reflector MUST copy the value from the S_TxC field of the received test packet into the same field
+      of the reflected packet before its transmission.
+    when:
+      settings: [stamp-tlvs]
+    stamp:
+      session-reflector:
+        status: implemented
+        spec: ["6.7"]
+        code: [internal/twamp/wire/tlvreflect.go#TLVFacts.answer]
+        tests: [internal/twamp/wire.TestGoldenSTAMPTLVs]
+
+  - id: RFC8972-4.6-01
+    section: "4.6"
+    level: MAY
+    text: >-
+      A STAMP Session-Sender MAY include an Access Report TLV (Figure 14) to indicate changes to the access network
+      status to the Session-Reflector.
+    when:
+      settings: [stamp-other-tlvs]
+    stamp:
+      session-sender:
+        status: not-implemented
+        spec: ["6.7"]
+        note: "gotwamp knows nothing of a 3GPP or non-3GPP access. ADR 0024 leaves the TLV out."
+
+  - id: RFC8972-4.6-02
+    section: "4.6"
+    level: MUST
+    text: "All other values are invalid; a TLV that contains values other than '1' or '2' MUST be discarded."
+    note: "The Access ID."
+    when:
+      settings: [stamp-other-tlvs]
+    stamp:
+      session-sender:
+        status: not-applicable
+        note: "gotwamp sends no Access Report TLV."
+      session-reflector:
+        status: not-implemented
+        spec: ["6.7"]
+        code: [internal/twamp/wire/tlvreflect.go#TLVFacts.ReflectTLVs]
+        note: "The reflector does not process the TLV: it returns it with the U flag, whatever the Access ID is."
+
+  - id: RFC8972-4.6-03
+    section: "4.6"
+    level: MUST
+    text: "A four-bit field that MUST be zeroed on transmission and ignored on receipt."
+    note: "Resv."
+    when:
+      settings: [stamp-other-tlvs]
+    stamp:
+      session-sender:
+        status: not-applicable
+        note: "gotwamp sends no Access Report TLV."
+      session-reflector:
+        status: implemented
+        spec: ["6.7"]
+        code: [internal/twamp/wire/tlvreflect.go#TLVFacts.ReflectTLVs]
+        note: "The whole value is ignored and returned."
+
+  - id: RFC8972-4.6-04
+    section: "4.6"
+    level: MUST
+    text: "A two-octet field that MUST be zeroed on transmission and ignored on receipt."
+    note: "Reserved."
+    when:
+      settings: [stamp-other-tlvs]
+    stamp:
+      session-sender:
+        status: not-applicable
+        note: "gotwamp sends no Access Report TLV."
+      session-reflector:
+        status: implemented
+        spec: ["6.7"]
+        code: [internal/twamp/wire/tlvreflect.go#TLVFacts.ReflectTLVs]
+        note: "The whole value is ignored and returned."
+
+  - id: RFC8972-4.6-05
+    section: "4.6"
+    level: MUST
+    text: >-
+      A STAMP Session-Reflector that received the test packet with the Access Report TLV MUST include the Access
+      Report TLV in the reflected test packet.
+    when:
+      settings: [stamp-other-tlvs]
+    stamp:
+      session-reflector:
+        status: implemented
+        spec: ["6.7"]
+        code: [internal/twamp/wire/tlvreflect.go#TLVFacts.ReflectTLVs]
+        tests: [internal/twamp/wire.TestGoldenSTAMPTLVs]
+        note: "With the U flag."
+
+  - id: RFC8972-4.6-06
+    section: "4.6"
+    level: MUST
+    text: >-
+      The Session-Reflector MUST set the value of the Access ID and Return Code fields equal to the values of the
+      corresponding fields from the test packet it has received.
+    when:
+      settings: [stamp-other-tlvs]
+    stamp:
+      session-reflector:
+        status: implemented
+        spec: ["6.7"]
+        code: [internal/twamp/wire/tlvreflect.go#TLVFacts.ReflectTLVs]
+        tests: [internal/twamp/wire.TestGoldenSTAMPTLVs]
+        note: "The value comes back unchanged, with the U flag."
+
+  - id: RFC8972-4.6-07
+    section: "4.6"
+    level: MUST
+    text: >-
+      The Session-Sender MUST also arm a retransmission timer after sending a test packet that includes the Access
+      Report TLV.
+    when:
+      settings: [stamp-other-tlvs]
+    stamp:
+      session-sender:
+        status: not-applicable
+        note: "gotwamp sends no Access Report TLV."
+
+  - id: RFC8972-4.6-08
+    section: "4.6"
+    level: MUST
+    text: >-
+      This timer MUST be disarmed upon reception of the reflected STAMP test packet that includes the Access Report
+      TLV.
+    when:
+      settings: [stamp-other-tlvs]
+    stamp:
+      session-sender:
+        status: not-applicable
+        note: "gotwamp sends no Access Report TLV."
+
+  - id: RFC8972-4.6-09
+    section: "4.6"
+    level: MUST
+    text: >-
+      In the event the timer expires before such a packet is received, the Session-Sender MUST retransmit the STAMP
+      test packet that contains the Access Report TLV.
+    when:
+      settings: [stamp-other-tlvs]
+    stamp:
+      session-sender:
+        status: not-applicable
+        note: "gotwamp sends no Access Report TLV."
+
+  - id: RFC8972-4.6-10
+    section: "4.6"
+    level: SHOULD
+    text: "This retransmission SHOULD be repeated up to four times before the procedure is aborted."
+    when:
+      settings: [stamp-other-tlvs]
+    stamp:
+      session-sender:
+        status: not-applicable
+        note: "gotwamp sends no Access Report TLV."
+
+  - id: RFC8972-4.6-11
+    section: "4.6"
+    level: SHOULD
+    text: "The default value of the retransmission timer for the Access Report TLV SHOULD be three seconds."
+    when:
+      settings: [stamp-other-tlvs]
+    stamp:
+      session-sender:
+        status: not-applicable
+        note: "gotwamp sends no Access Report TLV."
+
+  - id: RFC8972-4.6-12
+    section: "4.6"
+    level: MUST
+    text: >-
+      An implementation MUST provide control of the retransmission timer value and the number of retransmissions.
+    when:
+      settings: [stamp-other-tlvs]
+    stamp:
+      session-sender:
+        status: not-applicable
+        note: "gotwamp sends no Access Report TLV."
+
+  - id: RFC8972-4.7-01
+    section: "4.7"
+    level: MAY
+    text: >-
+      A STAMP Session-Sender MAY include the Follow-Up Telemetry TLV to request information from the
+      Session-Reflector.
+    when:
+      settings: [stamp-tlvs]
+    stamp:
+      session-sender:
+        status: implemented
+        spec: ["6.7"]
+        code: [internal/twamp/wire/tlvrequest.go#TLVRequest.Put]
+        tests: [internal/twamp/wire.TestGoldenSTAMPTLVs, internal/sender.TestSTAMPTLVs]
+        note: "A test asks for the TLV with stamp_tlvs."
+
+  - id: RFC8972-4.7-02
+    section: "4.7"
+    level: MUST
+    text: "The Session-Sender MUST set the Follow-Up Telemetry Type and Length fields to their appropriate values."
+    when:
+      settings: [stamp-tlvs]
+    stamp:
+      session-sender:
+        status: implemented
+        spec: ["6.7"]
+        code: [internal/twamp/wire/tlvrequest.go#TLVRequest.Put]
+        tests: [internal/twamp/wire.TestGoldenSTAMPTLVs]
+
+  - id: RFC8972-4.7-03
+    section: "4.7"
+    level: MUST
+    text: >-
+      The Sequence Number and Follow-Up Timestamp fields MUST be zeroed on transmission by the Session-Sender and
+      ignored by the Session-Reflector upon receipt of the STAMP test packet that includes the Follow-Up Telemetry
+      TLV.
+    when:
+      settings: [stamp-tlvs]
+    stamp:
+      session-sender:
+        status: implemented
+        spec: ["6.7"]
+        code: [internal/twamp/wire/tlvrequest.go#TLVRequest.Put]
+        tests: [internal/twamp/wire.TestGoldenSTAMPTLVs]
+      session-reflector:
+        status: implemented
+        spec: ["6.7"]
+        code: [internal/twamp/wire/stamptlv.go#TLV.putFollowUp]
+        tests: [internal/twamp/wire.TestGoldenSTAMPTLVs]
+
+  - id: RFC8972-4.7-04
+    section: "4.7"
+    level: MUST
+    text: "The Session-Reflector MUST validate the Length value of the STAMP test packet."
+    errata: [8339]
+    corrected: "The Length value of the Follow-Up Telemetry TLV in that test packet."
+    when:
+      settings: [stamp-tlvs]
+    stamp:
+      session-reflector:
+        status: implemented
+        spec: ["6.7"]
+        code: [internal/twamp/wire/stamptlv.go#TLV.Malformed]
+        tests: [internal/twamp/wire.TestReflectTLVs, internal/twamp/wire.TestTLVMalformed]
+
+  - id: RFC8972-4.7-05
+    section: "4.7"
+    level: MUST
+    text: >-
+      If the value of the Length field is invalid, the Session-Reflector MUST zero the Sequence Number and Follow-Up
+      Timestamp fields and set the M flag in the STAMP TLV Flags field in the reflected packet.
+    when:
+      settings: [stamp-tlvs]
+    stamp:
+      session-reflector:
+        status: implemented
+        spec: ["6.7"]
+        code: [internal/twamp/wire/tlvreflect.go#TLV.markMalformed]
+        tests: [internal/twamp/wire.TestReflectTLVs]
+
+  - id: RFC8972-4.7-06
+    section: "4.7"
+    level: MUST
+    text: >-
+      If the Session-Reflector is in the stateless mode (defined in Section 4.2 of [RFC8762]), it MUST zero the
+      Sequence Number and Follow-Up Timestamp fields.
+    when:
+      settings: [stamp-tlvs, light-copy-sender]
+    stamp:
+      session-reflector:
+        status: implemented
+        spec: ["6.7"]
+        code: [internal/reflector/stamp.go#Light.answerTLVs]
+        tests: [internal/reflector.TestLightSTAMPTLVPolicies, internal/reflector.TestLightSTAMPNoFlowState]
+        note: "With light.sequence copy_sender, and for sessions beyond light.max_flows."
+
+  - id: RFC8972-4.7-07
+    section: "4.7"
+    level: STATED
+    text: >-
+      Sequence Number: A four-octet field indicating the sequence number of the last packet reflected in the same
+      STAMP test session.
+    when:
+      settings: [stamp-tlvs]
+    stamp:
+      session-sender:
+        status: implemented
+        spec: ["6.7"]
+        code: [internal/twamp/wire/stamptlv.go#TLV.FollowUp, internal/sender/stamp.go#stampTLVs.read]
+        tests: [internal/sender.TestSTAMPTLVs]
+      session-reflector:
+        status: implemented
+        spec: ["6.7"]
+        code: [internal/reflector/stamp.go#Light.answerTLVs, internal/reflector/flows.go#flowTable.reflected]
+        tests: [internal/reflector.TestLightSTAMPTLVs]
+        note: "Zero in the first reply of a session."
+
+  - id: RFC8972-4.7-08
+    section: "4.7"
+    level: STATED
+    text: >-
+      Follow-Up Timestamp: An eight-octet field, with the format indicated by the Z flag of the Error Estimate field
+      of the STAMP base packet, which is contained in this reflected test packet transmitted by a Session-Reflector,
+      as described in Section 4.2.1 of [RFC8762]. It carries the timestamp when the reflected packet with the
+      specified sequence number was sent.
+    when:
+      settings: [stamp-tlvs]
+    stamp:
+      session-sender:
+        status: implemented
+        spec: ["6.7"]
+        code: [internal/sender/stamp.go#stampTLVs.read, internal/sender/timestamps.go#windowFormat.reflectorTime]
+        tests: [internal/sender.TestSTAMPTLVs]
+      session-reflector:
+        status: implemented
+        spec: ["6.7", "8.7"]
+        code: [internal/reflector/stamp.go#Light.answerTLVs, internal/reflector/core.go#sendReply]
+        tests: [internal/reflector.TestLightSTAMPTLVs]
+        note: "The T3 that the previous reply carried, taken in user space."
+
+  - id: RFC8972-4.7-09
+    section: "4.7"
+    level: STATED
+    text: >-
+      Timestamp M(ode): A one-octet field that characterizes the method by which the entity that transmits a reflected
+      STAMP packet obtained the Follow-Up Timestamp.
+    when:
+      settings: [stamp-tlvs]
+    stamp:
+      session-sender:
+        status: implemented
+        spec: ["6.7"]
+        code: [internal/twamp/wire/stamptlv.go#TLV.FollowUp]
+        tests: [internal/sender.TestSTAMPTLVs]
+      session-reflector:
+        status: implemented
+        spec: ["6.7"]
+        code: [internal/reflector/stamp.go#Light.answerTLVs]
+        tests: [internal/reflector.TestLightSTAMPTLVs]
+        note: >-
+          Always "SW Local".
+
+  - id: RFC8972-4.7-10
+    section: "4.7"
+    level: MUST
+    text: "Its value MUST be zeroed on transmission and ignored on receipt."
+    note: "Reserved."
+    when:
+      settings: [stamp-tlvs]
+    stamp:
+      session-sender:
+        status: implemented
+        spec: ["6.7"]
+        code: [internal/twamp/wire/tlvrequest.go#TLVRequest.Put, internal/twamp/wire/stamptlv.go#TLV.FollowUp]
+        tests: [internal/twamp/wire.TestGoldenSTAMPTLVs]
+      session-reflector:
+        status: implemented
+        spec: ["6.7"]
+        code: [internal/twamp/wire/stamptlv.go#TLV.putFollowUp]
+        tests: [internal/twamp/wire.TestGoldenSTAMPTLVs]
+
+  - id: RFC8972-4.8-01
+    section: "4.8"
+    level: MUST
+    text: >-
+      All authenticated STAMP base packets (per Sections 4.2.2 and 4.3.2 of [RFC8762]) compatible with this
+      specification MUST additionally authenticate the optional TLVs by including the keyed Hashed Message
+      Authentication Code (HMAC) TLV, with the sole exception of when there is only one TLV present and it is the
+      Extended Padding TLV.
+    when:
+      security: [authenticated]
+    stamp:
+      session-sender:
+        status: not-implemented
+        spec: ["6.7"]
+        note: "gotwamp has no authenticated mode of STAMP. SPEC 6.7 leaves it to an ADR of its own."
+      session-reflector:
+        status: not-implemented
+        spec: ["6.7"]
+        note: "gotwamp has no authenticated mode of STAMP. SPEC 6.7 leaves it to an ADR of its own."
+
+  - id: RFC8972-4.8-02
+    section: "4.8"
+    level: MUST
+    text: "The HMAC TLV MUST follow all TLVs included in a STAMP test packet except for the Extra Padding TLV."
+    stamp:
+      session-sender:
+        status: not-implemented
+        spec: ["6.7"]
+        note: >-
+          gotwamp has no key for STAMP and neither sends nor verifies an HMAC TLV. SPEC 6.7 leaves it to an ADR of its
+          own.
+      session-reflector:
+        status: not-implemented
+        spec: ["6.7"]
+        note: >-
+          gotwamp has no key for STAMP and neither sends nor verifies an HMAC TLV. SPEC 6.7 leaves it to an ADR of its
+          own.
+
+  - id: RFC8972-4.8-03
+    section: "4.8"
+    level: MUST
+    text: >-
+      If the HMAC TLV appears in any other position in a STAMP extended test packet, then the situation MUST be
+      processed as HMAC verification failure, as defined below in this section.
+    stamp:
+      session-sender:
+        status: not-implemented
+        spec: ["6.7"]
+        note: >-
+          gotwamp has no key for STAMP and neither sends nor verifies an HMAC TLV. SPEC 6.7 leaves it to an ADR of its
+          own.
+      session-reflector:
+        status: not-implemented
+        spec: ["6.7"]
+        note: >-
+          The position is not looked at: the TLVs of a packet with an HMAC TLV come back with the U flag, not the I
+          flag. SPEC 6.7 leaves the TLV to an ADR of its own.
+
+  - id: RFC8972-4.8-04
+    section: "4.8"
+    level: MAY
+    text: "The HMAC TLV MAY be used to protect the integrity of STAMP extensions in the STAMP unauthenticated mode."
+    stamp:
+      session-sender:
+        status: not-implemented
+        spec: ["6.7"]
+        note: >-
+          gotwamp has no key for STAMP and neither sends nor verifies an HMAC TLV. SPEC 6.7 leaves it to an ADR of its
+          own.
+      session-reflector:
+        status: not-implemented
+        spec: ["6.7"]
+        note: >-
+          gotwamp has no key for STAMP and neither sends nor verifies an HMAC TLV. SPEC 6.7 leaves it to an ADR of its
+          own.
+
+  - id: RFC8972-4.8-05
+    section: "4.8"
+    level: MUST
+    text: >-
+      An implementation of STAMP extensions MUST provide controls to enable the integrity protection of STAMP
+      extensions in the STAMP unauthenticated mode.
+    stamp:
+      session-sender:
+        status: not-implemented
+        spec: ["6.7"]
+        note: >-
+          gotwamp has no key for STAMP and neither sends nor verifies an HMAC TLV. SPEC 6.7 leaves it to an ADR of its
+          own.
+      session-reflector:
+        status: not-implemented
+        spec: ["6.7"]
+        note: >-
+          gotwamp has no key for STAMP and neither sends nor verifies an HMAC TLV. SPEC 6.7 leaves it to an ADR of its
+          own.
+
+  - id: RFC8972-4.8-06
+    section: "4.8"
+    level: MUST
+    text: >-
+      HMAC is calculated as defined in [RFC2104] over text as the concatenation of the Sequence Number field of the
+      base STAMP packet and all preceding TLVs. The digest then MUST be truncated to 128 bits and written into the
+      HMAC field.
+    stamp:
+      session-sender:
+        status: not-implemented
+        spec: ["6.7"]
+        note: >-
+          gotwamp has no key for STAMP and neither sends nor verifies an HMAC TLV. SPEC 6.7 leaves it to an ADR of its
+          own.
+      session-reflector:
+        status: not-implemented
+        spec: ["6.7"]
+        note: >-
+          gotwamp has no key for STAMP and neither sends nor verifies an HMAC TLV. SPEC 6.7 leaves it to an ADR of its
+          own.
+
+  - id: RFC8972-4.8-07
+    section: "4.8"
+    level: MUST
+    text: >-
+      If the HMAC TLV is present in the extended STAMP test packet, e.g., in the authenticated mode, HMAC MUST be
+      verified before using any data in the included STAMP TLVs.
+    stamp:
+      session-sender:
+        status: not-implemented
+        spec: ["6.7"]
+        note: >-
+          The sender does not look for an HMAC TLV in a reply and verifies none. It sends none, so a reflector has no
+          reason to return one.
+      session-reflector:
+        status: partial
+        spec: ["6.7"]
+        code: [internal/twamp/wire/tlvreflect.go#TLVFacts.ReflectTLVs, internal/twamp/wire/tlvreflect.go#containsHMAC]
+        tests: [internal/twamp/wire.TestReflectTLVs]
+        note: "The HMAC is not verified, and so no TLV of the packet is used: all of them come back with the U flag."
+
+  - id: RFC8972-4.8-08
+    section: "4.8"
+    level: MUST
+    text: >-
+      If HMAC verification by the Session-Reflector fails, then the Session-Reflector MUST stop processing the
+      received extended STAMP test packet. The Session-Reflector MUST copy the TLVs from the received STAMP test
+      packet into the reflected packet. The Session-Reflector MUST set the I flag in each TLV copied over into the
+      reflected packet to 1 before transmitting the reflected test packet.
+    stamp:
+      session-reflector:
+        status: not-implemented
+        spec: ["6.7"]
+        note: >-
+          The reflector verifies no HMAC. It copies the TLVs of a packet with an HMAC TLV back unprocessed, with the U
+          flag and never the I flag.
+
+  - id: RFC8972-4.8-09
+    section: "4.8"
+    level: MUST
+    text: >-
+      If the Session-Sender receives the extended STAMP test packet with I flag set to 1, then the Session-Sender MUST
+      stop processing TLVs in the reflected test packet.
+    stamp:
+      session-sender:
+        status: implemented
+        spec: ["6.7"]
+        code: [internal/twamp/wire/tlvrequest.go#ReadTLVs, internal/twamp/wire/tlvrequest.go#integrityFailed]
+        tests: [internal/twamp/wire.TestReadTLVs, internal/sender.TestSTAMPTLVsUnanswered]
+
+  - id: RFC8972-4.8-10
+    section: "4.8"
+    level: MUST
+    text: >-
+      If HMAC verification by the Session-Sender fails, then the Session-Sender MUST stop processing TLVs in the
+      reflected extended STAMP packet.
+    stamp:
+      session-sender:
+        status: not-implemented
+        spec: ["6.7"]
+        note: "The sender verifies no HMAC. SPEC 6.7 leaves it to an ADR of its own."
+
+  - id: RFC8972-6-01
+    section: "6"
+    level: MUST
+    text: >-
+      To protect against a malformed TLV, an implementation of a Session-Sender and Session-Reflector MUST: * check
+      the setting of the M flag
+    stamp:
+      session-sender:
+        status: implemented
+        spec: ["6.7"]
+        code: [internal/twamp/wire/tlvrequest.go#ReadTLVs]
+        tests: [internal/twamp/wire.TestReadTLVs, internal/sender.TestSTAMPTLVsUnanswered]
+      session-reflector:
+        status: partial
+        spec: ["6.7"]
+        code: [internal/twamp/wire/stamptlv.go#HasTLVs, internal/twamp/wire/tlvreflect.go#TLVFacts.ReflectTLVs]
+        tests: [internal/twamp/wire.TestReflectTLVs]
+        note: >-
+          The M flag of the first TLV is checked: with it set, no TLV is processed. In a later TLV it is cleared
+          without a look at it; the Length decides.
+
+  - id: RFC8972-6-02
+    section: "6"
+    level: MUST
+    text: "an implementation of a Session-Sender and Session-Reflector MUST: [...] validate the Length field value."
+    stamp:
+      session-sender:
+        status: implemented
+        spec: ["6.7"]
+        code: [internal/twamp/wire/tlvrequest.go#ReadTLVs, internal/twamp/wire/stamptlv.go#TLV.Malformed]
+        tests: [internal/twamp/wire.TestReadTLVs]
+        note: "Of the TLVs whose content the sender reads."
+      session-reflector:
+        status: implemented
+        spec: ["6.7"]
+        code: [internal/twamp/wire/tlvreflect.go#TLVFacts.ReflectTLVs, internal/twamp/wire/stamptlv.go#TLV.Malformed]
+        tests: [internal/twamp/wire.TestReflectTLVs, internal/twamp/wire.TestTLVMalformed]
+
+  - id: RFC8972-6-03
+    section: "6"
+    level: SHOULD
+    text: >-
+      an implementation of a Session-Reflector SHOULD support a local policy to confirm whether the value sent by the
+      Session-Sender can be used as the value of the DSCP field.
+    when:
+      settings: [stamp-tlvs]
+    stamp:
+      session-reflector:
+        status: implemented
+        spec: ["6.7", "9.2"]
+        code: [internal/reflector/stamp.go#Light.answerTLVs]
+        tests: [internal/twamp/wire.TestReflectClassOfService, internal/reflector.TestLightSTAMPTLVPolicies]
+        note: "light.dscp_policy."

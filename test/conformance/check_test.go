@@ -130,7 +130,8 @@ func (c *checker) requirement(r *requirement) {
 	c.known(r.ID, "role", roles, slices.Collect(maps.Keys(r.Full))...)
 	// TWAMP Light has no TWAMP-Control, so none of its roles.
 	c.known(r.ID, "role of TWAMP Light", roles[2:], slices.Collect(maps.Keys(r.Light))...)
-	if len(r.Full)+len(r.Light) == 0 {
+	c.known(r.ID, "role of STAMP", roles[2:], slices.Collect(maps.Keys(r.STAMP))...)
+	if len(r.Full)+len(r.Light)+len(r.STAMP) == 0 {
 		c.failf(r.ID, "it binds no role")
 	}
 	for _, u := range c.units[r.ID] {
@@ -175,7 +176,8 @@ func (c *checker) record(r *record) {
 	c.known(r.ID, "evidence level", evidenceLevels, r.Level)
 	c.known(r.ID, "outcome", outcomes, r.Outcome)
 	c.known(r.ID, "direction", directions, r.Direction)
-	c.known(r.ID, "profile", profiles, r.Profile)
+	// A run of STAMP is one of TWAMP Light with a setting (record.ran).
+	c.known(r.ID, "profile", []string{profileFull, profileLight}, r.Profile)
 	c.known(r.ID, "address family", families, r.Families...)
 	c.known(r.ID, "security mode", securityModes, r.Security...)
 	c.known(r.ID, "feature", features, r.Features...)
@@ -272,6 +274,9 @@ func TestCheck(t *testing.T) {
 		{"condition", `unknown security mode "open"`, func(inv *inventory) { req(inv, 0).When.Security = []string{"open"} }},
 		{"role", `unknown role "sender"`, func(inv *inventory) { req(inv, 0).Full["sender"] = binding{} }},
 		{"control role in Light", "unknown role of TWAMP Light", func(inv *inventory) { req(inv, 1).Light["server"] = binding{} }},
+		{"control role in STAMP", "unknown role of STAMP", func(inv *inventory) {
+			req(inv, 1).STAMP = map[string]binding{"control-client": {}}
+		}},
 		{"no role", "binds no role", func(inv *inventory) { req(inv, 1).Light = nil }},
 		{"status", "unknown status", func(inv *inventory) { bind(inv, func(b *binding) { b.Status = "done" }) }},
 		{"unexplained status", "needs a note", func(inv *inventory) { bind(inv, func(b *binding) { b.Status = statusPartial }) }},
@@ -285,6 +290,7 @@ func TestCheck(t *testing.T) {
 		{"record twice", "malformed or used twice", func(inv *inventory) { inv.evidence.Records = append(inv.evidence.Records, run(inv)) }},
 		{"evidence level", "unknown evidence level", func(inv *inventory) { run(inv).Level = "software" }},
 		{"outcome", "unknown outcome", func(inv *inventory) { run(inv).Outcome = "ok" }},
+		{"STAMP as the profile of a record", `unknown profile "stamp"`, func(inv *inventory) { run(inv).Profile = profileSTAMP }},
 		{"setting", `unknown setting "mtu"`, func(inv *inventory) { run(inv).Settings = append(run(inv).Settings, "mtu") }},
 		{"date", "not YYYY-MM-DD", func(inv *inventory) { run(inv).Date = "yesterday" }},
 		{"commit", "not a commit", func(inv *inventory) { run(inv).Commit = "main" }},

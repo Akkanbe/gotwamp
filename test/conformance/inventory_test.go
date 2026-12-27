@@ -13,12 +13,14 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-// The profiles of a requirement: TWAMP with TWAMP-Control, and TWAMP Light.
+// The profiles of a requirement: TWAMP with TWAMP-Control, TWAMP Light, and
+// STAMP, which gotwamp has as a switch on TWAMP Light.
 //
 //declscope:shared // every stage counts and reports per profile
 const (
 	profileFull  = "full"
 	profileLight = "light"
+	profileSTAMP = "stamp"
 )
 
 // The states of a binding that code tells apart.
@@ -44,7 +46,7 @@ const (
 //
 //declscope:shared // check validates against them, document iterates over them
 var (
-	profiles = []string{profileFull, profileLight}
+	profiles = []string{profileFull, profileLight, profileSTAMP}
 	roles    = []string{"control-client", "server", "session-sender", "session-reflector"}
 	// levels are the RFC 2119 levels. STATED marks a rule the RFC states
 	// without a keyword, such as a packet format.
@@ -111,6 +113,7 @@ type requirement struct {
 	When      condition          `yaml:"when"`
 	Full      map[string]binding `yaml:"full"`
 	Light     map[string]binding `yaml:"light"`
+	STAMP     map[string]binding `yaml:"stamp"`
 }
 
 // condition limits a requirement to the runs it applies to: one of the
@@ -166,10 +169,7 @@ type unit struct {
 func (r *requirement) units(f *rfcFile) []unit {
 	var us []unit
 	for _, p := range profiles {
-		m := r.Full
-		if p == profileLight {
-			m = r.Light
-		}
+		m := map[string]map[string]binding{profileFull: r.Full, profileLight: r.Light, profileSTAMP: r.STAMP}[p]
 		for _, role := range roles {
 			if b, ok := m[role]; ok {
 				us = append(us, unit{file: f, req: r, profile: p, role: role, binding: b})

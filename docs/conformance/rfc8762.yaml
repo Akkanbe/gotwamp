@@ -1,0 +1,892 @@
+# Normative requirements of RFC 8762. See README.md in this directory for the format and the counting rules.
+rfc: 8762
+title: "Simple Two-Way Active Measurement Protocol"
+errata:
+  - id: 8518
+    status: rejected
+    section: "4.3.1"
+    effect: >-
+      Would have had the Session-Reflector write 255 into the Session-Sender TTL field when it cannot read the TTL.
+      Rejected, so RFC 8762 does not say what to write then. gotwamp writes 255, as RFC 5357 Section 4.2.1 has it.
+sections:
+  - section: "1"
+    review: reviewed
+    note: "Introduction, without a requirement."
+  - section: "2"
+    review: reviewed
+    note: "Terminology and requirements language, 2.1 and 2.2."
+  - section: "3"
+    review: reviewed
+    note: "Defines the STAMP session. The configuration and management of its ends are outside the scope of the RFC."
+  - section: "4"
+    review: reviewed
+  - section: "4.1"
+    review: reviewed
+  - section: "4.2"
+    review: reviewed
+    note: "Its first sentence repeats the symmetrical size of Section 4."
+  - section: "4.2.1"
+    review: reviewed
+  - section: "4.2.2"
+    review: reviewed
+  - section: "4.3"
+    review: reviewed
+  - section: "4.3.1"
+    review: reviewed
+  - section: "4.3.2"
+    review: reviewed
+  - section: "4.4"
+    review: reviewed
+  - section: "4.5"
+    review: reviewed
+  - section: "4.6"
+    review: reviewed
+  - section: "5"
+    review: reviewed
+  - section: "6"
+    review: reviewed
+    note: "No IANA actions."
+  - section: "7"
+    review: reviewed
+    note: >-
+      Refers to Sections 6.2 and 6.3 of RFC 4656 and to Section 6 of RFC 8545; what applies of RFC 4656 Section 6.2 is
+      in rfc4656.yaml.
+requirements:
+  - id: RFC8762-4-01
+    section: "4"
+    level: STATED
+    text: >-
+      The STAMP Session-Reflector does not maintain test state and will use the value in the Sequence Number field in
+      the received packet as the value for the Sequence Number field in the reflected packet.
+    when:
+      settings: [light-copy-sender]
+    stamp:
+      session-reflector:
+        status: implemented
+        spec: ["6.6", "6.7"]
+        code: [internal/reflector/flows.go#flowTable.receive]
+        tests: [internal/reflector.TestLightSTAMPStateless, internal/reflector.TestSequenceCopySender]
+        note: >-
+          The stateless mode is light.sequence copy_sender. The flow is still counted, for the Direct Measurement TLV
+          and the list of sessions.
+
+  - id: RFC8762-4-02
+    section: "4"
+    level: STATED
+    text: >-
+      STAMP Session-Reflector maintains the test state, thus allowing the Session-Sender to determine directionality
+      of loss using the combination of gaps recognized in the Session Sender Sequence Number and Sequence Number
+      fields, respectively.
+    when:
+      settings: [stamp-stateful]
+    stamp:
+      session-sender:
+        status: implemented
+        spec: ["7.2"]
+        code: [internal/stats/accumulator.go#Accumulator.splitLoss]
+        tests: [internal/stats.TestLossSplitBaseline]
+        note: >-
+          reflector_sequence copy_sender tells the sender that the reflector is stateless; it then gives no split.
+
+  - id: RFC8762-4-03
+    section: "4"
+    level: MUST
+    text: >-
+      the STAMP Session-Reflector MUST maintain a state for each configured STAMP-Test session, thereby uniquely
+      associating STAMP-Test packets with one such session instance and, thus, enabling the addition of a sequence
+      number in the test reply that is individually incremented by one on a per-session basis.
+    stamp:
+      session-reflector:
+        status: implemented
+        spec: ["6.6", "6.7"]
+        code: [internal/reflector/flows.go#flowTable.receive, internal/reflector/stamp.go#Light.sessionSSID]
+        tests: [internal/reflector.TestSequencePerFlow, internal/reflector.TestLightSTAMPSessions]
+        note: >-
+          The default, light.sequence per_flow. A session is not configured: its first packet starts it. Packets of
+          new sessions beyond light.max_flows are answered without state, and a session idle for light.flow_timeout is
+          forgotten.
+
+  - id: RFC8762-4-04
+    section: "4"
+    level: STATED
+    text: "STAMP supports two authentication modes: unauthenticated and authenticated."
+    stamp:
+      session-sender:
+        status: partial
+        spec: ["6.7"]
+        code: [internal/sender/sender.go#normalize]
+        note: "Only the unauthenticated mode."
+      session-reflector:
+        status: partial
+        spec: ["6.7"]
+        code: [internal/reflector/light.go#Light.handle]
+        note: "Only the unauthenticated mode."
+
+  - id: RFC8762-4-05
+    section: "4"
+    level: STATED
+    text: >-
+      By default, STAMP uses symmetrical packets, i.e., the size of the packet transmitted by the Session-Reflector
+      equals the size of the packet received by the Session-Reflector.
+    stamp:
+      session-reflector:
+        status: implemented
+        spec: ["6.7"]
+        code: [internal/twamp/wire/stamp.go#ReflectorPacket.ReflectSTAMP]
+        tests: [internal/reflector.TestLightSTAMP]
+        note: "For packets of at least the 44 octets of the base packet (Section 4.6)."
+
+  - id: RFC8762-4.1-01
+    section: "4.1"
+    level: MUST
+    text: >-
+      A STAMP Session-Sender MUST use UDP port 862 (TWAMP-Test Receiver Port) as the default destination UDP port
+      number.
+    stamp:
+      session-sender:
+        status: implemented
+        spec: ["6.6", "9.2"]
+        code: [internal/testrun/plan.go#NewPlan]
+        tests: [internal/testrun.TestPlanDefaults]
+
+  - id: RFC8762-4.1-02
+    section: "4.1"
+    level: MUST
+    text: >-
+      A STAMP implementation of the Session-Sender MUST be able to be used as the destination UDP port numbers from
+      the User Ports (aka Registered Ports) and Dynamic Ports (aka Private or Ephemeral Ports) ranges defined in
+      [RFC6335].
+    stamp:
+      session-sender:
+        status: implemented
+        spec: ["6.6", "9.2"]
+        code: [internal/config/config.go#TestParams, internal/testrun/plan.go#NewPlan]
+        tests: [internal/daemon.TestRunTestSTAMP]
+        note: "receiver_port takes 1 to 65535."
+
+  - id: RFC8762-4.1-03
+    section: "4.1"
+    level: MUST
+    text: >-
+      Before using numbers from the User Ports range, the possible impact on the network MUST be carefully studied and
+      agreed on by all users of the network domain where the test has been planned.
+    stamp:
+      session-sender:
+        status: not-applicable
+        note: "Binds the operator who plans the test, not the implementation."
+
+  - id: RFC8762-4.1-04
+    section: "4.1"
+    level: MUST
+    text: >-
+      By default, an implementation of the STAMP Session-Reflector MUST receive STAMP-Test packets on UDP port 862.
+    stamp:
+      session-reflector:
+        status: implemented
+        spec: ["6.6", "9.2"]
+        code: [internal/reflector/config.go#DefaultListeners, internal/config/config.go#Default]
+        tests: [internal/reflector.TestListenDefaults, internal/config.TestSchemaDefaults]
+        note: "light.stamp is off by default; with it on, the listeners stay those of TWAMP Light."
+
+  - id: RFC8762-4.1-05
+    section: "4.1"
+    level: MUST
+    text: >-
+      An implementation of the Session-Reflector that supports this specification MUST be able to define the port
+      number to receive STAMP-Test packets from User Ports and Dynamic Ports ranges, which are defined in [RFC6335].
+    stamp:
+      session-reflector:
+        status: implemented
+        spec: ["6.6", "9.2"]
+        code: [internal/config/config.go#LightListener, internal/reflector/light.go#ListenLight]
+        tests: [internal/reflector.TestListenOptions]
+        note: "light.listeners."
+
+  - id: RFC8762-4.2-01
+    section: "4.2"
+    level: STATED
+    text: >-
+      the base STAMP Session-Sender packet has a minimum size of 44 octets in unauthenticated mode (see Figure 2)
+    when:
+      security: [unauthenticated]
+    stamp:
+      session-sender:
+        status: implemented
+        spec: ["6.7"]
+        code: [internal/twamp/wire/stamp.go#STAMPSenderPacket.PutHeader]
+        tests: [internal/twamp/wire.TestGoldenSTAMP, internal/sender.TestSTAMPSender]
+
+  - id: RFC8762-4.2-02
+    section: "4.2"
+    level: STATED
+    text: >-
+      the base STAMP Session-Sender packet has a minimum size of [...] 112 octets in the authenticated mode (see
+      Figure 4).
+    when:
+      security: [authenticated]
+    stamp:
+      session-sender:
+        status: not-implemented
+        spec: ["6.7"]
+        note: "gotwamp has no authenticated mode of STAMP. SPEC 6.7 leaves it to an ADR of its own."
+
+  - id: RFC8762-4.2.1-01
+    section: "4.2.1"
+    level: STATED
+    text: "STAMP Session-Sender Test Packet Format in Unauthenticated Mode"
+    note: "Figure 2."
+    when:
+      security: [unauthenticated]
+    stamp:
+      session-sender:
+        status: implemented
+        spec: ["6.7"]
+        code: [internal/twamp/wire/stamp.go#STAMPSenderPacket.PutHeader]
+        tests: [internal/twamp/wire.TestGoldenSTAMP]
+      session-reflector:
+        status: implemented
+        spec: ["6.7"]
+        code: [internal/twamp/wire/stamp.go#ReflectorPacket.ReflectSTAMP]
+        tests: [internal/twamp/wire.TestGoldenSTAMP]
+
+  - id: RFC8762-4.2.1-02
+    section: "4.2.1"
+    level: STATED
+    text: "For each new session, its value starts at zero and is incremented by one with each transmitted packet."
+    note: "The Sequence Number."
+    stamp:
+      session-sender:
+        status: implemented
+        spec: ["6.2", "6.5"]
+        code: [internal/sender/run.go#run.transmit]
+        tests: [internal/sender.TestCountRun, internal/sender.TestSTAMPSender]
+
+  - id: RFC8762-4.2.1-03
+    section: "4.2.1"
+    level: MUST
+    text: >-
+      The STAMP node MUST support the Network Time Protocol (NTP) version 4 64-bit timestamp format [RFC5905], the
+      format used in [RFC5357].
+    stamp:
+      session-sender:
+        status: implemented
+        spec: ["8.5"]
+        code: [internal/sender/timestamps.go#windowFormat.encode, internal/sender/timestamps.go#windowFormat.read]
+        tests: [internal/sender.TestTimestampFormats]
+      session-reflector:
+        status: implemented
+        spec: ["8.5"]
+        code: [internal/reflector/core.go#buildReply, internal/reflector/core.go#sendReply]
+        tests: [internal/reflector.TestLightTimestampFormat]
+
+  - id: RFC8762-4.2.1-04
+    section: "4.2.1"
+    level: MAY
+    text: >-
+      The STAMP node MAY support the IEEE 1588v2 Precision Time Protocol (PTP) truncated 64-bit timestamp format
+      [IEEE.1588.2008], the format used in [RFC8186].
+    when:
+      settings: [timestamps-ptpv2]
+    stamp:
+      session-sender:
+        status: implemented
+        spec: ["8.7"]
+        code: [internal/sender/timestamps.go#windowFormat.encode, internal/sender/timestamps.go#windowFormat.read]
+        tests: [internal/sender.TestTimestampFormats]
+      session-reflector:
+        status: implemented
+        spec: ["6.6", "8.7"]
+        code: [internal/reflector/core.go#estimator.replyClock, internal/reflector/light.go#Light.replyPTPv2]
+        tests: [internal/reflector.TestLightTimestampFormat]
+
+  - id: RFC8762-4.2.1-05
+    section: "4.2.1"
+    level: STATED
+    text: >-
+      The use of the specific format, NTP or PTP, is part of configuration of the Session-Sender or the particular
+      test session.
+    stamp:
+      session-sender:
+        status: implemented
+        spec: ["8.7", "9.2"]
+        code: [internal/config/config.go#TestParams]
+        tests: [internal/config.TestTimestampFormatKeys, internal/sender.TestTimestampFormats]
+        note: "timestamp_format, for each test."
+
+  - id: RFC8762-4.2.1-06
+    section: "4.2.1"
+    level: STATED
+    text: "The S, Scale, and Multiplier fields are interpreted as they are defined in Section 4.1.2 of [RFC4656]."
+    stamp:
+      session-sender:
+        status: implemented
+        spec: ["8.4"]
+        code: [internal/sender/run.go#run.estimate, internal/twamp/errest/errest.go#Compute]
+        tests: [internal/sender.TestErrorEstimate, internal/twamp/errest.TestCompute]
+        note: >-
+          RFC4656-4.1.2-04 to 08 say how; the reflector and by default the sender take a Multiplier of zero (CMP-05).
+      session-reflector:
+        status: implemented
+        spec: ["8.4"]
+        code: [internal/reflector/core.go#estimator.refresh, internal/twamp/errest/errest.go#Compute]
+        tests: [internal/reflector.TestErrorEstimate, internal/twamp/errest.TestCompute]
+        note: >-
+          RFC4656-4.1.2-04 to 08 say how; the reflector and by default the sender take a Multiplier of zero (CMP-05).
+
+  - id: RFC8762-4.2.1-07
+    section: "4.2.1"
+    level: STATED
+    text: >-
+      The Z field is interpreted as it is defined in Section 2.3 of [RFC8186]: 0: NTP 64-bit format of a timestamp 1:
+      PTPv2 truncated format of a timestamp
+    stamp:
+      session-sender:
+        status: implemented
+        spec: ["8.7"]
+        code: [internal/sender/timestamps.go#windowFormat.estimate, internal/sender/timestamps.go#windowFormat.read]
+        tests: [internal/sender.TestTimestampFormats]
+      session-reflector:
+        status: implemented
+        spec: ["6.6", "8.7"]
+        code: [internal/reflector/light.go#Light.replyPTPv2, internal/reflector/core.go#estimator.refresh]
+        tests: [internal/reflector.TestLightTimestampFormat]
+
+  - id: RFC8762-4.2.1-08
+    section: "4.2.1"
+    level: STATED
+    text: >-
+      The default behavior of the STAMP Session-Sender and Session-Reflector is to use the NTP 64-bit timestamp format
+      (Z field value of 0).
+    stamp:
+      session-sender:
+        status: implemented
+        spec: ["8.7", "9.2"]
+        code: [internal/config/config.go#Default]
+        tests: [internal/config.TestTimestampFormatKeys]
+      session-reflector:
+        status: partial
+        spec: ["6.6"]
+        code: [internal/reflector/light.go#Light.replyPTPv2]
+        tests: [internal/config.TestTimestampFormatKeys, internal/reflector.TestLightTimestampFormat]
+        note: >-
+          By default, light.timestamp_format match_sender, a sender that uses NTP gets NTP, but one that is configured
+          for PTPv2 gets PTPv2. timestamp_format ntp answers every sender in NTP. SPEC 6.6 gives the reasons (CMP-24).
+
+  - id: RFC8762-4.2.1-09
+    section: "4.2.1"
+    level: MAY
+    text: >-
+      An operator using configuration/management function MAY configure the STAMP Session-Sender and Session-Reflector
+      to use the PTPv2 truncated format of a timestamp (Z field value of 1).
+    when:
+      settings: [timestamps-ptpv2]
+    stamp:
+      session-sender:
+        status: implemented
+        spec: ["8.7", "9.2"]
+        code: [internal/config/config.go#TestParams]
+        tests: [internal/config.TestTimestampFormatKeys, internal/sender.TestTimestampFormats]
+      session-reflector:
+        status: implemented
+        spec: ["6.6", "9.2"]
+        code: [internal/reflector/config.go#TimestampFormat, internal/reflector/light.go#Light.replyPTPv2]
+        tests: [internal/reflector.TestLightTimestampFormat]
+        note: "light.timestamp_format ptpv2, or match_sender with a sender that uses it."
+
+  - id: RFC8762-4.2.1-10
+    section: "4.2.1"
+    level: MAY
+    text: >-
+      an implementation of a Session-Sender that supports this specification MAY be configured to use the PTPv2 format
+      of a timestamp even though the Session-Reflector is configured to use NTP format.
+    when:
+      settings: [timestamps-ptpv2]
+    stamp:
+      session-sender:
+        status: implemented
+        spec: ["8.7"]
+        code: [internal/sender/timestamps.go#windowFormat.read]
+        tests: [internal/sender.TestTimestampFormats]
+
+  - id: RFC8762-4.2.1-11
+    section: "4.2.1"
+    level: MUST
+    text: >-
+      The MBZ field in the Session-Sender unauthenticated packet is 30 octets long. It MUST be all zeroed on the
+      transmission and MUST be ignored on receipt.
+    note: "RFC 8972 Section 3 puts the SSID into the first two octets."
+    when:
+      security: [unauthenticated]
+    stamp:
+      session-sender:
+        status: implemented
+        spec: ["6.7"]
+        code: [internal/twamp/wire/stamp.go#STAMPSenderPacket.PutHeader]
+        tests: [internal/twamp/wire.TestGoldenSTAMP, internal/sender.TestSTAMPSender]
+      session-reflector:
+        status: partial
+        spec: ["6.7"]
+        code:
+          - internal/reflector/stamp.go#Light.sessionSSID
+          - internal/twamp/wire/stamp.go#ReflectorPacket.ReflectSTAMP
+        tests: [internal/reflector.TestLightSTAMPKeepsTWAMPFlows]
+        note: >-
+          The packet is answered whatever the field holds, but the octets behind the SSID decide whether the SSID
+          identifies the session: when one of them is not zero, the packet belongs to the session without an SSID. The
+          padding of a TWAMP Light sender would otherwise start sessions. SPEC 6.7 states the rule.
+
+  - id: RFC8762-4.2.2-01
+    section: "4.2.2"
+    level: STATED
+    text: "STAMP Session-Sender Test Packet Format in Authenticated Mode"
+    note: "Figure 4."
+    when:
+      security: [authenticated]
+    stamp:
+      session-sender:
+        status: not-implemented
+        spec: ["6.7"]
+        note: "gotwamp has no authenticated mode of STAMP. SPEC 6.7 leaves it to an ADR of its own."
+      session-reflector:
+        status: not-implemented
+        spec: ["6.7"]
+        note: "gotwamp has no authenticated mode of STAMP. SPEC 6.7 leaves it to an ADR of its own."
+
+  - id: RFC8762-4.2.2-02
+    section: "4.2.2"
+    level: MUST
+    text: >-
+      MBZ fields are used to make the packet length a multiple of 16 octets. The value of the field MUST be zeroed on
+      transmission and MUST be ignored on receipt.
+    when:
+      security: [authenticated]
+    stamp:
+      session-sender:
+        status: not-implemented
+        spec: ["6.7"]
+        note: "gotwamp has no authenticated mode of STAMP. SPEC 6.7 leaves it to an ADR of its own."
+      session-reflector:
+        status: not-implemented
+        spec: ["6.7"]
+        note: "gotwamp has no authenticated mode of STAMP. SPEC 6.7 leaves it to an ADR of its own."
+
+  - id: RFC8762-4.2.2-03
+    section: "4.2.2"
+    level: STATED
+    text: >-
+      both MBZ fields are used to calculate a key hashed message authentication code (HMAC) [RFC2104] hash. Also, the
+      packet includes an HMAC hash at the end of the PDU.
+    when:
+      security: [authenticated]
+    stamp:
+      session-sender:
+        status: not-implemented
+        spec: ["6.7"]
+        note: "gotwamp has no authenticated mode of STAMP. SPEC 6.7 leaves it to an ADR of its own."
+      session-reflector:
+        status: not-implemented
+        spec: ["6.7"]
+        note: "gotwamp has no authenticated mode of STAMP. SPEC 6.7 leaves it to an ADR of its own."
+
+  - id: RFC8762-4.3-01
+    section: "4.3"
+    level: STATED
+    text: >-
+      If the base STAMP-Test packet is validated, the Session-Reflector that supports this specification prepares and
+      transmits the reflected test packet symmetric to the packet received from the Session-Sender copying the content
+      beyond the size of the base STAMP packet (see Section 4.2).
+    stamp:
+      session-reflector:
+        status: implemented
+        spec: ["6.4", "6.7"]
+        code: [internal/reflector/light.go#Light.handle, internal/twamp/wire/stamp.go#ReflectorPacket.ReflectSTAMP]
+        tests: [internal/reflector.TestLightSTAMP, internal/reflector.TestACL]
+        note: >-
+          The packet must have at least 14 octets, the header of TWAMP Light, and at most light.max_packet_size. The
+          ACL and the rate limit can drop it. RFC 8972 Section 4 changes the TLVs among the octets copied.
+
+  - id: RFC8762-4.3.1-01
+    section: "4.3.1"
+    level: STATED
+    text: "STAMP Session-Reflector Test Packet Format in Unauthenticated Mode"
+    note: "Figure 5."
+    when:
+      security: [unauthenticated]
+    stamp:
+      session-sender:
+        status: implemented
+        spec: ["6.3", "6.7"]
+        code: [internal/twamp/wire/reflector.go#ReflectorPacket.Decode]
+        tests: [internal/twamp/wire.TestGoldenSTAMP]
+      session-reflector:
+        status: implemented
+        spec: ["6.7"]
+        code: [internal/twamp/wire/stamp.go#ReflectorPacket.ReflectSTAMP]
+        tests: [internal/twamp/wire.TestGoldenSTAMP]
+
+  - id: RFC8762-4.3.1-02
+    section: "4.3.1"
+    level: STATED
+    text: >-
+      In the stateless mode, the Session-Reflector copies the value from the received STAMP-Test packet's Sequence
+      Number field.
+    when:
+      settings: [light-copy-sender]
+    stamp:
+      session-reflector:
+        status: implemented
+        spec: ["6.6", "6.7"]
+        code: [internal/reflector/flows.go#flowTable.receive]
+        tests: [internal/reflector.TestLightSTAMPStateless]
+        note: "With light.sequence copy_sender, and for sessions beyond light.max_flows."
+
+  - id: RFC8762-4.3.1-03
+    section: "4.3.1"
+    level: STATED
+    text: >-
+      In the stateful mode, the Session-Reflector counts the transmitted STAMP-Test packets. It starts with zero and
+      is incremented by one for each subsequent packet for each test session. The Session-Reflector uses that counter
+      to set the value of the Sequence Number field.
+    stamp:
+      session-reflector:
+        status: implemented
+        spec: ["6.6", "6.7"]
+        code: [internal/reflector/flows.go#flowTable.receive]
+        tests: [internal/reflector.TestSequencePerFlow, internal/reflector.TestLightSTAMPSessions]
+        note: >-
+          The counter advances when the packet is accepted, before the reply is sent. A reply that the socket refuses
+          leaves a gap, which the sender sees as a loss on the way back.
+
+  - id: RFC8762-4.3.1-04
+    section: "4.3.1"
+    level: STATED
+    text: >-
+      Receive Timestamp is the time the test packet was received by the Session-Reflector. Timestamp is the time taken
+      by the Session-Reflector at the start of transmitting the test packet.
+    stamp:
+      session-reflector:
+        status: implemented
+        spec: ["6.4", "8.1"]
+        code: [internal/reflector/core.go#buildReply, internal/reflector/core.go#sendReply]
+        tests: [internal/reflector.TestReplyFields, internal/reflector.TestLightTimestampFormat]
+
+  - id: RFC8762-4.3.1-05
+    section: "4.3.1"
+    level: STATED
+    text: >-
+      The format of these fields, NTP or PTPv2, is indicated by the Z field of the Error Estimate field, as described
+      in Section 4.2.1.
+    note: "Timestamp and Receive Timestamp."
+    stamp:
+      session-sender:
+        status: implemented
+        spec: ["8.7"]
+        code: [internal/sender/timestamps.go#windowFormat.read]
+        tests: [internal/sender.TestTimestampFormats]
+      session-reflector:
+        status: implemented
+        spec: ["6.6", "8.7"]
+        code: [internal/reflector/core.go#estimator.replyClock]
+        tests: [internal/reflector.TestLightTimestampFormat]
+
+  - id: RFC8762-4.3.1-06
+    section: "4.3.1"
+    level: STATED
+    text: >-
+      The Error Estimate field has the same size and interpretation as described in Section 4.2.1. It is applicable to
+      both Timestamp and Receive Timestamp.
+    stamp:
+      session-reflector:
+        status: implemented
+        spec: ["6.3", "8.4"]
+        code: [internal/reflector/core.go#estimator.refresh, internal/reflector/core.go#reflectorMethodError]
+        tests: [internal/reflector.TestErrorEstimate, internal/reflector.TestErrorEstimateKernel]
+
+  - id: RFC8762-4.3.1-07
+    section: "4.3.1"
+    level: STATED
+    text: >-
+      The Session-Sender Sequence Number, Session-Sender Timestamp, and Session-Sender Error Estimate fields are
+      copies of the corresponding fields in the STAMP-Test packet sent by the Session-Sender.
+    stamp:
+      session-reflector:
+        status: implemented
+        spec: ["6.7"]
+        code: [internal/twamp/wire/stamp.go#ReflectorPacket.ReflectSTAMP]
+        tests: [internal/twamp/wire.TestGoldenSTAMP, internal/reflector.TestLightSTAMP]
+
+  - id: RFC8762-4.3.1-08
+    section: "4.3.1"
+    level: STATED
+    text: >-
+      The Session-Sender TTL field is one octet long, and its value is the copy of the TTL field in IPv4 (or Hop Limit
+      in IPv6) from the received STAMP-Test packet.
+    stamp:
+      session-reflector:
+        status: implemented
+        spec: ["6.3"]
+        code: [internal/reflector/core.go#senderTTL]
+        tests: [internal/reflector.TestLightSTAMP, internal/reflector.TestReplyFields]
+        note: "255 when the socket does not tell the TTL, as in RFC 5357 Section 4.2.1."
+
+  - id: RFC8762-4.3.1-09
+    section: "4.3.1"
+    level: MUST
+    text: >-
+      The MBZ fields are used to achieve alignment of fields within the packet on a four-octet boundary. The value of
+      each MBZ field MUST be zeroed on transmission and MUST be ignored on receipt.
+    note: "RFC 8972 Section 3 puts the SSID into the first of them."
+    when:
+      security: [unauthenticated]
+    stamp:
+      session-sender:
+        status: implemented
+        spec: ["6.3", "6.7"]
+        code: [internal/twamp/wire/reflector.go#ReflectorPacket.Decode]
+        tests: [internal/twamp/wire.TestGoldenIgnoresMBZ, internal/twamp/wire.TestGoldenSTAMP]
+      session-reflector:
+        status: implemented
+        spec: ["6.7"]
+        code: [internal/twamp/wire/stamp.go#ReflectorPacket.ReflectSTAMP]
+        tests: [internal/twamp/wire.TestGoldenSTAMP, internal/reflector.TestLightSTAMP]
+
+  - id: RFC8762-4.3.2-01
+    section: "4.3.2"
+    level: STATED
+    text: "STAMP Session-Reflector Test Packet Format in Authenticated Mode"
+    note: "Figure 6."
+    when:
+      security: [authenticated]
+    stamp:
+      session-sender:
+        status: not-implemented
+        spec: ["6.7"]
+        note: "gotwamp has no authenticated mode of STAMP. SPEC 6.7 leaves it to an ADR of its own."
+      session-reflector:
+        status: not-implemented
+        spec: ["6.7"]
+        note: "gotwamp has no authenticated mode of STAMP. SPEC 6.7 leaves it to an ADR of its own."
+
+  - id: RFC8762-4.3.2-02
+    section: "4.3.2"
+    level: MUST
+    text: >-
+      the MBZ field is used to make the packet length a multiple of 16 octets. The value of the field MUST be zeroed
+      on transmission and MUST be ignored on receipt.
+    when:
+      security: [authenticated]
+    stamp:
+      session-sender:
+        status: not-implemented
+        spec: ["6.7"]
+        note: "gotwamp has no authenticated mode of STAMP. SPEC 6.7 leaves it to an ADR of its own."
+      session-reflector:
+        status: not-implemented
+        spec: ["6.7"]
+        note: "gotwamp has no authenticated mode of STAMP. SPEC 6.7 leaves it to an ADR of its own."
+
+  - id: RFC8762-4.3.2-03
+    section: "4.3.2"
+    level: STATED
+    text: >-
+      the MBZ field is used to calculate the HMAC hash value. Also, the STAMP Session-Reflector test packet format in
+      authenticated mode includes the HMAC [RFC2104] hash at the end of the PDU.
+    when:
+      security: [authenticated]
+    stamp:
+      session-sender:
+        status: not-implemented
+        spec: ["6.7"]
+        note: "gotwamp has no authenticated mode of STAMP. SPEC 6.7 leaves it to an ADR of its own."
+      session-reflector:
+        status: not-implemented
+        spec: ["6.7"]
+        note: "gotwamp has no authenticated mode of STAMP. SPEC 6.7 leaves it to an ADR of its own."
+
+  - id: RFC8762-4.4-01
+    section: "4.4"
+    level: STATED
+    text: >-
+      STAMP uses HMAC-SHA-256 truncated to 128 bits (similarly to the use of it in IPsec defined in [RFC4868]); hence,
+      the length of the HMAC field is 16 octets. In the authenticated mode, HMAC covers the first six blocks (96
+      octets).
+    when:
+      security: [authenticated]
+    stamp:
+      session-sender:
+        status: not-implemented
+        spec: ["6.7"]
+        note: "gotwamp has no authenticated mode of STAMP. SPEC 6.7 leaves it to an ADR of its own."
+      session-reflector:
+        status: not-implemented
+        spec: ["6.7"]
+        note: "gotwamp has no authenticated mode of STAMP. SPEC 6.7 leaves it to an ADR of its own."
+
+  - id: RFC8762-4.4-02
+    section: "4.4"
+    level: MUST
+    text: "HMAC MUST be verified as early as possible to avoid using or propagating corrupted data."
+    when:
+      security: [authenticated]
+    stamp:
+      session-sender:
+        status: not-implemented
+        spec: ["6.7"]
+        note: "gotwamp has no authenticated mode of STAMP. SPEC 6.7 leaves it to an ADR of its own."
+      session-reflector:
+        status: not-implemented
+        spec: ["6.7"]
+        note: "gotwamp has no authenticated mode of STAMP. SPEC 6.7 leaves it to an ADR of its own."
+
+  - id: RFC8762-4.5-01
+    section: "4.5"
+    level: MUST
+    text: "If confidentiality protection for STAMP is required, a STAMP-Test session MUST use a secured transport."
+    stamp:
+      session-sender:
+        status: not-applicable
+        note: >-
+          The transport below UDP is up to who sets up the test: gotwamp's packets can go through an IPsec tunnel like
+          any other. gotwamp offers no protected transport of its own, such as DTLS.
+      session-reflector:
+        status: not-applicable
+        note: >-
+          The transport below UDP is up to who sets up the test: gotwamp's packets can go through an IPsec tunnel like
+          any other. gotwamp offers no protected transport of its own, such as DTLS.
+
+  - id: RFC8762-4.6-01
+    section: "4.6"
+    level: STATED
+    text: >-
+      STAMP Session-Sender with TWAMP Light Session-Reflector [...] the Session-Sender might not be aware that its
+      Session-Reflector does not support STAMP.
+    stamp:
+      session-sender:
+        status: implemented
+        spec: ["6.7"]
+        code: [internal/sender/run.go#run.handle]
+        tests: [internal/sender.TestSTAMPSender, internal/sender.TestSTAMPTLVsUnanswered]
+        note: >-
+          A reply without the SSID is accepted and counted (ssid_not_returned), and TLVs that come back elsewhere
+          count as missing. RTT and loss come from the base packet.
+
+  - id: RFC8762-4.6-02
+    section: "4.6"
+    level: MUST
+    text: >-
+      if a TWAMP Light Session-Sender does not support the use of UDP port 862, the test management system MUST set
+      the STAMP Session-Reflector to use UDP port number, as permitted by Section 4.
+    stamp:
+      session-reflector:
+        status: implemented
+        spec: ["6.6", "9.2"]
+        code: [internal/config/config.go#LightListener, internal/reflector/light.go#ListenLight]
+        tests: [internal/reflector.TestListenOptions]
+        note: "light.listeners. Setting it is up to the operator."
+
+  - id: RFC8762-4.6-03
+    section: "4.6"
+    level: MUST
+    text: "The Session-Reflector MUST be set to use the default format for its timestamps, NTP."
+    note: "With a TWAMP Light Session-Sender."
+    stamp:
+      session-reflector:
+        status: implemented
+        spec: ["6.6"]
+        code: [internal/reflector/light.go#Light.replyPTPv2]
+        tests: [internal/reflector.TestLightTimestampFormat]
+        note: >-
+          With light.timestamp_format match_sender, the default, a TWAMP Light sender that uses NTP gets NTP.
+          timestamp_format ntp gives it to every sender.
+
+  - id: RFC8762-4.6-04
+    section: "4.6"
+    level: STATED
+    text: >-
+      A STAMP Session-Reflector that supports this specification will transmit the base packet (Figure 5) if it
+      receives a packet smaller than the STAMP base packet.
+    stamp:
+      session-reflector:
+        status: implemented
+        spec: ["6.7"]
+        code: [internal/twamp/wire/stamp.go#ReflectorPacket.ReflectSTAMP]
+        tests: [internal/twamp/wire.TestSTAMPShort, internal/reflector.TestLightSTAMP]
+        note: "From 14 octets, the header of TWAMP Light, on. A shorter packet is dropped."
+
+  - id: RFC8762-4.6-05
+    section: "4.6"
+    level: STATED
+    text: >-
+      If the packet received from the TWAMP Session-Sender is larger than the STAMP base packet, the STAMP
+      Session-Reflector that supports this specification will copy the content of the remainder of the received packet
+      to transmit a reflected packet of symmetrical size.
+    stamp:
+      session-reflector:
+        status: implemented
+        spec: ["6.7"]
+        code: [internal/twamp/wire/stamp.go#ReflectorPacket.ReflectSTAMP, internal/twamp/wire/stamptlv.go#HasTLVs]
+        tests: [internal/reflector.TestLightSTAMP, internal/reflector.TestLightSTAMPKeepsTWAMPFlows]
+        note: >-
+          Random padding whose octet at offset 44 begins with the bits 100 is taken for the TLVs of RFC 8972, and
+          flags and values in it can change.
+
+  - id: RFC8762-5-01
+    section: "5"
+    level: MUST
+    text: >-
+      When using STAMP over the Internet, especially when STAMP-Test packets are transmitted with the destination UDP
+      port number from the User Ports range, the possible impact of the STAMP-Test packets MUST be thoroughly
+      analyzed.
+    stamp:
+      session-sender:
+        status: not-applicable
+        note: "Binds the operator who plans the test, not the implementation."
+
+  - id: RFC8762-5-02
+    section: "5"
+    level: MUST
+    text: >-
+      The use of STAMP for each case MUST be agreed by users of nodes hosting the Session-Sender and Session-Reflector
+      before starting the STAMP-Test session.
+    stamp:
+      session-sender:
+        status: not-applicable
+        note: "Binds the operator who plans the test, not the implementation."
+      session-reflector:
+        status: not-applicable
+        note: "Binds the operator who plans the test, not the implementation."
+
+  - id: RFC8762-7-01
+    section: "7"
+    level: MUST
+    text: >-
+      To mitigate the possible attack vector, the control and management of a STAMP-Test session MUST use the secured
+      transport.
+    stamp:
+      session-sender:
+        status: implemented
+        spec: ["9.5", "9.10"]
+        code: [internal/config/validate.go#checker.apiTCP, internal/daemon/remote.go#remoteTLS]
+        tests: [internal/config.TestAPITCP]
+        note: >-
+          The gRPC API is served on a Unix domain socket, and over TCP with mutual TLS only. The rest is the
+          configuration file on the host.
+      session-reflector:
+        status: implemented
+        spec: ["9.5", "9.10"]
+        code: [internal/config/validate.go#checker.apiTCP, internal/daemon/remote.go#remoteTLS]
+        tests: [internal/config.TestAPITCP]
+        note: >-
+          The gRPC API is served on a Unix domain socket, and over TCP with mutual TLS only. The rest is the
+          configuration file on the host.
+
+  - id: RFC8762-7-02
+    section: "7"
+    level: MUST
+    text: >-
+      The load of the STAMP-Test packets offered to a network MUST be carefully estimated, and the possible impact on
+      the existing services MUST be thoroughly analyzed before launching the test session.
+    stamp:
+      session-sender:
+        status: not-applicable
+        note: "Binds the operator who plans the test, not the implementation."
