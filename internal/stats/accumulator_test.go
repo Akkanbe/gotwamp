@@ -691,6 +691,47 @@ func BenchmarkPacket(b *testing.B) {
 	}
 }
 
+// BenchmarkPacketCopies adds replies to a packet that has 50,000 copies with
+// their own Reflector Sequence Numbers already, as a flood from the network
+// makes them.
+func BenchmarkPacketCopies(b *testing.B) {
+	a := NewAccumulator(Config{MaxSamples: 1024})
+	a.Sent(0, t0)
+	for i := range uint32(50000) {
+		a.Add(reply(0, i, 0, 5, 0.1, 5))
+	}
+	rseq := uint32(50000)
+	b.ReportAllocs()
+	for b.Loop() {
+		a.Add(reply(0, rseq, 0, 5, 0.1, 5))
+		rseq++
+	}
+}
+
+// TestManyCopies: the copies of one packet are told apart in the same way
+// whether they are few or many.
+func TestManyCopies(t *testing.T) {
+	for _, n := range []uint32{1, maxCopiesSearched, maxCopiesSearched + 1, 5 * maxCopiesSearched} {
+		a := NewAccumulator(Config{})
+		a.Sent(0, t0)
+		a.Sent(1, t0.Add(ms(10)))
+		for range 2 { // every copy made on the forward path comes twice
+			for i := range n + 1 {
+				a.Add(reply(0, 2*i, 0, 5, 0.1, 5))
+			}
+		}
+		a.Add(reply(1, 1, 10, 5, 0.1, 5)) // a number that the copies of packet 0 do not have
+		a.Add(reply(1, 4, 10, 5, 0.1, 5))
+		a.Expire(t0.Add(time.Hour), nil)
+		a.Sent(0, t0.Add(2*time.Hour)) // the number again, after a wrap: without the old copies
+		a.Add(reply(0, 2, 7200000, 5, 0.1, 5))
+		a.Add(reply(0, 4, 7200000, 5, 0.1, 5))
+		if s := a.Summary(); s.Received != 3 || s.DupForward != uint64(n)+2 || s.DupReverse != uint64(n)+1 {
+			t.Errorf("%d copies: received %d, forward duplicates %d, reverse duplicates %d", n, s.Received, s.DupForward, s.DupReverse)
+		}
+	}
+}
+
 // BenchmarkSummary summarizes a run of 1000 packets.
 func BenchmarkSummary(b *testing.B) {
 	a := NewAccumulator(Config{})
