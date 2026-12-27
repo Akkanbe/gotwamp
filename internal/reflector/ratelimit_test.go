@@ -108,3 +108,19 @@ func TestRateLimiterReorderedTimes(t *testing.T) {
 		t.Error("no token a second later")
 	}
 }
+
+// TestRateLimiterSweepAfterClockStep: the sources seen before a clock step back
+// make room in a full table as soon as their buckets are full, not when the
+// clock reaches the time before the step.
+func TestRateLimiterSweepAfterClockStep(t *testing.T) {
+	r := newRateLimiter(1)
+	now := time.Unix(100000, 0)
+	for i := range maxBuckets {
+		r.allow(addr(i), "", now)
+	}
+	stepped := now.Add(-time.Hour)
+	r.allow(netip.MustParseAddr("192.0.2.1"), "", stepped) // sweeps, and learns of the step
+	if !r.allow(netip.MustParseAddr("192.0.2.1"), "", stepped.Add(2*fullSweepInterval)) {
+		t.Error("a new source is refused two seconds after the step")
+	}
+}

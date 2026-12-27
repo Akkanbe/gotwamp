@@ -202,6 +202,7 @@ func (f *Full) Open(spec server.SessionSpec) (server.Session, error) {
 			dscpecn: spec.DSCPECNMonitoring, symmetric: spec.Layout.SymmetricalSize, reflect: spec.Layout.ReflectLength,
 		},
 		limiter: newSessionLimiter(f.cfg.RateLimitPPS),
+		opened:  time.Now(),
 	}
 	go s.serve()
 	return s, nil
@@ -222,15 +223,19 @@ type fullSession struct {
 	// format is the layout of the replies.
 	format replyFormat
 
-	mu      sync.Mutex
-	startAt time.Time      // zero until Start
-	stopAt  time.Time      // zero until Stop
+	// Only serve uses these.
 	locked  netip.AddrPort // the source VerifyNone fixed on
 	limiter sessionLimiter
 
+	mu      sync.Mutex
+	startAt time.Time // zero until Start
+	stopAt  time.Time // zero until Stop
+	started bool      // a packet arrived after startAt
+
+	opened    time.Time    // with a monotonic reading
+	last      atomic.Int64 // when the last packet was accepted, in ns after opened
 	received  atomic.Uint64
 	reflected atomic.Uint64
-	last      atomic.Int64 // UnixNano of the last accepted packet, 0 if none
 }
 
 // Start reflects packets that arrive from at, or with EnforceStartTime from
@@ -258,11 +263,14 @@ func (s *fullSession) Close() error {
 	return err
 }
 
-// Stats returns the packet counts.
+// Stats returns the packet counts. The time of the last packet has a monotonic
+// reading, unlike the receive times of the socket: the server measures REFWAIT
+// from it, which must not depend on whether the clock is set meanwhile.
 func (s *fullSession) Stats() server.SessionStats {
 	st := server.SessionStats{Received: s.received.Load(), Reflected: s.reflected.Load()}
-	if ns := s.last.Load(); ns != 0 {
-		st.LastReceived = time.Unix(0, ns)
+	if st.Received > 0 {
+		now := time.Now()
+		st.LastReceived = now.Add(time.Duration(s.last.Load()) - now.Sub(s.opened))
 	}
 	return st
 }
@@ -287,22 +295,11 @@ func (s *fullSession) serve() {
 		if rx.At.IsZero() {
 			rx.At = time.Now()
 		}
-		// A packet that fails its HMAC is not the Session-Sender's: it must
-		// neither count for REFWAIT nor fix the source of VerifyNone
-		// (RFC 4656 §4.2: it MUST be discarded).
-		if s.sealer != nil {
-			if reason, ok := s.authenticate(buf[:n]); !ok {
-				s.f.counters.received.Add(1)
-				s.f.counters.dropped[reason].Add(1)
-				continue
-			}
-		}
-		if reason, ok := s.admit(n, from, rx.At); !ok {
+		if reason, ok := s.admit(buf[:n], from, rx.At); !ok {
 			s.f.counters.dropped[reason].Add(1)
 			continue
 		}
 		s.received.Add(1)
-		s.last.Store(rx.At.UnixNano())
 		// The reply cannot fail: the length was checked, and buf holds the
 		// reply header and, by the checks of Open, the octets to be reflected.
 		var m int
@@ -329,28 +326,14 @@ func (s *fullSession) serve() {
 	}
 }
 
-// authenticate opens the packet b of an authenticated or encrypted session in
-// place. Of a packet whose length is wrong the HMAC says nothing: it is
-// malformed, and only one of a valid length can fail authentication.
-func (s *fullSession) authenticate(b []byte) (DropReason, bool) {
-	if len(b) < s.header || len(b) > s.f.cfg.MaxPacketSize {
-		return DropMalformed, false
-	}
-	if s.sealer.crypto.OpenSender(b) != nil {
-		return DropAuth, false
-	}
-	return 0, true
-}
-
-// admit counts a datagram and decides whether to reflect it: the source must
-// match (SPEC §6.4.1), the session must have started and not drained, the
-// length must be valid, and the session must be within its rate limit. The
-// limit comes last, so that only packets that would be reflected count.
-func (s *fullSession) admit(n int, from netip.AddrPort, at time.Time) (DropReason, bool) {
+// admit counts the datagram b and decides whether to reflect it (SPEC §6.4
+// steps 2 and 3): the source must match (§6.4.1), the session must have started
+// and not drained, and the packet must be the Session-Sender's (authenticate),
+// whose HMAC costs most and so comes after what anybody's packets fail. The
+// rate limit comes last, so that only packets that would be reflected count.
+func (s *fullSession) admit(b []byte, from netip.AddrPort, at time.Time) (DropReason, bool) {
 	s.f.counters.received.Add(1)
 	from = netip.AddrPortFrom(from.Addr().Unmap(), from.Port())
-	s.mu.Lock()
-	defer s.mu.Unlock()
 	switch s.f.cfg.VerifySender {
 	case VerifyAddress:
 		if from.Addr() != s.spec.Sender.Addr().Unmap() {
@@ -365,19 +348,50 @@ func (s *fullSession) admit(n int, from netip.AddrPort, at time.Time) (DropReaso
 			return DropUnknownSession, false
 		}
 	}
-	switch {
-	case s.startAt.IsZero() || at.Before(s.startAt):
-		return DropNotStarted, false
-	case !s.stopAt.IsZero() && at.After(s.stopAt):
-		return DropDrained, false
-	case n < s.header || n > s.f.cfg.MaxPacketSize:
-		return DropMalformed, false
-	case !s.limiter.allow(at):
+	if reason, ok := s.reflecting(at); !ok {
+		return reason, false
+	}
+	if reason, ok := s.authenticate(b); !ok {
+		return reason, false
+	}
+	if !s.limiter.allow(at) {
 		return DropRateLimit, false
 	}
 	if s.f.cfg.VerifySender == VerifyNone && !s.locked.IsValid() {
 		s.locked = from
 	}
+	s.last.Store(int64(time.Since(s.opened)))
+	return 0, true
+}
+
+// authenticate checks the length of the packet b and, in an authenticated or
+// encrypted session, opens it in place. One that fails is not the
+// Session-Sender's (RFC 4656 §4.2: it MUST be discarded): it must not count for
+// REFWAIT, take from the rate limit or fix the source of VerifyNone. Of a packet
+// whose length is wrong the HMAC says nothing: it is malformed.
+func (s *fullSession) authenticate(b []byte) (DropReason, bool) {
+	if len(b) < s.header || len(b) > s.f.cfg.MaxPacketSize {
+		return DropMalformed, false
+	}
+	if s.sealer != nil && s.sealer.crypto.OpenSender(b) != nil {
+		return DropAuth, false
+	}
+	return 0, true
+}
+
+// reflecting reports whether the session reflects a packet that arrived at at.
+// The start is behind it once a packet came after it: receive times are
+// wall-clock times, and a clock set back must not stop a running session.
+func (s *fullSession) reflecting(at time.Time) (DropReason, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	switch {
+	case !s.started && (s.startAt.IsZero() || at.Before(s.startAt)):
+		return DropNotStarted, false
+	case !s.stopAt.IsZero() && at.After(s.stopAt):
+		return DropDrained, false
+	}
+	s.started = true
 	return 0, true
 }
 

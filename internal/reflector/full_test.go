@@ -516,6 +516,58 @@ func TestFullAuthenticated(t *testing.T) {
 	}
 }
 
+// TestFullOthersPacketsNotOpened: a packet that is not from the sender is
+// dropped as such before its HMAC is looked at, which is the expensive part
+// (SPEC §6.4 steps 2 and 3).
+func TestFullOthersPacketsNotOpened(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		h := newFull(t, reflector.FullConfig{})
+		spec, sc := authSession(t, wire.SecurityEncrypted, 7)
+		s, c := h.open(spec)
+		send(c, authPacket(sc, 1, 0), fullSender) // before Start-Sessions
+		s.Start(time.Now())
+		other := netip.MustParseAddrPort("203.0.113.9:50000")
+		for _, b := range [][]byte{make([]byte, 100), authPacket(sc, 1, 0), nil} {
+			if out := send(c, b, other); len(out) != 0 {
+				t.Errorf("reflected %d octets from %v", len(b), other)
+			}
+		}
+		if d := h.full.Counters().Dropped; d[reflector.DropNotStarted] != 1 || d[reflector.DropUnknownSession] != 3 || d[reflector.DropAuth]+d[reflector.DropMalformed] != 0 {
+			t.Errorf("dropped = %v, want 1 not_started and 3 unknown_session", d)
+		}
+	})
+}
+
+// TestFullClockSetBack: receive times are wall-clock times. When the clock is
+// set back during a session, to before its start, the session goes on, and the
+// time of its last packet, from which the server measures REFWAIT, is not that
+// of the packet but what the monotonic clock says.
+func TestFullClockSetBack(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		h := newFull(t, reflector.FullConfig{})
+		s, c := h.open(server.SessionSpec{})
+		arrive := func(at time.Time) int {
+			c.in <- rxPacket{b: senderPacket(1, 41), from: fullSender, meta: tstamp.RxMeta{At: at.Round(0), TTL: 64, TOS: -1}}
+			synctest.Wait()
+			return len(c.sent())
+		}
+		s.Start(time.Now())
+		if arrive(time.Now().Add(-time.Second)) != 0 {
+			t.Error("a packet from before the start was reflected")
+		}
+		if arrive(time.Now()) != 1 {
+			t.Fatal("the first packet was dropped")
+		}
+		time.Sleep(time.Minute)
+		if arrive(time.Now().Add(-time.Hour)) != 1 {
+			t.Error("a packet after the clock was set back was dropped")
+		}
+		if ago := time.Since(s.Stats().LastReceived); ago != 0 {
+			t.Errorf("the last packet came %v ago, want now", ago)
+		}
+	})
+}
+
 // TestFullAuthenticatedVerifyNone checks that a forged packet cannot fix the
 // source a VerifyNone session follows.
 func TestFullAuthenticatedVerifyNone(t *testing.T) {

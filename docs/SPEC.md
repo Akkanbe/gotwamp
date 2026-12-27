@@ -873,7 +873,7 @@ The Authenticated / Encrypted format (minimum 48 octets: Seq(4) MBZ(12) Timestam
 - Test packet keys are derived from the SID (the AES key via AES-ECB, the HMAC key via AES-CBC with IV 0; RFC 5357 §4.2.1). The key schedule is built only once per session
 - Authenticated encrypts the first 16 octets with AES-ECB and appends the HMAC. Encrypted encrypts octets 0–31 of the Sender packet with AES-CBC and appends the HMAC
 - **Deviation from the text of RFC 5357 §4.2**: it has the Session-Reflector decrypt "96 octets for encrypted" of a received packet. The Sender packet cannot satisfy that: it is the one of RFC 4656 §4.1.2 (RFC 5357 §4.1.2), whose encrypted part is the 32 octets before the HMAC; 96 is the length for the Reflector's packet (§4.2.1). So we use 32 octets, as the reference implementation (perfSONAR) does (research §4.7). No erratum of RFC 5357 reports this (as of 2026-12-26). This interpretation has been confirmed by bidirectional Encrypted interop with perfSONAR
-- T1 is written before sealing (encryption and HMAC). When resending after ENOBUFS, the packet is sealed again
+- T1 is written before sealing (encryption and HMAC). When resending after ENOBUFS / EAGAIN, the packet is sealed again
 - Mixed-mode test packets use the Unauthenticated format
 
 When RFC 6038 extensions are negotiated (§5.4):
@@ -927,7 +927,7 @@ The following is done for each received packet. The order is fixed for accuracy.
 6. Set the Sequence Number (per-session counter)
 7. Determine the DSCP: in Full, the Type-P from Request-TW-Session (MUST). In Light, `dscp_policy` (default `copy`: read the received packet's DSCP from IP_RECVTOS / IPV6_RECVTCLASS and set it with a per-packet cmsg; `fixed: N` is also possible)
 8. Take T3, write it into Timestamp, and `sendmsg` immediately. No other processing is done between taking T3 and sending
-9. If sending fails with ENOBUFS / EAGAIN, retake T3 and resend exactly once. With `reflector.dont_fragment`, a reply refused for its size is dropped as `reply_too_large` (§6.1.2)
+9. If sending fails with ENOBUFS / EAGAIN, retake T3 and resend exactly once. When the send buffer is full, the send waits for room first and then fails with EAGAIN, so no reply carries a T3 from before the wait. With `reflector.dont_fragment`, a reply refused for its size is dropped as `reply_too_large` (§6.1.2)
 
 Other rules:
 
@@ -965,7 +965,7 @@ Send goroutine:
 
 1. Fix the run start time `t0`, and set the scheduled send time of the i-th packet to `t0 + i × interval` (an absolute schedule with no accumulated error), or to that of the exponential schedule below
 2. `time.Sleep` until `spin_before` (default 200µs) before the scheduled time, then wait the rest with a spin interleaved with `runtime.Gosched`
-3. Take T1, encode the packet, and `sendmsg`. If sending fails (ENOBUFS), retake T1 and resend once. If it still fails, record it as `send_error` (distinct from lost). With `dont_fragment`, a packet refused for its size (EMSGSIZE) is not a `send_error`: it is counted in `not_sent_too_large` and becomes lost after `timeout` (§6.1.2)
+3. Take T1, encode the packet, and `sendmsg`. If sending fails (ENOBUFS, or EAGAIN after waiting for room in a full send buffer, §6.4), retake T1 and resend once. If it still fails, record it as `send_error` (distinct from lost). With `dont_fragment`, a packet refused for its size (EMSGSIZE) is not a `send_error`: it is counted in `not_sent_too_large` and becomes lost after `timeout` (§6.1.2)
 4. Write the send record (seq, T1, user-space send time) to a ring buffer
 5. If kernel TX timestamps are enabled, read the errqueue and record T1' for the matching seq (§8.2)
 6. After sending `count` packets, wait `timeout` and end the run. In continuous mode, aggregation is split per window
@@ -1324,7 +1324,7 @@ An ad hoc test can compare 2 to 8 values of one parameter, DSCP or padding: whet
 ### 8.2 Handling TX Timestamps
 
 - The Timestamp in the packet (T1) must be fixed before sending, so the user-space time is written
-- The kernel TX timestamp T1' arrives asynchronously in the errqueue after sending. On each iteration of the send loop, the Sender reads the errqueue non-blocking (`MSG_ERRQUEUE | MSG_DONTWAIT`), maps `sock_extended_err.ee_data` (the send counter from OPT_ID) to the seq, and records T1'. After a packet refused for its size (§6.1.2) the counter starts anew: kernels before Linux 6.8 count such a packet and later ones do not, so the socket sets OPT_ID again, which makes the kernel count from 0 on all of them
+- The kernel TX timestamp T1' arrives asynchronously in the errqueue after sending. On each iteration of the send loop, the Sender reads the errqueue non-blocking (`MSG_ERRQUEUE | MSG_DONTWAIT`), maps `sock_extended_err.ee_data` (the send counter from OPT_ID) to the seq, and records T1'. The Sender counts along, also after a failed send. Kernels differ in whether they count a packet that they refuse while they build it, for its size (§6.1.2) or for want of memory (EAGAIN, ENOBUFS): those before Linux 6.8 do, later ones do not. After the first such packet gotwamp asks the kernel once, with a refused packet of a socket of its own on loopback. Without an answer the transmit timestamps of the socket end, and T1 is used
 - If T1' has not been obtained when the reflected packet arrives, wait at most `tx_timestamp_wait` (default 1ms); if still absent, use the user-space T1 and increment `tx_timestamp_missing_total`
 - RTT computation prefers T1'. If there is an inconsistency, such as T1' being 100µs or more older than the user-space T1, fall back to the user-space value (the same sanity check as the DoubleZero implementation)
 - The Reflector must write T3 into the packet, so it cannot use TX timestamps. The Reflector's Error Estimate includes the user-space error of T3

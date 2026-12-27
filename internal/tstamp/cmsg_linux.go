@@ -203,15 +203,22 @@ func timespec(data []byte, size int) (time.Time, bool) {
 	return time.Unix(sec, nsec), true
 }
 
-// parseTxTimestamp decodes one message of the error queue: the transmit time
-// from SCM_TIMESTAMPING (the card's when it took one, else the software one)
-// and the OPT_ID packet identifier from
-// the sock_extended_err of IP_RECVERR / IPV6_RECVERR (origin
-// SO_EE_ORIGIN_TIMESTAMPING, info SCM_TSTAMP_SND). It reports false for any
-// other message.
+// parseTxTimestamp decodes one message of the error queue, a transmit
+// timestamp taken when the packet left (SCM_TSTAMP_SND). It reports false for
+// any other message.
 //
 //declscope:shared // ReadTxTimestamps decodes the error queue through it
 func parseTxTimestamp(oob []byte) (id uint32, at time.Time, ok bool) {
+	return parseTxStamp(oob, unix.SCM_TSTAMP_SND)
+}
+
+// parseTxStamp decodes a transmit timestamp of the given kind (SCM_TSTAMP_…):
+// the time from SCM_TIMESTAMPING (the card's when it took one, else the
+// software one) and the OPT_ID packet identifier from the sock_extended_err of
+// IP_RECVERR / IPV6_RECVERR (origin SO_EE_ORIGIN_TIMESTAMPING).
+//
+//declscope:shared // asking the kernel how it numbers packets takes another kind
+func parseTxStamp(oob []byte, kind uint32) (id uint32, at time.Time, ok bool) {
 	var haveID, haveAt bool
 	for {
 		level, typ, data, rest, more := nextCmsg(oob)
@@ -231,7 +238,7 @@ func parseTxTimestamp(oob []byte) (id uint32, at time.Time, ok bool) {
 			if len(data) < sockExtendedErrSize ||
 				binary.NativeEndian.Uint32(data) != uint32(unix.ENOMSG) ||
 				data[4] != unix.SO_EE_ORIGIN_TIMESTAMPING ||
-				binary.NativeEndian.Uint32(data[8:]) != unix.SCM_TSTAMP_SND {
+				binary.NativeEndian.Uint32(data[8:]) != kind {
 				return 0, time.Time{}, false
 			}
 			id, haveID = binary.NativeEndian.Uint32(data[12:]), true

@@ -1,0 +1,414 @@
+//go:build linux
+
+//declscope:namespace conn
+
+package tstamp
+
+import (
+	"errors"
+	"net"
+	"net/netip"
+	"os"
+	"os/exec"
+	"runtime"
+	"slices"
+	"syscall"
+	"testing"
+	"time"
+
+	"golang.org/x/sys/unix"
+)
+
+// Addresses on the link of ownNetwork that no host has: a packet to one stays
+// in the send buffer until the test names a hardware address for it.
+var absent = []netip.AddrPort{netip.MustParseAddrPort("192.0.2.8:9"), netip.MustParseAddrPort("192.0.2.9:9")}
+
+// network is a network namespace of a test, with the loopback interface and one
+// end of a veth pair, whose address is 192.0.2.1/24.
+type network struct {
+	t  *testing.T
+	fd int
+}
+
+// ownNetwork moves the goroutine of the test to a network namespace of its own,
+// for good: its thread ends with it. It skips the test where that needs a
+// privilege or a program that is not there.
+func ownNetwork(t *testing.T) network {
+	t.Helper()
+	runtime.LockOSThread()
+	if err := unix.Unshare(unix.CLONE_NEWNET); err != nil {
+		t.Skipf("a network namespace: %v", err)
+	}
+	fd, err := unix.Open("/proc/thread-self/ns/net", unix.O_RDONLY|unix.O_CLOEXEC, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = unix.Close(fd) })
+	n := network{t, fd}
+	n.run("ip", "link", "set", "lo", "up")
+	n.run("ip", "link", "add", "v0", "type", "veth", "peer", "name", "v1")
+	n.run("ip", "address", "add", "192.0.2.1/24", "dev", "v0")
+	n.run("ip", "link", "set", "v0", "up")
+	n.run("ip", "link", "set", "v1", "up")
+	return n
+}
+
+// run runs a program in the network, and skips the test when there is no such
+// program.
+func (n network) run(name string, args ...string) {
+	n.t.Helper()
+	if _, err := exec.LookPath(name); err != nil {
+		n.t.Skip(err)
+	}
+	if out, err := exec.Command(name, args...).CombinedOutput(); err != nil {
+		n.t.Fatalf("%s %v: %v: %s", name, args, err, out)
+	}
+}
+
+// release lets the packets to an absent address leave.
+func (n network) release(to netip.AddrPort) {
+	n.t.Helper()
+	n.run("ip", "neighbour", "replace", to.Addr().String(), "lladdr", "02:00:00:00:00:09", "dev", "v0", "nud", "permanent")
+}
+
+// smallBuffer opens a Conn on the wildcard address of f with transmit
+// timestamps and a send buffer of about size octets.
+func smallBuffer(t *testing.T, f family, size int) *udpConn {
+	t.Helper()
+	unspecified := netip.IPv4Unspecified()
+	if f.loopback.Is6() {
+		unspecified = netip.IPv6Unspecified()
+	}
+	c, err := Listen(f.network, netip.AddrPortFrom(unspecified, 0), Options{Mode: ModeKernel, TxTimestamps: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = c.Close() })
+	u := c.(*udpConn)
+	if !u.TxTimestamps() {
+		t.Skip("no transmit timestamps")
+	}
+	if err := u.c.SetWriteBuffer(size); err != nil {
+		t.Fatal(err)
+	}
+	return u
+}
+
+// room returns how much of its send buffer the socket has left.
+func room(t *testing.T, u *udpConn) int {
+	t.Helper()
+	var size, used int
+	var err1, err2 error
+	if err := u.tx.rc.Control(func(fd uintptr) {
+		size, err1 = unix.GetsockoptInt(int(fd), unix.SOL_SOCKET, unix.SO_SNDBUF)
+		used, err2 = unix.IoctlGetInt(int(fd), unix.SIOCOUTQ)
+	}); err != nil || err1 != nil || err2 != nil {
+		t.Fatal(err, err1, err2)
+	}
+	return size - used
+}
+
+// stamps reads the identifiers of the transmit timestamps until there are n.
+func stamps(t *testing.T, tt TxTimestamper, n int) []uint32 {
+	t.Helper()
+	var got []uint32
+	for deadline := time.Now().Add(2 * time.Second); len(got) < n && time.Now().Before(deadline); time.Sleep(time.Millisecond) {
+		if _, err := tt.ReadTxTimestamps(func(id uint32, _ time.Time) { got = append(got, id) }); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return got
+}
+
+// TestSendBufferFull: a send that finds the send buffer full waits for room and
+// then returns EAGAIN without having sent the packet, whose timestamp is old by
+// then (SPEC §6.4 step 9). A transmit timestamp that arrives meanwhile, which
+// wakes the poller too, does not end the wait. The timestamps stay paired with
+// the packets, whether the kernel numbered the refused one or not.
+func TestSendBufferFull(t *testing.T) {
+	n := ownNetwork(t)
+	c := smallBuffer(t, families[0], 16<<10)
+	var want []uint32
+	send := func(to netip.AddrPort) (time.Time, error) {
+		at, id, err := c.WriteToID(make([]byte, 100), to, -1)
+		if err == nil {
+			want = append(want, id)
+		}
+		return at, err
+	}
+	for to := absent[0]; room(t, c) > 0; to = absent[1] {
+		if _, err := send(to); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var at time.Time
+	done := make(chan error, 1)
+	go func() {
+		var err error
+		at, err = send(absent[1])
+		done <- err
+	}()
+	time.Sleep(50 * time.Millisecond)
+	n.release(absent[0]) // one packet leaves, and its timestamp arrives
+	select {
+	case err := <-done:
+		t.Fatalf("the send returned %v while the buffer was full", err)
+	case <-time.After(100 * time.Millisecond):
+	}
+	n.release(absent[1])
+	if err := <-done; !errors.Is(err, syscall.EAGAIN) {
+		t.Fatalf("a send into a full buffer: %v, want EAGAIN", err)
+	}
+	if waited := time.Since(at); waited < 100*time.Millisecond {
+		t.Errorf("the send took its time %v ago, want before the wait for room", waited)
+	}
+	if _, err := send(absent[1]); err != nil {
+		t.Fatalf("the next send: %v", err)
+	}
+	if got := stamps(t, c, len(want)); !slices.Equal(got, want) {
+		t.Errorf("transmit timestamps of packets %v, want %v", got, want)
+	}
+}
+
+// TestCloseWhileSendWaits: Close ends a send that waits for room.
+func TestCloseWhileSendWaits(t *testing.T) {
+	ownNetwork(t)
+	c := smallBuffer(t, families[0], 4<<10)
+	for room(t, c) > 0 {
+		if _, err := c.WriteTo(make([]byte, 100), absent[0], -1); err != nil {
+			t.Fatal(err)
+		}
+	}
+	done := make(chan error, 1)
+	go func() {
+		_, err := c.WriteTo(make([]byte, 100), absent[0], -1)
+		done <- err
+	}()
+	time.Sleep(20 * time.Millisecond)
+	if err := c.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-done; !errors.Is(err, net.ErrClosed) {
+		t.Errorf("the send returned %v, want net.ErrClosed", err)
+	}
+}
+
+// TestReadWhileSendBufferHalfFull: reads go on when a transmit timestamp
+// arrives while the send buffer is so full that the socket is not writable.
+// epoll then reports an error and nothing else, for which the runtime fails the
+// reads.
+func TestReadWhileSendBufferHalfFull(t *testing.T) {
+	ownNetwork(t)
+	c := smallBuffer(t, families[0], 16<<10)
+	peer := listenLoopback(t, families[0], Options{})
+	type result struct {
+		n   int
+		err error
+	}
+	read := func(d time.Duration) <-chan result {
+		if err := c.SetReadDeadline(time.Now().Add(d)); err != nil {
+			t.Fatal(err)
+		}
+		done := make(chan result, 1)
+		go func() {
+			n, _, _, err := c.ReadFrom(make([]byte, 64))
+			done <- result{n, err}
+		}()
+		return done
+	}
+	pending := read(5 * time.Second)
+	time.Sleep(20 * time.Millisecond) // let it wait
+	for start := room(t, c); room(t, c) > start/3; {
+		if _, err := c.WriteTo(make([]byte, 100), absent[0], -1); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// It leaves at once, and its timestamp comes back.
+	if _, err := c.WriteTo([]byte{1}, peer.LocalAddr(), -1); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case r := <-pending:
+		t.Fatalf("the read returned %d octets, %v without a datagram", r.n, r.err)
+	case <-time.After(50 * time.Millisecond):
+	}
+	to := netip.AddrPortFrom(families[0].loopback, c.LocalAddr().Port())
+	if _, err := peer.WriteTo([]byte("reply"), to, -1); err != nil {
+		t.Fatal(err)
+	}
+	if r := <-pending; r.n != 5 || r.err != nil {
+		t.Errorf("read %d octets, %v", r.n, r.err)
+	}
+	if _, err := c.WriteTo([]byte{1}, peer.LocalAddr(), -1); err != nil {
+		t.Fatal(err)
+	}
+	if r := <-read(50 * time.Millisecond); !errors.Is(r.err, os.ErrDeadlineExceeded) {
+		t.Errorf("read without a datagram: %v, want the deadline", r.err)
+	}
+}
+
+// TestNumberingAfterFailedSends: the identifiers stay those of the kernel after
+// a send that failed, wherever in the kernel it did.
+func TestNumberingAfterFailedSends(t *testing.T) {
+	n := ownNetwork(t)
+	filtered := netip.AddrPortFrom(families[0].loopback, 4000)
+	for _, tc := range []struct {
+		name string
+		to   netip.AddrPort
+		size int
+		want error
+	}{
+		{"no route", netip.MustParseAddrPort("198.51.100.1:9"), 1, syscall.ENETUNREACH},
+		{"no memory for the fragments", absent[0], 60000, syscall.ENOBUFS},
+		{"too large", absent[0], 65535, syscall.EMSGSIZE},
+		{"packet filter", filtered, 1, syscall.EPERM},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			// A subtest has a goroutine, and so a thread, of its own.
+			runtime.LockOSThread()
+			if err := unix.Setns(n.fd, unix.CLONE_NEWNET); err != nil {
+				t.Fatal(err)
+			}
+			if tc.to == filtered {
+				n := network{t, n.fd}
+				n.run("nft", "add table ip t")
+				n.run("nft", "add chain ip t out { type filter hook output priority 0; }")
+				n.run("nft", "add rule ip t out udp dport 4000 drop")
+			}
+			c := smallBuffer(t, families[0], 4<<10)
+			peer := listenLoopback(t, families[0], Options{})
+			var want []uint32
+			for i := range 4 {
+				_, id, err := c.WriteToID([]byte{1}, peer.LocalAddr(), -1)
+				if err != nil {
+					t.Fatal(err)
+				}
+				want = append(want, id)
+				if i == 3 {
+					break
+				}
+				if _, _, err := c.WriteToID(make([]byte, tc.size), tc.to, -1); !errors.Is(err, tc.want) {
+					t.Fatalf("%d octets to %v: %v, want %v", tc.size, tc.to, err, tc.want)
+				}
+			}
+			if got := stamps(t, c, len(want)); !slices.Equal(got, want) {
+				t.Errorf("transmit timestamps of packets %v, want %v", got, want)
+			}
+		})
+	}
+}
+
+// TestNumberingUnknown: without an answer about how the kernel numbers a packet
+// that it refused, the transmit timestamps end. One of another packet would be
+// worse.
+func TestNumberingUnknown(t *testing.T) {
+	n := ownNetwork(t)
+	before := refusedNumbering.Swap(refusedUnasked)
+	t.Cleanup(func() { refusedNumbering.Store(before) })
+	c := smallBuffer(t, families[0], 64<<10)
+	n.release(absent[0])
+	n.run("ip", "address", "flush", "dev", "lo") // where the kernel is asked
+	for _, size := range []int{1, 65535, 1} {
+		if _, _, err := c.WriteToID(make([]byte, size), absent[0], -1); err != nil != (size == 65535) {
+			t.Fatalf("%d octets: %v", size, err)
+		}
+	}
+	if got := stamps(t, c, 1); len(got) != 0 {
+		t.Errorf("transmit timestamps of packets %v, want none", got)
+	}
+}
+
+// TestBroadcastRefused: no packet goes to a broadcast address. The source of a
+// packet that a reflector answers may be forged to be one.
+func TestBroadcastRefused(t *testing.T) {
+	c := listenLoopback(t, families[0], Options{})
+	for _, to := range []string{"127.255.255.255:9", "255.255.255.255:9"} {
+		if _, err := c.WriteTo([]byte{1}, netip.MustParseAddrPort(to), -1); !errors.Is(err, syscall.EACCES) {
+			t.Errorf("a packet to %s: %v, want EACCES", to, err)
+		}
+	}
+}
+
+// TestLinkLocal: a link-local destination is reached through its zone, also
+// from a wildcard socket that answers from the address it was reached at.
+func TestLinkLocal(t *testing.T) {
+	n := ownNetwork(t)
+	local := netip.MustParseAddr("fe80::1%v0")
+	if c, err := Listen("udp6", netip.MustParseAddrPort("[::1]:0"), Options{}); err != nil {
+		skipWithoutIPv6(t, err)
+	} else {
+		_ = c.Close()
+	}
+	n.run("ip", "address", "add", "fe80::1/64", "dev", "v0", "nodad")
+	srv, err := Listen("udp6", netip.MustParseAddrPort("[::]:0"), Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer srv.Close()
+	cli := listenLoopback(t, family{"udp6", local}, Options{})
+	if _, err := cli.WriteTo([]byte{1}, netip.AddrPortFrom(local, srv.LocalAddr().Port()), -1); err != nil {
+		t.Fatal(err)
+	}
+	_, from, meta := readOne(t, srv, make([]byte, 8))
+	if from != cli.LocalAddr() || meta.Dst != local.WithZone("") {
+		t.Errorf("a packet from %v to %v, want from %v to %v", from, meta.Dst, cli.LocalAddr(), local)
+	}
+	if _, err := srv.(SourceWriter).WriteToFrom([]byte{2}, from, meta.Dst, 0x28); err != nil {
+		t.Fatal(err)
+	}
+	if _, from, meta := readOne(t, cli, make([]byte, 8)); from != netip.AddrPortFrom(local, srv.LocalAddr().Port()) || meta.TOS != 0x28 {
+		t.Errorf("the reply is from %v with TOS %#x", from, meta.TOS)
+	}
+}
+
+// TestZoneIndexes: an IPv6 zone is the name of an interface or its index, and
+// what it stood for is asked again after a minute.
+func TestZoneIndexes(t *testing.T) {
+	lo, err := net.InterfaceByName("lo")
+	if err != nil {
+		t.Skip(err)
+	}
+	var z zoneIndexes
+	for zone, want := range map[string]uint32{"": 0, "lo": uint32(lo.Index), "4711": 4711, "no-such-if": 0} {
+		for range 2 {
+			if got := z.index(zone); got != want {
+				t.Errorf("zone %q has the index %d, want %d", zone, got, want)
+			}
+		}
+	}
+	z.byName["lo"] = 99
+	if got := z.index("lo"); got != 99 {
+		t.Errorf("asked again at once: %d", got)
+	}
+	z.since = z.since.Add(-2 * time.Minute)
+	if got := z.index("lo"); got != uint32(lo.Index) {
+		t.Errorf("not asked again after two minutes: %d", got)
+	}
+}
+
+// BenchmarkWriteTo measures one send on loopback, with and without a TOS of the
+// packet's own, and with transmit timestamps.
+func BenchmarkWriteTo(b *testing.B) {
+	sink := listenLoopback(b, families[0], Options{ReadBuffer: 1})
+	for _, bm := range []struct {
+		name string
+		tos  int
+		opts Options
+	}{{"plain", -1, Options{}}, {"tos", 0xb8, Options{}}, {"timestamps", -1, Options{Mode: ModeKernel, TxTimestamps: true}}} {
+		b.Run(bm.name, func(b *testing.B) {
+			c := listenLoopback(b, families[0], bm.opts)
+			to, p := sink.LocalAddr(), make([]byte, 41)
+			b.ReportAllocs()
+			for b.Loop() {
+				if _, err := c.WriteTo(p, to, bm.tos); err != nil {
+					b.Fatal(err)
+				}
+				if bm.opts.TxTimestamps {
+					if _, err := c.(TxTimestamper).ReadTxTimestamps(func(uint32, time.Time) {}); err != nil {
+						b.Fatal(err)
+					}
+				}
+			}
+		})
+	}
+}
