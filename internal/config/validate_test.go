@@ -1013,3 +1013,130 @@ func TestSenderAddressPeerWarning(t *testing.T) {
 		}
 	}
 }
+
+// TestControlCharacters: free text that ends up on terminals and in logs has
+// no control characters, neither in the file nor in a request, and the error
+// does not repeat them.
+func TestControlCharacters(t *testing.T) {
+	const session = "sender: {enabled: true, keys_file: /k, sessions: [{name: a, target: x, schedule: {frequency: 60s}, "
+	for _, tc := range []struct{ doc, want string }{
+		{session + `labels: {site: "a\e[31m"}}]}`, "sender.sessions[0].labels.site: holds the control character U+001B"},
+		{session + `labels: {site: "a\0"}}]}`, "sender.sessions[0].labels.site: holds the control character U+0000"},
+		{session + `labels: {site: "a\x1f"}}]}`, "U+001F"},
+		{session + `labels: {site: "a\tb"}}]}`, "U+0009"},
+		{session + `labels: {site: "a\x7f"}}]}`, "U+007F"},
+		{session + `labels: {site: "a\x80"}}]}`, "U+0080"},
+		{session + `labels: {site: "a\x9b31m"}}]}`, "U+009B"},
+		{session + `labels: {site: "a\x9f"}}]}`, "U+009F"},
+		{session + `labels: {"a\e[31m": b}}]}`, `sender.sessions[0].labels."a\x1b[31m": label name does not match`},
+		{session + `security: encrypted, key_id: "a\e"}]}`, "sender.sessions[0].key_id: holds the control character U+001B"},
+		{session + `interface: "e\e0"}]}`, `sender.sessions[0].interface: "e\x1b0" is not an interface name`},
+		{`sender: {enabled: true, sessions: [{name: a, target: "fe80::1%e\e0", schedule: {frequency: 60s}}]}`, `sender.sessions[0].target: "fe80::1%e\x1b0" is neither`},
+		{`daemon: {api: {socket: "/s\e"}}`, "daemon.api.socket: holds"},
+		{`daemon: {api: {socket_group: "g\n"}}`, "daemon.api.socket_group: holds"},
+		{`daemon: {metrics: {listen: "\e:9862"}}`, "daemon.metrics.listen: holds"},
+		{`daemon: {api: {tcp: {listen: "192.0.2.1:9443", ca: /ca, cert: /cert, key: "/key\e", allowed_names: [a]}}}`, "daemon.api.tcp.key: holds"},
+		{`daemon: {api: {tcp: {listen: "192.0.2.1:9443", ca: /ca, cert: /cert, key: /key, allowed_names: ["a\e"]}}}`, "daemon.api.tcp.allowed_names[0]: holds"},
+		{`daemon: {api: {tcp: {listen: "[fe80::1%\e]:9443", ca: /ca, cert: /cert, key: /key, allowed_names: [a]}}}`, `daemon.api.tcp.listen: "[fe80::1%\x1b]:9443" is not`},
+		{`reflector: {control: {keys_file: "/k\e"}}`, "reflector.control.keys_file: holds"},
+		{`export: {jsonl: {enabled: true, path: "/r\e"}}`, "export.jsonl.path: holds"},
+		{`store: {backend: sqlite, sqlite: {path: "/r\e"}}`, "store.sqlite.path: holds"},
+		{`export: {otlp: {enabled: true, endpoint: "c:4317", tls: {server_name: "c\e"}}}`, "export.otlp.tls.server_name: holds"},
+		{`export: {otlp: {enabled: true, endpoint: "c:4317", headers: {"a\e": b}}}`, `export.otlp.headers."a\x1b": header name`},
+		{`export: {otlp: {enabled: true, endpoint: "c:4317", resource_attributes: {"a\e": b}}}`, `export.otlp.resource_attributes."a\x1b": holds`},
+		{`export: {otlp: {enabled: true, endpoint: "c:4317", resource_attributes: {a: "b\e"}}}`, "export.otlp.resource_attributes.a: holds"},
+	} {
+		_, err := Parse([]byte(tc.doc))
+		if err == nil || !strings.Contains(err.Error(), "(1 problem)") || !strings.Contains(err.Error(), tc.want) {
+			t.Errorf("%s:\n got %v\nwant one problem %q", tc.doc, err, tc.want)
+		} else if msg := strings.ReplaceAll(err.Error(), "\n", ""); hasControl(msg) {
+			t.Errorf("%s: the error has a control character: %q", tc.doc, msg)
+		}
+	}
+	// The neighbors of the ranges, and other scripts, are text.
+	if _, err := Parse([]byte(session + `labels: {site: " ~\u00a0東京"}, security: encrypted, key_id: "東 京~"}]}`)); err != nil {
+		t.Errorf("text without control characters: %v", err)
+	}
+
+	// Sessions and tests of the API have the same check.
+	d := Default().Sender.Defaults
+	d.Resolve(d)
+	s := Session{Name: "a", Target: "x", Schedule: Schedule{Frequency: time.Minute}, Labels: map[string]string{"site": "a\x1b"}, TestParams: d}
+	if err := ValidateSession(&s); err == nil || !strings.Contains(err.Error(), "session.labels.site: holds the control character U+001B") {
+		t.Errorf("ValidateSession: %v", err)
+	}
+	d.Security, d.KeyID = "encrypted", "a\x1b"
+	if err := ValidateTest("x", "", "", &d); err == nil || !strings.Contains(err.Error(), "test.key_id: holds the control character U+001B") {
+		t.Errorf("ValidateTest: %v", err)
+	}
+}
+
+// TestReservedLabelWarning: Prometheus keeps the names that begin with "__".
+func TestReservedLabelWarning(t *testing.T) {
+	c, err := Parse([]byte("sender: {enabled: true, sessions: [{name: a, target: x, schedule: {frequency: 60s}, labels: {__site: tokyo, _site: a, site__: b}}]}"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if w := c.Warnings(); len(w) != 1 || !strings.HasPrefix(w[0].String(), "sender.sessions[0].labels.__site: is missing from the Prometheus metrics") {
+		t.Errorf("warnings = %v", w)
+	}
+}
+
+// TestJSONLKeys: an empty list of records means the default, which a warning
+// says, and max_files tells 0 from a missing key.
+func TestJSONLKeys(t *testing.T) {
+	for _, tc := range []struct {
+		yaml     string
+		maxFiles int
+		warned   bool
+	}{
+		{"{enabled: true}", 10, false},
+		{"{enabled: true, rotate: {max_size: 1MiB}}", 10, false},
+		{"{enabled: true, rotate: {max_files: 0}}", 0, false},
+		{"{enabled: true, rotate: {max_files: 1}}", 1, false},
+		{"{enabled: true, records: []}", 10, true},
+		{"{enabled: true, records: [packet]}", 10, false},
+		{"{records: []}", 10, false},
+	} {
+		c, err := Parse([]byte("export: {jsonl: " + tc.yaml + "}"))
+		if err != nil {
+			t.Errorf("%s: %v", tc.yaml, err)
+			continue
+		}
+		if got := c.Export.JSONL.Rotate.MaxFiles; got != tc.maxFiles {
+			t.Errorf("%s: max_files %d, want %d", tc.yaml, got, tc.maxFiles)
+		}
+		w := c.Warnings()
+		if warned := len(w) == 1 && strings.HasPrefix(w[0].String(), "export.jsonl.records: is empty, which means the default, run_summary, window_summary, run_error: remove the key"); warned != tc.warned || !warned && len(w) > 0 {
+			t.Errorf("%s: warnings %v", tc.yaml, w)
+		}
+	}
+}
+
+// TestSecretFileOwnerWarning: Load accepts a secret of another user, and
+// warns.
+func TestSecretFileOwnerWarning(t *testing.T) {
+	if os.Geteuid() != 0 {
+		t.Skip("needs root to give a file away")
+	}
+	dir := t.TempDir()
+	keys, file := filepath.Join(dir, "keys.pfs"), filepath.Join(dir, "gotwampd.yaml")
+	for path, content := range map[string]string{keys: "alice 00ff\n", file: "sender: {enabled: true, keys_file: " + keys + "}\n"} {
+		if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for uid, want := range map[int]int{0: 0, 65534: 1} {
+		if err := os.Chown(keys, uid, -1); err != nil {
+			t.Skip(err)
+		}
+		c, err := Load(file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		w := c.Warnings()
+		if len(w) != want || want > 0 && !strings.HasPrefix(w[0].String(), "sender.keys_file: "+keys+" is owned by uid 65534") {
+			t.Errorf("owner %d: warnings %v", uid, w)
+		}
+	}
+}

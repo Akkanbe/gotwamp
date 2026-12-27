@@ -93,6 +93,34 @@ func TestSizeRotation(t *testing.T) {
 	}
 }
 
+// TestRotationKeepsNone: with MaxFiles 0 a rotation removes the file and
+// begins a new one.
+func TestRotationKeepsNone(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "results.jsonl")
+	w, err := Open(Config{Path: path, MaxSize: 300, MaxFiles: 0, Location: time.UTC})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// As in TestSizeRotation: files of 2, 2, 2 and 1 records.
+	for i := range 7 {
+		w.Publish(failure(i))
+		waitWritten(t, w, uint64(i+1))
+	}
+	if err := w.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if files, err := os.ReadDir(dir); err != nil || len(files) != 1 {
+		t.Errorf("files %v, %v, want results.jsonl alone", files, err)
+	}
+	if got := readLines(t, path); len(got) != 1 || !strings.Contains(got[0], `"message":"xxg"`) {
+		t.Errorf("records %v, want the last one", got)
+	}
+	if w.Written() != 7 || w.Dropped() != 0 {
+		t.Errorf("written %d, dropped %d", w.Written(), w.Dropped())
+	}
+}
+
 func waitWritten(t *testing.T, w *Writer, n uint64) {
 	t.Helper()
 	deadline := time.Now().Add(5 * time.Second)
@@ -125,7 +153,7 @@ func TestDailyRotation(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "results.jsonl")
 	jst := time.FixedZone("JST", 9*3600)
 	clock := &fakeClock{t: time.Date(2026, 10, 4, 23, 59, 0, 0, jst)}
-	w, err := Open(Config{Path: path, Daily: true, MaxSize: -1, Location: jst, Now: clock.now})
+	w, err := Open(Config{Path: path, Daily: true, MaxSize: -1, MaxFiles: 10, Location: jst, Now: clock.now})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -146,7 +174,7 @@ func TestDailyRotation(t *testing.T) {
 	if err := os.Chtimes(path, old, old); err != nil {
 		t.Fatal(err)
 	}
-	w, err = Open(Config{Path: path, Daily: true, Location: jst, Now: clock.now})
+	w, err = Open(Config{Path: path, Daily: true, MaxFiles: 10, Location: jst, Now: clock.now})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -257,7 +285,7 @@ func TestRotationError(t *testing.T) {
 func TestDailyRotationAfterEmptyDay(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "results.jsonl")
 	clock := &fakeClock{t: time.Date(2026, 10, 4, 23, 59, 0, 0, time.UTC)}
-	w, err := Open(Config{Path: path, Daily: true, Location: time.UTC, Now: clock.now})
+	w, err := Open(Config{Path: path, Daily: true, MaxFiles: 10, Location: time.UTC, Now: clock.now})
 	if err != nil {
 		t.Fatal(err)
 	}

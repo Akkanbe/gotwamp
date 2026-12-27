@@ -42,6 +42,14 @@ func TestLoadPFS(t *testing.T) {
 	if _, err := keystore.LoadPFS(filepath.Join(t.TempDir(), "missing")); err == nil {
 		t.Error("missing file loaded")
 	}
+	// The file is checked where it is read, whatever was checked before.
+	_, path, _ := load(t, "alice 00\n")
+	if err := os.Chmod(path, 0o640); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := keystore.LoadPFS(path); err == nil || !strings.Contains(err.Error(), "has mode -rw-r-----") {
+		t.Errorf("file readable by the group: %v", err)
+	}
 }
 
 func TestLoadPFSErrors(t *testing.T) {

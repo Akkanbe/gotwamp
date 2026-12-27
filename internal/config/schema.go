@@ -282,6 +282,19 @@ func schemaFieldNamed(v reflect.Value, name string) reflect.Value {
 	return v.FieldByIndex(fields[i].index)
 }
 
+// schemaFieldType returns the type of the key name of the section t, which may
+// have none.
+//
+//declscope:shared // integers.go follows a document through the types with it
+func schemaFieldType(t reflect.Type, name string) (reflect.Type, bool) {
+	fields := schemaFields(t)
+	i := slices.IndexFunc(fields, func(f schemaField) bool { return f.name == name })
+	if i < 0 {
+		return nil, false
+	}
+	return t.FieldByIndex(fields[i].index).Type, true
+}
+
 // schemaFields lists the keys of a struct of the configuration by their
 // yaml tags.
 func schemaFields(t reflect.Type) []schemaField {

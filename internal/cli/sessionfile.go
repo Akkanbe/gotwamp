@@ -93,6 +93,9 @@ func parseSessionFile(b []byte) (*gotwampv1.SessionSpec, error) {
 		}
 		return nil, fmt.Errorf("yaml: %w", err)
 	}
+	if err := config.CheckIntegers(b, &f); err != nil {
+		return nil, err
+	}
 	t := &gotwampv1.TestSpec{
 		Target:        f.Target,
 		SourceAddress: f.Source,

@@ -466,8 +466,10 @@ type JSONL struct {
 
 // Rotate configures the rotation of the JSON Lines file.
 type Rotate struct {
-	MaxSize  Size `yaml:"max_size"`
-	MaxFiles int  `yaml:"max_files"`
+	// MaxSize is the size at which a new file begins; 0 is the default.
+	MaxSize Size `yaml:"max_size"`
+	// MaxFiles is how many rotated files are kept; 0 keeps none.
+	MaxFiles int `yaml:"max_files"`
 	// Daily also starts a new file at the first record of each day.
 	Daily bool `yaml:"daily"`
 }
@@ -650,7 +652,7 @@ func Load(path string) (*Config, error) {
 
 // Parse decodes, defaults and validates a configuration document. An empty
 // document yields Default. A validation failure is an *Error listing every
-// problem.
+// problem, and so is an integer written with a fraction (CheckIntegers).
 //
 // The document is decoded twice: strictly into Default, which reports
 // unknown keys with their lines, and then each session again on top of a
@@ -663,6 +665,9 @@ func Parse(b []byte) (*Config, error) {
 	dec.KnownFields(true)
 	if err := dec.Decode(c); err != nil && !errors.Is(err, io.EOF) {
 		return nil, fmt.Errorf("yaml: %w", err)
+	}
+	if err := CheckIntegers(b, c); err != nil {
+		return nil, err
 	}
 	more := furtherDocument(dec)
 	var raw struct {

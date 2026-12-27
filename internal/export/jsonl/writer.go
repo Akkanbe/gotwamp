@@ -20,9 +20,8 @@ import (
 
 // Defaults of SPEC §9.2.
 const (
-	defaultMaxSize  = 100 << 20
-	defaultMaxFiles = 10
-	defaultBuffer   = 4096
+	defaultMaxSize = 100 << 20
+	defaultBuffer  = 4096
 )
 
 // reopenDelay is the pause between attempts to open the file again.
@@ -90,7 +89,8 @@ type Config struct {
 	// MaxSize rotates the file before a record would take it beyond this
 	// many octets. Zero means 100 MiB; negative disables it.
 	MaxSize int64
-	// MaxFiles is how many rotated files are kept. Zero means 10.
+	// MaxFiles is how many rotated files are kept. Zero keeps none: a
+	// rotation removes the file.
 	MaxFiles int
 	// Daily also rotates the file at the first record of each day.
 	Daily bool
@@ -151,9 +151,6 @@ func Open(cfg Config) (*Writer, error) {
 	}
 	if cfg.MaxSize == 0 {
 		cfg.MaxSize = defaultMaxSize
-	}
-	if cfg.MaxFiles <= 0 {
-		cfg.MaxFiles = defaultMaxFiles
 	}
 	if cfg.Buffer <= 0 {
 		cfg.Buffer = defaultBuffer
@@ -478,8 +475,11 @@ func (w *Writer) rotate() error {
 }
 
 // shift renames Path.i to Path.i+1, drops the oldest, and renames Path to
-// Path.1.
+// Path.1. Without rotated files, Path itself is the oldest.
 func (w *Writer) shift() error {
+	if w.cfg.MaxFiles <= 0 {
+		return os.Remove(w.cfg.Path)
+	}
 	name := func(i int) string { return w.cfg.Path + "." + strconv.Itoa(i) }
 	var err error
 	if rerr := os.Remove(name(w.cfg.MaxFiles)); !errors.Is(rerr, os.ErrNotExist) {

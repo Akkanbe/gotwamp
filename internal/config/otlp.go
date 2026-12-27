@@ -4,10 +4,11 @@ import (
 	"errors"
 	"fmt"
 	"maps"
-	"os"
 	"regexp"
 	"slices"
 	"strings"
+
+	"github.com/Akkanbe/gotwamp/internal/control/keystore"
 )
 
 // otlpHeaderRE matches the header names that both HTTP and gRPC metadata
@@ -51,7 +52,7 @@ func (o OTLP) AllHeaders() (map[string]string, error) {
 	if o.HeadersFile == "" {
 		return all, nil
 	}
-	b, err := os.ReadFile(o.HeadersFile)
+	b, err := keystore.ReadSecretFile(o.HeadersFile)
 	if err != nil {
 		return nil, fmt.Errorf("export.otlp.headers_file: %w", err)
 	}

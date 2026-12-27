@@ -249,6 +249,8 @@ func TestParseSessionFile(t *testing.T) {
 		"pbkdf2 count":  "max_pbkdf2_count: 0\n",
 		"control port":  "control_port: 0\n",
 		"ttl":           "ttl: 0\n",
+		"fraction":      "count: 99.9\n",
+		"exponent":      "ttl: 1e1\n",
 		"stamp tlv":     "stamp_tlvs: [hmac]\n",
 		"padding tlv":   "stamp_tlvs: [extra_padding]\n",
 		"reply dscp":    "stamp_reply_dscp: 64\n",

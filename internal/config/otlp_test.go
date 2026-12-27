@@ -130,6 +130,16 @@ func TestOTLPAllHeaders(t *testing.T) {
 		}
 	}
 
+	// What is read is checked, whatever Load saw before.
+	write("x: s3cret", 0o640)
+	if _, err := o.AllHeaders(); err == nil || !strings.Contains(err.Error(), "export.otlp.headers_file: "+path+" has mode -rw-r-----") {
+		t.Errorf("read with mode 0640: %v", err)
+	}
+	write("x: "+strings.Repeat("a", 1<<20), 0o600)
+	if _, err := o.AllHeaders(); err == nil || !strings.Contains(err.Error(), "is larger than 1MiB") {
+		t.Errorf("read more than 1MiB: %v", err)
+	}
+
 	// Load refuses a file that others may read, or that is missing.
 	cfg := filepath.Join(t.TempDir(), "gotwampd.yaml")
 	doc := "export: {otlp: {enabled: true, endpoint: 'c:4317', headers_file: " + path + "}}"

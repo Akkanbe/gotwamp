@@ -6,16 +6,17 @@ import (
 	"math"
 	"net"
 	"net/netip"
-	"os"
 	"path/filepath"
 	"regexp"
 	"slices"
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/Akkanbe/gotwamp/internal/clock"
+	"github.com/Akkanbe/gotwamp/internal/control/keystore"
 	"github.com/Akkanbe/gotwamp/internal/profile"
 	"github.com/Akkanbe/gotwamp/internal/stats"
 	"github.com/Akkanbe/gotwamp/internal/twamp/deviate"
@@ -150,6 +151,62 @@ func (k *checker) readBuffer(path string, v Size) {
 	}
 }
 
+// hasControl reports whether s has a control character: U+0000 to U+001F and
+// U+007F to U+009F, which a terminal can act on.
+//
+//declscope:shared // ParseAddrPort (values.go) checks the zone of an address with it
+func hasControl(s string) bool { return strings.ContainsFunc(s, unicode.IsControl) }
+
+// text refuses control characters in free text, which ends up in logs and on
+// terminals.
+func (k *checker) text(path, value string) {
+	if i := strings.IndexFunc(value, unicode.IsControl); i >= 0 {
+		r, _ := utf8.DecodeRuneInString(value[i:])
+		k.errorf(path, "holds the control character %U; remove it", r)
+	}
+}
+
+// freeText checks the paths and names that have no other form.
+func (k *checker) freeText(c *Config) {
+	type entry struct{ key, value string }
+	api := &c.Daemon.API
+	list := []entry{
+		{"daemon.api.socket", api.Socket},
+		{"daemon.api.socket_group", api.SocketGroup},
+		{"daemon.metrics.listen", c.Daemon.Metrics.Listen},
+		{"sender.keys_file", c.Sender.KeysFile},
+	}
+	if api.TCP.Listen != "" {
+		list = append(list, entry{"daemon.api.tcp.ca", api.TCP.CA}, entry{"daemon.api.tcp.cert", api.TCP.Cert}, entry{"daemon.api.tcp.key", api.TCP.Key})
+	}
+	if c.Reflector.Enabled {
+		list = append(list, entry{"reflector.control.keys_file", c.Reflector.Control.KeysFile}, entry{"reflector.light.stamp_keys_file", c.Reflector.Light.STAMPKeysFile})
+	}
+	if c.Store.Backend == "sqlite" {
+		list = append(list, entry{"store.sqlite.path", c.Store.SQLite.Path})
+	}
+	if j := &c.Export.JSONL; j.Enabled {
+		list = append(list, entry{"export.jsonl.path", j.Path})
+	}
+	if o := &c.Export.OTLP; o.Enabled {
+		list = append(list, entry{"export.otlp.url_path", o.URLPath}, entry{"export.otlp.headers_file", o.HeadersFile},
+			entry{"export.otlp.tls.ca", o.TLS.CA}, entry{"export.otlp.tls.cert", o.TLS.Cert},
+			entry{"export.otlp.tls.key", o.TLS.Key}, entry{"export.otlp.tls.server_name", o.TLS.ServerName})
+	}
+	for _, e := range list {
+		k.text(e.key, e.value)
+	}
+}
+
+// entryPath is the path of the entry key of the map at path. A key with a
+// control character is quoted: the path is printed.
+func entryPath(path, key string) string {
+	if hasControl(key) {
+		key = strconv.Quote(key)
+	}
+	return path + "." + key
+}
+
 func (k *checker) positive(path string, d time.Duration) {
 	if d <= 0 {
 		k.errorf(path, "must be positive, got %v", d)
@@ -243,12 +300,17 @@ func (c *Config) Validate() error {
 		k.reflector(&c.Reflector)
 	}
 	k.store(&c.Store)
+	k.freeText(c)
 	if j := c.Export.JSONL; j.Enabled {
 		if j.Path == "" {
 			k.errorf("export.jsonl.path", "is required when export.jsonl.enabled is true")
 		}
 		for i, r := range j.Records {
 			k.oneOf(fmt.Sprintf("export.jsonl.records[%d]", i), r, jsonlRecords...)
+		}
+		if len(j.Records) == 0 {
+			k.warnf("export.jsonl.records", "is empty, which means the default, %s: remove the key for that, or set export.jsonl.enabled to false to write nothing",
+				strings.Join(Default().Export.JSONL.Records, ", "))
 		}
 		k.between("export.jsonl.rotate.max_files", j.Rotate.MaxFiles, 0, 1_000_000)
 	}
@@ -307,7 +369,7 @@ func (k *checker) daemon(d *Daemon) {
 // interfaceName checks the name of a network interface; empty means none.
 func (k *checker) interfaceName(path, name string) {
 	// IFNAMSIZ is 16 with the NUL; a name has no slash or white space.
-	if len(name) > 15 || strings.ContainsAny(name, "/ \t\n\x00") {
+	if len(name) > 15 || strings.ContainsAny(name, "/ ") || hasControl(name) {
 		k.errorf(path, "%q is not an interface name", name)
 	}
 }
@@ -345,6 +407,7 @@ func (k *checker) apiTCP(t *APITCP) {
 				k.errorf(p, "is empty")
 				continue
 			}
+			k.text(p, n)
 			for _, other := range lists[:l] {
 				if slices.ContainsFunc(other.names, func(o string) bool { return strings.EqualFold(o, n) }) {
 					k.errorf(p, "%q is in %s too; list a name once", n, other.key)
@@ -553,6 +616,7 @@ func (k *checker) params(path string, p *TestParams, checkCount bool) {
 	if len(p.KeyID) > maxKeyID || !utf8.ValidString(p.KeyID) {
 		k.errorf(path+".key_id", "is not UTF-8 of at most %d octets", maxKeyID)
 	}
+	k.text(path+".key_id", p.KeyID)
 	k.list(path+".extensions", p.Extensions, extensions)
 	k.list(path+".require_extensions", p.RequireExtensions, offeredExtensions)
 	k.between(path+".octets_to_reflect", p.OctetsToReflect, 0, 65535)
@@ -665,8 +729,8 @@ func (k *checker) atMost(path string, d, limit time.Duration) {
 // host name of letters, digits, '-' and '_' in dot-separated labels of at
 // most 63 octets, 253 octets in all, with an optional trailing dot.
 func validTarget(s string) bool {
-	if _, err := netip.ParseAddr(s); err == nil {
-		return true
+	if a, err := netip.ParseAddr(s); err == nil {
+		return !hasControl(a.Zone())
 	}
 	if len(s) > maxHostName {
 		return false
@@ -691,14 +755,18 @@ func (k *checker) labels(path string, labels map[string]string) {
 		k.errorf(path, "%d labels exceed the limit of %d", len(labels), maxLabels)
 	}
 	for _, key := range slices.Sorted(maps.Keys(labels)) {
+		p := entryPath(path, key)
 		switch {
 		case !labelKeyRE.MatchString(key):
-			k.errorf(path+"."+key, "label name does not match %s", labelKeyRE)
+			k.errorf(p, "label name does not match %s", labelKeyRE)
 		case slices.Contains(reservedLabel, key):
-			k.errorf(path+"."+key, "label name is reserved")
+			k.errorf(p, "label name is reserved")
 		case len(labels[key]) > maxLabelValue || !utf8.ValidString(labels[key]):
-			k.errorf(path+"."+key, "label value must be valid UTF-8 of at most %d octets", maxLabelValue)
+			k.errorf(p, "label value must be valid UTF-8 of at most %d octets", maxLabelValue)
+		case strings.HasPrefix(key, "__"):
+			k.warnf(p, "is missing from the Prometheus metrics: Prometheus reserves the label names that begin with __")
 		}
+		k.text(p, labels[key])
 	}
 }
 
@@ -795,7 +863,7 @@ func (k *checker) otlp(o *OTLP) {
 	k.otlpTLS(path+".tls", &o.TLS)
 
 	for _, name := range slices.Sorted(maps.Keys(o.Headers)) {
-		p := path + ".headers." + name
+		p := entryPath(path+".headers", name)
 		if err := checkOTLPHeader(name, o.Headers[name]); err != nil {
 			k.errorf(p, "%v", err)
 		}
@@ -812,9 +880,12 @@ func (k *checker) otlp(o *OTLP) {
 		}
 	}
 	for _, name := range slices.Sorted(maps.Keys(o.ResourceAttributes)) {
-		if v := o.ResourceAttributes[name]; name == "" || !utf8.ValidString(name) || !utf8.ValidString(v) || len(v) > maxLabelValue {
-			k.errorf(path+".resource_attributes."+name, "name and value must be valid UTF-8, the value at most %d octets", maxLabelValue)
+		v, p := o.ResourceAttributes[name], entryPath(path+".resource_attributes", name)
+		if name == "" || !utf8.ValidString(name) || !utf8.ValidString(v) || len(v) > maxLabelValue {
+			k.errorf(p, "name and value must be valid UTF-8, the value at most %d octets", maxLabelValue)
 		}
+		k.text(p, name)
+		k.text(p, v)
 	}
 	k.positive(path+".timeout", o.Timeout)
 	k.atMost(path+".timeout", o.Timeout, maxOTLPWait)
@@ -859,8 +930,9 @@ func (k *checker) controlModes(c ControlServer) {
 	}
 }
 
-// checkSecretFiles refuses private keys and shared secrets that others than
-// their owner may read (mode beyond 0600) or that do not exist.
+// checkSecretFiles refuses the private keys and shared secrets that cannot be
+// used (keystore.CheckSecretFile), and warns of those of another owner.
+// Whatever reads such a file checks what it reads again.
 //
 //declscope:shared // Load checks the files of the configuration it read
 func (c *Config) checkSecretFiles() error {
@@ -881,22 +953,13 @@ func (c *Config) checkSecretFiles() error {
 		if f.path == "" {
 			continue
 		}
-		if err := CheckSecretFile(f.path); err != nil {
+		switch warning, err := keystore.CheckSecretFile(f.path); {
+		case err != nil:
 			k.errorf(f.key, "%v", err)
+		case warning != "":
+			k.warnf(f.key, "%s", warning)
 		}
 	}
+	c.warnings = append(c.warnings, k.warnings...)
 	return k.err()
-}
-
-// CheckSecretFile refuses a private key or a file of shared secrets that
-// others than its owner may read (mode beyond 0600) or that does not exist.
-func CheckSecretFile(path string) error {
-	fi, err := os.Stat(path)
-	if err != nil {
-		return err
-	}
-	if mode := fi.Mode().Perm(); mode&0o077 != 0 {
-		return fmt.Errorf("%s has mode %v; a secret must be readable by its owner only (0600 or less)", path, mode)
-	}
-	return nil
 }

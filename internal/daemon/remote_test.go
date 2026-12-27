@@ -253,6 +253,23 @@ func serverSerial(t *testing.T, addr string, cfg *tls.Config) string {
 	return c.ConnectionState().PeerCertificates[0].SerialNumber.String()
 }
 
+// TestRemoteKeyMode: the key is checked where it is read, whatever the
+// validation saw.
+func TestRemoteKeyMode(t *testing.T) {
+	ca := testpki.NewCA(t, "test")
+	pair := ca.Server("server")
+	settings := config.APITCP{CA: ca.Path, Cert: pair.Cert, Key: pair.Key}
+	if _, err := remoteTLS(settings); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(pair.Key, 0o640); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := remoteTLS(settings); err == nil || !strings.Contains(err.Error(), "has mode -rw-r-----") {
+		t.Errorf("key readable by the group: %v", err)
+	}
+}
+
 // TestRemoteReload: a reload serves renewed certificate files to new
 // connections; files that cannot be used fail it as a whole and leave the
 // API on the ones it has; a CA that is replaced shuts out the clients of
