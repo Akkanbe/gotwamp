@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"slices"
 	"strconv"
 	"sync"
 	"testing"
@@ -58,6 +59,8 @@ type fakeDaemon struct {
 	// sessions, when set, is the number of sessions that ListSessions pages
 	// through, at most 400 at a time.
 	sessions int
+	// summaries, when set, is the number of summaries GetSessionStats has.
+	summaries int
 	// dropGroup makes UpdateSession forget control_group, like a gotwampd
 	// that does not know it.
 	dropGroup bool
@@ -242,6 +245,9 @@ func (f *fakeDaemon) GetSessionStats(_ context.Context, req *gotwampv1.GetSessio
 			Rtt:       &gotwampv1.DelayStats{Samples: 1, Min: durationpb.New(time.Millisecond), Median: durationpb.New(2 * time.Millisecond), Max: durationpb.New(3 * time.Millisecond)},
 		}
 	}
+	if f.summaries > 0 {
+		return &gotwampv1.GetSessionStatsResponse{Summaries: slices.Repeat([]*gotwampv1.RunSummary{sum(0)}, f.summaries)}, nil
+	}
 	return &gotwampv1.GetSessionStatsResponse{Summaries: []*gotwampv1.RunSummary{sum(0), sum(5)}}, nil
 }
 
@@ -363,6 +369,17 @@ func (h *harness) runInput(ctx context.Context, input io.Reader, args ...string)
 		Stdin: input, Stdout: &out, Stderr: &errb, Getenv: func(string) string { return "" }, Dial: h.dial,
 	})
 	return code, out.String(), errb.String()
+}
+
+// runOutput runs gotwamp with args and out as the standard output.
+//
+//declscope:shared // the test of the exit statuses has one that fails
+func (h *harness) runOutput(ctx context.Context, out io.Writer, args ...string) (code int, stderr string) {
+	var errb bytes.Buffer
+	code = Main(ctx, args, BuildInfo{Version: "v0.2.0", Commit: "abc1234"}, Env{
+		Stdout: out, Stderr: &errb, Getenv: func(string) string { return "" }, Dial: h.dial,
+	})
+	return code, errb.String()
 }
 
 // runInterrupted runs gotwamp with args and interrupts as Env.Interrupt.

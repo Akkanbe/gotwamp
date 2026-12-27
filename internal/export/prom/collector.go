@@ -158,9 +158,15 @@ type histogram struct {
 	sum    float64
 }
 
-// clone returns an independent copy of h.
-func (h histogram) clone() histogram {
-	h.counts = slices.Clone(h.counts)
+// cloneInto returns an independent copy of h, whose counts it appends to
+// backing.
+func (h histogram) cloneInto(backing *[]uint64) histogram {
+	if h.counts == nil {
+		return h // nothing observed
+	}
+	start := len(*backing)
+	*backing = append(*backing, h.counts...)
+	h.counts = (*backing)[start:len(*backing):len(*backing)]
 	return h
 }
 
@@ -168,17 +174,29 @@ func (h histogram) clone() histogram {
 // info and the last summary are never modified once published, so the
 // copies share them.
 func (c *Collector) snapshot() []*sessionMetrics {
+	out := c.copySessions()
+	slices.SortFunc(out, func(a, b *sessionMetrics) int { return strings.Compare(a.info.Name, b.info.Name) })
+	return out
+}
+
+// copySessions is the part of snapshot that holds the lock: it allocates
+// little and does not sort.
+func (c *Collector) copySessions() []*sessionMetrics {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	out := make([]*sessionMetrics, 0, len(c.sessions))
+	copies := make([]sessionMetrics, len(c.sessions))
+	const histograms = 5 // of a session
+	counts := make([]uint64, 0, len(c.sessions)*histograms*(len(c.buckets)+1))
 	for _, m := range c.sessions {
-		cp := *m
-		cp.rtt, cp.forward, cp.reverse = m.rtt.clone(), m.forward.clone(), m.reverse.clone()
-		cp.refl, cp.controlSetup = m.refl.clone(), m.controlSetup.clone()
+		cp := &copies[len(out)]
+		*cp = *m
+		for _, h := range [histograms]*histogram{&cp.rtt, &cp.forward, &cp.reverse, &cp.refl, &cp.controlSetup} {
+			*h = h.cloneInto(&counts)
+		}
 		cp.runErrors = maps.Clone(m.runErrors)
-		out = append(out, &cp)
+		out = append(out, cp)
 	}
-	slices.SortFunc(out, func(a, b *sessionMetrics) int { return strings.Compare(a.info.Name, b.info.Name) })
 	return out
 }
 
@@ -278,6 +296,8 @@ func (c *Collector) Publish(e store.Event) {
 		m.runErrors[e.Error.Stage]++
 	case store.EventRunSkipped:
 		m.runsSkip++
+	case store.EventLost:
+		// The summary counts it.
 	}
 }
 
@@ -346,8 +366,9 @@ func (e emitter) value(d *prometheus.Desc, t prometheus.ValueType, v float64, la
 func (c *Collector) Collect(ch chan<- prometheus.Metric) {
 	sessions := c.snapshot()
 
-	// User labels the Collector cannot export are skipped; the
-	// configuration rejects them before they get here.
+	// User labels the Collector cannot export are skipped. The configuration
+	// rejects them, except the names starting with "__", which Prometheus
+	// keeps for itself.
 	keySet := map[string]bool{}
 	for _, m := range sessions {
 		for k := range m.info.Labels {

@@ -86,7 +86,7 @@ func (r *rateLimiter) sweep(now time.Time) {
 
 func (r *rateLimiter) sweepLocked(now time.Time) {
 	for src, b := range r.buckets {
-		if b.tokens+now.Sub(b.last).Seconds()*r.rate >= r.rate {
+		if b.tokens, b.last = refillBucket(b.tokens, r.rate, b.last, now); b.tokens >= r.rate {
 			delete(r.buckets, src)
 		}
 	}

@@ -90,7 +90,7 @@ type Daemon struct {
 	stop   context.CancelFunc
 	wg     sync.WaitGroup
 	// abort stops the daemon after a failure, as the end of the context
-	// given to Start does.
+	// given to Start does. It is set before anything that can fail runs.
 	abort context.CancelFunc
 	errMu sync.Mutex
 	errs  []error
@@ -115,6 +115,7 @@ func Start(ctx context.Context, cfg *config.Config, opts Options) (_ *Daemon, er
 	}
 	started := time.Now()
 	d.runCtx, d.stop = context.WithCancel(context.Background())
+	ctx, d.abort = context.WithCancel(ctx)
 	defer func() {
 		if err != nil {
 			d.release()
@@ -146,6 +147,31 @@ func Start(ctx context.Context, cfg *config.Config, opts Options) (_ *Daemon, er
 	}
 	warnReadBuffers(cfg, probeReadBuffer, d.log)
 	d.tsMode = timestampingInEffect(d.refl, cfg.Daemon.Timestamping, cfg.Daemon.HardwareInterface)
+
+	// The API sockets come before the results and the sessions: while another
+	// gotwampd serves them, this one must not write to its files nor send a
+	// packet. Clients that connect already are answered once Serve runs.
+	mode, err := cfg.Daemon.API.FileMode()
+	if err != nil {
+		return nil, err
+	}
+	if d.sock, err = listenUnix(cfg.Daemon.API.Socket, mode, cfg.Daemon.API.SocketGroup, d.log); err != nil {
+		return nil, fmt.Errorf("%w: %w", ErrStartup, err)
+	}
+	// The same server answers on both listeners: the API over TCP differs
+	// only in who may reach it and call what (ADR 0010).
+	listeners := []net.Listener{d.sock}
+	var renewal func(config.APITCP, time.Time) (func(), error)
+	if t := cfg.Daemon.API.TCP; t.Listen != "" {
+		ln, err := listenRemote(t, d.log.With("component", "api-tcp"))
+		if err != nil {
+			return nil, fmt.Errorf("%w: %w", ErrStartup, err)
+		}
+		d.remote, renewal = ln, ln.renewal
+		listeners = append(listeners, d.remote)
+		d.log.Info("API listening over TCP with mutual TLS", "address", d.remote.Addr().String(), "allowed_names", t.AllowedNames,
+			"delegated_names", t.DelegatedNames, "read_only_names", t.ReadOnlyNames)
+	}
 
 	// Results flow from the scheduler through the SID filler to the store
 	// and the exporters.
@@ -220,27 +246,6 @@ func Start(ctx context.Context, cfg *config.Config, opts Options) (_ *Daemon, er
 		}
 	}
 
-	mode, err := cfg.Daemon.API.FileMode()
-	if err != nil {
-		return nil, err
-	}
-	if d.sock, err = listenUnix(cfg.Daemon.API.Socket, mode, cfg.Daemon.API.SocketGroup, d.log); err != nil {
-		return nil, fmt.Errorf("%w: %w", ErrStartup, err)
-	}
-	// The same server answers on both listeners: the API over TCP differs
-	// only in who may reach it and call what (ADR 0010).
-	listeners := []net.Listener{d.sock}
-	var renewal func(config.APITCP, time.Time) (func(), error)
-	if t := cfg.Daemon.API.TCP; t.Listen != "" {
-		ln, err := listenRemote(t, d.log.With("component", "api-tcp"))
-		if err != nil {
-			return nil, fmt.Errorf("%w: %w", ErrStartup, err)
-		}
-		d.remote, renewal = ln, ln.renewal
-		listeners = append(listeners, d.remote)
-		d.log.Info("API listening over TCP with mutual TLS", "address", d.remote.Addr().String(), "allowed_names", t.AllowedNames,
-			"delegated_names", t.DelegatedNames, "read_only_names", t.ReadOnlyNames)
-	}
 	d.rl = &reloader{path: opts.ConfigPath, cfg: live, sched: d.sched, renewal: renewal, drop: drop, level: opts.LogLevel, log: d.log}
 	d.grpc = grpc.NewServer(append(accessServerOptions(d.log.With("component", "api")), reflectionServerOptions(d.runCtx)...)...)
 	gotwampv1.RegisterDaemonServiceServer(d.grpc, newDaemonService(live, opts, started, d.clock, d.tsMode, d.sched, d.rl, d.results, open, d.jsonl, d.otlp, dg))
@@ -269,8 +274,14 @@ func Start(ctx context.Context, cfg *config.Config, opts Options) (_ *Daemon, er
 	// reload and not the default action (exit).
 	hup := make(chan os.Signal, 1)
 	signal.Notify(hup, syscall.SIGHUP)
-	ctx, d.abort = context.WithCancel(ctx)
-	d.wg.Go(func() { d.handleSignals(ctx, hup) })
+	// A reload runs beside the shutdown, which does not wait for it: a file
+	// that cannot be read for long must not hold up the exit.
+	go d.reloadOnSignal(ctx, hup)
+	d.wg.Go(func() {
+		defer signal.Stop(hup)
+		<-ctx.Done()
+		d.shutdown()
+	})
 	d.log.Info("gotwampd started", "version", opts.Version, "socket", cfg.Daemon.API.Socket,
 		"sender", cfg.Sender.Enabled, "reflector", cfg.Reflector.Enabled, "sessions", len(cfg.Sender.Sessions),
 		"timestamping", d.tsMode.String(), "config", opts.ConfigPath)
@@ -313,6 +324,7 @@ func (d *Daemon) newCollector(cfg *config.Config, opts Options, open *socketOpen
 // release frees what Start acquired before it failed.
 func (d *Daemon) release() {
 	d.stop()
+	d.abort()
 	if d.sched != nil {
 		d.sched.Close()
 	}
@@ -336,14 +348,11 @@ func (d *Daemon) release() {
 	}
 }
 
-// handleSignals reloads on SIGHUP until ctx is done, then shuts the daemon
-// down.
-func (d *Daemon) handleSignals(ctx context.Context, hup chan os.Signal) {
-	defer signal.Stop(hup)
+// reloadOnSignal reloads on SIGHUP until ctx is done.
+func (d *Daemon) reloadOnSignal(ctx context.Context, hup <-chan os.Signal) {
 	for {
 		select {
 		case <-ctx.Done():
-			d.shutdown()
 			return
 		case <-hup:
 			_, _ = d.rl.reload() // reload logs what happened
@@ -364,10 +373,18 @@ func (d *Daemon) shutdown() {
 	}
 	within(deadline.Add(-1500*time.Millisecond), d.controls.Close)
 	defer stopOTLP(d.otlp, deadline, d.log)()
-	if !within(deadline.Add(-time.Second), d.grpc.GracefulStop) {
-		d.log.Warn("RPCs did not finish in time; closing them")
-		d.grpc.Stop()
-	}
+	// The RPCs end beside the steps that follow: a client that does not read
+	// its stream holds them up, and must not take the time in which the last
+	// results are written.
+	rpcs := make(chan struct{})
+	go func() {
+		defer close(rpcs)
+		if !within(deadline.Add(-time.Second), d.grpc.GracefulStop) {
+			d.log.Warn("RPCs did not finish in time; closing them")
+			d.grpc.Stop()
+		}
+	}()
+	defer func() { <-rpcs }()
 	if d.metrics != nil {
 		d.metrics.shutdown(time.Until(deadline.Add(-500 * time.Millisecond)))
 	}
@@ -418,9 +435,7 @@ func within(deadline time.Time, f func()) bool {
 func (d *Daemon) fail(err error) {
 	d.log.Error("gotwampd part failed; stopping", "error", err)
 	d.record(err)
-	if d.abort != nil {
-		d.abort()
-	}
+	d.abort()
 }
 
 // record keeps err for Wait.

@@ -300,6 +300,11 @@ func RunFull(ctx context.Context, cfg Config, fc FullConfig, opts ...Option) (Su
 	// An error other than the cancellation of ctx is a failure of the
 	// socket, which Stop-Sessions reports to the server.
 	failed := runErr != nil && (ctx.Err() == nil || !errors.Is(runErr, context.Cause(ctx)))
+	if failed {
+		// Not at the return: on a connection of several runs Stop waits for
+		// the others (SPEC §5.6.2).
+		_ = conn.Close()
+	}
 	if runErr == nil && fc.EndDelay > 0 && c.Err() == nil {
 		select {
 		case <-time.After(fc.EndDelay):

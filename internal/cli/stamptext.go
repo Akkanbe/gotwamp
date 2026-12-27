@@ -28,7 +28,7 @@ func stampText(s *gotwampv1.RunSummary) string {
 		if t.GetTlv() == gotwampv1.StampTlv_STAMP_TLV_EXTRA_PADDING && t.GetAnswered() == uint64(s.GetReceived()) {
 			continue
 		}
-		fmt.Fprintf(&b, "stamp %s: answered by %d of %d replies", enumList([]gotwampv1.StampTlv{t.GetTlv()}, "STAMP_TLV_"), t.GetAnswered(), s.GetReceived())
+		fmt.Fprintf(&b, "stamp %s: answered by %d of %d replies", enumName(t.GetTlv(), "STAMP_TLV_"), t.GetAnswered(), s.GetReceived())
 		for _, c := range []struct {
 			n    uint64
 			text string
@@ -106,12 +106,12 @@ func stampMethod(m gotwampv1.StampTimestampMethod) string {
 	if m == gotwampv1.StampTimestampMethod_STAMP_TIMESTAMP_METHOD_UNSPECIFIED {
 		return "(not reported)"
 	}
-	return enumList([]gotwampv1.StampTimestampMethod{m}, "STAMP_TIMESTAMP_METHOD_")
+	return enumName(m, "STAMP_TIMESTAMP_METHOD_")
 }
 
 func stampSource(s gotwampv1.StampSyncSource) string {
 	if s == gotwampv1.StampSyncSource_STAMP_SYNC_SOURCE_UNSPECIFIED {
 		return "(not reported)"
 	}
-	return enumList([]gotwampv1.StampSyncSource{s}, "STAMP_SYNC_SOURCE_")
+	return enumName(s, "STAMP_SYNC_SOURCE_")
 }

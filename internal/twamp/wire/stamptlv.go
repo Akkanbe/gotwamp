@@ -88,8 +88,8 @@ const tlvAccessReportSize = 4
 //declscope:shared // stampauth.go verifies and fills it
 const tlvHMACSize = 16
 
-// The types for Private Use (RFC 8972 Table 1), whose value begins with the
-// SMI enterprise code of the vendor (§4).
+// The types for Private Use, of TLVs and of sub-TLVs (RFC 8972 Tables 1 and
+// 4), whose value begins with the SMI enterprise code of the vendor (§4).
 const (
 	tlvPrivateUseFirst    TLVType = 252
 	tlvPrivateUseLast     TLVType = 254
@@ -161,7 +161,14 @@ func (t TLV) Malformed() bool {
 	case TLVHMAC:
 		return n != tlvHMACSize
 	}
-	return t.Type() >= tlvPrivateUseFirst && t.Type() <= tlvPrivateUseLast && n < tlvEnterpriseCodeSize
+	return t.lacksEnterpriseCode()
+}
+
+// lacksEnterpriseCode reports whether t, a TLV or a sub-TLV, has a type for
+// Private Use but no room for the enterprise code: "the length MUST be at
+// least 4" (RFC 8972 §4).
+func (t TLV) lacksEnterpriseCode() bool {
+	return t.Type() >= tlvPrivateUseFirst && t.Type() <= tlvPrivateUseLast && len(t.Value()) < tlvEnterpriseCodeSize
 }
 
 // malformedSubTLV returns the offset of the first malformed sub-TLV in b, or
@@ -174,7 +181,7 @@ func malformedSubTLV(b []byte, location bool) int {
 	for len(rest) > 0 {
 		at := len(b) - len(rest)
 		var s TLV
-		if s, rest = NextTLV(rest); s == nil || s.overruns() {
+		if s, rest = NextTLV(rest); s == nil || s.overruns() || s.lacksEnterpriseCode() {
 			return at
 		}
 		if n := locationSubTLVSize(s[1]); location && n > 0 && len(s) != tlvHeaderSize+n {

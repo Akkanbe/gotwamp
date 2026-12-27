@@ -14,6 +14,8 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	"github.com/Akkanbe/gotwamp/test/interop/interoptest"
 )
 
 // The programs of the peer run natively from the directory EMIRICA_BIN, or in
@@ -37,7 +39,7 @@ var controlAddr = netip.MustParseAddrPort("127.0.0.1:862")
 func requirePeer(t *testing.T) {
 	t.Helper()
 	if peerBin == "" && peerImage == "" {
-		t.Skip("neither EMIRICA_BIN nor EMIRICA_IMAGE is set: use make interop-emirica")
+		interoptest.SkipUnmet(t, "neither EMIRICA_BIN nor EMIRICA_IMAGE is set: use make interop-emirica")
 	}
 }
 

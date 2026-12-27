@@ -1,7 +1,6 @@
 package cli
 
 import (
-	"encoding/json"
 	"fmt"
 	"io"
 	"strings"
@@ -95,7 +94,7 @@ func printProfiles(g *globals, w io.Writer) error {
 		for _, p := range profile.All() {
 			l.Profiles = append(l.Profiles, profileSummary{Name: p.Name, Version: p.Version, Summary: p.Summary, Mode: p.Mode, Verified: verified(&p)})
 		}
-		return printProfileJSON(g, w, l)
+		return printReport(g, w, l)
 	}
 	tw := newTable(w, "NAME", "VERSION", "PEER", "VERIFIED")
 	for _, p := range profile.All() {
@@ -114,7 +113,7 @@ type profileDetails struct {
 
 func printProfile(g *globals, w io.Writer, p *profile.Profile) error {
 	if g.output != "table" {
-		return printProfileJSON(g, w, profileDetails{*p, verified(p)})
+		return printReport(g, w, profileDetails{*p, verified(p)})
 	}
 	var b strings.Builder
 	row := func(k, v string) { fmt.Fprintf(&b, "%-10s %s\n", k, v) }
@@ -169,13 +168,4 @@ func printProfile(g *globals, w io.Writer, p *profile.Profile) error {
 	lines("Not verified", p.NotVerified)
 	_, err := io.WriteString(w, b.String())
 	return err
-}
-
-func printProfileJSON(g *globals, w io.Writer, v any) error {
-	enc := json.NewEncoder(w)
-	enc.SetEscapeHTML(false)
-	if g.output == "json" {
-		enc.SetIndent("", "  ")
-	}
-	return enc.Encode(v)
 }

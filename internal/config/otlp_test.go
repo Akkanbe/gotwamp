@@ -71,6 +71,21 @@ func TestOTLPValidation(t *testing.T) {
 	}
 }
 
+// TestOTLPHeadersCase: which of two headers that differ in case only is sent
+// does not change from start to start.
+func TestOTLPHeadersCase(t *testing.T) {
+	o := OTLP{Headers: map[string]string{"X-A": "1", "X-a": "2", "x-A": "3", "x-a": "4"}}
+	for range 100 {
+		all, err := o.AllHeaders()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(all) != 1 || all["x-a"] != "4" {
+			t.Fatalf("headers %v, want x-a: 4", all)
+		}
+	}
+}
+
 func TestOTLPSecretWarnings(t *testing.T) {
 	c, err := Parse([]byte("export: {otlp: {enabled: true, endpoint: 'c:4317', tls: {insecure: true}, headers: {Authorization: Bearer hunter2, x-tenant: a}, headers_file: /h}}"))
 	if err != nil {

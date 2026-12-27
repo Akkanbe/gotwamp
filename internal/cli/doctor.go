@@ -70,9 +70,12 @@ func (df *doctorFlags) check(target string, changed func(string) bool) error {
 			return exitf(ExitUsage, "--%s applies to the probe of a TARGET only", name)
 		}
 	}
-	for name, port := range map[string]uint32{"control-port": df.controlPort, "light-port": df.lightPort} {
-		if port < 1 || port > 65535 {
-			return exitf(ExitUsage, "--%s %d is not 1-65535", name, port)
+	for _, p := range []struct {
+		name string
+		port uint32
+	}{{"control-port", df.controlPort}, {"light-port", df.lightPort}} {
+		if p.port < 1 || p.port > 65535 {
+			return exitf(ExitUsage, "--%s %d is not 1-65535", p.name, p.port)
 		}
 	}
 	return nil

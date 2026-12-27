@@ -94,15 +94,20 @@ func (s *senderService) RunTest(req *gotwampv1.RunTestRequest, stream gotwampv1.
 	if err != nil {
 		return dt.refused(err)
 	}
-	if err := dt.admit(stream.Context(), test, &s.runner.tests); err != nil {
-		return dt.refused(err)
-	}
 
 	// The run ends when the client goes away, StopTest is called or the
-	// daemon stops.
+	// daemon stops. The lookup of the target does not outlast the client or
+	// the daemon either.
 	ctx, cancel := context.WithCancel(stream.Context())
 	defer cancel()
 	defer context.AfterFunc(s.runCtx, cancel)()
+	err = dt.admit(ctx, test, &s.runner.tests)
+	if s.runCtx.Err() != nil {
+		err = errShuttingDown()
+	}
+	if err != nil {
+		return dt.refused(err)
+	}
 	run := adHocRun{cancel: cancel}
 	if dt != nil {
 		run.delegatedTo = c.id
@@ -221,32 +226,6 @@ func (s *senderService) deliver(sent <-chan error, log *slog.Logger) error {
 	}
 }
 
-// mergeWatchers returns the events of every watcher on one channel, closed
-// once every watcher's is. A single watcher's channel is returned as is.
-func mergeWatchers(ctx context.Context, watchers []*store.Watcher) <-chan store.Event {
-	if len(watchers) == 1 {
-		return watchers[0].C()
-	}
-	out := make(chan store.Event)
-	var wg sync.WaitGroup
-	for _, w := range watchers {
-		wg.Go(func() {
-			for e := range w.C() {
-				select {
-				case out <- e:
-				case <-ctx.Done():
-					return
-				}
-			}
-		})
-	}
-	go func() {
-		wg.Wait()
-		close(out)
-	}()
-	return out
-}
-
 // StopTest ends an ad-hoc test; its stream then delivers the aborted summary.
 // A delegated client finds its own tests only.
 func (s *senderService) StopTest(ctx context.Context, req *gotwampv1.StopTestRequest) (*gotwampv1.StopTestResponse, error) {
@@ -275,6 +254,15 @@ func (s *senderService) scheduler() (*schedule.Scheduler, error) {
 	return s.sched, nil
 }
 
+// errShuttingDown refuses what a daemon that is stopping does not start any
+// more (SPEC §9.1). It is not Unavailable: the CLI reads that as "cannot
+// connect" (exit 3), but the daemon answered (B5).
+//
+//declscope:shared // ReloadConfig refuses with it too
+func errShuttingDown() error {
+	return status.Error(codes.Aborted, "gotwampd is shutting down")
+}
+
 // schedError converts a scheduler error.
 func schedError(name string, err error) error {
 	switch {
@@ -283,9 +271,7 @@ func schedError(name string, err error) error {
 	case errors.Is(err, schedule.ErrTooMany):
 		return status.Errorf(codes.ResourceExhausted, "cannot create session %q: %v (daemon.limits.max_sessions)", name, err)
 	case errors.Is(err, schedule.ErrClosed):
-		// Not Unavailable: the CLI reads that as "cannot connect" (exit 3),
-		// but the daemon answered (B5).
-		return status.Error(codes.Aborted, "gotwampd is shutting down")
+		return errShuttingDown()
 	default:
 		return status.Error(codes.FailedPrecondition, err.Error())
 	}
@@ -313,15 +299,8 @@ func (s *senderService) sessionView(st schedule.Status) *gotwampv1.Session {
 	if st.Spec.Source == schedule.SourceAPI {
 		v.Source = gotwampv1.SessionSource_SESSION_SOURCE_API
 	}
-	// The latest result does unless it is an error, whose session shows the
-	// last summary too. Copying whole histories would make ListSessions slow
-	// with thousands of sessions.
-	events := s.store.Recent(st.Spec.Name, 1)
-	if len(events) > 0 && events[0].Kind == store.EventRunError {
-		events = s.store.Recent(st.Spec.Name, 0)
-	}
-	for i := len(events) - 1; i >= 0; i-- {
-		e := events[i]
+	// A session whose latest result is an error shows the last summary too.
+	for _, e := range slices.Backward(s.recent(st.Spec.Name, 1)) {
 		if e.Kind == store.EventRunError && v.LastSummary == nil && v.LastError == nil {
 			v.LastError = storeEvent(e).GetError()
 			continue
@@ -522,7 +501,7 @@ func (s *senderService) GetSessionStats(_ context.Context, req *gotwampv1.GetSes
 	resp := &gotwampv1.GetSessionStatsResponse{}
 	// Only convert the requested summaries. Run errors share the history
 	// but do not count towards the limit.
-	for _, e := range slices.Backward(s.statsEvents(name, req.GetSince())) {
+	for _, e := range slices.Backward(s.statsEvents(name, req.GetSince(), int(req.GetLast()))) {
 		if e.Kind != store.EventRunSummary && e.Kind != store.EventWindowSummary {
 			continue
 		}
@@ -535,6 +514,27 @@ func (s *senderService) GetSessionStats(_ context.Context, req *gotwampv1.GetSes
 	return resp, nil
 }
 
+// recent returns the latest results of a session in memory, oldest first, as
+// far back as its last summaries, or all of them if summaries is 0. It does not
+// copy the whole history for them, which thousands of sessions would make slow:
+// run errors between the summaries, which it cannot count beforehand, have it
+// look further back.
+func (s *senderService) recent(name string, summaries int) []store.Event {
+	for n := summaries; n > 0; n *= 8 {
+		events := s.store.Recent(name, n)
+		found := 0
+		for _, e := range events {
+			if e.Summary != nil {
+				found++
+			}
+		}
+		if found >= summaries || len(events) < n {
+			return events
+		}
+	}
+	return s.store.Recent(name, 0)
+}
+
 // rangeEnd is the end of a time range with none: the last time a Unix
 // nanosecond count holds.
 var rangeEnd = time.Unix(0, math.MaxInt64)
@@ -542,10 +542,11 @@ var rangeEnd = time.Unix(0, math.MaxInt64)
 // statsEvents returns the results of GetSessionStats: those since since
 // through the store's time range, which a database store answers from the
 // file, as far back as its retention, and the memory store from its
-// history; or, without since, the history in memory.
-func (s *senderService) statsEvents(name string, since *timestamppb.Timestamp) []store.Event {
+// history; or, without since, those in memory with the last summaries, or all
+// if last is 0.
+func (s *senderService) statsEvents(name string, since *timestamppb.Timestamp, last int) []store.Event {
 	if since == nil {
-		return s.store.Recent(name, 0)
+		return s.recent(name, last)
 	}
 	from := since.AsTime()
 	if from.Before(time.Unix(0, 0)) {
@@ -568,28 +569,11 @@ func (s *senderService) WatchResults(req *gotwampv1.WatchResultsRequest, stream 
 		return status.Errorf(codes.ResourceExhausted, "%d watches are open (daemon.limits.max_watchers)", s.maxWatchers)
 	}
 	defer s.watchers.Add(-1)
-	// One subscription per session asked for, so that the events of the
+	// One subscription for the sessions asked for, so that the events of the
 	// others neither fill its buffer nor count as dropped (B31).
-	names := req.GetSessions()
-	var watchers []*store.Watcher
-	defer func() {
-		for _, w := range watchers {
-			w.Close()
-		}
-	}()
-	if len(names) == 0 {
-		watchers = append(watchers, s.store.Watch(store.WatchOptions{Packets: req.GetPackets()}))
-	}
-	seen := map[string]bool{}
-	for _, name := range names {
-		if !seen[name] {
-			seen[name] = true
-			watchers = append(watchers, s.store.Watch(store.WatchOptions{Session: name, Packets: req.GetPackets()}))
-		}
-	}
-	ctx, cancel := context.WithCancel(stream.Context())
-	defer cancel()
-	events := mergeWatchers(ctx, watchers)
+	w := s.store.Watch(store.WatchOptions{Sessions: req.GetSessions(), Packets: req.GetPackets()})
+	defer w.Close()
+	events := w.C()
 	var dropped uint64
 	for {
 		select {
@@ -604,11 +588,7 @@ func (s *senderService) WatchResults(req *gotwampv1.WatchResultsRequest, stream 
 			if e.Session == nil || e.Session.Name == "" {
 				continue
 			}
-			var d uint64
-			for _, w := range watchers {
-				d += w.Dropped()
-			}
-			if d > dropped {
+			if d := w.Dropped(); d > dropped {
 				if err := stream.Send(&gotwampv1.TestEvent{Event: &gotwampv1.TestEvent_Dropped{Dropped: &gotwampv1.EventsDropped{Count: d - dropped}}}); err != nil {
 					return err
 				}

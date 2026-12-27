@@ -3,7 +3,6 @@ package cli
 import (
 	"context"
 	"fmt"
-	"strings"
 	"time"
 
 	"github.com/spf13/cobra"
@@ -145,7 +144,7 @@ func selftestChecks(p *probe) []check {
 		switch {
 		case clk.GetTimestampingMode() != gotwampv1.TimestampingMode_TIMESTAMPING_MODE_KERNEL:
 			last.Result = checkWarning
-			last.Detail = "not available; the times were taken in " + strings.ToLower(strings.TrimPrefix(clk.GetTimestampingMode().String(), "TIMESTAMPING_MODE_"))
+			last.Detail = "not available; the times were taken in " + enumName(clk.GetTimestampingMode(), "TIMESTAMPING_MODE_")
 			last.Suggestion = "the delays include the scheduling of this process; the kernel or the sandbox refuses SO_TIMESTAMPING"
 		case !clk.GetTxTimestamps():
 			last.Result, last.Detail = checkWarning, "receive only"

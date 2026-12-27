@@ -32,6 +32,7 @@ import (
 	"github.com/Akkanbe/gotwamp/internal/sender"
 	"github.com/Akkanbe/gotwamp/internal/stats"
 	"github.com/Akkanbe/gotwamp/internal/store"
+	"github.com/Akkanbe/gotwamp/internal/testpki"
 	"github.com/Akkanbe/gotwamp/internal/testrun"
 	"github.com/Akkanbe/gotwamp/internal/tstamp"
 	"github.com/Akkanbe/gotwamp/internal/twamp/errest"
@@ -342,6 +343,20 @@ func TestReloadWithoutFile(t *testing.T) {
 	}
 }
 
+// TestReloadShuttingDown: a daemon that shuts down answers Aborted to a
+// ReloadConfig (SPEC §9.1): the file is not at fault.
+func TestReloadShuttingDown(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "gotwampd.yaml")
+	writeFile(t, path, "sender: {enabled: true}\n")
+	r := start(t, testConfig(t), Options{ConfigPath: path})
+	defer r.stop(t)
+	r.d.sched.Close() // as the shutdown begins
+	_, err := gotwampv1.NewDaemonServiceClient(r.conn).ReloadConfig(t.Context(), &gotwampv1.ReloadConfigRequest{})
+	if status.Code(err) != codes.Aborted {
+		t.Errorf("ReloadConfig = %v, want Aborted", err)
+	}
+}
+
 func TestSocketConflicts(t *testing.T) {
 	t.Run("stale socket is replaced", func(t *testing.T) {
 		c := testConfig(t)
@@ -445,6 +460,65 @@ func TestSocketConflicts(t *testing.T) {
 	})
 }
 
+// TestStartWhileAnotherServes: a gotwampd that cannot have its API address,
+// since another one with the same configuration runs, touches neither the files
+// of that one nor the network before it gives up.
+func TestStartWhileAnotherServes(t *testing.T) {
+	far, err := net.ListenUDP("udp4", &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer far.Close()
+	busy, err := net.Listen("tcp4", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer busy.Close()
+	ca := testpki.NewCA(t, "test")
+	server := ca.Server("gotwampd")
+
+	for name, taken := range map[string]func(t *testing.T, c *config.Config){
+		"unix socket": func(t *testing.T, c *config.Config) {
+			first := *c
+			first.Sender.Enabled = false
+			r := start(t, &first, Options{})
+			t.Cleanup(func() { r.stop(t) })
+		},
+		"tcp": func(_ *testing.T, c *config.Config) {
+			c.Daemon.API.TCP = config.APITCP{Listen: busy.Addr().String(), CA: ca.Path, Cert: server.Cert, Key: server.Key}
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			c := testConfig(t)
+			c.Reflector.Enabled = false
+			taken(t, c)
+			dir := t.TempDir()
+			c.Store.Backend, c.Store.SQLite.Path = "sqlite", filepath.Join(dir, "results.db")
+			c.Export.JSONL.Enabled, c.Export.JSONL.Path = true, filepath.Join(dir, "results.jsonl")
+			session := config.Session{
+				Name: "s", Target: "127.0.0.1", Schedule: config.Schedule{Type: "continuous", Window: time.Second}, TestParams: c.Sender.Defaults,
+			}
+			session.Mode, session.ReceiverPort, session.Interval = "light", far.LocalAddr().(*net.UDPAddr).Port, time.Millisecond
+			session.Resolve(c.Sender.Defaults)
+			c.Sender.Sessions = []config.Session{session}
+			if err := c.Validate(); err != nil {
+				t.Fatal(err)
+			}
+			logs := &syncBuffer{}
+			log, _, _ := NewLogger(logs, "text", "info")
+			if _, err := Start(t.Context(), c, Options{Logger: log}); !errors.Is(err, ErrStartup) || !strings.Contains(err.Error(), "in use") {
+				t.Errorf("Start = %v, want ErrStartup (in use)", err)
+			}
+			if files, err := os.ReadDir(dir); err != nil || len(files) != 0 {
+				t.Errorf("files of the results: %v, %v", files, err)
+			}
+			if strings.Contains(logs.String(), "run started") {
+				t.Errorf("a session ran:\n%s", logs)
+			}
+		})
+	}
+}
+
 func TestNewLogger(t *testing.T) {
 	var b bytes.Buffer
 	l, level, err := NewLogger(&b, "json", "warn")
@@ -521,6 +595,56 @@ func TestWithin(t *testing.T) {
 	}
 	if d := time.Since(begin); d > time.Second {
 		t.Errorf("within waited %v for a stuck step", d)
+	}
+}
+
+// TestShutdownWithStalledWatch: a client that does not read its stream holds up
+// the end of the RPCs, but not the writing of the last results.
+func TestShutdownWithStalledWatch(t *testing.T) {
+	c := testConfig(t)
+	c.Store.Backend, c.Store.SQLite.Path = "sqlite", filepath.Join(t.TempDir(), "results.db")
+	r := start(t, c, Options{})
+	publish := func(message string) {
+		r.d.results.Publish(store.Event{
+			Kind: store.EventRunError, Time: time.Now(), Session: &store.SessionInfo{Name: "s"}, RunID: "r", Error: &store.RunError{Message: message},
+		})
+	}
+	stream, err := gotwampv1.NewSenderServiceClient(r.conn).WatchResults(t.Context(), &gotwampv1.WatchResultsRequest{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	watched := make(chan error, 1)
+	go func() {
+		_, err := stream.Recv()
+		watched <- err
+	}()
+	waitFor(t, "the watch to be open", func() bool {
+		publish("small")
+		select {
+		case err := <-watched:
+			if err != nil {
+				t.Fatal(err)
+			}
+			return true
+		default:
+			return false
+		}
+	})
+	// More than the flow control of the stream lets through: the RPC cannot end.
+	publish(strings.Repeat("x", 1<<20))
+
+	const gaveUp = "RPCs did not finish in time"
+	r.cancel()
+	waitFor(t, "the store to close", func() bool {
+		publish("late") // dropped once it is closed
+		return r.d.results.status().GetResultsDropped() > 0
+	})
+	if strings.Contains(r.logs.String(), gaveUp) {
+		t.Error("the store waited for the RPCs")
+	}
+	r.stop(t)
+	if !strings.Contains(r.logs.String(), gaveUp) {
+		t.Errorf("the RPC was not held up:\n%s", r.logs)
 	}
 }
 

@@ -18,8 +18,11 @@ const (
 	// defaultMaxPackets is max_samples_per_run: the per-packet records kept
 	// of a run or window.
 	defaultMaxPackets = 100_000
-	// defaultWatchBuffer is the event buffer of a Watcher.
-	defaultWatchBuffer = 256
+	// defaultWatchBuffer is the event buffer of a Watcher, for each session
+	// it names up to maxBufferedSessions of them: the buffer is allocated
+	// with the Watcher, which a client that only reads may ask for.
+	defaultWatchBuffer  = 256
+	maxBufferedSessions = 16
 )
 
 // Store is the query side of a result store. A persistent implementation
@@ -74,7 +77,8 @@ type sessionResults struct {
 	next int
 	full bool
 	// latest is the latest summary in ring, nil when it has none, and
-	// records are the per-packet records of its run or window.
+	// records are the per-packet records of its run or window, which do not
+	// change any more.
 	latest  *sender.Summary
 	records packetRing
 	// open holds the records of the windows of openRun that have no summary
@@ -128,6 +132,8 @@ func (m *Memory) Publish(e Event) {
 			m.results(name).record(e.RunID, sampleOf(e.Packet), m.maxPackets)
 		case EventLost:
 			m.results(name).record(e.RunID, lostSampleOf(e.Lost), m.maxPackets)
+		case EventRunSkipped:
+			// No result: for the watchers only.
 		}
 	}
 	for w := range m.watchers {
@@ -230,7 +236,7 @@ func (r *packetRing) add(p PacketSample, limit int) {
 
 // ordered returns a copy of the records, oldest first.
 func (r *packetRing) ordered() []PacketSample {
-	return append(slices.Clone(r.samples[r.next:]), r.samples[:r.next]...)
+	return slices.Concat(r.samples[r.next:], r.samples[:r.next])
 }
 
 // last returns the last n results of the ring, all of them when n is 0 or
@@ -388,13 +394,19 @@ func (m *Memory) Range(session string, from, to time.Time) []Event {
 
 // Packets implements Store.
 func (m *Memory) Packets(session string) []PacketSample {
+	// Copy the records, up to 6 MB of them, without blocking publishers.
+	records := m.settled(session)
+	return records.ordered()
+}
+
+// settled returns the records of the latest summary of session.
+func (m *Memory) settled(session string) packetRing {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	r := m.sessions[session]
-	if r == nil {
-		return nil
+	if r := m.sessions[session]; r != nil {
+		return r.records
 	}
-	return r.records.ordered()
+	return packetRing{}
 }
 
 // Sessions implements Store.
@@ -418,31 +430,39 @@ func (m *Memory) Delete(session string) {
 
 // WatchOptions selects the events of a Watcher.
 type WatchOptions struct {
-	// Session limits the events to one session; empty means every session,
-	// ad hoc measurements included.
-	Session string
+	// Sessions limits the events to those of these sessions; empty means
+	// every session, ad hoc measurements included.
+	Sessions []string
 	// Packets adds the EventPacket and EventLost events.
 	Packets bool
-	// Buffer is the channel capacity; ≤ 0 means 256.
+	// Buffer is the channel capacity; ≤ 0 means 256 for each of Sessions, up
+	// to 16 of them.
 	Buffer int
 }
 
 // Watcher receives new events. Events that find its channel full are
 // dropped and counted, so that a slow subscriber never holds up a run.
 type Watcher struct {
-	m       *Memory
-	opts    WatchOptions
-	c       chan Event
-	dropped atomic.Uint64
-	closed  bool
+	m        *Memory
+	opts     WatchOptions
+	sessions map[string]struct{} // opts.Sessions; nil for every session
+	c        chan Event
+	dropped  atomic.Uint64
+	closed   bool
 }
 
 // Watch implements Store.
 func (m *Memory) Watch(opts WatchOptions) *Watcher {
 	if opts.Buffer <= 0 {
-		opts.Buffer = defaultWatchBuffer
+		opts.Buffer = defaultWatchBuffer * min(max(len(opts.Sessions), 1), maxBufferedSessions)
 	}
 	w := &Watcher{m: m, opts: opts, c: make(chan Event, opts.Buffer)}
+	if len(opts.Sessions) > 0 {
+		w.sessions = make(map[string]struct{}, len(opts.Sessions))
+		for _, name := range opts.Sessions {
+			w.sessions[name] = struct{}{}
+		}
+	}
 	m.mu.Lock()
 	m.watchers[w] = struct{}{}
 	m.mu.Unlock()
@@ -452,8 +472,10 @@ func (m *Memory) Watch(opts WatchOptions) *Watcher {
 // offer delivers e unless it is filtered out or the channel is full. m.mu
 // is held.
 func (w *Watcher) offer(e Event) {
-	if w.opts.Session != "" && e.Session.Name != w.opts.Session {
-		return
+	if w.sessions != nil {
+		if _, watched := w.sessions[e.Session.Name]; !watched {
+			return
+		}
 	}
 	if !w.opts.Packets && (e.Kind == EventPacket || e.Kind == EventLost) {
 		return

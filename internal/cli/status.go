@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/spf13/cobra"
+	"google.golang.org/grpc"
 
 	gotwampv1 "github.com/Akkanbe/gotwamp/internal/api/gen/gotwamp/v1"
 )
@@ -21,33 +22,21 @@ func newStatusCommand(g *globals) *cobra.Command {
 		Short: "Show the state of gotwampd",
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			conn, err := g.conn()
-			if err != nil {
-				return err
-			}
-			defer conn.Close()
-			ctx, cancel := context.WithTimeout(cmd.Context(), g.timeout)
-			defer cancel()
-			st, err := gotwampv1.NewDaemonServiceClient(conn).GetStatus(ctx, &gotwampv1.GetStatusRequest{})
-			if err != nil {
-				return g.rpcError(err)
-			}
-			if g.output != "table" {
-				return g.printProto(st)
-			}
-			return printStatus(cmd.OutOrStdout(), st)
+			return g.withConn(cmd.Context(), func(ctx context.Context, conn *grpc.ClientConn) error {
+				st, err := gotwampv1.NewDaemonServiceClient(conn).GetStatus(ctx, &gotwampv1.GetStatusRequest{})
+				if err != nil {
+					return g.rpcError(err)
+				}
+				if g.output != "table" {
+					return g.printProto(st)
+				}
+				return printStatus(cmd.OutOrStdout(), st)
+			})
 		},
 	}
 }
 
 func printStatus(w io.Writer, st *gotwampv1.GetStatusResponse) error {
-	var roles []string
-	if st.GetSenderEnabled() {
-		roles = append(roles, "sender")
-	}
-	if st.GetReflectorEnabled() {
-		roles = append(roles, "reflector")
-	}
 	clk := st.GetClock()
 	sync := "not synchronized"
 	if clk.GetSynchronized() {
@@ -57,7 +46,7 @@ func printStatus(w io.Writer, st *gotwampv1.GetStatusResponse) error {
 	if clk.GetSource() == gotwampv1.ClockSyncSource_CLOCK_SYNC_SOURCE_CONFIG {
 		source = "configured"
 	}
-	ts := strings.ToLower(strings.TrimPrefix(st.GetTimestampingMode().String(), "TIMESTAMPING_MODE_"))
+	ts := enumName(st.GetTimestampingMode(), "TIMESTAMPING_MODE_")
 	if ts == "unspecified" {
 		ts = "auto (no socket open)"
 	}
@@ -71,7 +60,7 @@ func printStatus(w io.Writer, st *gotwampv1.GetStatusResponse) error {
 	rows := [][2]string{
 		{"gotwampd", fmt.Sprintf("%s (commit %s, %s)", orDash(st.GetVersion()), orDash(st.GetCommit()), st.GetGoVersion())},
 		{"uptime", st.GetUptime().AsDuration().Round(time.Second).String()},
-		{"roles", orDash(strings.Join(roles, ", "))},
+		{"roles", rolesText(st)},
 		{"timestamping", ts},
 		{"clock", fmt.Sprintf("%s, max error %v (%s)", sync, clk.GetMaxError().AsDuration(), source)},
 		{"sessions", fmt.Sprint(st.GetSessionCount())},
@@ -91,6 +80,20 @@ func printStatus(w io.Writer, st *gotwampv1.GetStatusResponse) error {
 		}
 	}
 	return nil
+}
+
+// rolesText lists the roles that gotwampd has.
+//
+//declscope:shared // the doctor tells them too
+func rolesText(st *gotwampv1.GetStatusResponse) string {
+	var roles []string
+	if st.GetSenderEnabled() {
+		roles = append(roles, "sender")
+	}
+	if st.GetReflectorEnabled() {
+		roles = append(roles, "reflector")
+	}
+	return orDash(strings.Join(roles, ", "))
 }
 
 // storeText describes the result store: its backend and, for a database,

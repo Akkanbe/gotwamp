@@ -25,7 +25,7 @@ create, and an emulated CPU: a test that measures to the millisecond does not be
 
 ## Results
 
-Run on 2026-12-27 with QEMU 8.2.2 without KVM. Every test passed, over IPv4 and IPv6, and none was skipped.
+Run on 2026-12-27 with QEMU 8.2.2 without KVM. Every test passed, over IPv4 and IPv6. One case is skipped: `TestNumberingAfterFailedSends/packet_filter` needs `nft`, which the guest does not have.
 "Counts" says whether the kernel counts a packet that it refused for its size among those it numbers for
 `SOF_TIMESTAMPING_OPT_ID`; "tells" is the MTU it reports for a refusal on loopback, whose MTU is 65536
 (`TestKernelNumbersRefusedPacket` logs both).

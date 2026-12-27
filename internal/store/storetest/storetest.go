@@ -328,7 +328,7 @@ func packetsEvicted(t *testing.T, newStore Factory) {
 func watch(t *testing.T, newStore Factory) {
 	s := newStore(t, 0, 0)
 	all := s.Watch(store.WatchOptions{Packets: true, Buffer: 10})
-	onlyAlpha := s.Watch(store.WatchOptions{Session: "alpha"})
+	onlyAlpha := s.Watch(store.WatchOptions{Sessions: []string{"alpha"}})
 	tiny := s.Watch(store.WatchOptions{Buffer: 1})
 	defer onlyAlpha.Close()
 	defer tiny.Close()

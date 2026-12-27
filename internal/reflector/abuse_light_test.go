@@ -72,6 +72,80 @@ func FuzzLightReply(f *testing.F) {
 	})
 }
 
+// amplification is the longest answer to a packet of n octets: the packet's own
+// length, or the reply header where that is longer (SPEC §6.6). There is never
+// more than one.
+//
+//declscope:shared // the Full reflector has the same bound
+func amplification(t *testing.T, what string, n, header int, out []txPacket) {
+	t.Helper()
+	if len(out) > 1 || len(out) == 1 && (n < wire.SenderHeaderSize || len(out[0].b) > max(n, header)) {
+		t.Fatalf("%s: %d octets got %d replies, the first of %d octets; the bound is %d", what, n, len(out), len(out[0].b), max(n, header))
+	}
+}
+
+// TestLightAmplification: no packet of any length gets more than
+// max(n, header) octets back, in every format of the Light reflector and with
+// every set of TLVs, whole, cut off at each octet and with more behind them.
+func TestLightAmplification(t *testing.T) {
+	requests := []wire.TLVRequest{{}}
+	for _, typ := range wire.RequestTLVs {
+		for _, r := range requests {
+			requests = append(requests, wire.TLVRequest{Types: append(r.Types[:len(r.Types):len(r.Types)], typ), ReplyDSCP: 46})
+		}
+	}
+	for _, r := range requests {
+		r.HMAC = true
+		requests = append(requests, r)
+	}
+	for _, c := range []struct {
+		name   string
+		cfg    reflector.Config
+		header int
+	}{
+		{"TWAMP", reflector.Config{}, wire.ReflectorHeaderSize},
+		{"DSCP and ECN", reflector.Config{DSCPECNMonitoring: true}, wire.ReflectorDSCPECNHeaderSize},
+		{"STAMP", reflector.Config{STAMP: true}, wire.STAMPBaseSize},
+		{"STAMP with keys", reflector.Config{STAMP: true, STAMPKeys: stampKeys}, wire.STAMPBaseSize},
+		{"STAMP authenticated", reflector.Config{STAMP: true, STAMPAuthenticated: true, STAMPKeys: stampKeys}, 0},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				c.cfg.MaxPacketSize = 400
+				h := start(t, c.cfg, reflector.Deps{})
+				answered := 0
+				try := func(what string, b []byte) {
+					out := h.send(0, b, senderA, stampMeta)
+					amplification(t, what, len(b), c.header, out)
+					answered += len(out)
+				}
+				for n := range c.cfg.MaxPacketSize + 2 {
+					try("zeros", make([]byte, n))
+					try("a TLV of 0xffff octets", bytes.Repeat([]byte{0xff}, n))
+				}
+				for i, r := range requests {
+					var whole []byte
+					if c.cfg.STAMPAuthenticated {
+						whole = stampAuthPacket(stampKey, uint32(i), 0, r)
+					} else {
+						tlvs := make([]byte, r.Size())
+						_ = r.Put(tlvs)
+						wire.NewSTAMPAuth(stampKey).SealTLVs(tlvs, uint32(i))
+						whole = stampPacket(uint32(i), 0, tlvs)
+					}
+					whole = append(whole, 0x80, 1, 0, 200, 0x80, 1, 0, 0) // Extra Padding that is cut off
+					for n := range len(whole) + 1 {
+						try("TLVs", whole[:n:n])
+					}
+				}
+				if answered < len(requests) {
+					t.Errorf("only %d replies", answered)
+				}
+			})
+		})
+	}
+}
+
 // TestFlowTableFlood sends from many more sources than max_flows: memory
 // stays bounded, every packet is still answered (statelessly past the
 // limit), and the overflow is counted.

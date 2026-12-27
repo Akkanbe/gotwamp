@@ -20,6 +20,10 @@ type packetBudget struct {
 	//
 	//declscope:private
 	ended []endedPackets
+	// endedSum is the sum of ended.
+	//
+	//declscope:private
+	endedSum int
 }
 
 // endedPackets are the packets of tests that ended at about the same time.
@@ -33,23 +37,21 @@ type endedPackets struct {
 // limits what a packetBudget remembers. An end counts as that of its part.
 const budgetSteps = 1000
 
-// remaining returns how many packets a test that starts now may have.
+// remaining returns how many packets a test that starts now may have: none
+// also where take has charged more than the limit.
 //
 //declscope:shared // delegationuse.go reports it
-func (b *packetBudget) remaining(now time.Time) int { return b.limit - b.used(now) }
+func (b *packetBudget) remaining(now time.Time) int { return max(b.limit-b.used(now), 0) }
 
 // used returns how many packets count now.
 //
 //declscope:shared // delegationuse.go reports it
 func (b *packetBudget) used(now time.Time) int {
 	for len(b.ended) > 0 && now.Sub(b.ended[0].at) >= b.period {
+		b.endedSum -= b.ended[0].packets
 		b.ended = b.ended[1:]
 	}
-	n := b.running
-	for _, e := range b.ended {
-		n += e.packets
-	}
-	return n
+	return b.running + b.endedSum
 }
 
 // charge takes n packets, or reports that they are not left.
@@ -74,7 +76,7 @@ func (b *packetBudget) take(n int) { b.running += n }
 //
 //declscope:shared // delegationuse.go tells a client that is refused
 func (b *packetBudget) wait(n int, now time.Time) time.Duration {
-	left := b.remaining(now)
+	left := b.limit - b.used(now)
 	for _, e := range b.ended {
 		if left += e.packets; left >= n {
 			return e.at.Add(b.period).Sub(now)
@@ -93,6 +95,7 @@ func (b *packetBudget) giveBack(n int) { b.running -= n }
 //declscope:shared // delegationuse.go ends the tests
 func (b *packetBudget) end(n int, now time.Time) {
 	b.running -= n
+	b.endedSum += n
 	if last := len(b.ended) - 1; last >= 0 && !now.After(b.ended[last].at) {
 		b.ended[last].packets += n
 		return

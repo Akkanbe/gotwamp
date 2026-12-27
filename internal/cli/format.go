@@ -4,9 +4,10 @@ package cli
 // tables and JSON lines.
 
 import (
+	"encoding/json"
 	"fmt"
 	"io"
-	"slices"
+	"strconv"
 	"strings"
 	"text/tabwriter"
 	"time"
@@ -31,6 +32,19 @@ func printJSONLine(w io.Writer, m proto.Message) error {
 	}
 	_, err = fmt.Fprintf(w, "%s\n", b)
 	return err
+}
+
+// printReport writes v as one JSON document: indented for --output json, on
+// one line for jsonl.
+//
+//declscope:shared // the commands whose document is not a message of the API print it
+func printReport(g *globals, w io.Writer, v any) error {
+	enc := json.NewEncoder(w)
+	enc.SetEscapeHTML(false)
+	if g.output == "json" {
+		enc.SetIndent("", "  ")
+	}
+	return enc.Encode(v)
 }
 
 // endpoint formats an address and port.
@@ -132,7 +146,7 @@ func summaryText(target string, s *gotwampv1.RunSummary) string {
 	if n := s.GetReflectedMismatch(); n > 0 {
 		fmt.Fprintf(&b, "reflect octets: %d replies did not return the padding asked to be reflected\n", n)
 	}
-	ts := strings.ToLower(strings.TrimPrefix(clk.GetTimestampingMode().String(), "TIMESTAMPING_MODE_"))
+	ts := enumName(clk.GetTimestampingMode(), "TIMESTAMPING_MODE_")
 	fmt.Fprintf(&b, "timestamps: %s (sender), reflector synced: %s\n", ts, yesNo(clk.GetReflectorSynced()))
 	b.WriteString(timestampFormatText(s.GetTimestamps()))
 	b.WriteString(thresholdsText(s))
@@ -144,9 +158,9 @@ func summaryText(target string, s *gotwampv1.RunSummary) string {
 //
 //declscope:shared // ping, watch and session print run errors
 func errorText(e *gotwampv1.RunError) string {
-	text := strings.ToLower(strings.TrimPrefix(e.GetStage().String(), "RUN_STAGE_")) + ": " + e.GetMessage()
+	text := enumName(e.GetStage(), "RUN_STAGE_") + ": " + e.GetMessage()
 	if r := e.GetReason(); r != gotwampv1.RunErrorReason_RUN_ERROR_REASON_UNSPECIFIED {
-		text += " [" + strings.ToLower(strings.TrimPrefix(r.String(), "RUN_ERROR_REASON_")) + "]"
+		text += " [" + enumName(r, "RUN_ERROR_REASON_") + "]"
 	}
 	return text
 }
@@ -182,14 +196,14 @@ func msN(d *durationpb.Duration) string {
 	if d == nil {
 		return "-"
 	}
-	return fmt.Sprintf("%.2f", float64(d.AsDuration())/float64(time.Millisecond))
+	return strconv.FormatFloat(float64(d.AsDuration())/float64(time.Millisecond), 'f', 2, 64)
 }
 
 func usN(d *durationpb.Duration) string {
 	if d == nil {
 		return "-"
 	}
-	return fmt.Sprintf("%d", d.AsDuration()/time.Microsecond)
+	return strconv.FormatInt(d.AsDuration().Microseconds(), 10)
 }
 
 // summaryLine is a one-line summary.
@@ -257,11 +271,3 @@ func (t *table) row(cells ...string) {
 //
 //declscope:shared // every listing command prints tables
 func (t *table) flush() error { return t.tw.Flush() }
-
-// sorted returns s sorted.
-//
-//declscope:shared // session show sorts labels
-func sorted(s []string) []string {
-	slices.Sort(s)
-	return s
-}

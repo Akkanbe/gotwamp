@@ -4,6 +4,7 @@ package stats
 
 import (
 	"math"
+	"math/bits"
 	"slices"
 	"time"
 )
@@ -103,7 +104,7 @@ func (s *series) distribution() Distribution {
 	return s.clone(0).finish()
 }
 
-// finish sorts the snapshot in place. Only snapshots may be consumed this
+// finish reorders the snapshot in place. Only snapshots may be consumed this
 // way because decimation depends on the original observation order.
 func (s *series) finish() Distribution {
 	if s.n == 0 {
@@ -119,32 +120,95 @@ func (s *series) finish() Distribution {
 	if s.n > 1 {
 		d.StdDev = time.Duration(math.Round(math.Sqrt(s.m2 / float64(s.n-1))))
 	}
-	sorted := s.samples
-	slices.Sort(sorted)
-	d.Median = percentile(sorted, 0.50)
-	d.P90 = percentile(sorted, 0.90)
-	d.P95 = percentile(sorted, 0.95)
-	d.P99 = percentile(sorted, 0.99)
-	d.P999 = percentile(sorted, 0.999)
+	var q [5]time.Duration
+	percentiles(q[:], s.samples, 0.50, 0.90, 0.95, 0.99, 0.999)
+	d.Median, d.P90, d.P95, d.P99, d.P999 = q[0], q[1], q[2], q[3], q[4]
 	return d
 }
 
-// percentile returns the p-quantile (0 ≤ p ≤ 1) of sorted by linear
-// interpolation between the closest ranks (Hyndman and Fan type 7, the
-// default of R, NumPy and Excel PERCENTILE.INC): with h = (n − 1)·p, the
-// result is x[⌊h⌋] + (h − ⌊h⌋)·(x[⌊h⌋+1] − x[⌊h⌋]). The median of an even
-// number of values is therefore the mean of the two middle ones.
-func percentile(sorted []time.Duration, p float64) time.Duration {
-	if len(sorted) == 0 {
-		return 0
+// sortedBelow is the number of values up to which percentiles sorts them all:
+// measured, selecting five quantiles is faster from about 50 values on.
+const sortedBelow = 32
+
+// percentiles sets quantiles[i] to the ps[i]-quantile of values (0 ≤ p ≤ 1,
+// ascending), by linear interpolation between the closest ranks (Hyndman and
+// Fan type 7, the default of R, NumPy and Excel PERCENTILE.INC): with x the
+// values in ascending order and h = (n − 1)·p, it is
+// x[⌊h⌋] + (h − ⌊h⌋)·(x[⌊h⌋+1] − x[⌊h⌋]). The median of an even number of
+// values is therefore the mean of the two middle ones. Without values all are
+// zero. It reorders values.
+func percentiles(quantiles, values []time.Duration, ps ...float64) {
+	if len(values) == 0 {
+		clear(quantiles)
+		return
 	}
-	h := p * float64(len(sorted)-1)
-	lo := int(math.Floor(h))
-	if lo >= len(sorted)-1 {
-		return sorted[len(sorted)-1]
+	// Values that are in order already, as those of a constant delay are,
+	// need no selection; finding out costs next to nothing for the others,
+	// since it ends at the first pair that is out of order. A few values are
+	// sorted faster than five quantiles are selected among them.
+	sorted := slices.IsSorted(values)
+	if !sorted && len(values) <= sortedBelow {
+		slices.Sort(values)
+		sorted = true
 	}
-	frac := h - float64(lo)
-	return sorted[lo] + time.Duration(math.Round(frac*float64(sorted[lo+1]-sorted[lo])))
+	placed := 0 // no value from here on is smaller than one before
+	for i, p := range ps {
+		h := p * float64(len(values)-1)
+		lo := int(math.Floor(h))
+		if !sorted {
+			selectNth(values[placed:], lo-placed)
+			placed = lo
+		}
+		quantiles[i] = values[lo]
+		if above := values[lo+1:]; len(above) > 0 {
+			next := above[0]
+			if !sorted {
+				next = slices.Min(above)
+			}
+			quantiles[i] += time.Duration(math.Round((h - float64(lo)) * float64(next-values[lo])))
+		}
+	}
+}
+
+// selectNth reorders s so that s[n] is the value that sorting would put
+// there, with no larger one before it and no smaller one behind it. It is
+// quickselect: a run may keep millions of samples, and the goroutine that
+// summarizes a window also receives the replies of the next one. The values
+// come from the peer, so the number of partitions is bounded, and sorting what
+// is left then bounds the time.
+func selectNth(s []time.Duration, n int) {
+	for budget := 2 * bits.Len(uint(len(s))); budget > 0 && len(s) > 16; budget-- {
+		pivot := median3(s[0], s[len(s)/2], s[len(s)-1])
+		// Afterwards s[:i] ≤ pivot, s[j+1:] ≥ pivot and what is between them
+		// equals it.
+		i, j := 0, len(s)-1
+		for i <= j {
+			for s[i] < pivot {
+				i++
+			}
+			for s[j] > pivot {
+				j--
+			}
+			if i <= j {
+				s[i], s[j] = s[j], s[i]
+				i++
+				j--
+			}
+		}
+		switch {
+		case n <= j:
+			s = s[:j+1]
+		case n >= i:
+			s, n = s[i:], n-i
+		default:
+			return
+		}
+	}
+	slices.Sort(s)
+}
+
+func median3(a, b, c time.Duration) time.Duration {
+	return max(min(a, b), min(max(a, b), c))
 }
 
 // shift returns d with every location statistic reduced by base. It turns

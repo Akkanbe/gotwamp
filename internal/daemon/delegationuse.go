@@ -325,6 +325,15 @@ func (u *delegationUse) of(k clientKey) (running, left int) {
 	return c.running, c.budget.remaining(time.Now())
 }
 
+// total returns the tests that run, and what is left of the budget of all.
+//
+//declscope:shared // delegation.go tells the client
+func (u *delegationUse) total() (running, left int) {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	return u.all.running, u.all.budget.remaining(time.Now())
+}
+
 // label is the client in the metrics.
 func (u *delegationUse) label(k clientKey) string {
 	if k.kind == clientListed && u.counters[k.name] != nil {

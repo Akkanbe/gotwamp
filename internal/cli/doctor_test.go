@@ -123,6 +123,7 @@ func TestDoctorUsage(t *testing.T) {
 		{[]string{"-6"}, "--ipv6 applies to the probe"},
 		{[]string{"x", "-p", "0"}, "--control-port 0 is not 1-65535"},
 		{[]string{"x", "--light-port", "65536"}, "--light-port 65536 is not"},
+		{[]string{"x", "--light-port", "65536", "-p", "0"}, "--control-port 0 is not 1-65535"},
 		{[]string{"x", "-4", "-6"}, "none of the others can be"},
 		{[]string{"x", "y"}, "accepts at most 1 arg"},
 		{[]string{"-f", bad}, "--file: "},

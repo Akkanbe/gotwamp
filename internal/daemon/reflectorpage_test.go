@@ -4,6 +4,7 @@ import (
 	"encoding/binary"
 	"math"
 	"math/rand/v2"
+	"net/netip"
 	"slices"
 	"strings"
 	"testing"
@@ -209,4 +210,37 @@ func TestReflectorPageToken(t *testing.T) {
 			t.Errorf("page_token %.40q: %v, want InvalidArgument", token, err)
 		}
 	}
+}
+
+// FuzzReflectorPageToken: a page token comes from the client. Whatever it
+// holds is refused or read as the key of an entry, and a key that was read
+// makes the token of the same key again.
+func FuzzReflectorPageToken(f *testing.F) {
+	f.Add("")
+	f.Add("!")
+	f.Add(sessionPageToken(server.SessionInfo{AcceptedAt: pageEpoch, SID: wire.SID{1, 2, 3}}))
+	f.Add(flowPageToken(reflector.Flow{
+		FirstReceived: pageEpoch, Source: netip.MustParseAddrPort("192.0.2.1:1"),
+		Destination: netip.MustParseAddrPort("[2001:db8::5%eth0]:862"), Interface: "eth0", SSID: 7,
+	}))
+	f.Add(encodePageToken("light", "-1", "192.0.2.1:1", "192.0.2.5:862", "", "65536"))
+	f.Fuzz(func(t *testing.T, token string) {
+		s, flow, err := parsePageToken(token)
+		switch {
+		case err != nil:
+			return
+		case (s == nil) == (flow == nil):
+			t.Fatalf("token %q is the key of a session (%v) and of a flow (%v), or of neither", token, s, flow)
+		case s != nil:
+			again, _, err := parsePageToken(sessionPageToken(*s))
+			if err != nil || !again.AcceptedAt.Equal(s.AcceptedAt) || again.SID != s.SID {
+				t.Fatalf("token %q read as %+v, whose token reads as %+v, %v", token, s, again, err)
+			}
+		default:
+			_, again, err := parsePageToken(flowPageToken(*flow))
+			if err != nil || compareFlows(*again, *flow) != 0 {
+				t.Fatalf("token %q read as %+v, whose token reads as %+v, %v", token, flow, again, err)
+			}
+		}
+	})
 }

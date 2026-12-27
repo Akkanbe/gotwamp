@@ -3,6 +3,8 @@
 package stats
 
 import (
+	"math"
+	"math/rand/v2"
 	"slices"
 	"testing"
 	"time"
@@ -30,8 +32,9 @@ func TestPercentile(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			if got := percentile(tt.sorted, tt.p); got != tt.want {
-				t.Errorf("percentile(%v) = %d, want %d", tt.p, got, tt.want)
+			var got [1]time.Duration
+			if percentiles(got[:], tt.sorted, tt.p); got[0] != tt.want {
+				t.Errorf("percentiles(%v) = %d, want %d", tt.p, got[0], tt.want)
 			}
 		})
 	}
@@ -96,5 +99,43 @@ func TestDistributionMoments(t *testing.T) {
 	}
 	if got := (Distribution{}).shift(time.Second); got != (Distribution{}) {
 		t.Errorf("shift of empty = %+v", got)
+	}
+}
+
+// TestPercentilesAgainstSort: selecting gives what sorting gives, also for
+// orders that make bad pivots.
+func TestPercentilesAgainstSort(t *testing.T) {
+	rnd := rand.New(rand.NewPCG(3, 5))
+	ps := []float64{0, 0.5, 0.5, 0.9, 0.95, 0.99, 0.999, 1}
+	orders := map[string]func(i, n int) int64{
+		"random":     func(int, int) int64 { return rnd.Int64N(1 << 40) },
+		"few values": func(int, int) int64 { return rnd.Int64N(3) },
+		"equal":      func(int, int) int64 { return 7 },
+		"ascending":  func(i, _ int) int64 { return int64(i) },
+		"descending": func(i, _ int) int64 { return -int64(i) },
+		"organ pipe": func(i, n int) int64 { return int64(min(i, n-i)) },
+		"saw tooth":  func(i, _ int) int64 { return int64(i % 7) },
+	}
+	for name, value := range orders {
+		for _, n := range []int{1, 2, 3, 16, 17, 18, 32, 33, 100, 1000, 4097} {
+			values := make([]time.Duration, n)
+			for i := range values {
+				values[i] = time.Duration(value(i, n))
+			}
+			sorted := slices.Sorted(slices.Values(values))
+			got := make([]time.Duration, len(ps))
+			percentiles(got, values, ps...)
+			for i, p := range ps {
+				h := p * float64(n-1)
+				lo, hi := sorted[int(h)], sorted[int(math.Ceil(h))]
+				if want := lo + time.Duration(math.Round((h-math.Floor(h))*float64(hi-lo))); got[i] != want {
+					t.Errorf("%s, %d values: p%v = %d, want %d", name, n, 100*p, got[i], want)
+				}
+			}
+			slices.Sort(values)
+			if !slices.Equal(values, sorted) {
+				t.Errorf("%s: %d values are not the same after selecting", name, n)
+			}
+		}
 	}
 }

@@ -13,7 +13,9 @@ permissions:
   contents: read
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  # A push to a pull request replaces its running checks. A run on main has a
+  # group of its own: the next merge, or the nightly run, must not cancel it.
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
   cancel-in-progress: true
 
 jobs:
@@ -41,24 +43,10 @@ jobs:
         with:
           go-version-file: go.mod
       - name: Prepare the race detector
-        run: |
-          # The race runtime (ThreadSanitizer) can fail to map its shadow
-          # memory with the 32 random mmap bits of recent runner kernels;
-          # 28 is the usual workaround.
-          sudo sysctl -w vm.mmap_rnd_bits=28
-          # Should it still not start, test without it, and say so.
-          if ! CGO_ENABLED=1 go test -race -run '^$' ./internal/twamp/ntptime >race-probe.log 2>&1; then
-            cat race-probe.log
-            if grep -qE 'ThreadSanitizer|^FATAL:' race-probe.log; then
-              echo "::warning title=race detector::the race runtime does not start on this runner; testing without -race"
-              echo "RACE=" >>"$GITHUB_ENV"
-            else
-              exit 1
-            fi
-          fi
+        run: .github/scripts/race-detector.sh
       # GOTWAMP_REQUIRE_IPV6: the runner has ::1, so a test that finds no IPv6
       # fails instead of skipping.
-      - name: Test (race)
+      - name: Test (race, coverage limits)
         env:
           GOTWAMP_REQUIRE_IPV6: "1"
         run: |
@@ -95,21 +83,7 @@ jobs:
           sudo apt-get update
           sudo DEBIAN_FRONTEND=noninteractive apt-get install -y tcpdump tshark
       - name: Prepare the race detector
-        run: |
-          # The race runtime (ThreadSanitizer) can fail to map its shadow
-          # memory with the 32 random mmap bits of recent runner kernels;
-          # 28 is the usual workaround.
-          sudo sysctl -w vm.mmap_rnd_bits=28
-          # Should it still not start, test without it, and say so.
-          if ! CGO_ENABLED=1 go test -race -run '^$' ./internal/twamp/ntptime >race-probe.log 2>&1; then
-            cat race-probe.log
-            if grep -qE 'ThreadSanitizer|^FATAL:' race-probe.log; then
-              echo "::warning title=race detector::the race runtime does not start on this runner; testing without -race"
-              echo "RACE=" >>"$GITHUB_ENV"
-            else
-              exit 1
-            fi
-          fi
+        run: .github/scripts/race-detector.sh
       - name: Component tests
         run: |
           set -o pipefail
@@ -164,6 +138,10 @@ jobs:
           go-version-file: go.mod
       - name: Soak (short)
         run: make soak
+      # At a tenth of the rate of NFR-03: whether the load tests still work and
+      # the reflector loses nothing, not how fast it is.
+      - name: Load (short, 1,000 pps)
+        run: make load LOAD_RUN='TestLoad.*' LOAD_PPS=1000 LOAD_DURATION=5s
 
   lint:
     runs-on: ubuntu-latest
@@ -180,14 +158,8 @@ jobs:
         run: make lint-vet
       - name: golangci-lint
         run: make lint-golangci
-      # shrink first: the exports it removes become boundary reports.
-      - name: declscope shrink
-        run: declscope shrink ./...
       - name: declscope
-        run: declscope ./...
-      # The files behind the test build tags (make lint-declscope does the same).
-      - name: declscope (test build tags)
-        run: GOFLAGS=-tags=integration,interop,soak,load declscope ./...
+        run: make lint-declscope
 
   proto:
     runs-on: ubuntu-latest
@@ -226,7 +198,7 @@ jobs:
         with:
           go-version-file: go.mod
       - name: Install govulncheck
-        run: go install golang.org/x/vuln/cmd/govulncheck@v1.8.0
+        run: make tools-vuln
       - name: govulncheck
         run: make vuln
 

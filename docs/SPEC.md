@@ -2,9 +2,9 @@
 
 | Item | Value |
 |------|------|
-| Version | 0.18 (draft) |
+| Version | 0.19 (draft) |
 | Created | 2026-10-03 |
-| Updated | 2026-12-27 (0.18) |
+| Updated | 2026-12-27 (0.19) |
 | Subject | gotwamp (a TWAMP Sender / Reflector implementation in Go) |
 | Related documents | [docs/PLAN.md](PLAN.md) implementation plan, [docs/research/](research/) research notes |
 
@@ -40,6 +40,7 @@ Version history:
 | 0.16 | 2026-12-27 | Third update of the day. Test packets that are never fragmented: `dont_fragment` for the sender and `reflector.dont_fragment` for the replies, with which a comparison of paddings finds the path MTU (ADR 0029). Details in "Changes in 0.16" |
 | 0.17 | 2026-12-27 | Fourth update of the day. No change of behaviour: what the requirement files of RFC 8186 and RFC 8545, a new peer for RFC 6038 and RFC 7750, and runs on Linux 5.4 to 7.0 showed. Details in "Changes in 0.17" |
 | 0.18 | 2026-12-27 | Fifth update of the day. Delegated measurements are bounded per client and by port (ADR 0030), and a comparison in TWAMP Full uses one control connection (ADR 0031). Details in "Changes in 0.18" |
+| 0.19 | 2026-12-27 | Sixth update of the day. An audit of the whole implementation: no new key, flag or API field. Where the implementation did not do what this document says it is fixed, and this document says what it left open (clock steps, a full send buffer, broadcast addresses, what counts as a corrupt database, the buffer of a subscription, two exit codes). Details in "Changes in 0.19" |
 
 Changes in 0.2:
 
@@ -183,6 +184,19 @@ Changes in 0.11 (2026-12-26, the sixth update of the day. Reflects the first ite
 | §5.4 / §6.4 / §6.6 / §7.6 / §8.3 / §8.4 / §8.7 (new) / §9 / §10 / §11.2 / §13 / Appendix A | PTPv2 timestamps (RFC 8186): Modes bit 9, `timestamp_format`, reply in kind (CMP-24), the TAI offset (`daemon.clock.tai_offset`), the format reported for each end | PLAN P4 |
 | §11.2 / §11.3 | Each compatibility knob names the peers it was verified against, or "from documentation". The perfSONAR items of §11.3 are closed, and the RFC 5938 / 6038 / 7750 / STAMP, IPv4-mapped and SR Linux items are narrowed | PLAN P2, docs/conformance |
 
+
+Changes in 0.19 (2026-12-27, the sixth update of the day. An audit of the implementation; no new key, flag or API field):
+
+| Section | Summary of changes | Source |
+|----|----------|------|
+| §6.1 | Test sockets do not send to broadcast addresses: a reflector does not answer a forged broadcast source, and a measurement towards one fails | Audit, `internal/tstamp` |
+| §6.2 / §6.3 / §6.4 step 9 / §6.5 step 3 / §8.2 | A send that finds the send buffer full waits for room and then fails with EAGAIN, so T1 and T3 are taken again; before, the packet left with the time from before the wait. Kernel transmit timestamps stay with their packets after a refused send, and end for a socket where that cannot be told. A read is tried again when a transmit timestamp arrives while the socket cannot be written | Audit, `internal/tstamp` |
+| §6.4 | The start of a Full session is checked until a packet has arrived after it, and REFWAIT is measured on the monotonic clock: a clock that is set does not stop a running session nor end an active one. The source of a packet is checked before it is decrypted (the order of steps 2 and 3, which the implementation had reversed), so a packet of another source is `unknown_session` | Audit, `internal/reflector` |
+| §6.7 | A Private Use TLV or sub-TLV shorter than its Enterprise Number is malformed, for sub-TLVs too | Audit, RFC 8972 §4 |
+| §7.5 | Percentiles are those of the samples in ascending order; how they are found is not specified (a selection, not a full sort) | Audit, `internal/stats` |
+| §9.2 | A configuration file with a second YAML document is read with a warning: only the first one counts | Audit, `internal/config` |
+| §9.4 | A subscription to named sessions buffers 256 events for each name, of 16 names at most. A database counts as corrupt for what SQLite reports of its content only; one that is locked or cannot be opened stops the start. A path is the name of the file, `#`, `?` and `%` included | Audit, `internal/store` |
+| §10.4 | Output that cannot be written is a general error (1), and a subcommand that does not exist an invalid argument (2) | Audit, `internal/cli` |
 
 Changes in 0.18 (2026-12-27, the fifth update of the day. What is implemented is taken as authoritative):
 
@@ -817,6 +831,7 @@ This chapter is based on RFC 5357 §4 and RFC 4656 §4. Rationale: research/rfc-
 | Source verification | The Sender accepts reflected packets only from (reflector address, Receiver Port). For the Reflector, see §6.4 / §6.6 |
 | Socket | One socket per session. No `connect()`; `sendmsg`/`recvmsg` are used so that ICMP errors do not make reads fail (the same decision as perfSONAR) |
 | Interface | None by default: the routing table decides. A socket can be bound to a network interface or a VRF (§6.1.1) |
+| Broadcast | Test sockets may not send to broadcast addresses (SO_BROADCAST is cleared, which package net sets on every UDP socket). A reflector therefore does not answer a packet whose source was forged to be the broadcast address of a link, where every host of it would get the reply; `sendmsg` fails with EACCES, which counts as a send error. A measurement towards a broadcast address sends nothing for the same reason, and every packet of it is a `send_error` (§6.5); its replies would have come from other addresses than the target and been dropped (Source verification) |
 | Receive buffer | SO_RCVBUF is set to `reflector.read_buffer` (Light listeners and Full session sockets) or `sender.read_buffer` (default 1MiB each). The kernel silently caps it at `net.core.rmem_max`; SO_RCVBUFFORCE is not used. gotwampd compares the size granted with the size requested on a probe socket and logs once per setting (a Warn when the setting was written, Info when it is the default 1MiB), naming `net.core.rmem_max` and the value needed, at startup and when a reload changes `sender.read_buffer` (which also returns it as a warning). Roles that are off are not checked |
 | Fragmentation, DF bit | By default DF is not set, and the sending host fragments a packet above its MTU (some devices do not reflect fragmented packets, so keeping padding within the MTU is the user's responsibility. The CLI warns above 1472). `dont_fragment` forbids it (§6.1.2) |
 
@@ -873,7 +888,7 @@ The Authenticated / Encrypted format (minimum 48 octets: Seq(4) MBZ(12) Timestam
 - Test packet keys are derived from the SID (the AES key via AES-ECB, the HMAC key via AES-CBC with IV 0; RFC 5357 §4.2.1). The key schedule is built only once per session
 - Authenticated encrypts the first 16 octets with AES-ECB and appends the HMAC. Encrypted encrypts octets 0–31 of the Sender packet with AES-CBC and appends the HMAC
 - **Deviation from the text of RFC 5357 §4.2**: it has the Session-Reflector decrypt "96 octets for encrypted" of a received packet. The Sender packet cannot satisfy that: it is the one of RFC 4656 §4.1.2 (RFC 5357 §4.1.2), whose encrypted part is the 32 octets before the HMAC; 96 is the length for the Reflector's packet (§4.2.1). So we use 32 octets, as the reference implementation (perfSONAR) does (research §4.7). No erratum of RFC 5357 reports this (as of 2026-12-26). This interpretation has been confirmed by bidirectional Encrypted interop with perfSONAR
-- T1 is written before sealing (encryption and HMAC). When resending after ENOBUFS, the packet is sealed again
+- T1 is written before sealing (encryption and HMAC). When resending after ENOBUFS / EAGAIN, the packet is sealed again
 - Mixed-mode test packets use the Unauthenticated format
 
 When RFC 6038 extensions are negotiated (§5.4):
@@ -927,13 +942,13 @@ The following is done for each received packet. The order is fixed for accuracy.
 6. Set the Sequence Number (per-session counter)
 7. Determine the DSCP: in Full, the Type-P from Request-TW-Session (MUST). In Light, `dscp_policy` (default `copy`: read the received packet's DSCP from IP_RECVTOS / IPV6_RECVTCLASS and set it with a per-packet cmsg; `fixed: N` is also possible)
 8. Take T3, write it into Timestamp, and `sendmsg` immediately. No other processing is done between taking T3 and sending
-9. If sending fails with ENOBUFS / EAGAIN, retake T3 and resend exactly once. With `reflector.dont_fragment`, a reply refused for its size is dropped as `reply_too_large` (§6.1.2)
+9. If sending fails with ENOBUFS / EAGAIN, retake T3 and resend exactly once. When the send buffer is full, the send waits for room first and then fails with EAGAIN, so no reply carries a T3 from before the wait. With `reflector.dont_fragment`, a reply refused for its size is dropped as `reply_too_large` (§6.1.2)
 
 Other rules:
 
 - Every received packet is reflected, even duplicates (the Reflector keeps no records)
 - Packets arriving more than Timeout after Stop-Sessions is received, and packets after REFWAIT expires, are not reflected. A Timeout longer than REFWAIT counts as REFWAIT (§5.7)
-- Full sessions reflect from the moment Start-Sessions (Start-N-Sessions in ISC) is received. Packets arriving before Start-Sessions are dropped as `not_started`. **By default the Start Time of Request-TW-Session is not checked**: Start Time is on the sender's clock while the arrival time is on our clock, so if the sender's clock is ahead, the first packet sent right after Start Time becomes an "arrival before Start Time". As a real example, perfSONAR twping (owamp) adds the kernel's in-progress NTP offset (the adjtimex offset, a few ms) to its own time, so it ran a few ms ahead of our clock and lost the first 1–2 packets (interop testing in 2026-10). The sender cannot send before Start-Ack, so reflecting from Start-Sessions onward is sufficient
+- Full sessions reflect from the moment Start-Sessions (Start-N-Sessions in ISC) is received. Packets arriving before Start-Sessions are dropped as `not_started`. The start is checked until the first packet has arrived after it and not for the packets after that one: arrival times are on the wall clock, and a clock set back to before the start must not stop a session that runs. REFWAIT is measured on the monotonic clock for the same reason. **By default the Start Time of Request-TW-Session is not checked**: Start Time is on the sender's clock while the arrival time is on our clock, so if the sender's clock is ahead, the first packet sent right after Start Time becomes an "arrival before Start Time". As a real example, perfSONAR twping (owamp) adds the kernel's in-progress NTP offset (the adjtimex offset, a few ms) to its own time, so it ran a few ms ahead of our clock and lost the first 1–2 packets (interop testing in 2026-10). The sender cannot send before Start-Ack, so reflecting from Start-Sessions onward is sufficient
 - The compatibility knob `reflector.control.enforce_start_time: true` (CMP-26, default false) restores the old behavior of dropping packets as `not_started` until Start Time (equivalent to SR Linux's `enforce-test-session-start-time`). It is `FullConfig.EnforceStartTime` of the reflector package. A change requires a restart, like every `reflector` key
 - Packets whose Error Estimate Multiplier is 0 are "corrupt" per the RFC, but because of a known NX-OS bug (CSCwa79808) the Reflector reflects them, and the Sender handles them by the rules in §7.6
 - Timestamp format of T2 and T3: Full follows Modes bit 9 (§5.4), Light and STAMP follow `reflector.light.timestamp_format` (§6.6). The Z bit of the Reflector's Error Estimate covers both and always tells the format written (§8.7). The Sender Timestamp and Sender Error Estimate are copied unread, so a packet whose own indicator is inconsistent is reflected like any other
@@ -965,7 +980,7 @@ Send goroutine:
 
 1. Fix the run start time `t0`, and set the scheduled send time of the i-th packet to `t0 + i × interval` (an absolute schedule with no accumulated error), or to that of the exponential schedule below
 2. `time.Sleep` until `spin_before` (default 200µs) before the scheduled time, then wait the rest with a spin interleaved with `runtime.Gosched`
-3. Take T1, encode the packet, and `sendmsg`. If sending fails (ENOBUFS), retake T1 and resend once. If it still fails, record it as `send_error` (distinct from lost). With `dont_fragment`, a packet refused for its size (EMSGSIZE) is not a `send_error`: it is counted in `not_sent_too_large` and becomes lost after `timeout` (§6.1.2)
+3. Take T1, encode the packet, and `sendmsg`. If sending fails (ENOBUFS, or EAGAIN after waiting for room in a full send buffer, §6.4), retake T1 and resend once. If it still fails, record it as `send_error` (distinct from lost). With `dont_fragment`, a packet refused for its size (EMSGSIZE) is not a `send_error`: it is counted in `not_sent_too_large` and becomes lost after `timeout` (§6.1.2)
 4. Write the send record (seq, T1, user-space send time) to a ring buffer
 5. If kernel TX timestamps are enabled, read the errqueue and record T1' for the matching seq (§8.2)
 6. After sending `count` packets, wait `timeout` and end the run. In continuous mode, aggregation is split per window
@@ -1043,7 +1058,7 @@ STAMP is a switch on TWAMP Light (ADR 0012), with the TLVs of RFC 8972 and its s
 The TLVs are processed in their order. One that is processed comes back with its answer and the U flag cleared, one that is not with the U flag set and its value unchanged. A malformed one gets the M flag as well, on a malformed sub-TLV too, and what follows it comes back as received. A TLV is malformed when
 
 - its Length runs past the packet, or one to three octets are left where a TLV should start. Only an extension that has no more than these octets in all is no TLV, and comes back unchanged
-- its Length is wrong for the type, those that are not processed included: Access Report (4 octets), HMAC (16) and Private Use, types 252–254, whose "length MUST be at least 4" (RFC 8972 §4)
+- its Length is wrong for the type, those that are not processed included: Access Report (4 octets), HMAC (16) and Private Use, types 252–254 of TLVs and of sub-TLVs, whose "length MUST be at least 4" (RFC 8972 §4)
 - it arrived with the M flag, wherever it stands: a system that finds the flag set "MUST stop processing the remainder of the extended STAMP packet"
 
 The I flag of a request is ignored: it is the reflector that sets it.
@@ -1206,7 +1221,7 @@ Values are output even when `valid=false`, but the CLI displays them with `(unsy
 ### 7.5 Aggregation Units and Statistics
 
 - The aggregation unit is the run (periodic / ad hoc) or the window (continuous)
-- For each delay metric, min / mean / median / max / p95 / p99 / stddev are computed. Percentiles are obtained by sorting the samples (sample count limit `max_samples_per_run`, default 100,000; above that, samples are thinned at even intervals)
+- For each delay metric, min / mean / median / max / p95 / p99 / stddev are computed. Percentiles are those of the samples in ascending order (sample count limit `max_samples_per_run`, default 100,000; above that, samples are thinned at even intervals)
 - When there are no samples, percentiles and median are undefined (`null` in JSON, no observation in Prometheus). `jitter_rfc3550` is also undefined with a single sample, and the `ipdv_*` without a pair of consecutive replies. Every output agrees on what is undefined: the JSON Lines records have `null`, the messages of the API leave the field unset, and Prometheus and OTLP have no value
 - The run summary includes start time, end time, configuration (TestSpec), actual source/destination addresses and ports, SID (Full), synchronization state of both ends, and the timestamping mode
 
@@ -1324,7 +1339,7 @@ An ad hoc test can compare 2 to 8 values of one parameter, DSCP or padding: whet
 ### 8.2 Handling TX Timestamps
 
 - The Timestamp in the packet (T1) must be fixed before sending, so the user-space time is written
-- The kernel TX timestamp T1' arrives asynchronously in the errqueue after sending. On each iteration of the send loop, the Sender reads the errqueue non-blocking (`MSG_ERRQUEUE | MSG_DONTWAIT`), maps `sock_extended_err.ee_data` (the send counter from OPT_ID) to the seq, and records T1'. After a packet refused for its size (§6.1.2) the counter starts anew: kernels before Linux 6.8 count such a packet and later ones do not, so the socket sets OPT_ID again, which makes the kernel count from 0 on all of them
+- The kernel TX timestamp T1' arrives asynchronously in the errqueue after sending. On each iteration of the send loop, the Sender reads the errqueue non-blocking (`MSG_ERRQUEUE | MSG_DONTWAIT`), maps `sock_extended_err.ee_data` (the send counter from OPT_ID) to the seq, and records T1'. The Sender counts along, also after a failed send. Kernels differ in whether they count a packet that they refuse while they build it, for its size (§6.1.2) or for want of memory (EAGAIN, ENOBUFS): those before Linux 6.8 do, later ones do not. After the first such packet gotwamp asks the kernel once, with a refused packet of a socket of its own on loopback. Without an answer the transmit timestamps of the socket end, and T1 is used
 - If T1' has not been obtained when the reflected packet arrives, wait at most `tx_timestamp_wait` (default 1ms); if still absent, use the user-space T1 and increment `tx_timestamp_missing_total`
 - RTT computation prefers T1'. If there is an inconsistency, such as T1' being 100µs or more older than the user-space T1, fall back to the user-space value (the same sanity check as the DoubleZero implementation)
 - The Reflector must write T3 into the packet, so it cannot use TX timestamps. The Reflector's Error Estimate includes the user-space error of T3
@@ -1654,6 +1669,7 @@ Validation rules (excerpt):
 - `reflector.light.listeners` may repeat an address when the interfaces differ. An address listed twice with the same interface, or both with and without one, is an error
 - `sender.read_buffer` and `reflector.read_buffer` are sizes: 0 (the default, 1MiB) or 4KiB–512MiB
 - `daemon.limits.max_sessions` is 1–100,000, and `sender.sessions` has at most that many elements
+- The file is one YAML document. What follows a `---` after it is not read, and a warning says so
 - `store.backend` is memory or sqlite. With sqlite, `store.sqlite.path` is an absolute path, `retention` and `max_size` are 0 or greater, and `on_corrupt` is reset or fail
 - A warning if the reflector is enabled but both `control.listen` and `light.listeners` are empty (nothing is reflected)
 
@@ -1688,7 +1704,7 @@ Validation rules (excerpt):
 - Per session, run / window summaries and run_errors are kept in a single ring buffer (`result_history` entries). GetSessionStats returns the summaries only; a run_error newer than the last summary is shown as `last_error` of the session. In addition, per-packet records are kept in memory, at most the latest `max_samples_per_run` of a run or window
 - **The per-packet records of a session are always those of the run or window of its latest summary in the ring buffer** (the one published last). There is one for each reply (duplicates, late and stray replies included) and one for each lost packet, so a run that loses every packet has a record of each. A packet that could not be sent, or that was still undecided when the run was aborted, has none. The records of a run or window under way are collected apart and take the place of the kept ones when its summary is published, aborted and invalid summaries included; the summary of a run that sent nothing leaves no records. A run that ends without a summary changes nothing: one that fails before it sends anything (connect, greeting, setup, request, start) has a run_error only, so the summary and the records of the run before stay together. Likewise, a window of a continuous run that was just opened does not touch the records of the window before; aborting the run gives each open window a summary (`aborted`), and the last of them brings its records. If run_errors push the last summary out of the ring buffer, its records go with it. A summary read back from the database after a restart has no records, since they are not stored; the next summary brings its own
 - Per-packet records use a 64-octet compact format holding seq, Reflector Sequence Number, window, T4, TTL, received DSCP/ECN, the 4 delays, and kind and flags. The record of a lost packet holds seq, window, T1 (in place of T4) and a kind of its own. T1–T3, Error Estimate, clock_offset_hint, and hop counts are not kept (WatchResults per-packet events carry all fields)
-- Subscriptions (`WatchResults`) deliver summaries and, if requested, per-packet events. Slow subscribers drop events and are notified with `dropped`
+- Subscriptions (`WatchResults`) deliver summaries and, if requested, per-packet events. Slow subscribers drop events and are notified with `dropped`. A subscription is one buffer of events, whatever the number of sessions it names: 256 events for each named session, of 16 sessions at most (4,096 events), and 256 for a subscription to every session. The events of sessions it does not name take no room in it and are not counted as dropped
 - Memory estimate: summaries about 1KiB × 1440 × number of sessions + per-packet 64B × 100,000 for the run or window of the latest summary and as much again for each one under way (one run, or the windows still open: the one being sent and those waiting for replies), per session. These are upper bounds: a run or window has as many records as it has replies and lost packets
 
 `store.backend` selects where results are kept (default `memory`. Changes require a restart).
@@ -1705,7 +1721,8 @@ Validation rules (excerpt):
 - **Reading**: If `GetSessionStats` has `since` (`gotwamp stats --since`), it is answered with the store's time-range query (`Range`). With sqlite, the DB is queried after waiting for the writer to catch up, and can go back as far as `retention` (with memory, the range of the `result_history` history entries). With only `--since`, everything in the range is returned; with `--last N`, the N summaries that ended last (run_errors do not count). With `since`, both backends order results by end time, and results with the same time in the order they were published; without `since`, the order is that of publication. Without `since`, the most recent `last` entries (CLI default 10) from the most recent `result_history` entries in memory. WatchResults and the session list are answered from memory. At startup, the most recent `result_history` entries per session are loaded from the DB
 - **Maintenance**: WAL, `synchronous=NORMAL`. Rows older than `retention` (default 720h = 30 days, 0 = unlimited) are deleted at startup and every hour. A Warn when DB plus WAL exceeds `max_size` (0 = no warning)
 - **Schema**: Has a version table and migrates one version at a time at startup. A DB with a newer version is not opened (startup fails)
-- **Corrupt DB**: `on_corrupt: reset` (default) moves it aside to `<path>.corrupt-<time>` and starts empty. `fail` does not start
+- **Corrupt DB**: `on_corrupt: reset` (default) moves it aside to `<path>.corrupt-<time>` and starts empty. `fail` does not start. Corrupt is what SQLite reports of the content of the file: a file that is not a database, a damaged page or index, a read that fails or comes short. A database that is locked by another process, that may not be opened or written, or whose disk is full is not corrupt: gotwampd does not start, whatever `on_corrupt` says, and the file stays where it is, since moving it aside would hide good results
+- **Path**: `store.sqlite.path` is the name of the file as it is written, the characters `#`, `?` and `%` included (they are not read as parts of a URI)
 - **Startup and shutdown**: If the DB cannot be opened (corrupt with fail, newer schema, parent directory missing), it is a startup error (exit code 2). On shutdown, after the scheduler and JSONL, the queue is flushed within the remaining shutdown budget before closing (a Warn if it does not finish in time)
 - **Status**: Check with `store` in `GetStatus` (backend, path, results_written / dropped / failed), the `store` line in `gotwamp status`, and the metrics `gotwamp_store_results_{written,dropped,failed}_total` (§9.6)
 - After a restart, the API sessions themselves are gone, but their results remain and can be read under the same names
@@ -2456,6 +2473,8 @@ These are the Sender Sequence Number; T1 and T2, each with its synchronized flag
 | 5 | ping: a threshold (`--fail-on`, §7.7) was breached, also when all packets were lost |
 | 6 | ping: no threshold was breached, but at least one could not be evaluated |
 | 130 | Interrupted (SIGINT). ping prints the summary up to the point of interruption |
+
+Output that cannot be written (a closed pipe, a full disk) is a general error, code 1, for every command; a subcommand that does not exist (`gotwamp config valdate`) is an invalid argument, code 2, and not the help of its parent with code 0.
 
 Codes 5 and 6 occur only with `--fail-on`. A failed or interrupted run keeps its own code whatever the thresholds say (2, 3, 4, 130), and when all packets were lost and no condition is breached, the code is 1. For a comparison (`--compare`), 5 means that a condition of any row was breached, 6 that none was and that at least one could not be evaluated, 1 that no row got a reply, and a row that failed gives the code of its failure. The exit codes are the same with `ping --direct`, where 3 does not occur. Those of `selftest` and `doctor` are in §10.6 and §10.7. `gotwamp capabilities` lists them.
 

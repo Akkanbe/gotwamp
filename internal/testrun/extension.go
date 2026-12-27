@@ -56,7 +56,7 @@ func extensionsProto(m wire.Modes) []gotwampv1.Extension {
 
 // overlayExtensions replaces names with those of exts, unless there are none.
 //
-//declscope:shared // Overlay applies the lists of a request with it
+//declscope:shared // overlay (spec.go) applies the lists of a request with it
 func overlayExtensions(names *[]string, exts []gotwampv1.Extension) error {
 	if len(exts) == 0 {
 		return nil

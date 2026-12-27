@@ -152,6 +152,27 @@ func TestPeriodic(t *testing.T) {
 	})
 }
 
+// TestStoppedAtStart: a session stopped at the very moment a run is due,
+// when the timer may win over the stop, starts no run: nothing is run,
+// counted or reported.
+func TestStoppedAtStart(t *testing.T) {
+	r := newFakeRunner(lasting(time.Second))
+	sink := &recordSink{}
+	var log bytes.Buffer
+	s := newSession(periodic("a", 10*time.Second), deps{
+		runner: r, sink: sink, rand: bytes.NewReader(make([]byte, 16)),
+		logger: slog.New(slog.NewTextHandler(&log, nil)),
+	})
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	for _, continuous := range []bool{false, true} {
+		s.run(ctx, continuous)
+	}
+	if st := s.status(StateRunning); len(r.offsets("a", time.Now())) != 0 || len(sink.of(store.EventRunSummary)) != 0 || log.Len() != 0 || st.RunsOK+st.RunsFailed != 0 {
+		t.Errorf("a run started after the stop: %+v\n%s", st, &log)
+	}
+}
+
 func TestPeriodicSkip(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		r := newFakeRunner(lasting(25 * time.Second))
@@ -367,7 +388,7 @@ func TestUpdate(t *testing.T) {
 				t.Errorf("bad update %d succeeded", i)
 			}
 		}
-		if len(s.List()) != 2 {
+		if len(s.List()) != 2 || s.Len() != 2 {
 			t.Error("a failed update changed the sessions")
 		}
 		s.Close()
@@ -413,7 +434,7 @@ func TestLifecycle(t *testing.T) {
 		if _, err := s.Get("nope"); !errors.Is(err, ErrNotFound) {
 			t.Errorf("Get unknown: %v", err)
 		}
-		if err := s.Remove("a"); err != nil || len(s.List()) != 0 {
+		if err := s.Remove("a"); err != nil || len(s.List()) != 0 || s.Len() != 0 {
 			t.Errorf("Remove: %v, %d left", err, len(s.List()))
 		}
 		s.Close()
@@ -540,7 +561,7 @@ func TestUpdateClashChangesNothing(t *testing.T) {
 		if _, err := s.Update([]SessionSpec{periodic("api", time.Second)}); err == nil {
 			t.Fatal("clashing update succeeded")
 		}
-		if n := len(s.List()); n != 21 {
+		if n := len(s.List()); n != 21 || s.Len() != n {
 			t.Errorf("%d sessions left, want 21", n)
 		}
 		s.Close()

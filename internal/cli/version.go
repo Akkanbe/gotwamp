@@ -1,7 +1,6 @@
 package cli
 
 import (
-	"encoding/json"
 	"fmt"
 	"runtime"
 
@@ -23,11 +22,7 @@ func newVersionCommand(g *globals) *cobra.Command {
 			}
 			version, commit := g.info.Known()
 			v := map[string]string{"version": version, "commit": commit, "go_version": runtime.Version()}
-			enc := json.NewEncoder(cmd.OutOrStdout())
-			if g.output == "json" {
-				enc.SetIndent("", "  ")
-			}
-			return enc.Encode(v)
+			return printReport(g, cmd.OutOrStdout(), v)
 		},
 	}
 }

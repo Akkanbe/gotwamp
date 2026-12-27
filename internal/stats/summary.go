@@ -45,7 +45,7 @@ type Summary struct {
 	// told from a stateful one then.
 	LossSplitValid bool
 	// Late counts replies that arrived after T1 + timeout. Their packets are
-	// counted as lost.
+	// counted as lost unless another reply was in time.
 	Late uint64
 	// Stray counts replies whose Sender Sequence Number matched no
 	// outstanding packet.

@@ -114,6 +114,14 @@ func FuzzDecodeReflectorPacket(f *testing.F) {
 	})
 }
 
+func FuzzDecodeAuthReflectorPacket(f *testing.F) {
+	fuzzSeeds(f, &wire.AuthReflectorPacket{Seq: 1, SenderSeq: 1, SenderTTL: 64, DSCPECN: 0xb8, HasDSCPECN: true, Padding: []byte{1, 2, 3}})
+	f.Fuzz(func(t *testing.T, b []byte) {
+		fuzzRoundTrip[wire.AuthReflectorPacket](t, b, nil)
+		fuzzRoundTrip(t, b, func(p *wire.AuthReflectorPacket) { p.HasDSCPECN = true })
+	})
+}
+
 // FuzzReflect checks that Reflect never panics or writes past b, and that a
 // successful reply has the documented length and decodes back to the sender
 // fields.

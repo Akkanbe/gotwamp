@@ -55,6 +55,19 @@ jobs:
       - uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
+      # The inputs that earlier runs found interesting, so that a night goes on
+      # where the last one ended instead of starting from the seeds.
+      - name: Corpus directory
+        run: echo "FUZZ_CORPUS=$(go env GOCACHE)/fuzz/$(go list -m)/$FUZZ_DIR/$FUZZ_TARGET" >>"$GITHUB_ENV"
+        env:
+          FUZZ_DIR: ${{ matrix.dir }}
+          FUZZ_TARGET: ${{ matrix.target }}
+      - name: Restore the corpus, and save it after a pass
+        uses: actions/cache@v6
+        with:
+          path: ${{ env.FUZZ_CORPUS }}
+          key: fuzz-${{ matrix.dir }}-${{ matrix.target }}-${{ github.run_id }}
+          restore-keys: fuzz-${{ matrix.dir }}-${{ matrix.target }}-
       - name: Fuzz
         env:
           FUZZ_DIR: ${{ matrix.dir }}

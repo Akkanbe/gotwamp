@@ -2,7 +2,6 @@ package cli
 
 import (
 	"fmt"
-	"strings"
 
 	gotwampv1 "github.com/Akkanbe/gotwamp/internal/api/gen/gotwamp/v1"
 )
@@ -12,21 +11,6 @@ import (
 //declscope:shared // the one-line summaries name skipped extensions
 func extensionList(exts []gotwampv1.Extension) string {
 	return enumList(exts, "EXTENSION_")
-}
-
-// enumList lists enum values in lower case without their prefix, or says
-// "none".
-//
-//declscope:shared // the summary names the timestamp formats with it
-func enumList[E fmt.Stringer](values []E, prefix string) string {
-	if len(values) == 0 {
-		return "none"
-	}
-	names := make([]string, len(values))
-	for i, v := range values {
-		names[i] = strings.ToLower(strings.TrimPrefix(v.String(), prefix))
-	}
-	return strings.Join(names, ", ")
 }
 
 // skippedWarning tells which extensions a run asked for and goes without; it
@@ -50,7 +34,7 @@ func featuresText(s *gotwampv1.RunSummary) string {
 	var text string
 	switch n.GetState() {
 	case gotwampv1.NegotiationState_NEGOTIATION_STATE_NEGOTIATED:
-		text = "features " + enumList([]gotwampv1.SecurityMode{n.GetSecurity()}, "SECURITY_MODE_") + "; in use: " + extensionList(n.GetExtensions())
+		text = "features " + enumName(n.GetSecurity(), "SECURITY_MODE_") + "; in use: " + extensionList(n.GetExtensions())
 		if len(n.GetSkipped()) > 0 {
 			text += "; not offered: " + extensionList(n.GetSkipped())
 		}

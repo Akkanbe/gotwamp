@@ -2,6 +2,7 @@ package store
 
 import (
 	"slices"
+	"strconv"
 	"testing"
 	"time"
 	"unsafe"
@@ -119,10 +120,37 @@ func TestPacketSample(t *testing.T) {
 	}
 }
 
+// TestWatchSessions: a watch of several sessions takes the events of those
+// alone: the others neither fill its buffer nor count as dropped (B31). Its
+// buffer does not grow with every name, since it is allocated at once.
+func TestWatchSessions(t *testing.T) {
+	m := NewMemory(10, 10)
+	w := m.Watch(WatchOptions{Sessions: []string{"a", "b", "a"}, Buffer: 2})
+	defer w.Close()
+	for _, name := range []string{"c", "c", "a", "b"} {
+		m.Publish(Event{Kind: EventRunSkipped, Time: time.Now(), Session: &SessionInfo{Name: name}})
+	}
+	if a, b := (<-w.C()).Session.Name, (<-w.C()).Session.Name; a != "a" || b != "b" || w.Dropped() != 0 {
+		t.Errorf("got %q and %q, dropped %d", a, b, w.Dropped())
+	}
+
+	names := make([]string, 1024)
+	for i := range names {
+		names[i] = "s" + strconv.Itoa(i)
+	}
+	for n, want := range map[int]int{0: 256, 1: 256, 3: 768, 16: 4096, 1024: 4096} {
+		w := m.Watch(WatchOptions{Sessions: names[:n]})
+		if got := cap(w.C()); got != want {
+			t.Errorf("a watch of %d sessions buffers %d events, want %d", n, got, want)
+		}
+		w.Close()
+	}
+}
+
 func TestWatch(t *testing.T) {
 	m := NewMemory(0, 0)
 	all := m.Watch(WatchOptions{Packets: true, Buffer: 10})
-	onlyAlpha := m.Watch(WatchOptions{Session: "alpha"})
+	onlyAlpha := m.Watch(WatchOptions{Sessions: []string{"alpha"}})
 	tiny := m.Watch(WatchOptions{Buffer: 1})
 
 	m.Publish(summaryAt(alpha, 1))
@@ -161,5 +189,58 @@ func TestStoredResultSize(t *testing.T) {
 	const limit = 96
 	if got := unsafe.Sizeof(storedResult{}); got > limit {
 		t.Errorf("a history entry takes %d octets, want at most %d", got, limit)
+	}
+}
+
+// BenchmarkPublishDuringPackets is a publisher while another session's full
+// set of per-packet records is being read.
+func BenchmarkPublishDuringPackets(b *testing.B) {
+	const samples = 100_000
+	m := NewMemory(0, samples)
+	info := &SessionInfo{Name: "read"}
+	for i := range samples + samples/2 {
+		e := packetEvent("r", 0, uint32(i))
+		e.Session = info
+		m.Publish(e)
+	}
+	m.Publish(Event{Kind: EventRunSummary, Session: info, RunID: "r", Summary: &sender.Summary{}})
+	if n := len(m.Packets("read")); n != samples {
+		b.Fatalf("%d records, want %d", n, samples)
+	}
+	stop, done := make(chan struct{}), make(chan struct{})
+	go func() {
+		defer close(done)
+		for {
+			select {
+			case <-stop:
+				return
+			default:
+				m.Packets("read")
+			}
+		}
+	}()
+	e := summaryAt(&SessionInfo{Name: "published"}, 1)
+	b.ReportAllocs()
+	for b.Loop() {
+		m.Publish(e)
+	}
+	close(stop)
+	<-done
+}
+
+// BenchmarkPackets reads the full set of per-packet records of a session.
+func BenchmarkPackets(b *testing.B) {
+	const samples = 100_000
+	m := NewMemory(0, samples)
+	for i := range samples + samples/2 {
+		m.Publish(packetEvent("r", 0, uint32(i)))
+	}
+	e := packetEvent("r", 0, 0)
+	m.Publish(Event{Kind: EventRunSummary, Session: e.Session, RunID: "r", Summary: &sender.Summary{}})
+	b.ReportAllocs()
+	for b.Loop() {
+		if n := len(m.Packets(e.Session.Name)); n != samples {
+			b.Fatalf("%d records, want %d", n, samples)
+		}
 	}
 }

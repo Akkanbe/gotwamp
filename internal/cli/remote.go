@@ -70,7 +70,7 @@ func (r *remoteFlags) dial() (*grpc.ClientConn, error) {
 		return nil, exitf(ExitUsage, "--tls-cert / --tls-key: %w", err)
 	}
 	cfg := &tls.Config{MinVersion: tls.VersionTLS13, RootCAs: pool, Certificates: []tls.Certificate{pair}, ServerName: r.serverName}
-	c, err := grpc.NewClient(r.server, grpc.WithTransportCredentials(credentials.NewTLS(cfg)))
+	c, err := grpc.NewClient(r.server, dialOptions(credentials.NewTLS(cfg))...)
 	if err != nil {
 		return nil, exitf(ExitUnavailable, "cannot connect to gotwampd at %s: %w", r.server, err)
 	}

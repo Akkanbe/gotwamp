@@ -1,7 +1,6 @@
 package cli
 
 import (
-	"encoding/json"
 	"fmt"
 	"io"
 )
@@ -68,17 +67,4 @@ func printChecks(w io.Writer, checks []check) error {
 		}
 	}
 	return nil
-}
-
-// printReport writes v as one JSON document: indented for --output json, on
-// one line for jsonl.
-//
-//declscope:shared // selftest and the doctor end with it
-func printReport(g *globals, w io.Writer, v any) error {
-	enc := json.NewEncoder(w)
-	enc.SetEscapeHTML(false)
-	if g.output == "json" {
-		enc.SetIndent("", "  ")
-	}
-	return enc.Encode(v)
 }

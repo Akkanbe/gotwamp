@@ -33,7 +33,7 @@ var families = []family{
 
 // listenLoopback opens a Conn on the loopback address of f, skipping the test
 // when the family is unavailable (for example, IPv6 disabled).
-func listenLoopback(t *testing.T, f family, opts Options) Conn {
+func listenLoopback(t testing.TB, f family, opts Options) Conn {
 	t.Helper()
 	c, err := Listen(f.network, netip.AddrPortFrom(f.loopback, 0), opts)
 	if err != nil {
@@ -51,7 +51,7 @@ func listenLoopback(t *testing.T, f family, opts Options) Conn {
 // instead: a skip is easy to miss, and would leave IPv6 untested.
 //
 //declscope:shared // the test of the wildcard fallback needs IPv6 too
-func skipWithoutIPv6(t *testing.T, err error) {
+func skipWithoutIPv6(t testing.TB, err error) {
 	t.Helper()
 	if os.Getenv("GOTWAMP_REQUIRE_IPV6") != "" {
 		t.Fatalf("GOTWAMP_REQUIRE_IPV6 is set, but this host lacks the IPv6 the test needs: %v", err)
@@ -596,8 +596,7 @@ func TestMTUDiscovery(t *testing.T) {
 
 // TestRefusedForSize: with DontFragment a packet above the MTU is refused with
 // EMSGSIZE and the socket goes on. Its transmit timestamps stay paired with
-// the packets, whether the kernel numbered the refused ones or not: the
-// numbering starts anew after each of them.
+// the packets, whether the kernel numbered the refused ones or not.
 func TestRefusedForSize(t *testing.T) {
 	lo, err := net.InterfaceByName("lo")
 	if err != nil {
@@ -645,14 +644,14 @@ func TestRefusedForSize(t *testing.T) {
 			if !tt.TxTimestamps() {
 				t.Skip("no transmit timestamps")
 			}
-			// Two packets, a refused one, and a third: the kernel counts
-			// from 0 again for the third, which is packet 2 all the same.
+			// Two packets, a refused one, and a third, whose identifier
+			// depends on whether the kernel numbered the refused one.
 			var want []uint32
 			send := func() {
 				t.Helper()
 				_, id, err := tt.WriteToID([]byte{1}, rx.LocalAddr(), -1)
-				if err != nil || id != uint32(len(want)) {
-					t.Fatalf("WriteToID = %d, %v; want identifier %d", id, err, len(want))
+				if err != nil || slices.Contains(want, id) {
+					t.Fatalf("WriteToID = %d, %v; after identifiers %d", id, err, want)
 				}
 				want = append(want, id)
 			}
@@ -660,9 +659,6 @@ func TestRefusedForSize(t *testing.T) {
 			send()
 			if _, _, err := tt.WriteToID(make([]byte, size), rx.LocalAddr(), -1); !errors.Is(err, syscall.EMSGSIZE) {
 				t.Fatalf("WriteToID of %d octets: %v, want EMSGSIZE", size, err)
-			}
-			if q := tx.(*udpConn).txq; q.base != 2 {
-				t.Errorf("the kernel's number 0 is packet %d, want 2", q.base)
 			}
 			send()
 			var got []uint32
@@ -682,10 +678,10 @@ func TestRefusedForSize(t *testing.T) {
 }
 
 // TestKernelNumbersRefusedPacket: which number a kernel gives to the packet
-// after one that it refused for its size, without the renumbering of txQueue.
-// Before Linux 6.8 it counts the refused one, since then it does not (SPEC
-// §8.2). The log says which of the two this kernel does and which MTU it
-// tells; test/kernels runs the test on both kinds.
+// after one that it refused for its size. Before Linux 6.8 it counts the
+// refused one, since then it does not (SPEC §8.2), and numbersRefused finds out
+// which. The log says it as well, and which MTU the kernel tells; test/kernels
+// runs the test on both kinds.
 func TestKernelNumbersRefusedPacket(t *testing.T) {
 	lo, err := net.InterfaceByName("lo")
 	if err != nil {
@@ -702,7 +698,7 @@ func TestKernelNumbersRefusedPacket(t *testing.T) {
 			// and, over IPv4, also for an IPv4 packet.
 			const size = 65535
 			for i, n := range []int{1, 1, size, 1} {
-				// Not through the Conn, which would renumber.
+				// Not through the Conn, which would count along.
 				_, err := c.c.WriteToUDPAddrPort(make([]byte, n), rx.LocalAddr())
 				if refused := errors.Is(err, unix.EMSGSIZE); refused != (n == size) || err != nil && !refused {
 					t.Fatalf("packet %d of %d octets, MTU %d: %v", i, n, lo.MTU, err)
@@ -717,6 +713,9 @@ func TestKernelNumbersRefusedPacket(t *testing.T) {
 			if !slices.Equal(got, []uint32{0, 1, 2}) && !slices.Equal(got, []uint32{0, 1, 3}) {
 				t.Fatalf("this kernel numbers the packets %v, want 0, 1 and then 2 or 3", got)
 			}
+			if numbered, known := numbersRefused(); !known || numbered != (got[2] == 3) {
+				t.Errorf("numbersRefused = %v, %v; the packets have the numbers %v", numbered, known, got)
+			}
 			mtu, err := c.RefusingMTU(rx.LocalAddr(), netip.Addr{}, -1, size)
 			if err != nil {
 				t.Fatal(err)
@@ -727,9 +726,8 @@ func TestKernelNumbersRefusedPacket(t *testing.T) {
 }
 
 // TestRefusedWhileReadingTimestamps: a sender holds its own lock around a
-// send, and takes it in the callback of ReadTxTimestamps. A send that is
-// refused for its size renumbers the transmit timestamps; it must not wait
-// for a reader that is in its callback.
+// send, and takes it in the callback of ReadTxTimestamps. A send, also one that
+// is refused for its size, must not wait for a reader that is in its callback.
 func TestRefusedWhileReadingTimestamps(t *testing.T) {
 	lo, err := net.InterfaceByName("lo")
 	if err != nil {

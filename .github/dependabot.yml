@@ -1,6 +1,6 @@
 # Weekly updates, in one pull request for the Go modules and one for the
 # Actions. The development tools in the Makefile and the tool versions inside
-# the workflows (goreleaser, govulncheck) are not covered: update them by hand.
+# the workflows (goreleaser) are not covered: update them by hand.
 version: 2
 updates:
   - package-ecosystem: gomod

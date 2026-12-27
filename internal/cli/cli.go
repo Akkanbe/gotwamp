@@ -11,6 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"os"
 	"slices"
 	"strings"
@@ -22,6 +23,7 @@ import (
 	"github.com/Akkanbe/gotwamp/internal/buildinfo"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/credentials"
 	"google.golang.org/grpc/credentials/insecure"
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/encoding/protojson"
@@ -151,6 +153,11 @@ type globals struct {
 	//
 	//declscope:private
 	softStop atomic.Pointer[func()]
+	// started tells that the command itself runs: cobra has accepted the
+	// arguments and flags.
+	//
+	//declscope:private
+	started bool
 }
 
 // getenv reads the environment.
@@ -217,7 +224,10 @@ func Main(ctx context.Context, args []string, info BuildInfo, env Env) int {
 	if env.Interrupt != nil {
 		go g.watchInterrupts(cmdCtx, cancel, &interrupted)
 	}
-	err := root.ExecuteContext(cmdCtx)
+	cmd, err := root.ExecuteContextC(cmdCtx)
+	if err == nil {
+		err = unknownSubcommand(cmd)
+	}
 	if err == nil {
 		return ExitOK
 	}
@@ -231,9 +241,34 @@ func Main(ctx context.Context, args []string, info BuildInfo, env Env) int {
 		}
 		return ee.code
 	}
-	// Anything else comes from cobra: an unknown command, flag or argument.
 	_, _ = fmt.Fprintln(env.Stderr, "gotwamp:", err)
+	if g.started {
+		return ExitFailure // such as an output that cannot be written
+	}
+	// Anything else comes from cobra: an unknown command, flag or argument.
 	return ExitUsage
+}
+
+// noteStart makes every command below cmd set started when it runs.
+func (g *globals) noteStart(cmd *cobra.Command) {
+	for _, c := range cmd.Commands() {
+		if run := c.RunE; run != nil {
+			c.RunE = func(cmd *cobra.Command, args []string) error {
+				g.started = true
+				return run(cmd, args)
+			}
+		}
+		g.noteStart(c)
+	}
+}
+
+// unknownSubcommand returns an error when cmd only groups others and got a
+// name that is none of them: cobra prints the help then, as without a name.
+func unknownSubcommand(cmd *cobra.Command) error {
+	if help, _ := cmd.Flags().GetBool("help"); help || cmd.Runnable() || cmd.Flags().NArg() == 0 {
+		return nil
+	}
+	return fmt.Errorf("unknown command %q for %q", cmd.Flags().Arg(0), cmd.CommandPath())
 }
 
 func newRootCommand(g *globals) *cobra.Command {
@@ -278,6 +313,7 @@ func newRootCommand(g *globals) *cobra.Command {
 	root.AddCommand(newVersionCommand(g), newStatusCommand(g), newCapabilitiesCommand(g), newConfigCommand(g), newProfileCommand(g), newPingCommand(g),
 		newSessionCommand(g), newStatsCommand(g), newWatchCommand(g), newMCPCommand(g), newReflectorCommand(g))
 	root.AddCommand(newSelftestCommand(g), newDoctorCommand(g))
+	g.noteStart(root)
 	return root
 }
 
@@ -294,11 +330,38 @@ func (g *globals) conn() (*grpc.ClientConn, error) {
 	}
 	// "unix:" takes a relative path as well; after "unix://" the first
 	// element of a relative path would be read as the URI authority.
-	c, err := grpc.NewClient("unix:"+g.socket, grpc.WithTransportCredentials(insecure.NewCredentials()))
+	c, err := grpc.NewClient("unix:"+g.socket, dialOptions(insecure.NewCredentials())...)
 	if err != nil {
 		return nil, exitf(ExitUnavailable, "cannot connect to gotwampd at %s: %w", g.socket, err)
 	}
 	return c, nil
+}
+
+// dialOptions are those of every connection to gotwampd. It is the operator's
+// own, and the results of a long time (stats --since) pass the 4 MiB that
+// gRPC takes by default.
+//
+//declscope:shared // --server connects with them too
+func dialOptions(creds credentials.TransportCredentials) []grpc.DialOption {
+	return []grpc.DialOption{
+		grpc.WithTransportCredentials(creds),
+		grpc.WithDefaultCallOptions(grpc.MaxCallRecvMsgSize(math.MaxInt32)),
+	}
+}
+
+// withConn calls f with a connection to gotwampd, and with a context that ends
+// after --rpc-timeout.
+//
+//declscope:shared // the commands that make one request to gotwampd run in it
+func (g *globals) withConn(ctx context.Context, f func(context.Context, *grpc.ClientConn) error) error {
+	conn, err := g.conn()
+	if err != nil {
+		return err
+	}
+	defer conn.Close()
+	ctx, cancel := context.WithTimeout(ctx, g.timeout)
+	defer cancel()
+	return f(ctx, conn)
 }
 
 // localAPI returns the socket of gotwampd, or false when --server names an

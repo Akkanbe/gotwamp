@@ -4,8 +4,11 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"regexp"
 	"runtime"
 	"slices"
 	"strings"
@@ -15,6 +18,7 @@ import (
 	"github.com/prometheus/client_golang/prometheus"
 	"github.com/prometheus/client_golang/prometheus/testutil"
 
+	"github.com/Akkanbe/gotwamp/internal/config"
 	"github.com/Akkanbe/gotwamp/internal/sender"
 	"github.com/Akkanbe/gotwamp/internal/stats"
 	"github.com/Akkanbe/gotwamp/internal/store"
@@ -557,6 +561,31 @@ func BenchmarkSnapshot(b *testing.B) {
 	}
 }
 
+// BenchmarkPublishDuringScrape is what a packet pays while a daemon with
+// 5,000 sessions is being scraped over and over.
+func BenchmarkPublishDuringScrape(b *testing.B) {
+	c := loaded(5000)
+	stop, done := make(chan struct{}), make(chan struct{})
+	go func() {
+		defer close(done)
+		for {
+			select {
+			case <-stop:
+				return
+			default:
+				_ = c.snapshot()
+			}
+		}
+	}()
+	e := packet(stats.KindAccepted, 5, 2, 3, true)
+	b.ReportAllocs()
+	for b.Loop() {
+		c.Publish(e)
+	}
+	close(stop)
+	<-done
+}
+
 // TestDSCPMetrics: the DSCP and ECN the reflector saw (RFC 7750).
 func TestDSCPMetrics(t *testing.T) {
 	c := New(Config{})
@@ -690,5 +719,50 @@ gotwamp_delegated_tests_total{result="failed"} 0
 	}
 	if err := testutil.CollectAndCompare(New(Config{}), strings.NewReader(""), names...); err != nil {
 		t.Errorf("where nothing is delegated: %v", err)
+	}
+}
+
+// TestDocumentedMetrics: docs/ops/metrics.md lists exactly the metrics the
+// Collector has.
+func TestDocumentedMetrics(t *testing.T) {
+	names := func(path, pattern string) []string {
+		b, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		set := map[string]bool{}
+		for _, m := range regexp.MustCompile(pattern).FindAllSubmatch(b, -1) {
+			set[string(m[1])] = true
+		}
+		return slices.Sorted(maps.Keys(set))
+	}
+	code := names("collector.go", `desc\("(gotwamp_[a-z0-9_]+)"`)
+	doc := names("../../../docs/ops/metrics.md", "`(gotwamp_[a-z0-9_]+[a-z0-9])[`{]")
+	if len(code) < 50 {
+		t.Fatalf("found only %d metrics in the code", len(code))
+	}
+	for _, n := range code {
+		if !slices.Contains(doc, n) {
+			t.Errorf("%s is not in docs/ops/metrics.md", n)
+		}
+	}
+	for _, n := range doc {
+		if !slices.Contains(code, n) {
+			t.Errorf("docs/ops/metrics.md has %s, which does not exist", n)
+		}
+	}
+}
+
+// TestReservedLabels: the configuration refuses every label name the
+// Collector uses itself, which it would otherwise leave out in silence.
+func TestReservedLabels(t *testing.T) {
+	const doc = "sender: {enabled: true, sessions: [{name: a, target: 192.0.2.1, schedule: {frequency: 60s}, labels: {%s: x}}]}"
+	if _, err := config.Parse(fmt.Appendf(nil, doc, "site")); err != nil {
+		t.Fatalf("ordinary label: %v", err)
+	}
+	for name := range reserved {
+		if _, err := config.Parse(fmt.Appendf(nil, doc, name)); err == nil {
+			t.Errorf("the configuration accepts the label %q", name)
+		}
 	}
 }

@@ -21,17 +21,19 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net/url"
 	"os"
 	"time"
 
-	_ "modernc.org/sqlite" // the database/sql driver "sqlite", pure Go (CGO_ENABLED=0)
+	"modernc.org/sqlite" // also the database/sql driver "sqlite", pure Go (CGO_ENABLED=0)
+	sqlitelib "modernc.org/sqlite/lib"
 )
 
 // Defaults of Config.
 const (
 	// DefaultRetention is how long results are kept.
 	//
-	//declscope:ignore overexported // the default of store.sqlite.retention, for internal/config, which impl-stats wires next
+	//declscope:ignore overexported // documents the zero value of Config.Retention; internal/config has the same default
 	DefaultRetention = 30 * 24 * time.Hour
 	// defaultBuffer is the number of results waiting for the writer.
 	defaultBuffer = 4096
@@ -41,7 +43,7 @@ const (
 
 // Errors of Open.
 //
-//declscope:ignore overexported // internal/daemon tells a corrupt or newer database apart with them once it selects store.backend sqlite
+//declscope:ignore overexported // what a caller of Open tells a corrupt or newer database apart with
 var (
 	// ErrCorrupt means the file is not a gotwamp database or failed its
 	// integrity check; Config.ResetCorrupt moves it aside instead.
@@ -143,12 +145,18 @@ var migrations = []string{
 		(1, 'DEFLATE, dictionary 1 of gotwamp internal/store/sqlite, of the JSON without zero-valued fields');`,
 }
 
+// resultsByInfo finds the results of a description, for the sweep and for
+// the foreign key check of each description it deletes: without it both read
+// the whole table. It is not a migration, since any gotwampd of version 2
+// can use a database with or without it.
+const resultsByInfo = `CREATE INDEX IF NOT EXISTS results_by_info ON results(info_id)`
+
 // openDB opens path and brings its schema up to date. A file that is not a
 // database, fails its integrity check or has no readable version wraps
-// ErrCorrupt.
+// ErrCorrupt; one that cannot be opened now (environmental) does not.
 func openDB(path string) (*sql.DB, error) {
 	// busy_timeout covers a second process reading the file (sqlite3 CLI).
-	db, err := sql.Open("sqlite", "file:"+path+"?_pragma=journal_mode(WAL)&_pragma=synchronous(NORMAL)&_pragma=busy_timeout(5000)&_pragma=foreign_keys(ON)")
+	db, err := sql.Open("sqlite", "file:"+(&url.URL{Path: path}).EscapedPath()+"?_pragma=journal_mode(WAL)&_pragma=synchronous(NORMAL)&_pragma=busy_timeout(5000)&_pragma=foreign_keys(ON)")
 	if err != nil {
 		return nil, fmt.Errorf("sqlite store: open %s: %w", path, err)
 	}
@@ -157,13 +165,42 @@ func openDB(path string) (*sql.DB, error) {
 	db.SetMaxOpenConns(1)
 	if err := checkIntegrity(db); err != nil {
 		_ = db.Close()
-		return nil, fmt.Errorf("sqlite store: %s: %w: %w", path, ErrCorrupt, err)
+		return nil, fmt.Errorf("sqlite store: %s: %w", path, corrupt(err))
 	}
 	if err := migrate(db); err != nil {
 		_ = db.Close()
 		return nil, fmt.Errorf("sqlite store: %s: %w", path, err)
 	}
 	return db, nil
+}
+
+// corrupt wraps ErrCorrupt around err, an error of reading the database,
+// unless it is environmental.
+func corrupt(err error) error {
+	if environmental(err) {
+		return err
+	}
+	return fmt.Errorf("%w: %w", ErrCorrupt, err)
+}
+
+// environmental reports whether err is a failure of the surroundings of the
+// database, such as a lock, a permission or a full disk, which says nothing
+// about its content: moving the file aside for it would lose good results.
+// Failing to read the file does count against the content.
+func environmental(err error) bool {
+	var serr *sqlite.Error
+	if !errors.As(err, &serr) {
+		return false
+	}
+	switch code := serr.Code(); code & 0xff { // the primary result code
+	case sqlitelib.SQLITE_BUSY, sqlitelib.SQLITE_LOCKED, sqlitelib.SQLITE_PERM, sqlitelib.SQLITE_READONLY,
+		sqlitelib.SQLITE_CANTOPEN, sqlitelib.SQLITE_FULL, sqlitelib.SQLITE_NOMEM:
+		return true
+	case sqlitelib.SQLITE_IOERR:
+		return code != sqlitelib.SQLITE_IOERR_READ && code != sqlitelib.SQLITE_IOERR_SHORT_READ && code != sqlitelib.SQLITE_IOERR_CORRUPTFS
+	default:
+		return false
+	}
 }
 
 func checkIntegrity(db *sql.DB) error {
@@ -182,7 +219,7 @@ func checkIntegrity(db *sql.DB) error {
 func migrate(db *sql.DB) error {
 	ctx := context.Background()
 	if _, err := db.ExecContext(ctx, `CREATE TABLE IF NOT EXISTS schema_version (version INTEGER NOT NULL)`); err != nil {
-		return fmt.Errorf("%w: schema_version: %w", ErrCorrupt, err)
+		return fmt.Errorf("schema_version: %w", corrupt(err))
 	}
 	var version int
 	err := db.QueryRowContext(ctx, `SELECT version FROM schema_version`).Scan(&version)
@@ -192,7 +229,7 @@ func migrate(db *sql.DB) error {
 			return err
 		}
 	case err != nil:
-		return fmt.Errorf("%w: schema_version: %w", ErrCorrupt, err)
+		return fmt.Errorf("schema_version: %w", corrupt(err))
 	case version > schemaVersion:
 		return fmt.Errorf("%w: version %d, this gotwampd knows %d", ErrNewerSchema, version, schemaVersion)
 	}

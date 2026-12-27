@@ -284,6 +284,10 @@ func (c *conn) accept(r *wire.RequestTWSession) (wire.Accept, uint16, wire.SID, 
 	case c.s.cfg.RequirePeerSender:
 		return wire.AcceptNotSupported, 0, wire.SID{}, fmt.Errorf("sender address %v is not that of the control connection (sender_address: peer)", sender)
 	}
+	if local.Is4() != sender.Is4() {
+		// One of them was IPv4-mapped: no socket sends from the one to the other.
+		return wire.AcceptNotSupported, 0, wire.SID{}, fmt.Errorf("receiver address %v and sender address %v are of different families", local, sender)
+	}
 	sid, err := c.s.newSID(sidAddr(local), now)
 	if err != nil {
 		return wire.AcceptInternalError, 0, wire.SID{}, err

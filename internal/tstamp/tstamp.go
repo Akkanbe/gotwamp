@@ -152,7 +152,11 @@ type RxMeta struct {
 type Conn interface {
 	// WriteTo sends b to to and returns the time taken right before sendmsg.
 	// A negative tos uses the socket default; 0-255 sets the TOS / Traffic
-	// Class of this packet only (per-packet cmsg).
+	// Class of this packet only (per-packet cmsg). When the send buffer is
+	// full it waits for room and then returns an error that matches
+	// syscall.EAGAIN, without having sent b: a timestamp in b is old by then,
+	// so take it again and send once more. A broadcast address is refused
+	// (syscall.EACCES).
 	WriteTo(b []byte, to netip.AddrPort, tos int) (at time.Time, err error)
 	// ReadFrom receives one datagram into b. A datagram longer than b is
 	// truncated to len(b); size b one octet beyond the largest acceptable
@@ -193,12 +197,13 @@ type TxTimestamper interface {
 	// WriteToID is WriteTo that also returns the identifier the kernel
 	// gives the packet's transmit timestamp (SOF_TIMESTAMPING_OPT_ID): a
 	// counter of the packets sent on the socket, from 0. A failed send
-	// that the kernel counted anyway (ENOBUFS) also consumes an
-	// identifier.
+	// that the kernel counted anyway also consumes an identifier.
 	WriteToID(b []byte, to netip.AddrPort, tos int) (at time.Time, id uint32, err error)
 	// ReadTxTimestamps reads the transmit timestamps queued so far without
 	// waiting, calls fn for each, and returns how many it read. The packet
-	// identifier is the one WriteToID returned.
+	// identifier is the one WriteToID returned. There are no more of them
+	// after a failed send of which it is not known whether the kernel
+	// counted it.
 	ReadTxTimestamps(fn func(id uint32, at time.Time)) (int, error)
 }
 

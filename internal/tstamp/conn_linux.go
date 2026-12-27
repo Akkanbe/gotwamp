@@ -19,10 +19,14 @@ const (
 	defaultTTL = 255
 	// rxOOBSize holds the TTL, TOS and SCM_TIMESTAMPING cmsgs.
 	rxOOBSize = 256
+	// notPollableBackoff is the pause before a read that failed with "not
+	// pollable" is tried again: until there is something to read, or room in
+	// the send buffer, or the deadline.
+	notPollableBackoff = 100 * time.Microsecond
 )
 
-// udpConn is the Linux Conn. The per-packet cmsg buffers live in the struct
-// so that the hot path does not allocate.
+// udpConn is the Linux Conn. The buffer of the received control messages lives
+// in the struct so that the hot path does not allocate.
 type udpConn struct {
 	c     *net.UDPConn
 	v6    bool
@@ -41,17 +45,7 @@ type udpConn struct {
 	rxMu  sync.Mutex
 	rxOOB []byte
 
-	txMu  sync.Mutex
-	txOOB []byte // one IP_TOS / IPV6_TCLASS cmsg; only the data changes
-	// srcOOB is a TOS cmsg followed by a PKTINFO one, for WriteToFrom.
-	srcOOB    []byte
-	srcTOSLen int
-
-	// With transmit timestamps, idMu orders the sends so that the OPT_ID
-	// counter of the kernel and txNext advance together.
-	idMu   sync.Mutex
-	txNext uint32
-	txq    *txQueue // nil without transmit timestamps
+	tx *transmitter
 }
 
 // Listen opens a UDP socket bound to local. network is "udp4" or "udp6"; port
@@ -79,13 +73,11 @@ func Listen(network string, local netip.AddrPort, opts Options) (Conn, error) {
 		v6:    v6,
 		local: c.LocalAddr().(*net.UDPAddr).AddrPort(),
 		rxOOB: make([]byte, rxOOBSize),
-		txOOB: newTOSCmsg(v6),
 
 		onRejected: opts.OnHardwareRejected,
 		bound:      opts.BindInterface,
 		tos:        opts.TOS,
 	}
-	u.srcOOB, u.srcTOSLen = newSourceCmsgs(v6)
 	if err := u.setup(ttl, rbuf, opts); err != nil {
 		_ = c.Close()
 		return nil, err
@@ -144,6 +136,7 @@ func (u *udpConn) setup(ttl, rbuf int, o Options) error {
 	if err != nil {
 		return fmt.Errorf("tstamp: raw conn: %w", err)
 	}
+	u.tx = newTransmitter(rc, u.v6)
 	type sockopt struct {
 		name          string
 		level, opt    int
@@ -177,6 +170,10 @@ func (u *udpConn) setup(ttl, rbuf int, o Options) error {
 			{"IPV6_MTU_DISCOVER", unix.IPPROTO_IPV6, unix.IPV6_MTU_DISCOVER, pmtu6, false},
 		}
 	}
+	// Package net lets every UDP socket send to broadcast addresses. A
+	// reflector must not: the source of a packet may be forged to be one, and
+	// each host of the link would get the reply.
+	opts = append(opts, sockopt{"SO_BROADCAST", unix.SOL_SOCKET, unix.SO_BROADCAST, 0, false})
 	var serr error
 	err = rc.Control(func(fd uintptr) {
 		for _, o := range opts {
@@ -221,7 +218,7 @@ func (u *udpConn) setup(ttl, rbuf int, o Options) error {
 		u.hw.Err = errors.New("tstamp: the kernel refused SO_TIMESTAMPING with hardware flags")
 	}
 	if txOn {
-		u.txq = newTxQueue(rc, hwOn)
+		u.tx.txq = newTxQueue(rc)
 	}
 	return nil
 }
@@ -285,20 +282,20 @@ func (u *udpConn) WriteToFrom(b []byte, to netip.AddrPort, from netip.Addr, tos 
 	return at, err
 }
 
-func (u *udpConn) TxTimestamps() bool { return u.txq != nil }
+func (u *udpConn) TxTimestamps() bool { return u.tx.txq != nil }
 
 func (u *udpConn) WriteToID(b []byte, to netip.AddrPort, tos int) (time.Time, uint32, error) {
-	if u.txq == nil {
+	if u.tx.txq == nil {
 		return time.Time{}, 0, ErrUnsupported
 	}
 	return u.write(b, to, netip.Addr{}, tos)
 }
 
 func (u *udpConn) ReadTxTimestamps(fn func(id uint32, at time.Time)) (int, error) {
-	if u.txq == nil {
+	if u.tx.txq == nil {
 		return 0, ErrUnsupported
 	}
-	return u.txq.read(fn)
+	return u.tx.txq.read(fn)
 }
 
 // write sends b, from the source address from when it is valid, and returns
@@ -315,61 +312,17 @@ func (u *udpConn) write(b []byte, to netip.AddrPort, from netip.Addr, tos int) (
 	if from.IsValid() && from.Is4() == u.v6 {
 		return time.Time{}, 0, fmt.Errorf("tstamp: source %v is not of the socket's family", from)
 	}
-	if u.txq != nil {
-		u.idMu.Lock()
-		defer u.idMu.Unlock()
-	}
-	var (
-		at  time.Time
-		err error
-	)
-	switch {
-	case from.IsValid():
-		u.txMu.Lock()
-		putSourceCmsg(u.srcOOB[u.srcTOSLen:], from)
-		oob := u.srcOOB[u.srcTOSLen:]
-		if tos >= 0 {
-			putTOSCmsg(u.srcOOB, uint8(tos))
-			oob = u.srcOOB
-		}
-		at = time.Now().Round(0)
-		_, _, err = u.c.WriteMsgUDPAddrPort(b, oob, to)
-		u.txMu.Unlock()
-	case tos < 0:
-		at = time.Now().Round(0)
-		_, _, err = u.c.WriteMsgUDPAddrPort(b, nil, to)
-	default:
-		u.txMu.Lock()
-		putTOSCmsg(u.txOOB, uint8(tos))
-		at = time.Now().Round(0)
-		_, _, err = u.c.WriteMsgUDPAddrPort(b, u.txOOB, to)
-		u.txMu.Unlock()
-	}
-	id := u.txNext
-	// The kernel numbers every packet it accepted, including one a full
-	// device queue then dropped (ENOBUFS); it takes the number back on the
-	// earlier errors. A packet refused for its size is the exception:
-	// kernels differ in whether they have numbered it, and DontFragment
-	// makes it an ordinary result, so the numbering starts anew. Should that
-	// fail, the timestamps after it may find no packet, and the sender falls
-	// back to its own send times.
-	switch {
-	case u.txq == nil:
-	case err == nil || errors.Is(err, unix.ENOBUFS):
-		u.txNext++
-	case errors.Is(err, unix.EMSGSIZE):
-		_ = u.txq.renumber(u.txNext)
-	}
-	if err != nil {
-		return at, id, fmt.Errorf("tstamp: send to %s: %w", to, err)
-	}
-	return at, id, nil
+	return u.tx.send(b, to, from, tos)
 }
 
 func (u *udpConn) ReadFrom(b []byte) (int, netip.AddrPort, RxMeta, error) {
 	u.rxMu.Lock()
 	defer u.rxMu.Unlock()
 	n, oobn, _, from, err := u.c.ReadMsgUDPAddrPort(b, u.rxOOB)
+	for err != nil && u.tx.txq != nil && isNotPollable(err) {
+		time.Sleep(notPollableBackoff)
+		n, oobn, _, from, err = u.c.ReadMsgUDPAddrPort(b, u.rxOOB)
+	}
 	meta := RxMeta{At: time.Now().Round(0), TTL: -1, TOS: -1}
 	if err != nil {
 		// Deadline and close errors are returned unwrapped by net, as the
@@ -381,6 +334,16 @@ func (u *udpConn) ReadFrom(b []byte) (int, netip.AddrPort, RxMeta, error) {
 		from = netip.AddrPortFrom(from.Addr().Unmap(), from.Port())
 	}
 	return n, from, meta, nil
+}
+
+// isNotPollable reports the error of internal/poll that has no exported name.
+// The runtime takes a socket for broken when epoll reports nothing of it but an
+// error, and fails its reads until the next event. A transmit timestamp in the
+// error queue is such an event while the send buffer is more than half full,
+// as the socket is then not writable either; the socket is sound.
+func isNotPollable(err error) bool {
+	var op *net.OpError
+	return errors.As(err, &op) && op.Err.Error() == "not pollable"
 }
 
 // decodeMeta fills meta from the control messages of a datagram and reports a

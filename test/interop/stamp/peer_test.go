@@ -56,7 +56,7 @@ func eachFamily(t *testing.T, cases func(t *testing.T, loopback netip.Addr)) {
 	t.Helper()
 	for _, p := range []peer{stampSuite, teaparty} {
 		if peerBin == "" && os.Getenv(p.image) == "" {
-			t.Skipf("neither STAMP_BIN nor %s is set: use make interop-stamp", p.image)
+			interoptest.SkipUnmet(t, "neither STAMP_BIN nor %s is set: use make interop-stamp", p.image)
 		}
 	}
 	t.Run("ipv4", func(t *testing.T) { cases(t, netip.MustParseAddr("127.0.0.1")) })

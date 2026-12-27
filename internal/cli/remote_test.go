@@ -6,19 +6,21 @@ import (
 	"crypto/x509"
 	"net"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials"
+	"google.golang.org/protobuf/proto"
 
 	gotwampv1 "github.com/Akkanbe/gotwamp/internal/api/gen/gotwamp/v1"
 	"github.com/Akkanbe/gotwamp/internal/testpki"
 )
 
-// remoteDaemon serves the fake daemon over TCP with mutual TLS, accepting
+// remoteDaemon serves fake over TCP with mutual TLS, accepting
 // client certificates ca signed, and returns its address.
-func remoteDaemon(t *testing.T, ca *testpki.CA) string {
+func remoteDaemon(t *testing.T, ca *testpki.CA, fake *fakeDaemon) string {
 	t.Helper()
 	server := ca.Server("gotwampd")
 	pair, err := tls.LoadX509KeyPair(server.Cert, server.Key)
@@ -34,7 +36,8 @@ func remoteDaemon(t *testing.T, ca *testpki.CA) string {
 	srv := grpc.NewServer(grpc.Creds(credentials.NewTLS(&tls.Config{
 		MinVersion: tls.VersionTLS13, Certificates: []tls.Certificate{pair}, ClientAuth: tls.RequireAndVerifyClientCert, ClientCAs: pool,
 	})))
-	gotwampv1.RegisterDaemonServiceServer(srv, newFakeDaemon())
+	gotwampv1.RegisterDaemonServiceServer(srv, fake)
+	gotwampv1.RegisterSenderServiceServer(srv, fake)
 	ln, err := net.Listen("tcp4", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
@@ -58,7 +61,7 @@ func runRemote(t *testing.T, env map[string]string, args ...string) (int, string
 // refused before dialing (ADR 0010).
 func TestRemoteServer(t *testing.T) {
 	ca := testpki.NewCA(t, "test")
-	addr := remoteDaemon(t, ca)
+	addr := remoteDaemon(t, ca, newFakeDaemon())
 	admin := ca.Client("admin")
 
 	code, out, errs := runRemote(t, nil, "--server", addr, "--tls-ca", ca.Path, "--tls-cert", admin.Cert, "--tls-key", admin.Key, "status")
@@ -88,6 +91,38 @@ func TestRemoteServer(t *testing.T) {
 	} {
 		if code, _, _ := runRemote(t, nil, args...); code != ExitUsage {
 			t.Errorf("%v: exit %d, want %d", args, code, ExitUsage)
+		}
+	}
+}
+
+// TestLargeResponse: the summaries of a long time exceed the 4 MiB that gRPC
+// takes by default, over the socket as over TCP.
+func TestLargeResponse(t *testing.T) {
+	fake := newFakeDaemon()
+	fake.summaries = 120_000
+	resp, err := fake.GetSessionStats(t.Context(), &gotwampv1.GetSessionStatsRequest{})
+	if err != nil || proto.Size(resp) <= 4<<20 {
+		t.Fatalf("%d octets, %v", proto.Size(resp), err)
+	}
+	sock := filepath.Join(t.TempDir(), "d.sock")
+	lis, err := net.Listen("unix", sock)
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv := grpc.NewServer()
+	gotwampv1.RegisterSenderServiceServer(srv, fake)
+	go func() { _ = srv.Serve(lis) }()
+	t.Cleanup(srv.Stop)
+
+	ca := testpki.NewCA(t, "test")
+	admin := ca.Client("admin")
+	for _, args := range [][]string{
+		{"--socket", sock},
+		{"--server", remoteDaemon(t, ca, fake), "--tls-ca", ca.Path, "--tls-cert", admin.Cert, "--tls-key", admin.Key},
+	} {
+		code, out, errs := runRemote(t, nil, append(args, "stats", "tokyo", "--since", "720h")...)
+		if lines := strings.Count(out, "\n"); code != ExitOK || lines != fake.summaries+1 {
+			t.Errorf("%s: exit %d, %d lines, %s", args[0], code, lines, errs)
 		}
 	}
 }

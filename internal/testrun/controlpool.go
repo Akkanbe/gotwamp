@@ -131,16 +131,16 @@ type controlMember struct {
 type controlLease struct {
 	// control is the connection to run on; nil: the run opens its own.
 	//
-	//declscope:shared // runFull hands it to the sender
+	//declscope:shared // runShared hands it to the sender
 	control *sender.Control
 	// reused reports that the connection was open before, so that it may be
 	// lost just as the run comes.
 	//
-	//declscope:shared // runFull tries once more then
+	//declscope:shared // runShared tries once more then
 	reused bool
 	// release ends the use.
 	//
-	//declscope:shared // runFull calls it after the run
+	//declscope:shared // runShared calls it after the run
 	release func()
 }
 
@@ -200,7 +200,7 @@ func (p *ControlPool) Close() {
 // connect opens if there is none, or none at all if the run has to open its
 // own. An error is the failure to connect, or the end of ctx.
 //
-//declscope:shared // runFull gets the connection of a run with it
+//declscope:shared // runShared gets the connection of a run with it
 func (p *ControlPool) acquire(ctx context.Context, session, group string, key controlKey, connect func(context.Context) (*sender.Control, error)) (controlLease, error) {
 	own := controlLease{release: func() {}}
 	p.mu.Lock()
@@ -288,7 +288,7 @@ func (p *ControlPool) acquire(ctx context.Context, session, group string, key co
 // joined records that the Server accepted a session of the run of session on
 // the connection of its group.
 //
-//declscope:shared // runFull learns it from Accept-Session
+//declscope:shared // runShared learns it from Accept-Session
 func (p *ControlPool) joined(session, group string) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
@@ -301,7 +301,7 @@ func (p *ControlPool) joined(session, group string) {
 // full records that the Server refused one more session on the connection of
 // the group of session, whose run goes on with a connection of its own.
 //
-//declscope:shared // runFull learns it from the refusal
+//declscope:shared // runShared learns it from the refusal
 func (p *ControlPool) full(session, group string) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
@@ -316,7 +316,7 @@ func (p *ControlPool) full(session, group string) {
 // serve opens c and keeps it until it is lost or ended.
 func (p *ControlPool) serve(c *pooledControl, connect func(context.Context) (*sender.Control, error)) {
 	defer c.end(nil)
-	control, err := connect(c.ctx)
+	control, err := recovered(func() (*sender.Control, error) { return connect(c.ctx) })
 	p.mu.Lock()
 	if err == nil && c.ctx.Err() != nil {
 		control.Close()

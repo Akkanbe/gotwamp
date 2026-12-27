@@ -31,7 +31,7 @@ func listenControl(t *testing.T, f family) net.Listener {
 	t.Helper()
 	ln, err := net.Listen("tcp", f.at(controlPort).String())
 	if errors.Is(err, syscall.EACCES) {
-		t.Skipf("twampy connects to port 862 only: run as root, or lower net.ipv4.ip_unprivileged_port_start (%v)", err)
+		interoptest.SkipUnmet(t, "twampy connects to port 862 only: run as root, or lower net.ipv4.ip_unprivileged_port_start (%v)", err)
 	}
 	if err != nil {
 		t.Fatal(err)

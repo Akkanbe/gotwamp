@@ -4,19 +4,27 @@ import (
 	"context"
 	"errors"
 	"io"
+	"log/slog"
+	"math"
+	"math/rand/v2"
 	"net"
 	"net/netip"
+	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
 
 	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/durationpb"
 
 	gotwampv1 "github.com/Akkanbe/gotwamp/internal/api/gen/gotwamp/v1"
+	"github.com/Akkanbe/gotwamp/internal/config"
 	"github.com/Akkanbe/gotwamp/internal/schedule"
+	"github.com/Akkanbe/gotwamp/internal/sender"
 	"github.com/Akkanbe/gotwamp/internal/store"
 )
 
@@ -515,6 +523,149 @@ func TestSchedErrorShuttingDown(t *testing.T) {
 	}
 }
 
+// TestRunTestShuttingDown: a daemon that shuts down answers Aborted to a
+// RunTest, at once also where it still looks the target up, and does not
+// charge the client for it (SPEC §9.1).
+func TestRunTestShuttingDown(t *testing.T) {
+	s, _ := testService(t)
+	d, err := newDelegation(config.Delegation{
+		Destinations: []string{"192.0.2.0/24"}, LightPorts: []string{"862"}, SenderPorts: []string{"1024-65535"},
+		MaxRatePPS: 1000, MaxPackets: 10, MaxDuration: time.Minute, MaxPadding: 100, MaxConcurrent: 1, BudgetPackets: 100, BudgetPeriod: time.Hour,
+	}, nil, slog.New(slog.DiscardHandler))
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.delegation = d
+	var stop context.CancelFunc
+	s.runCtx, stop = context.WithCancel(t.Context())
+	defer stop()
+	looking := make(chan struct{}, 1)
+	s.runner.tests.Resolve = func(ctx context.Context, _, _ string) ([]netip.Addr, error) {
+		looking <- struct{}{}
+		<-ctx.Done()
+		return nil, ctx.Err()
+	}
+	spec := lightSpec(netip.MustParseAddrPort("192.0.2.1:862"), 1)
+	run := func(ctx context.Context) <-chan error {
+		done := make(chan error, 1)
+		go func() { done <- s.RunTest(&gotwampv1.RunTestRequest{Spec: spec}, &eventStream{ctx: ctx}) }()
+		return done
+	}
+	want := func(what string, done <-chan error) {
+		t.Helper()
+		select {
+		case err := <-done:
+			if status.Code(err) != codes.Aborted {
+				t.Errorf("%s: %v, want Aborted", what, err)
+			}
+		case <-time.After(5 * time.Second):
+			t.Fatalf("%s: RunTest waits on", what)
+		}
+	}
+	delegated := metadata.NewIncomingContext(fullAccess(t), metadata.Pairs(accessHeader, "delegated"))
+
+	spec.Target = "slow.example"
+	during := run(delegated)
+	<-looking
+	stop()
+	want("a lookup under way", during)
+	s.runner.tests.Resolve = nil
+	spec.Target = "192.0.2.1"
+	want("delegated", run(delegated))
+	want("full access", run(fullAccess(t)))
+	if got := d.metrics()(); got.Running != 0 || got.BudgetRemaining != 100 || got.Refused["invalid"] != 2 {
+		t.Errorf("stats = %+v", got)
+	}
+}
+
+// TestRecent: the results that GetSession and GetSessionStats take from the
+// history are those of the whole of it, however many run errors are between
+// the summaries.
+func TestRecent(t *testing.T) {
+	s, _ := testService(t)
+	rnd := rand.New(rand.NewPCG(1, 2)) //nolint:gosec // G404: a test
+	for _, errorShare := range []int{0, 50, 99, 100} {
+		memory := store.NewMemory(300, 1)
+		s.store = memory
+		for i := range 500 {
+			e := store.Event{Kind: store.EventRunSummary, Session: &store.SessionInfo{Name: "s"}, RunID: strconv.Itoa(i), Summary: &sender.Summary{}}
+			if rnd.IntN(100) < errorShare {
+				e.Kind, e.Summary, e.Error = store.EventRunError, nil, &store.RunError{}
+			}
+			memory.Publish(e)
+			if i%50 != 7 {
+				continue
+			}
+			summaries := func(events []store.Event) (ids []string) {
+				for _, e := range events {
+					if e.Kind == store.EventRunSummary {
+						ids = append(ids, e.RunID)
+					}
+				}
+				return ids
+			}
+			all := memory.Recent("s", 0)
+			for _, n := range []int{0, 1, 2, 10, 299, 300, 1000, math.MaxInt32} {
+				got, want := s.recent("s", n), summaries(all)
+				if n > 0 {
+					want = want[max(len(want)-n, 0):]
+				}
+				ids := summaries(got)
+				if n > 0 {
+					ids = ids[max(len(ids)-n, 0):]
+				}
+				if !slices.Equal(ids, want) {
+					t.Fatalf("%d%% errors, result %d, last %d: summaries %v, want %v", errorShare, i, n, ids, want)
+				}
+				if len(got) == 0 || got[len(got)-1].RunID != e.RunID {
+					t.Fatalf("%d%% errors, last %d: does not end with the latest result", errorShare, n)
+				}
+			}
+		}
+	}
+	if got := s.recent("unknown", 1); len(got) != 0 {
+		t.Errorf("a session without results has %d", len(got))
+	}
+}
+
+// BenchmarkSessionView: the view of a session whose latest run failed, with a
+// full history, as ListSessions builds it for each one.
+func BenchmarkSessionView(b *testing.B) {
+	memory := store.NewMemory(1440, 1)
+	for i := range 1440 {
+		e := store.Event{Kind: store.EventRunSummary, Session: &store.SessionInfo{Name: "s"}, Summary: &sender.Summary{}}
+		if i >= 1430 {
+			e.Kind, e.Summary, e.Error = store.EventRunError, nil, &store.RunError{Stage: "connect"}
+		}
+		memory.Publish(e)
+	}
+	s := &senderService{store: memory}
+	b.ReportAllocs()
+	for b.Loop() {
+		if v := s.sessionView(schedule.Status{Spec: schedule.SessionSpec{Name: "s"}}); v.GetLastSummary() == nil || v.GetLastError() == nil {
+			b.Fatal("no last summary or error")
+		}
+	}
+}
+
+// BenchmarkSessionStats: the last 10 summaries of a full history.
+func BenchmarkSessionStats(b *testing.B) {
+	memory := store.NewMemory(1440, 1)
+	for range 1440 {
+		memory.Publish(store.Event{Kind: store.EventRunSummary, Session: &store.SessionInfo{Name: "s"}, Summary: &sender.Summary{}})
+	}
+	sched := schedule.New(schedule.Config{})
+	defer sched.Close()
+	s := &senderService{store: memory, sched: sched}
+	b.ReportAllocs()
+	for b.Loop() {
+		resp, err := s.GetSessionStats(b.Context(), &gotwampv1.GetSessionStatsRequest{Name: "s", Last: 10})
+		if err != nil || len(resp.GetSummaries()) != 10 {
+			b.Fatal(resp, err)
+		}
+	}
+}
+
 // TestLightSocketFailureStage: a Light run whose socket cannot be opened
 // fails in the test stage, a local failure, not a protocol error (B6).
 func TestLightSocketFailureStage(t *testing.T) {
@@ -530,26 +681,5 @@ func TestLightSocketFailureStage(t *testing.T) {
 	evs := collect(t, mustRunTest(t, gotwampv1.NewSenderServiceClient(r.conn), spec))
 	if len(evs) != 1 || evs[0].GetError().GetStage() != gotwampv1.RunStage_RUN_STAGE_TEST {
 		t.Errorf("events = %v, want one error in the test stage", evs)
-	}
-}
-
-// TestMergeWatchers: a watch of several sessions takes the events of those
-// alone, from one subscription each (B31).
-func TestMergeWatchers(t *testing.T) {
-	m := store.NewMemory(10, 10)
-	a := m.Watch(store.WatchOptions{Session: "a", Buffer: 1})
-	b := m.Watch(store.WatchOptions{Session: "b", Buffer: 1})
-	defer a.Close()
-	defer b.Close()
-	events := mergeWatchers(t.Context(), []*store.Watcher{a, b})
-	for _, name := range []string{"c", "c", "a", "b"} {
-		m.Publish(store.Event{Kind: store.EventRunSkipped, Time: time.Now(), Session: &store.SessionInfo{Name: name}})
-	}
-	got := map[string]bool{}
-	for range 2 {
-		got[(<-events).Session.Name] = true
-	}
-	if !got["a"] || !got["b"] || a.Dropped()+b.Dropped() != 0 {
-		t.Errorf("got %v, dropped %d/%d", got, a.Dropped(), b.Dropped())
 	}
 }

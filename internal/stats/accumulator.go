@@ -9,6 +9,7 @@ package stats
 
 import (
 	"math"
+	"slices"
 	"time"
 )
 
@@ -38,8 +39,8 @@ type Config struct {
 	SendTTL uint8
 	// StatelessReflector is set when the reflector copies the Sender Sequence
 	// Number instead of counting its own (RFC 5357 Appendix I). The
-	// direction of loss and of reordering is then not estimated, and every
-	// duplicate is classified as reverse.
+	// direction of loss and of reordering is then not estimated. Every
+	// duplicate repeats both numbers then, and so is classified as reverse.
 	StatelessReflector bool
 	// SendDSCP is the DSCP the sender packets carry, against which the DSCP
 	// the reflector saw is compared (RFC 7750).
@@ -56,7 +57,8 @@ const (
 	KindDupForward
 	// KindDupReverse is an extra reply repeating both sequence numbers.
 	KindDupReverse
-	// KindLate arrived after T1 + timeout. Its packet is counted as lost.
+	// KindLate arrived after T1 + timeout. Its packet is counted as lost
+	// unless another reply was in time.
 	KindLate
 	// KindStray matched no outstanding packet.
 	KindStray
@@ -158,15 +160,19 @@ type outstanding struct {
 	received     bool
 	late         bool
 	unsent       bool
+	hasDelay     bool
 	reflectorSeq uint32
 	// copies holds the Reflector Sequence Numbers of the forward-path
 	// duplicates seen, so that a reverse-path copy of one of them is not
 	// taken for another forward duplicate. It grows only on duplicates.
-	copies   []uint32
-	hasDelay bool
-	rtt      time.Duration
-	forward  time.Duration
-	reverse  time.Duration
+	// Past maxCopiesSearched they are in copySet instead: the replies come
+	// from the network, and a search through all of them for each one would
+	// let a flood of copies of one packet stall the receiver.
+	copies  []uint32
+	copySet map[uint32]struct{}
+	rtt     time.Duration
+	forward time.Duration
+	reverse time.Duration
 }
 
 // NewAccumulator returns an empty Accumulator.
@@ -285,7 +291,7 @@ func (a *Accumulator) Add(r PacketRecord) Result {
 			a.dupForward++
 			a.trackReflection(&r)
 			res.Kind = KindDupForward
-			o.copies = append(o.copies, r.ReflectorSeq)
+			o.addCopy(r.ReflectorSeq)
 		}
 		return res
 	}
@@ -307,12 +313,31 @@ func (o *outstanding) seenReflectorSeq(rseq uint32) bool {
 	if rseq == o.reflectorSeq {
 		return true
 	}
-	for _, c := range o.copies {
-		if c == rseq {
-			return true
-		}
+	if o.copySet != nil {
+		_, seen := o.copySet[rseq]
+		return seen
 	}
-	return false
+	return slices.Contains(o.copies, rseq)
+}
+
+// maxCopiesSearched is the number of forward-path duplicates of one packet
+// up to which a slice is searched. Real duplication makes one or two.
+const maxCopiesSearched = 16
+
+// addCopy records a forward-path duplicate of o for seenReflectorSeq.
+func (o *outstanding) addCopy(rseq uint32) {
+	if o.copySet != nil {
+		o.copySet[rseq] = struct{}{}
+		return
+	}
+	o.copies = append(o.copies, rseq)
+	if len(o.copies) > maxCopiesSearched {
+		o.copySet = make(map[uint32]struct{}, 2*len(o.copies))
+		for _, c := range o.copies {
+			o.copySet[c] = struct{}{}
+		}
+		o.copies = nil
+	}
 }
 
 // order applies RFC 4737 §3.3 to both sequence numbers of a first reply and
@@ -449,7 +474,7 @@ func (a *Accumulator) Expire(now time.Time, lost []Lost) []Lost {
 			lost = append(lost, Lost{Seq: o.seq, T1: o.t1})
 		}
 		ipdv(prev, o, a.ipdvRTT, a.ipdvForward, a.ipdvReverse)
-		o.copies = nil
+		o.copies, o.copySet = nil, nil
 		prev = o
 		if !o.unsent { // Unsent already removed it and seq may have been reused.
 			delete(a.index, o.seq)

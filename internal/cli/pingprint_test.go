@@ -32,7 +32,7 @@ func BenchmarkComparisonPacketLine(b *testing.B) {
 		Dimension: gotwampv1.ComparisonDimension_COMPARISON_DIMENSION_DSCP,
 		Values:    []uint32{0, 8, 10, 18, 26, 34, 44, 46},
 	}
-	p := newPingPrinter(io.Discard, "table", false, c, nil)
+	p := newPingPrinter(io.Discard, "table", false, &gotwampv1.TestSpec{Compare: c}, nil)
 	ev := scriptedRun()[1]
 	ev.Row = proto.Uint32(3)
 	b.ReportAllocs()
@@ -48,7 +48,7 @@ func TestComparisonPrefixes(t *testing.T) {
 		Dimension: gotwampv1.ComparisonDimension_COMPARISON_DIMENSION_DSCP,
 		Values:    []uint32{0, 34, 46},
 	}
-	p := newPingPrinter(io.Discard, "table", false, c, nil)
+	p := newPingPrinter(io.Discard, "table", false, &gotwampv1.TestSpec{Compare: c}, nil)
 	for i, want := range []string{"be    ", "af41  ", "ef    "} {
 		ev := &gotwampv1.TestEvent{Row: proto.Uint32(uint32(i))}
 		if got := p.rowPrefix(ev, true); got != want {
@@ -63,7 +63,7 @@ func TestComparisonPrefixes(t *testing.T) {
 func TestIncompleteComparison(t *testing.T) {
 	c := &gotwampv1.TestComparison{Dimension: gotwampv1.ComparisonDimension_COMPARISON_DIMENSION_DSCP, Values: []uint32{0, 46}}
 	for _, format := range []string{"table", "json", "jsonl"} {
-		p := newPingPrinter(io.Discard, format, false, c, nil)
+		p := newPingPrinter(io.Discard, format, false, &gotwampv1.TestSpec{Compare: c}, nil)
 		s := &gotwampv1.ComparisonSummary{Spec: &gotwampv1.TestSpec{Compare: c}}
 		ev := &gotwampv1.TestEvent{Event: &gotwampv1.TestEvent_Comparison{Comparison: s}}
 		if err := p.event(ev); exitCode(err) != ExitProtocol {

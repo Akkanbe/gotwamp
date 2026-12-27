@@ -6,10 +6,12 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
 	"github.com/spf13/cobra"
+	"google.golang.org/grpc"
 	"google.golang.org/protobuf/types/known/durationpb"
 
 	gotwampv1 "github.com/Akkanbe/gotwamp/internal/api/gen/gotwamp/v1"
@@ -103,14 +105,9 @@ func listSessions(ctx context.Context, c gotwampv1.SenderServiceClient) (*gotwam
 //
 //declscope:shared // the result commands talk to the SenderService too
 func (g *globals) call(cmd *cobra.Command, f func(context.Context, gotwampv1.SenderServiceClient) error) error {
-	conn, err := g.conn()
-	if err != nil {
-		return err
-	}
-	defer conn.Close()
-	ctx, cancel := context.WithTimeout(cmd.Context(), g.timeout)
-	defer cancel()
-	return f(ctx, gotwampv1.NewSenderServiceClient(conn))
+	return g.withConn(cmd.Context(), func(ctx context.Context, conn *grpc.ClientConn) error {
+		return f(ctx, gotwampv1.NewSenderServiceClient(conn))
+	})
 }
 
 func newSessionStateCommand(g *globals, verb, short string) *cobra.Command {
@@ -284,7 +281,8 @@ func (g *globals) printSession(w io.Writer, s *gotwampv1.Session) error {
 		for k, v := range labels {
 			kv = append(kv, k+"="+v)
 		}
-		row("labels", "%s", strings.Join(sorted(kv), ", "))
+		slices.Sort(kv)
+		row("labels", "%s", strings.Join(kv, ", "))
 	}
 	if e := s.GetLastError(); e != nil {
 		row("last error", "%s", errorText(e))
@@ -325,14 +323,14 @@ func scheduleText(s *gotwampv1.Schedule) string {
 }
 
 func stateName(s gotwampv1.SessionState) string {
-	return strings.ToLower(strings.TrimPrefix(s.String(), "SESSION_STATE_"))
+	return enumName(s, "SESSION_STATE_")
 }
 
 func sourceName(s gotwampv1.SessionSource) string {
-	return strings.ToLower(strings.TrimPrefix(s.String(), "SESSION_SOURCE_"))
+	return enumName(s, "SESSION_SOURCE_")
 }
 
 //declscope:shared // capabilities names modes too
 func modeName(m gotwampv1.Mode) string {
-	return strings.ToLower(strings.TrimPrefix(m.String(), "MODE_"))
+	return enumName(m, "MODE_")
 }

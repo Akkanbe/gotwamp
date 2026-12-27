@@ -2,10 +2,10 @@
 
 | Item | Value |
 |------|------|
-| Version | 0.18 |
+| Version | 0.19 |
 | Created | 2026-10-03 |
 | Updated | 2026-12-27 |
-| Target specification | [docs/SPEC.md](SPEC.md) v0.18 |
+| Target specification | [docs/SPEC.md](SPEC.md) v0.19 |
 | Research notes | [docs/research/](research/) (RFC review / OSS implementation survey / vendor implementation survey) |
 
 Version history:
@@ -30,6 +30,7 @@ Version history:
 | 0.16 | 2026-12-27 | Fourth pass of the day. §6 P3 item 1: `dont_fragment` (ADR 0029) lifts the limit of the padding comparisons. Target SPEC v0.16 |
 | 0.17 | 2026-12-27 | Fifth pass of the day, about evidence and not features. §6 P2: emirica/twamp-protocol verifies RFC 6038 and RFC 7750 in part, RFC 5938 is recorded as having no usable peer, and the nightly jobs of the peers are no longer unverified. §8.5: RFC 8186 and RFC 8545 have requirement files. §6 P3 item 1: `dont_fragment` on Linux 5.4 to 7.0 and over IPv6. §11: #39 is decided. Stale statements of §6 corrected. Target SPEC v0.17 |
 | 0.18 | 2026-12-27 | Sixth pass of the day. §6 P3 item 1: a comparison in Full on one control connection (ADR 0031). §6 P3 item 2: delegated measurements bounded per client and by port (ADR 0030). §6 P2 and §8.5: evidence for RFC 8186 and RFC 8545, IPv6 with the peers, and no peer for RFC 6038 / RFC 7750 with a security mode. §11: #40 and #41 are decided. Target SPEC v0.18 |
+| 0.19 | 2026-12-27 | Seventh pass of the day: an audit of the whole implementation for defects, performance and maintainability, with no new feature. The status paragraph says what it covered; §7 and §9: fuzzing runs nightly and the coverage limits are enforced; §11: rows 42–49 hold what the audit found and did not change, because it needs a decision. Target SPEC v0.19 |
 
 Status as of 2026-12-26 in one paragraph: M0–M7 are implemented, OTLP export and `gotwamp ping --direct` included (they were the two
 open M7 items). On `main`, the scheduled `ci.yml` has passed 14 times in a row since 2026-12-12 and `interop.yml` every night since
@@ -54,6 +55,17 @@ thresholds and the quality per metric (P3), the STAMP TLVs and sessions by SSID 
 Everything was verified in the development container
 only: on loopback, IPv4, without Docker; what a nightly job, IPv6 or another implementation has to confirm is listed in the Status
 blocks.
+
+An audit on 2026-12-27 (v0.19) read the whole implementation in eight areas (protocol and statistics; sockets and reflector; control
+and sender; test runs and scheduler; daemon; configuration, store and exporters; CLI and MCP; tests, CI and packaging) for defects,
+performance and maintainability. Its rules: a fix needs a test that fails without it, a faster path needs a measurement, a
+refactoring must leave the code plainly simpler, and documented behaviour is not changed but reported. About 45 defects were fixed
+(CHANGELOG, "Fixed" and "Security"); the most serious were false loss when the sender falls behind, measurements ending or carrying
+stale timestamps when the send buffer fills, a healthy SQLite database moved aside because it was locked, a second gotwampd writing
+into the files of the first, and a read-only client that could exhaust memory. What changed for users is in the CHANGELOG under
+"Changed" and in SPEC "Changes in 0.19"; what the audit found and left for a decision is in §11 #42–#49. Verified in the development
+container, with the peers of §8 (stamp-suite, teaparty, twamp-light, twampy, emirica, perfSONAR built from source) and on Linux 5.4,
+5.15, 6.5, 6.8 and 7.0 in QEMU, over IPv4 and IPv6 there; not verified: the changed workflows on GitHub, a real network card.
 
 ---
 
@@ -686,7 +698,7 @@ source separately in the P3 results. The STAMP work needs the peers of P2 and an
 | Layer | Target | Method | Where run |
 |--------|------|------|----------|
 | Unit (golden) | `twamp/wire`, `ntptime`, `errest` | Exact match against byte sequences derived from RFC figures, boundary values (minimum length / maximum padding / IPv6), round-trip property | `go test` (every PR) |
-| Unit (fuzz) | All decoders | `go test -fuzz`, short in CI, long in nightly | Every PR / nightly |
+| Unit (fuzz) | All decoders | The seed corpus runs as unit tests; `go test -fuzz` runs every target in `fuzz.yml`, which keeps the corpus between runs | Every PR (seeds) / nightly (fuzzing) |
 | Unit (logic) | `stats`, `schedule`, `store`, `config` | Expected values for known inputs, time determinism via `testing/synctest` | Every PR |
 | Component | sender ⇄ reflector (Light / Full) | Same-process loopback, `netns` + `veth` + `tc netem` (delay, jitter, loss, duplication, reordering), resilience to source spoofing and malformed packets | Every PR (loopback) / nightly (netns, requires root or CAP_NET_ADMIN) |
 | Interoperability | perfSONAR, NOS containers | Bring up the §8 topologies with containerlab / docker compose, measure bidirectionally and check against thresholds | nightly / manual |
@@ -833,7 +845,7 @@ against other software.
 ## 9. Quality Criteria and Development Process
 
 - **Coding conventions**: `gofumpt` formatting, golangci-lint defaults + `errcheck`, `gosec`, `revive`. Doc comments on exported identifiers
-- **Test criteria**: coverage of 90% or more for `internal/twamp` and `stats`, 70% or more overall as a guideline. `-race` required
+- **Test criteria**: coverage of 90% or more for `internal/twamp` and `stats`, 70% or more overall; `make cover` and CI fail below them (`.github/scripts/coverage.sh`). `-race` required
 - **Commits**: Conventional Commits (`feat:`, `fix:`, `docs:` …), in English. Green CI required per PR
 - **Branches**: `main` is protected, feature branches + PRs. Breaking changes are allowed during v0.x but must be noted in the CHANGELOG
 - **Versioning**: SemVer. The gRPC API keeps `gotwamp.v1`; breaking changes go into a `v2` package (detected with `buf breaking`)
@@ -915,6 +927,14 @@ and rows 30–33 in v0.9.
 | 39 | 862/udp and concurrent Full sessions | RFC 8545 §5.3 expects that the reallocated port does not hinder concurrent test sessions between the same test points. gotwampd opens one socket per Full session, so one session at a time gets 862/udp at an address, and none where a Light listener holds it; the others get an alternate port, which RFC 8545 §5.1 permits. Sharing one socket by the 4-tuple would be a new feature | Decided 2026-12-27: kept as it is, described in SPEC §5.8. A firewall in front of a Full reflector lets `test_port_range` through as well |
 | 40 | Defaults of the bounds of delegated measurements | ADR 0030 adds bounds per client and by port. Restrictive defaults change what an existing delegation allows; permissive ones leave the gap open | Decided 2026-12-27: `control_ports` and `light_ports` are 862 only; `sender_ports` is 1024-65535; the limits per client are off by default, with a warning when two or more `delegated_names` have none; the ports of `sender.defaults` get no exemption; the test port a Full server names is not bounded |
 | 41 | A comparison in Full on one control connection | ADR 0031: when to fall back to a connection per row, and what a failed row does | Decided 2026-12-27: fall back after any refusal but Accept 3 (perfSONAR answers 1, gotwampd 4, emirica 5 at their limits); a failed row keeps its session until the common stop; no flag forces separate connections; requests go one at a time; `ping` names the connections only when they were separate |
+| 42 | Limits per source on the reflector | Found by the audit, not changed. One source can use up `max_sessions` with sessions that drain until REFWAIT, and `max_flows` with ports or SSIDs (new flows are then stateless for up to `flow_timeout`); the rate limit per source counts one IPv6 address, so a /64 passes it. Each needs a new key or a changed default | Open: per-source caps for sessions and flows, and the rate limit by /64 |
+| 43 | CLI flags that are ignored or lose silently | Found by the audit, not changed, as scripts may rely on them. `session add -f FILE` ignores `--count`, `--target` and the other test flags; `--continuous` ignores `--frequency` and `--jitter`, and `--window` is ignored without it; an explicit `--socket` loses to `GOTWAMP_SERVER`; `GOTWAMP_SERVER` without the TLS variables makes `version` and `selftest` fail; a negative `--rpc-timeout` is accepted | Open: refuse each with exit code 2, or document it |
+| 44 | Configuration values accepted without a word | Found by the audit, not changed. `export.jsonl.rotate.max_files: 0` keeps 10 files although the reference allows 0, `max_size: 0` means 100MiB and `records: []` the default; fractions are cut (`count: 99.9` is 99); labels that begin with `__` pass validation and are missing from Prometheus; labels may hold control characters, which `session show` prints as they are (a terminal can be made to act on them) | Open: refuse them at validation, which can stop a configuration that starts today, or escape and document |
+| 45 | Large answers and slow readers of the API | Found by the audit. `GetSessionStats` with `since` is one message: the CLI now accepts up to 2GiB, other clients fail above their 4MiB default (8,000 summaries); the metrics server has a header timeout only | Open: page `GetSessionStats` (an API addition); timeouts for `/metrics` |
+| 46 | Checks of secret files | Found by the audit, not changed. Keys files and private keys are checked for their mode, not for their owner, through symbolic links, and before they are opened (a file can be exchanged in between); `headers_file` has no size limit | Open |
+| 47 | Limits of a comparison that name values the user did not type | Found by the audit. `--compare` with `-i 40m` and two rows is refused as "test.interval: 1h20m0s exceeds 1h0m0s"; SPEC §7.7.1 does not list the limit | Open: say it in SPEC and name the flag in the message |
+| 48 | Release workflow and fuzz targets | Found by the audit. `release.yml` does not require that CI passed on the tagged commit and pins actions by tag, not by commit; the keys file parser, the payload decoder of the SQLite store and `--compare` have no fuzz target; where the race detector cannot run, CI tests without it and only warns | Open |
+| 49 | Clock steps outside the Full reflector | Found by the audit. The audit made the Full reflector independent of clock steps (SPEC §6.4). Still on the wall clock: the sender retires packets in flight after a step forward, and a step forward of `flow_timeout` or more restarts the sequence numbers of the Light flows | Open: move both to the monotonic clock |
 
 ---
 

@@ -55,7 +55,7 @@ func parseComparison(s string) (*gotwampv1.TestComparison, error) {
 //
 //declscope:shared // a dry run has no single value for it
 func comparedName(c *gotwampv1.TestComparison) string {
-	return strings.ToLower(strings.TrimPrefix(c.GetDimension().String(), "COMPARISON_DIMENSION_"))
+	return enumName(c.GetDimension(), "COMPARISON_DIMENSION_")
 }
 
 // comparisonText is a comparison as the flag has it, with DSCPs as numbers.
@@ -117,7 +117,7 @@ func comparisonStart(c *gotwampv1.TestComparison, rows []*gotwampv1.RunStarted) 
 		other = "dscp " + className(spec.GetDscp())
 	}
 	return fmt.Sprintf("TWAMP %s %s: comparison of %s %s, %d packets in turn, %s, %s%s",
-		strings.ToLower(strings.TrimPrefix(spec.GetMode().String(), "MODE_")), at, comparedName(c), strings.Join(rowNames(c), ","),
+		enumName(spec.GetMode(), "MODE_"), at, comparedName(c), strings.Join(rowNames(c), ","),
 		count, intervalText(whole), other, dontFragmentText(spec))
 }
 

@@ -5,6 +5,7 @@ package stamp_test
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/netip"
@@ -63,7 +64,7 @@ func serveTeaparty(t *testing.T, loopback netip.Addr, stateless bool, options ..
 		t.Fatal(err)
 	}
 	probe := make([]byte, wire.STAMPBaseSize)
-	probe[13] = 1 // teaparty refuses a Multiplier of 0
+	probe[13] = 1 // teapartyProbeEstimate: teaparty refuses a Multiplier of 0
 	// SIGTERM only stops its REST server; the process goes on for more than
 	// 10 seconds. There is nothing to lose: it writes no results.
 	log := teaparty.startReflector(t, addr, probe, true, []string{config}, append(options, "reflector", "--config", config)...)
@@ -81,6 +82,12 @@ func provisionTeaparty(t *testing.T, source netip.AddrPort, ssid uint16, key str
 		source.Addr(), source.Port(), source.Addr(), teapartyPort, key, ssid)
 	url := fmt.Sprintf("http://%v/session", netip.AddrPortFrom(source.Addr(), teapartyMetaPort))
 	resp, err := http.Post(url, "application/json", strings.NewReader(body))
+	// Its REST server can start after its reflector, which startReflector
+	// waited for.
+	for deadline := time.Now().Add(10 * time.Second); errors.Is(err, syscall.ECONNREFUSED) && time.Now().Before(deadline); {
+		time.Sleep(20 * time.Millisecond)
+		resp, err = http.Post(url, "application/json", strings.NewReader(body))
+	}
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -122,21 +129,34 @@ var (
 	teapartyResponse = regexp.MustCompile(`Deserialized response: StampMsg \{ sequence: (\d+), .* ssid: (MBZ|0x[0-9a-f]+), .* received_ttl: (0x[0-9a-f]+) .* tlvs: (Tlvs \{.*\}), raw_length`)
 )
 
+// teapartyProbeEstimate is the Error Estimate of the probe of serveTeaparty,
+// as teapartySentEstimates writes it. No clock is that good: gotwamp never
+// sends it.
+const teapartyProbeEstimate = "0 1 false Ntp"
+
 // teapartyResponding is what teaparty's reflector logs of the Error Estimate
 // it returns to the sender: Scale, Multiplier, S and Z.
 var teapartyResponding = regexp.MustCompile(`Responding with stamp msg: .* sent_error_estimate: ErrorEstimate \{ scale: (\d+), multiple: (\d+), synchronized: (\w+), protocol: (\w+)`)
 
 // teapartySentEstimates returns the Error Estimate that teaparty's reflector
 // read from each packet it answered, by its log: Scale, Multiplier, S and Z,
-// with a space between them.
+// with a space between them. The packets of serveTeaparty's probe are left
+// out. The log comes through a pipe, behind the replies, so it waits for that
+// of count packets, for 10 seconds at most.
 //
 //declscope:shared // the test of the timestamp formats compares them with what was sent
-func teapartySentEstimates(log string) []string {
-	var read []string
-	for _, m := range teapartyResponding.FindAllStringSubmatch(log, -1) {
-		read = append(read, strings.Join(m[1:], " "))
+func teapartySentEstimates(log fmt.Stringer, count int) []string {
+	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(10 * time.Millisecond) {
+		var read []string
+		for _, m := range teapartyResponding.FindAllStringSubmatch(log.String(), -1) {
+			if e := strings.Join(m[1:], " "); e != teapartyProbeEstimate {
+				read = append(read, e)
+			}
+		}
+		if len(read) >= count || time.Now().After(deadline) {
+			return read
+		}
 	}
-	return read
 }
 
 // runTeaparty sends one packet with teaparty from its fixed port to addr.

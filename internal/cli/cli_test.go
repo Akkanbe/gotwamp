@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -126,6 +127,69 @@ func TestVersionAndUsage(t *testing.T) {
 	for _, args := range [][]string{{"frobnicate"}, {"status", "extra"}, {"--output", "xml", "status"}, {"ping"}, {"status", "--bogus"}} {
 		if code, _, _ := h.run(t.Context(), args...); code != ExitUsage {
 			t.Errorf("%v: exit %d, want %d", args, code, ExitUsage)
+		}
+	}
+}
+
+// TestUnknownSubcommand: a mistyped subcommand is an error, as an unknown
+// command is; a command that only groups others prints its help without one.
+func TestUnknownSubcommand(t *testing.T) {
+	h := newHarness(t)
+	for _, group := range []string{"session", "config", "profile", "reflector"} {
+		if code, out, errs := h.run(t.Context(), group, "frob"); code != ExitUsage ||
+			errs != "gotwamp: unknown command \"frob\" for \"gotwamp "+group+"\"\n" || !strings.Contains(out, "Available Commands:") {
+			t.Errorf("%s frob: exit %d, %q\n%s", group, code, errs, out)
+		}
+		for _, args := range [][]string{{group}, {group, "--help"}, {group, "frob", "--help"}} {
+			if code, out, errs := h.run(t.Context(), args...); code != ExitOK || errs != "" || !strings.Contains(out, "Available Commands:") {
+				t.Errorf("%v: exit %d, %q\n%s", args, code, errs, out)
+			}
+		}
+	}
+}
+
+// fullDisk is an output that fails.
+type fullDisk struct{}
+
+var errFullDisk = errors.New("no space left on device")
+
+func (fullDisk) Write([]byte) (int, error) { return 0, errFullDisk }
+
+// TestOutputFails: a result that cannot be written is a failure, not a usage
+// error, whatever command had it.
+func TestOutputFails(t *testing.T) {
+	h := newHarness(t)
+	h.fake.events = scriptedRun()
+	h.fake.watch = scriptedRun()
+	file := filepath.Join(t.TempDir(), "gotwampd.yaml")
+	if err := os.WriteFile(file, []byte("sender: {defaults: {padding: 1500}}\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, args := range [][]string{
+		{"version"},
+		{"status"},
+		{"capabilities"},
+		{"config", "validate", "-f", file},
+		{"config", "resolve", "-f", file},
+		{"config", "schema"},
+		{"config", "reload"},
+		{"profile", "list"},
+		{"profile", "show", "junos"},
+		{"ping", "192.0.2.10"},
+		{"session", "list"},
+		{"session", "show", "tokyo"},
+		{"session", "stop", "tokyo"},
+		{"session", "remove", "tokyo"},
+		{"stats", "tokyo"},
+		{"watch"},
+		{"reflector", "status"},
+		{"reflector", "sessions"},
+	} {
+		for _, output := range outputFormats {
+			code, errs := h.runOutput(t.Context(), fullDisk{}, append([]string{"--output", output}, args...)...)
+			if code != ExitFailure || !strings.Contains(errs, errFullDisk.Error()) {
+				t.Errorf("%v --output %s: exit %d, %s", args, output, code, errs)
+			}
 		}
 	}
 }

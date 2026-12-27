@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/spf13/cobra"
+	"google.golang.org/grpc"
 
 	gotwampv1 "github.com/Akkanbe/gotwamp/internal/api/gen/gotwamp/v1"
 )
@@ -19,14 +20,9 @@ func newReflectorCommand(g *globals) *cobra.Command {
 	cmd := &cobra.Command{Use: "reflector", Short: "Show the reflector role of gotwampd"}
 	run := func(f func(context.Context, gotwampv1.ReflectorServiceClient, io.Writer) error) func(*cobra.Command, []string) error {
 		return func(cmd *cobra.Command, _ []string) error {
-			conn, err := g.conn()
-			if err != nil {
-				return err
-			}
-			defer conn.Close()
-			ctx, cancel := context.WithTimeout(cmd.Context(), g.timeout)
-			defer cancel()
-			return f(ctx, gotwampv1.NewReflectorServiceClient(conn), cmd.OutOrStdout())
+			return g.withConn(cmd.Context(), func(ctx context.Context, conn *grpc.ClientConn) error {
+				return f(ctx, gotwampv1.NewReflectorServiceClient(conn), cmd.OutOrStdout())
+			})
 		}
 	}
 	var limit uint32
@@ -115,7 +111,7 @@ func printReflectorStatus(w io.Writer, s *gotwampv1.GetReflectorStatusResponse) 
 		if l.GetKind() == gotwampv1.ReflectorKind_REFLECTOR_KIND_FULL {
 			recv, refl = "-", "-" // counted per session below
 		}
-		tw.row(kindName(l.GetKind()), l.GetAddress(), interfaceName(l.GetInterface()), recv, refl)
+		tw.row(kindName(l.GetKind()), l.GetAddress(), orDash(l.GetInterface()), recv, refl)
 	}
 	if err := tw.flush(); err != nil {
 		return err
@@ -131,7 +127,7 @@ func printReflectorStatus(w io.Writer, s *gotwampv1.GetReflectorStatusResponse) 
 		var drops []string
 		for _, d := range c.GetDropped() {
 			if d.GetCount() > 0 {
-				drops = append(drops, fmt.Sprintf("%s %d", strings.ToLower(strings.TrimPrefix(d.GetReason().String(), "DROP_REASON_")), d.GetCount()))
+				drops = append(drops, fmt.Sprintf("%s %d", enumName(d.GetReason(), "DROP_REASON_"), d.GetCount()))
 			}
 		}
 		if len(drops) == 0 {
@@ -146,7 +142,7 @@ func printReflectorSessions(w io.Writer, s *gotwampv1.ListReflectorSessionsRespo
 	tw := newTable(w, "SID", "CONTROL PEER", "SENDER", "REFLECTOR", "SECURITY", "STATE", "RECEIVED", "REFLECTED")
 	for _, f := range s.GetFullSessions() {
 		tw.row(hex.EncodeToString(f.GetSid()), endpoint(f.GetControlPeer()), endpoint(f.GetSender()), endpoint(f.GetReflector()),
-			securityName(f.GetSecurity()), strings.ToLower(strings.TrimPrefix(f.GetState().String(), "FULL_SESSION_STATE_")),
+			securityName(f.GetSecurity()), enumName(f.GetState(), "FULL_SESSION_STATE_"),
 			fmt.Sprint(f.GetPacketsReceived()), fmt.Sprint(f.GetPacketsReflected()))
 	}
 	if err := tw.flush(); err != nil {
@@ -157,7 +153,7 @@ func printReflectorSessions(w io.Writer, s *gotwampv1.ListReflectorSessionsRespo
 	}
 	tw = newTable(w, "LIGHT FLOW SOURCE", "DESTINATION", "INTERFACE", "SSID", "NEXT SEQ", "RECEIVED", "REFLECTED", "LAST RECEIVED")
 	for _, f := range s.GetLightFlows() {
-		tw.row(endpoint(f.GetSource()), endpoint(f.GetDestination()), interfaceName(f.GetInterface()), ssidName(f.GetSsid()), fmt.Sprint(f.GetNextSeq()),
+		tw.row(endpoint(f.GetSource()), endpoint(f.GetDestination()), orDash(f.GetInterface()), ssidName(f.GetSsid()), fmt.Sprint(f.GetNextSeq()),
 			fmt.Sprint(f.GetPacketsReceived()), fmt.Sprint(f.GetPacketsReflected()), f.GetLastReceivedAt().AsTime().Local().Format("15:04:05"))
 	}
 	if err := tw.flush(); err != nil {
@@ -168,14 +164,6 @@ func printReflectorSessions(w io.Writer, s *gotwampv1.ListReflectorSessionsRespo
 	}
 	_, err := fmt.Fprintf(w, "\n%s\n", reflectorSessionsCut(s))
 	return err
-}
-
-// interfaceName is the interface a listener is bound to; "-" for none.
-func interfaceName(name string) string {
-	if name == "" {
-		return "-"
-	}
-	return name
 }
 
 // ssidName is the STAMP Session-Sender Identifier of a flow; "-" for none.
@@ -192,9 +180,9 @@ func securityName(m gotwampv1.SecurityMode) string {
 	if m == gotwampv1.SecurityMode_SECURITY_MODE_UNSPECIFIED {
 		return "-"
 	}
-	return strings.ToLower(strings.TrimPrefix(m.String(), "SECURITY_MODE_"))
+	return enumName(m, "SECURITY_MODE_")
 }
 
 func kindName(k gotwampv1.ReflectorKind) string {
-	return strings.ToLower(strings.TrimPrefix(k.String(), "REFLECTOR_KIND_"))
+	return enumName(k, "REFLECTOR_KIND_")
 }

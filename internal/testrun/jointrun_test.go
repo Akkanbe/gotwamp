@@ -10,6 +10,7 @@ import (
 	"net"
 	"net/netip"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -365,10 +366,39 @@ func TestComparisonStopped(t *testing.T) {
 	p.drained(t)
 }
 
+// TestComparisonStoppedAnytime: whenever a comparison is stopped, also while it
+// connects and while it falls back to a connection for each row, it ends
+// without an error event, and no socket, session or connection is left.
+func TestComparisonStoppedAnytime(t *testing.T) {
+	for name, limit := range map[string]int{"one connection": 0, "fallback": 1} {
+		t.Run(name, func(t *testing.T) {
+			cfg := jointServer()
+			cfg.MaxSessionsPerConnection = limit
+			p := newSharedPeer(t, cfg)
+			for after := time.Duration(0); after < 20*time.Millisecond; after += time.Millisecond {
+				ctx, cancel := context.WithCancel(t.Context())
+				time.AfterFunc(after, cancel)
+				res := p.compare(ctx, t, jointDSCP, []uint32{0, 34, 46}, longer)
+				if !errors.Is(res.err, context.Canceled) || res.failure != nil {
+					t.Errorf("after %v: %v; %v", after, res.err, res.failure)
+				}
+			}
+			p.drained(t)
+		})
+	}
+}
+
 // breakingConn fails to read after a while.
 type breakingConn struct {
 	tstamp.Conn
-	at time.Time
+	at     time.Time
+	closed atomic.Pointer[time.Time] // of the first Close
+}
+
+func (c *breakingConn) Close() error {
+	now := time.Now()
+	c.closed.CompareAndSwap(nil, &now)
+	return c.Conn.Close()
 }
 
 var errBreaks = errors.New("the socket broke")
@@ -380,15 +410,17 @@ func (c *breakingConn) ReadFrom(b []byte) (int, netip.AddrPort, tstamp.RxMeta, e
 	return c.Conn.ReadFrom(b)
 }
 
-// TestComparisonRowEndsEarly: a row that fails leaves the others running on
-// the connection, and their results count.
+// TestComparisonRowEndsEarly: a row that fails closes its socket and leaves
+// the others running on the connection, and their results count.
 func TestComparisonRowEndsEarly(t *testing.T) {
 	p := newSharedPeer(t, jointServer())
 	listen := p.runner.Listen
+	var broken *breakingConn
 	p.runner.Listen = func(network string, local netip.AddrPort, opts tstamp.Options, target netip.Addr) (tstamp.Conn, error) {
 		c, err := listen(network, local, opts, target)
 		if err == nil && opts.TOS>>2 == 34 {
-			c = &breakingConn{c, time.Now().Add(300 * time.Millisecond)}
+			broken = &breakingConn{Conn: c, at: time.Now().Add(300 * time.Millisecond)}
+			c = broken
 		}
 		return c, err
 	}
@@ -404,6 +436,11 @@ func TestComparisonRowEndsEarly(t *testing.T) {
 		if i == 1 && (row.GetError() == nil || !s.GetAborted()) || i != 1 && (row.GetError() != nil || s.GetReceived() != 30 || s.GetInvalid()) {
 			t.Errorf("row %d: %v", i, row)
 		}
+	}
+	// The other rows send for 0.9 s; the broken one does not hold its socket
+	// until their common Stop-Sessions (SPEC §5.6.2).
+	if at := broken.closed.Load(); at == nil || time.Since(*at) < 300*time.Millisecond {
+		t.Errorf("the row that failed closed its socket at %v, with the others", at)
 	}
 	p.accepted(t, 1)
 	p.drained(t)

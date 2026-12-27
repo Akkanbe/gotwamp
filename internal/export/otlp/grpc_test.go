@@ -10,6 +10,7 @@ import (
 	"net"
 	"os"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -216,9 +217,9 @@ func TestGRPCReceiverStalls(t *testing.T) {
 // TestGRPCTimeout: an attempt ends at the timeout, and the next one goes out
 // on a new connection.
 func TestGRPCTimeout(t *testing.T) {
-	calls := 0
+	var calls atomic.Int32 // the handler of the retry can run beside that of the first attempt
 	r := &receiver{answer: func(ctx context.Context) (*colmetricspb.ExportMetricsServiceResponse, error) {
-		if calls++; calls == 1 {
+		if calls.Add(1) == 1 {
 			<-ctx.Done()
 			return nil, ctx.Err()
 		}

@@ -147,12 +147,7 @@ func printCapabilitiesJSON(g *globals, cmd *cobra.Command, local, remote *gotwam
 	} else if r.Daemon.Capabilities, err = jsonl.Marshal(remote); err != nil {
 		return err
 	}
-	enc := json.NewEncoder(cmd.OutOrStdout())
-	enc.SetEscapeHTML(false)
-	if g.output == "json" {
-		enc.SetIndent("", "  ")
-	}
-	return enc.Encode(r)
+	return printReport(g, cmd.OutOrStdout(), r)
 }
 
 func printCapabilities(cmd *cobra.Command, local, remote *gotwampv1.Capabilities, remoteErr error) error {
@@ -171,7 +166,7 @@ func printCapabilities(cmd *cobra.Command, local, remote *gotwampv1.Capabilities
 	}
 	reasons := make([]string, 0, len(local.GetRunErrorReasons()))
 	for _, r := range local.GetRunErrorReasons() {
-		reasons = append(reasons, strings.ToLower(strings.TrimPrefix(r.String(), "RUN_ERROR_REASON_")))
+		reasons = append(reasons, enumName(r, "RUN_ERROR_REASON_"))
 	}
 	capabilityRow(&b, "run errors", strings.Join(reasons, ", "))
 	b.WriteString("\ngotwampd\n")
@@ -212,7 +207,7 @@ func capabilityRows(b *strings.Builder, c *gotwampv1.Capabilities) {
 		for _, m := range r.GetModes() {
 			in = append(in, modeName(m))
 		}
-		roles = append(roles, strings.ToLower(strings.TrimPrefix(r.GetRole().String(), "TWAMP_ROLE_"))+" ("+strings.Join(in, ", ")+")"+off(r.GetEnabled()))
+		roles = append(roles, enumName(r.GetRole(), "TWAMP_ROLE_")+" ("+strings.Join(in, ", ")+")"+off(r.GetEnabled()))
 	}
 	list("roles", roles)
 	for _, m := range c.GetSecurityModes() {
@@ -233,8 +228,8 @@ func capabilityRows(b *strings.Builder, c *gotwampv1.Capabilities) {
 		capabilityRow(b, "", "reflector TLVs: "+enumList(tlvs, "STAMP_TLV_"))
 	}
 	for _, t := range c.GetTimestamping() {
-		text := strings.ToLower(strings.TrimPrefix(t.GetMode().String(), "TIMESTAMPING_MODE_")) + " " +
-			strings.ToLower(strings.TrimPrefix(t.GetAvailability().String(), "AVAILABILITY_"))
+		text := enumName(t.GetMode(), "TIMESTAMPING_MODE_") + " " +
+			enumName(t.GetAvailability(), "AVAILABILITY_")
 		if d := t.GetDetail(); d != "" {
 			text += " (" + d + ")"
 		}

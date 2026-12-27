@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	"github.com/spf13/cobra"
+	"google.golang.org/grpc"
 	"gopkg.in/yaml.v3"
 
 	gotwampv1 "github.com/Akkanbe/gotwamp/internal/api/gen/gotwamp/v1"
@@ -24,7 +25,7 @@ import (
 func newConfigCommand(g *globals) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "config",
-		Short: "Validate the gotwampd configuration",
+		Short: "Validate, describe or reload the gotwampd configuration",
 	}
 	var file string
 	validate := &cobra.Command{
@@ -57,33 +58,16 @@ func newConfigCommand(g *globals) *cobra.Command {
 		Short: "Make gotwampd re-read its configuration file and apply the changes (like SIGHUP)",
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			conn, err := g.conn()
-			if err != nil {
-				return err
-			}
-			defer conn.Close()
-			ctx, cancel := context.WithTimeout(cmd.Context(), g.timeout)
-			defer cancel()
-			resp, err := gotwampv1.NewDaemonServiceClient(conn).ReloadConfig(ctx, &gotwampv1.ReloadConfigRequest{})
-			if err != nil {
-				return g.rpcError(err)
-			}
-			if g.output != "table" {
-				return g.printProto(resp)
-			}
-			w := cmd.OutOrStdout()
-			list := func(l []string) string {
-				if len(l) == 0 {
-					return "-"
+			return g.withConn(cmd.Context(), func(ctx context.Context, conn *grpc.ClientConn) error {
+				resp, err := gotwampv1.NewDaemonServiceClient(conn).ReloadConfig(ctx, &gotwampv1.ReloadConfigRequest{})
+				if err != nil {
+					return g.rpcError(err)
 				}
-				return strings.Join(l, ", ")
-			}
-			_, err = fmt.Fprintf(w, "sessions added:   %s\nsessions removed: %s\nsessions updated: %s\nsessions unchanged: %d\n",
-				list(resp.GetSessionsAdded()), list(resp.GetSessionsRemoved()), list(resp.GetSessionsUpdated()), resp.GetSessionsUnchanged())
-			for _, warn := range resp.GetWarnings() {
-				_, _ = fmt.Fprintln(w, "warning:", warn)
-			}
-			return err
+				if g.output != "table" {
+					return g.printProto(resp)
+				}
+				return printReload(cmd.OutOrStdout(), resp)
+			})
 		},
 	}
 	schema := &cobra.Command{
@@ -97,9 +81,21 @@ func newConfigCommand(g *globals) *cobra.Command {
 			return printSchema(g, cmd.OutOrStdout())
 		},
 	}
-	cmd.Short = "Validate, describe or reload the gotwampd configuration"
 	cmd.AddCommand(validate, resolve, schema, reload)
 	return cmd
+}
+
+// printReload tells what a reload changed.
+func printReload(w io.Writer, resp *gotwampv1.ReloadConfigResponse) error {
+	list := func(names []string) string { return orDash(strings.Join(names, ", ")) }
+	var b strings.Builder
+	fmt.Fprintf(&b, "sessions added:   %s\nsessions removed: %s\nsessions updated: %s\nsessions unchanged: %d\n",
+		list(resp.GetSessionsAdded()), list(resp.GetSessionsRemoved()), list(resp.GetSessionsUpdated()), resp.GetSessionsUnchanged())
+	for _, warn := range resp.GetWarnings() {
+		fmt.Fprintln(&b, "warning:", warn)
+	}
+	_, err := io.WriteString(w, b.String())
+	return err
 }
 
 // printSchema writes the JSON Schema of the configuration file.
@@ -149,14 +145,18 @@ func validateConfig(g *globals, cmd *cobra.Command, file string) error {
 			return err
 		}
 	} else {
-		for _, w := range res.Warnings {
-			_, _ = fmt.Fprintln(out, "warning:", w)
-		}
 		for _, p := range res.Problems {
 			_, _ = fmt.Fprintln(cmd.ErrOrStderr(), "error:", p)
 		}
-		if res.Valid {
-			_, _ = fmt.Fprintf(out, "%s: configuration is valid\n", file)
+		if res.Valid { // else there are no warnings either
+			var b strings.Builder
+			for _, w := range res.Warnings {
+				fmt.Fprintln(&b, "warning:", w)
+			}
+			fmt.Fprintf(&b, "%s: configuration is valid\n", file)
+			if _, err := io.WriteString(out, b.String()); err != nil {
+				return err
+			}
 		}
 	}
 	if !res.Valid {

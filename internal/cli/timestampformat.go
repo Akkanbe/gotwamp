@@ -30,9 +30,9 @@ func timestampFormatText(t *gotwampv1.TimestampInfo) string {
 	if t == nil || t.GetSender() == ntp && t.GetReflector() <= ntp {
 		return ""
 	}
-	formats := enumList([]gotwampv1.TimestampFormat{t.GetSender()}, "TIMESTAMP_FORMAT_") + " (sender)"
+	formats := enumName(t.GetSender(), "TIMESTAMP_FORMAT_") + " (sender)"
 	if t.GetReflector() != gotwampv1.TimestampFormat_TIMESTAMP_FORMAT_UNSPECIFIED {
-		formats += ", " + enumList([]gotwampv1.TimestampFormat{t.GetReflector()}, "TIMESTAMP_FORMAT_") + " (reflector)"
+		formats += ", " + enumName(t.GetReflector(), "TIMESTAMP_FORMAT_") + " (reflector)"
 	}
 	if t.TaiOffset == nil {
 		return "format: " + formats + "; TAI offset unknown: one-way delays not valid\n"

@@ -456,3 +456,31 @@ func TestNewSessionKeys(t *testing.T) {
 		}
 	}
 }
+
+// BenchmarkTestCrypto is what the authenticated and encrypted modes add to
+// each reflected packet: opening the request and sealing the reply.
+func BenchmarkTestCrypto(b *testing.B) {
+	for _, mode := range []wire.SecurityMode{wire.SecurityAuthenticated, wire.SecurityEncrypted} {
+		c, err := wire.NewTestCrypto(mode, wire.DeriveTestKeys(vecKeys, vecSID))
+		if err != nil {
+			b.Fatal(err)
+		}
+		sender := vecSenderPlain()
+		if err := c.SealSender(sender); err != nil {
+			b.Fatal(err)
+		}
+		reflector := vecReflectorPlain()
+		buf := make([]byte, 2048)
+		b.Run(mode.String(), func(b *testing.B) {
+			b.ReportAllocs()
+			for b.Loop() {
+				copy(buf, sender)
+				if err := c.OpenSender(buf[:len(sender)]); err != nil {
+					b.Fatal(err)
+				}
+				copy(buf, reflector)
+				_ = c.SealReflector(buf[:len(reflector)])
+			}
+		})
+	}
+}

@@ -1534,6 +1534,28 @@ func TestRequestFamily(t *testing.T) {
 	}
 }
 
+// TestRequestMappedAddress: over IPv6, an IPv4-mapped address of one end only
+// makes a session between two families, whose replies could not be sent.
+func TestRequestMappedAddress(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		hs := newHarness(t, server.Config{})
+		conn, _ := hs.dialTo(netip.MustParseAddrPort("[2001:db8::1]:40000"), netip.MustParseAddrPort("[2001:db8::2]:862"))
+		r := hs.rawHandshakeOn(conn)
+		mapped := netip.MustParseAddr("::ffff:192.0.2.7").As16()
+		receiver, sender := validRequest(), validRequest()
+		receiver.IPVN, receiver.ReceiverAddress = wire.IPVN6, mapped
+		sender.IPVN, sender.SenderAddress = wire.IPVN6, mapped
+		for _, req := range []wire.RequestTWSession{receiver, sender} {
+			if as := r.request(req); as.Accept != wire.AcceptNotSupported {
+				t.Errorf("Accept-Session = %+v, want accept %v", as, wire.AcceptNotSupported)
+			}
+		}
+		if n := len(hs.h.sessions); n != 0 {
+			t.Errorf("%d sessions opened", n)
+		}
+	})
+}
+
 // TestIPv4MappedControlConnection runs the server on a dual-stack [::]
 // listener and connects over IPv4: the control connection then has
 // IPv4-mapped addresses, which must count as IPv4 for IPVN, the bind address
