@@ -264,6 +264,8 @@ func (s *daemonService) ReloadConfig(context.Context, *gotwampv1.ReloadConfigReq
 	switch {
 	case errors.Is(err, errNoConfigFile):
 		return nil, status.Error(codes.FailedPrecondition, err.Error())
+	case errors.Is(err, schedule.ErrClosed):
+		return nil, errShuttingDown()
 	case err != nil:
 		return nil, status.Error(codes.InvalidArgument, fmt.Sprintf("reload failed, nothing changed: %v", err))
 	}

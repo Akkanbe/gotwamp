@@ -371,7 +371,7 @@ func (t *delegatedTest) admit(ctx context.Context, test *testrun.AdHoc, r *testr
 		when = fmt.Sprintf("; there is room for it in %v", b.wait.Truncate(time.Second)+time.Second)
 	}
 	refusal := exhausted(reason, "%d packets are more than is left of the budget of delegated tests, %d of %d in %v %s%s",
-		n, max(b.left, 0), limit, d.limits.BudgetPeriod, whose, when)
+		n, b.left, limit, d.limits.BudgetPeriod, whose, when)
 	refusal.usedBy = b.usedBy
 	return refusal
 }
@@ -468,14 +468,14 @@ func (d *delegation) access(c caller) *gotwampv1.ClientAccess {
 	if len(d.destinations) == 0 {
 		return a
 	}
-	s := d.use.stats()
 	l := &d.limits
+	allRunning, allLeft := d.use.total()
 	tests, packets := d.use.clientLimits()
 	running, left := d.use.of(c.share)
 	a.Delegation = &gotwampv1.DelegationStatus{
 		MaxRatePps: count32(l.MaxRatePPS), MaxPackets: count32(l.MaxPackets), MaxDuration: durationpb.New(l.MaxDuration), MaxPadding: count32(l.MaxPadding),
-		MaxConcurrent: count32(l.MaxConcurrent), Running: count32(s.Running),
-		BudgetPackets: count32(l.BudgetPackets), BudgetPeriod: durationpb.New(l.BudgetPeriod), BudgetRemaining: count32(s.BudgetRemaining),
+		MaxConcurrent: count32(l.MaxConcurrent), Running: count32(allRunning),
+		BudgetPackets: count32(l.BudgetPackets), BudgetPeriod: durationpb.New(l.BudgetPeriod), BudgetRemaining: count32(allLeft),
 		ControlPorts: d.controlPorts.Strings(), LightPorts: d.lightPorts.Strings(), SenderPorts: d.senderPorts.Strings(),
 		Client: &gotwampv1.DelegationShare{
 			Name: c.share.name, MaxConcurrent: count32(tests), Running: count32(running),

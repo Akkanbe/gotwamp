@@ -80,3 +80,42 @@ func TestPacketBudgetWindow(t *testing.T) {
 		t.Errorf("only %d tests ran", len(done))
 	}
 }
+
+// TestPacketBudgetBeyondLimit: a budget that take charged beyond its limit has
+// nothing left, and the wait for room covers what is beyond it too.
+func TestPacketBudgetBeyondLimit(t *testing.T) {
+	now := time.Unix(1_800_000_000, 0)
+	b := packetBudget{limit: 100, period: time.Hour}
+	b.take(130)
+	if got := b.remaining(now); got != 0 {
+		t.Errorf("%d remaining", got)
+	}
+	b.end(50, now)
+	later := now.Add(time.Minute)
+	b.end(80, later)
+	// The first end leaves 100-80 packets, too few.
+	if w, want := b.wait(40, later), b.period+b.period/budgetSteps; w != want {
+		t.Errorf("wait = %v, want %v", w, want)
+	}
+	if b.used(later.Add(2*time.Hour)) != 0 || b.remaining(later.Add(2*time.Hour)) != 100 {
+		t.Error("not empty after a period")
+	}
+}
+
+// BenchmarkPacketBudget: a charge with a period full of ends.
+func BenchmarkPacketBudget(b *testing.B) {
+	now := time.Unix(1_800_000_000, 0)
+	p := packetBudget{limit: 1 << 30, period: time.Hour}
+	for i := range budgetSteps - 10 {
+		p.take(1)
+		p.end(1, now.Add(time.Duration(i)*p.period/budgetSteps*101/100))
+	}
+	now = p.ended[len(p.ended)-1].at
+	b.ReportAllocs()
+	for b.Loop() {
+		if !p.charge(1, now) {
+			b.Fatal("no room")
+		}
+		p.giveBack(1)
+	}
+}
