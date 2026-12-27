@@ -13,6 +13,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"syscall"
 	"testing"
 	"time"
@@ -654,6 +655,80 @@ func TestRefusedForSize(t *testing.T) {
 				t.Errorf("transmit timestamps of packets %v, want %v", got, want)
 			}
 		})
+	}
+}
+
+// TestRefusedWhileReadingTimestamps: a sender holds its own lock around a
+// send, and takes it in the callback of ReadTxTimestamps. A send that is
+// refused for its size renumbers the transmit timestamps; it must not wait
+// for a reader that is in its callback.
+func TestRefusedWhileReadingTimestamps(t *testing.T) {
+	lo, err := net.InterfaceByName("lo")
+	if err != nil {
+		t.Skip(err)
+	}
+	f := families[0]
+	size := lo.MTU - 28 + 1
+	if size > 65535 {
+		t.Skipf("no UDP payload exceeds the MTU of lo, %d", lo.MTU)
+	}
+	if lo.MTU >= 65535 {
+		size++
+	}
+	rx := listenLoopback(t, f, Options{})
+	tx := listenLoopback(t, f, Options{DontFragment: true, TxTimestamps: true})
+	tt := tx.(TxTimestamper)
+	if !tt.TxTimestamps() {
+		t.Skip("no transmit timestamps")
+	}
+	if _, _, err := tt.WriteToID([]byte{1}, rx.LocalAddr(), -1); err != nil {
+		t.Fatal(err)
+	}
+	var (
+		mu       sync.Mutex // the sender's
+		once     sync.Once
+		reading  = make(chan struct{})
+		readDone = make(chan struct{})
+		got      []uint32
+	)
+	mu.Lock()
+	go func() {
+		defer close(readDone)
+		for deadline := time.Now().Add(2 * time.Second); len(got) == 0 && time.Now().Before(deadline); time.Sleep(time.Millisecond) {
+			_, _ = tt.ReadTxTimestamps(func(id uint32, _ time.Time) {
+				once.Do(func() { close(reading) })
+				mu.Lock()
+				got = append(got, id)
+				mu.Unlock()
+			})
+		}
+	}()
+	select {
+	case <-reading:
+	case <-readDone:
+		mu.Unlock()
+		t.Fatal("no transmit timestamp")
+	}
+	// The reader is in its callback and waits for mu.
+	refused := make(chan error, 1)
+	go func() {
+		_, _, err := tt.WriteToID(make([]byte, size), rx.LocalAddr(), -1)
+		refused <- err
+	}()
+	select {
+	case err := <-refused:
+		if !errors.Is(err, syscall.EMSGSIZE) {
+			t.Errorf("WriteToID of %d octets: %v, want EMSGSIZE", size, err)
+		}
+	case <-time.After(2 * time.Second):
+		t.Error("the refused send waits for the reader of the timestamps, which waits for the sender")
+	}
+	mu.Unlock()
+	<-readDone
+	mu.Lock()
+	defer mu.Unlock()
+	if !slices.Equal(got, []uint32{0}) {
+		t.Errorf("transmit timestamps of packets %v, want [0]", got)
 	}
 }
 

@@ -5,6 +5,7 @@ package tstamp
 import (
 	"errors"
 	"fmt"
+	"sync"
 	"syscall"
 	"time"
 	"unsafe"
@@ -87,23 +88,26 @@ func enableKernelTimestamping(rc syscall.RawConn, hw, tx bool) (txOn, hwOn bool,
 //declscope:shared // a Conn with transmit timestamps holds one
 type txQueue struct {
 	rc    syscall.RawConn
-	oob   []byte
-	msg   unix.Msghdr
 	drain func(fd uintptr)
 	reset func(fd uintptr)
-
-	// flags are those of SO_TIMESTAMPING on the socket. base is the
-	// identifier of the packet that the kernel numbers 0: the kernel counts
-	// from 0 again after renumber. held are the timestamps that renumber
-	// found in the queue, for the next read.
+	// flags are those of SO_TIMESTAMPING on the socket.
 	flags int
-	base  uint32
-	held  []heldTimestamp
 
-	// Set for the duration of one read.
-	fn  func(id uint32, at time.Time)
-	n   int
-	err error
+	// readMu admits one reader at a time and covers its callbacks. mu guards
+	// what follows it and is never held during a callback: a callback may
+	// take a lock that a sender holds while its send renumbers.
+	readMu sync.Mutex
+	mu     sync.Mutex
+	oob    []byte
+	msg    unix.Msghdr
+	// base is the identifier of the packet that the kernel numbers 0: the
+	// kernel counts from 0 again after renumber.
+	base uint32
+	// queued are the timestamps taken off the socket that no reader has
+	// had yet, with the identifiers of their packets. spare is the buffer
+	// of the reader's last batch.
+	queued, spare []txStamp
+	err           error
 }
 
 //declscope:shared // Listen creates one for a Conn with transmit timestamps
@@ -117,8 +121,8 @@ func newTxQueue(rc syscall.RawConn, hw bool) *txQueue {
 	return q
 }
 
-// heldTimestamp is a transmit timestamp with the identifier of its packet.
-type heldTimestamp struct {
+// txStamp is a transmit timestamp with the identifier of its packet.
+type txStamp struct {
 	id uint32
 	at time.Time
 }
@@ -134,9 +138,10 @@ type heldTimestamp struct {
 //
 //declscope:shared // the write of a Conn calls it after a send refused for its size
 func (q *txQueue) renumber(next uint32) error {
-	q.fn, q.n, q.err = q.hold, 0, nil
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	q.err = nil
 	cerr := q.rc.Control(q.reset)
-	q.fn = nil
 	if cerr == nil {
 		cerr = q.err
 	}
@@ -145,10 +150,6 @@ func (q *txQueue) renumber(next uint32) error {
 	}
 	q.base = next
 	return nil
-}
-
-func (q *txQueue) hold(id uint32, at time.Time) {
-	q.held = append(q.held, heldTimestamp{id, at})
 }
 
 func (q *txQueue) resetFD(fd uintptr) {
@@ -163,24 +164,29 @@ func (q *txQueue) resetFD(fd uintptr) {
 	q.err = setsockoptInt(s, unix.SOL_SOCKET, unix.SO_TIMESTAMPING, q.flags)
 }
 
-// read drains the error queue without waiting.
+// read drains the error queue without waiting and hands fn the timestamps,
+// those that renumber found included. fn runs without the lock of the queue.
 //
 //declscope:shared // ReadTxTimestamps delegates to it
 func (q *txQueue) read(fn func(id uint32, at time.Time)) (int, error) {
-	q.fn, q.n, q.err = fn, len(q.held), nil
-	for _, h := range q.held {
-		fn(h.id, h.at)
+	q.readMu.Lock()
+	defer q.readMu.Unlock()
+	q.mu.Lock()
+	q.err = nil
+	err := q.rc.Control(q.drain)
+	if err == nil {
+		err = q.err
 	}
-	q.held = q.held[:0]
-	cerr := q.rc.Control(q.drain)
-	q.fn = nil
-	if cerr != nil {
-		return q.n, fmt.Errorf("tstamp: read error queue: %w", cerr)
+	batch := q.queued
+	q.queued, q.spare = q.spare[:0], batch
+	q.mu.Unlock()
+	for _, s := range batch {
+		fn(s.id, s.at)
 	}
-	if q.err != nil {
-		return q.n, fmt.Errorf("tstamp: read error queue: %w", q.err)
+	if err != nil {
+		return len(batch), fmt.Errorf("tstamp: read error queue: %w", err)
 	}
-	return q.n, nil
+	return len(batch), nil
 }
 
 func (q *txQueue) drainFD(fd uintptr) {
@@ -204,8 +210,7 @@ func (q *txQueue) drainFD(fd uintptr) {
 			continue
 		}
 		if id, at, ok := parseTxTimestamp(q.oob[:q.msg.Controllen]); ok {
-			q.fn(q.base+id, at)
-			q.n++
+			q.queued = append(q.queued, txStamp{q.base + id, at})
 		}
 	}
 }

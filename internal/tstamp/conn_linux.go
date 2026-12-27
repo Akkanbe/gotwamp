@@ -51,7 +51,6 @@ type udpConn struct {
 	// counter of the kernel and txNext advance together.
 	idMu   sync.Mutex
 	txNext uint32
-	eqMu   sync.Mutex
 	txq    *txQueue // nil without transmit timestamps
 }
 
@@ -299,8 +298,6 @@ func (u *udpConn) ReadTxTimestamps(fn func(id uint32, at time.Time)) (int, error
 	if u.txq == nil {
 		return 0, ErrUnsupported
 	}
-	u.eqMu.Lock()
-	defer u.eqMu.Unlock()
 	return u.txq.read(fn)
 }
 
@@ -361,9 +358,7 @@ func (u *udpConn) write(b []byte, to netip.AddrPort, from netip.Addr, tos int) (
 	case err == nil || errors.Is(err, unix.ENOBUFS):
 		u.txNext++
 	case errors.Is(err, unix.EMSGSIZE):
-		u.eqMu.Lock()
 		_ = u.txq.renumber(u.txNext)
-		u.eqMu.Unlock()
 	}
 	if err != nil {
 		return at, id, fmt.Errorf("tstamp: send to %s: %w", to, err)
