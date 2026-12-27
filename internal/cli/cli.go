@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"io"
 	"math"
+	"net"
 	"os"
 	"slices"
 	"strings"
@@ -197,6 +198,22 @@ func (g *globals) watchInterrupts(ctx context.Context, cancel context.CancelFunc
 	}
 }
 
+// cobraOutput remembers the first write error of Cobra's built-in help
+// and version commands. Help can swallow it and version can return it as
+// an argument error. The commands of gotwamp use the writer directly.
+type cobraOutput struct {
+	io.Writer
+	err error
+}
+
+func (w *cobraOutput) Write(p []byte) (int, error) {
+	n, err := w.Writer.Write(p)
+	if w.err == nil {
+		w.err = err
+	}
+	return n, err
+}
+
 // Main runs gotwamp with args and returns the exit status. ctx ends on
 // SIGINT; a command it interrupts exits with ExitInterrupted.
 func Main(ctx context.Context, args []string, info BuildInfo, env Env) int {
@@ -216,7 +233,8 @@ func Main(ctx context.Context, args []string, info BuildInfo, env Env) int {
 	root := newRootCommand(g)
 	root.SetArgs(args)
 	root.SetIn(env.Stdin)
-	root.SetOut(env.Stdout)
+	out := &cobraOutput{Writer: env.Stdout}
+	root.SetOut(out)
 	root.SetErr(env.Stderr)
 	cmdCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
@@ -225,7 +243,9 @@ func Main(ctx context.Context, args []string, info BuildInfo, env Env) int {
 		go g.watchInterrupts(cmdCtx, cancel, &interrupted)
 	}
 	cmd, err := root.ExecuteContextC(cmdCtx)
-	if err == nil {
+	if out.err != nil {
+		err = exitf(ExitFailure, "%w", out.err)
+	} else if err == nil {
 		err = unknownSubcommand(cmd)
 	}
 	if err == nil {
@@ -255,6 +275,7 @@ func (g *globals) noteStart(cmd *cobra.Command) {
 		if run := c.RunE; run != nil {
 			c.RunE = func(cmd *cobra.Command, args []string) error {
 				g.started = true
+				cmd.SetOut(g.env.Stdout)
 				return run(cmd, args)
 			}
 		}
@@ -328,9 +349,14 @@ func (g *globals) conn() (*grpc.ClientConn, error) {
 	if g.env.Dial != nil {
 		return g.env.Dial(g.socket)
 	}
-	// "unix:" takes a relative path as well; after "unix://" the first
-	// element of a relative path would be read as the URI authority.
-	c, err := grpc.NewClient("unix:"+g.socket, dialOptions(insecure.NewCredentials())...)
+	// The socket is a literal file name. Parsing it as a gRPC target
+	// would split it at '?' or '#' and unescape percent sequences.
+	socket := g.socket
+	opts := dialOptions(insecure.NewCredentials())
+	opts = append(opts, grpc.WithContextDialer(func(ctx context.Context, _ string) (net.Conn, error) {
+		return (&net.Dialer{}).DialContext(ctx, "unix", socket)
+	}))
+	c, err := grpc.NewClient("passthrough:///localhost", opts...)
 	if err != nil {
 		return nil, exitf(ExitUnavailable, "cannot connect to gotwampd at %s: %w", g.socket, err)
 	}

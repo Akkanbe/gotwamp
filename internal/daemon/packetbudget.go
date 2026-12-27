@@ -90,15 +90,28 @@ func (b *packetBudget) wait(n int, now time.Time) time.Duration {
 //declscope:shared // delegationuse.go refuses tests after it charged them
 func (b *packetBudget) giveBack(n int) { b.running -= n }
 
-// end notes that a test charged with n packets has ended.
+// end notes that a test charged with n packets has ended. It returns the
+// end of the step so the client's charge can expire at the same instant.
 //
 //declscope:shared // delegationuse.go ends the tests
-func (b *packetBudget) end(n int, now time.Time) {
+func (b *packetBudget) end(n int, now time.Time) time.Time {
+	at := now.Add(b.period / budgetSteps)
+	if last := len(b.ended) - 1; last >= 0 && !now.After(b.ended[last].at) {
+		at = b.ended[last].at
+	}
+	b.endAt(n, at)
+	return at
+}
+
+// endAt settles a charge in the step ending at at.
+//
+//declscope:shared // the client's budget follows the steps of the total
+func (b *packetBudget) endAt(n int, at time.Time) {
 	b.running -= n
 	b.endedSum += n
-	if last := len(b.ended) - 1; last >= 0 && !now.After(b.ended[last].at) {
+	if last := len(b.ended) - 1; last >= 0 && at.Equal(b.ended[last].at) {
 		b.ended[last].packets += n
 		return
 	}
-	b.ended = append(b.ended, endedPackets{packets: n, at: now.Add(b.period / budgetSteps)})
+	b.ended = append(b.ended, endedPackets{packets: n, at: at})
 }
