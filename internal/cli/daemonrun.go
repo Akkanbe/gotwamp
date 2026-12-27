@@ -50,7 +50,11 @@ func (g *globals) runTest(ctx context.Context, spec *gotwampv1.TestSpec) (eventS
 	// and then the run itself (see runDeadline).
 	ctx, cancel := context.WithCancel(ctx)
 	r := &daemonRun{g: g, conn: conn, client: gotwampv1.NewSenderServiceClient(conn), cancel: cancel}
-	r.deadline = time.AfterFunc(2*g.timeout, func() {
+	setup := 2 * g.timeout
+	if spec.GetCompare() != nil {
+		setup *= 2 // its rows are set up one after the other, and told of together
+	}
+	r.deadline = time.AfterFunc(setup, func() {
 		r.expired.Store(true)
 		cancel()
 	})

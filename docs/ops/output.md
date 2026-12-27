@@ -595,7 +595,7 @@ With `--fail-on`, the summary has `thresholds`: the `outcome` of the test, and t
 `--compare` measures 2 to 8 values of the DSCP or of the padding in one test ([SPEC §7.7.1](../SPEC.md#771-comparisons)). Its events differ in this:
 
 - There is a `started` for each value, whose `spec` has the value and its share of the packets. `started`, `packet`, `lost` and `error` have the `row` that they belong to, counted from 0 in the order of the values
-- `comparison` comes at the end in place of `summary`. A value that cannot be set up ends the test with an `error` instead, before any packet is sent. One that fails later has its `error` in the `rows`, and an `error` event follows
+- `comparison` comes at the end in place of `summary`. In Full, its `control_connections` is 1 when the server took all values on one control connection. Otherwise each value had one, and `control_separate` has what the server answered; it is empty in the first case. In Light they are 0 and empty. A value that cannot be set up ends the test with an `error` instead, before any packet is sent. One that fails later has its `error` in the `rows`, and an `error` event follows
 - Each of the `rows` has a complete `summary` with `quality` and `thresholds`, and `dscp_received`: the DSCP that the replies arrived with. The DSCP that the reflector received is `dscp_reflected` of the summary (`--dscp-ecn`, or the STAMP TLV)
 
 With `--dont-fragment`, a value of the padding that this host's interface does not take has its packets in `not_sent_too_large` and `not_sent_mtu` of its `summary`; one that the path drops has them in `lost` only ([Finding the path MTU](troubleshooting.md#finding-the-path-mtu)).
@@ -617,13 +617,13 @@ Below, the path drops large packets. The first value is the baseline, here no pa
           "lost": 0,
           "loss_ratio": 0,
           "rtt": {
-            "min": "0.000088439s",
-            "mean": "0.000106561s",
-            "median": "0.000092434s",
-            "max": "0.000138811s",
-            "p95": "0.000134173s",
-            "p99": "0.000137883s",
-            "stddev": "0.000028s",
+            "min": "0.000075243s",
+            "mean": "0.000088847s",
+            "median": "0.000082153s",
+            "max": "0.000109145s",
+            "p95": "0.000106446s",
+            "p99": "0.000108605s",
+            "stddev": "0.000017915s",
             "samples": 3
           },
           "thresholds": {
@@ -678,7 +678,7 @@ Below, the path drops large packets. The first value is the baseline, here no pa
                 "reasons": [
                   "QUALITY_REASON_NO_REPLIES"
                 ],
-                "baseline": 0.000134173
+                "baseline": 0.000106446
               }
             ]
           }
@@ -689,10 +689,12 @@ Below, the path drops large packets. The first value is the baseline, here no pa
     "received": 3,
     "lost": 3,
     "aborted": false,
-    "outcome": "THRESHOLD_OUTCOME_BREACHED"
+    "outcome": "THRESHOLD_OUTCOME_BREACHED",
+    "control_connections": 0,
+    "control_separate": ""
   },
   "session": "",
-  "run_id": "01MATWGMR9GD1TG2GD2DJN6W19"
+  "run_id": "01MAVH4HPRA9VG68D8CBMCYTZP"
 }
 ```
 

@@ -340,7 +340,8 @@ Exit status 5 means that a value is worse than allowed, 6 that none is but one c
 - **Fragments**: unless told otherwise, gotwamp lets its test packets be fragmented, and all sizes pass where fragments do. `--dont-fragment` forbids it. `gotwamp ping` warns when a packet exceeds 1500 octets with its headers
 - **Enough packets**: each value gets `-c` divided by the number of values. Set `--min-samples` so that a p95 over a handful of packets does not decide
 - **One replies, the others do not, in Light**: a peer that accepts one source port only cannot be compared against, since each value has a source port of its own
-- **`connect` or `greeting` fails in Full only with `--compare`**: each value has a control connection of its own, up to 8 at a time. Raise the peer's limit of connections by client, or compare fewer values
+- **`N control connections, one for each value` in Full**: the values normally share one control connection. This server took a first session and then refused another one or closed the connection, so each value got its own; the results are as good. If the message of a failed comparison has `before, on one control connection`, the server allows neither: raise its limit of sessions by connection or of connections by client, or compare fewer values
+- **One value loses everything in Full, and alone it does not**: a server may accept several sessions on one control connection and answer only one. Run the values as separate tests to tell
 - **A difference that comes and goes**: with so few packets, chance plays a part. Repeat the test, or compare all the time with [a session for each class](metrics.md#comparing-traffic-classes-or-packet-sizes)
 
 ### Finding the path MTU

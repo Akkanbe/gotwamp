@@ -424,7 +424,7 @@ func recordExamples(t *testing.T) map[string]recording {
 		if child(n, "comparison") == nil {
 			return nil
 		}
-		keep(t, "comparison", "rows", "sent", "received", "lost", "aborted", "outcome")(n)
+		keep(t, "comparison", "rows", "sent", "received", "lost", "aborted", "outcome", "control_connections", "control_separate")(n)
 		keep(t, "comparison.rows.0.summary", kept...)(n)
 		return keep(t, "comparison.rows.1.summary", kept...)(n)
 	})

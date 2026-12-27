@@ -71,15 +71,21 @@ func (c *countedConn) Close() error {
 
 func newSharedPeer(t *testing.T, cfg server.Config) *sharedPeer {
 	t.Helper()
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return newSharedPeerOn(t, cfg, ln)
+}
+
+// newSharedPeerOn is newSharedPeer with the listener of the server.
+func newSharedPeerOn(t *testing.T, cfg server.Config, ln net.Listener) *sharedPeer {
+	t.Helper()
 	full, err := reflector.NewFull(reflector.FullConfig{}, reflector.Deps{})
 	if err != nil {
 		t.Fatal(err)
 	}
 	srv, err := server.New(cfg, full, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
 	}

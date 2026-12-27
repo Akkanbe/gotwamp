@@ -215,6 +215,7 @@ The authenticated cases (I-05 / I-06) check all of the following against perfSON
 - It starts gotwampd and runs twping against it (`twping -A A|E|M -u gotwamp -k ...`), and measures twampd with `gotwamp ping --output jsonl [--security ... --key-id gotwamp]`.
 - I-01 and I-05 run twice, through gotwampd and with `gotwamp ping --direct` (`--keys-file` for I-05).
 - I-01 runs again with `--profile perfsonar`, and I-05 only with it. These runs are new: none has been made against twampd yet. The profile sets what the default is (`accept_alternate_port: true`).
+- I-01 and I-05 end with a comparison (`--compare`, 8 paddings and 2 DSCPs), whose rows twampd has to take on one control connection
 - It can be tuned with the environment variables `CASES` (`"I-01 I-02 I-05 I-06"`), `COUNT`, and `GOTWAMPD` / `GOTWAMP` (to use existing binaries).
 
 ### Trying authenticated interoperability manually
@@ -442,6 +443,7 @@ The run of 2026-12-27 on the loopback interface (Ubuntu 24.04, gcc 13.3, amd64),
 | `emirica/I-15` | gotwamp → server | `--dscp-ecn`, padding 0, 27 and 29, and 0 and 1 with `--symmetrical` | Replies of 41 to 43 octets, shorter than the 44 of RFC 7750. gotwamp discards them as malformed and reports 100% loss | **Fail (defect of the peer)** |
 | `emirica/I-15` | gotwamp → server | `--padding-to-reflect` above 0 | The padding of the replies is zero. gotwamp measures, and `reflected_mismatch` counts every reply | **Fail (defect of the peer)** |
 | `emirica/I-15` | gotwamp → server | An extension required that the server does not offer | gotwamp ends the run before it sends a test packet | Pass |
+| `emirica/I-15` | gotwamp → server | `--compare` with 8 DSCPs, with and without `--direct` | One control connection with 8 sessions, no loss | Pass |
 | `emirica/I-15` | client → gotwampd | Each extension alone, in combination, and none asked or none offered. Payload from the least allowed to 1472 | All answered. The client printed the Modes offered and its own octets as Reflected octets | Pass |
 | `emirica/I-15` | client → gotwampd | DSCP and ECN Monitoring, TOS 185 (DSCP 46, ECT(1)) | The client read 185 in S-DSCP-ECN. The replies had DSCP 46, Not-ECT | Pass |
 | `emirica/I-15` | client → gotwampd | Reflect Octets, one octet less than the least padding | Accept 3, no test packets | Pass |

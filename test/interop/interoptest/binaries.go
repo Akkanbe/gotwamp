@@ -82,8 +82,8 @@ sender:
 }
 
 // Ping runs gotwamp ping from dir against target with a packet every 10 ms
-// and args, which say what else is to be measured. It returns the summary,
-// decoded into the fields S has, and the exit status.
+// and args, which say what else is to be measured. It returns the summary, or
+// the result of a comparison, decoded into the fields S has, and the exit status.
 func Ping[S any](t *testing.T, dir string, target netip.AddrPort, args ...string) (S, int) {
 	t.Helper()
 	args = append([]string{
@@ -100,13 +100,17 @@ func Ping[S any](t *testing.T, dir string, target netip.AddrPort, args ...string
 	var sum *S
 	for line := range bytes.Lines(out) {
 		var event struct {
-			Summary *S `json:"summary"`
+			Summary    *S `json:"summary"`
+			Comparison *S `json:"comparison"`
 		}
 		if err := json.Unmarshal(line, &event); err != nil {
 			t.Fatalf("gotwamp ping: %v in %s", err, line)
 		}
 		if event.Summary != nil {
 			sum = event.Summary
+		}
+		if event.Comparison != nil {
+			sum = event.Comparison
 		}
 	}
 	if sum == nil {

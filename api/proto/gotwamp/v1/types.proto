@@ -1221,6 +1221,13 @@ message ComparisonSummary {
   // Breached if a threshold of any row is, else not evaluated if any was not
   // or a row has no results, else passed. Unset when the test has none.
   optional ThresholdOutcome outcome = 7;
+  // TWAMP-Control connections that the rows were measured on: 1, or one for
+  // each row if the server did not take them on one. 0 for TWAMP Light, and
+  // from a gotwampd that does not tell.
+  uint32 control_connections = 8;
+  // Why each row had a control connection of its own: what the server answered
+  // when they were set up on one. Empty otherwise.
+  string control_separate = 9;
 }
 
 // ComparisonRow is the result of one row of a comparison.

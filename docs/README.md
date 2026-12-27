@@ -67,6 +67,7 @@ New records start from [0000-template.md](adr/0000-template.md).
 | [0028](adr/0028-comparisons.md) | Comparisons: DSCP values or packet sizes in one ad hoc test with shared traffic, and thresholds against a baseline |
 | [0029](adr/0029-dont-fragment.md) | Test packets that are not fragmented (DF): `PROBE` instead of `DO`, and a packet that the host refuses for its size is lost, not an error |
 | [0030](adr/0030-delegation-per-client-and-ports.md) | Delegated measurements: limits per client beside the totals, and lists of the ports that a test may use |
+| [0031](adr/0031-comparison-on-one-control-connection.md) | A comparison in Full on one control connection: one Start-Sessions and one Stop-Sessions of RFC 5357 for all rows, and separate connections where the server refuses |
 
 ### Operations ([ops/](ops/))
 
