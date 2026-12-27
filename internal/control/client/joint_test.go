@@ -342,6 +342,40 @@ func TestJointStartRefused(t *testing.T) {
 	})
 }
 
+// TestJointStartNRefused: with Individual Session Control the server can
+// refuse one session and start the others. No caller runs then, and the
+// sessions that the server started are stopped.
+func TestJointStartNRefused(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		j := jointWith(t, 2, wire.ModeIndividualSessionControl, func(s script) {
+			acceptN(s, 2)
+			m := recvN(s, 2)
+			if m.Command != wire.CommandStartNSessions || len(m.SIDs) != 2 {
+				t.Errorf("%+v, want the start of 2 sessions", m)
+			}
+			s.send(&wire.SessionControl{Command: wire.CommandStartNAck, SIDs: []wire.SID{{1}}})
+			s.send(&wire.SessionControl{Command: wire.CommandStartNAck, Accept: wire.AcceptTemporaryLimit, SIDs: []wire.SID{{2}}})
+			if m := recvN(s, 1); m.Command != wire.CommandStopNSessions || !slices.Equal(m.SIDs, []wire.SID{{1}}) {
+				t.Errorf("%+v, want the stop of the session that was started", m)
+			}
+			s.send(&wire.SessionControl{Command: wire.CommandStopNAck, SIDs: []wire.SID{{1}}})
+		})
+		sess := jointRequests(t, j, 2)
+		first := later(func() error { return j.Start(t.Context(), sess[0]) })
+		for i, err := range []error{j.Start(t.Context(), sess[1]), <-first} {
+			var ce *client.Error
+			if !errors.As(err, &ce) || ce.Stage != client.StageStart || ce.Accept != wire.AcceptTemporaryLimit {
+				t.Errorf("start %d: %v", i, err)
+			}
+		}
+		for _, s := range sess {
+			if err := j.Stop(t.Context(), s, wire.AcceptOK); !errors.Is(err, client.ErrState) {
+				t.Errorf("stop: %v", err)
+			}
+		}
+	})
+}
+
 // TestJointCanceledStart: once the last caller has come, the exchange decides
 // for all, also for one that is canceled meanwhile.
 func TestJointCanceledStart(t *testing.T) {

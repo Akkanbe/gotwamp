@@ -139,11 +139,18 @@ func (j *Joint) Start(ctx context.Context, _ *Session) error {
 }
 
 func (j *Joint) startAll(ctx context.Context, sessions []*Session) error {
-	if j.isc() {
-		_, err := j.c.StartN(ctx, sessions)
-		return err
+	if !j.isc() {
+		return j.c.Start(ctx)
 	}
-	return j.c.Start(ctx)
+	started, err := j.c.StartN(ctx, sessions)
+	if err != nil && len(started) > 0 {
+		// The server refused some and started the others (RFC 5938 §3.3). No
+		// caller runs then, so those are stopped: the server would keep them
+		// until REFWAIT. After a failed exchange the connection is closed,
+		// and this does nothing.
+		_, _ = j.c.StopN(ctx, started)
+	}
+	return err
 }
 
 func (j *Joint) isc() bool { return j.c.Features().Has(wire.ModeIndividualSessionControl) }

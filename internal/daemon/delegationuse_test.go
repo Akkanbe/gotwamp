@@ -88,6 +88,40 @@ func TestDelegationUseWithoutShare(t *testing.T) {
 	}
 }
 
+// TestDelegationUseCountsWithoutShare: a client without a limit of its own is
+// charged what the total has room for, also while the end of its last test
+// still counts for it and no longer in the total, where it ended in the same
+// step of the period as the test of another client.
+func TestDelegationUseCountsWithoutShare(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		u := newDelegationUse(config.Delegation{MaxConcurrent: 4, BudgetPackets: 100, BudgetPeriod: time.Hour}, []string{"a", "b"})
+		a, b := clientKey{clientListed, "a"}, clientKey{clientListed, "b"}
+		ca, _, _ := u.take(a)
+		cb, _, _ := u.take(b)
+		u.charge(ca, 10)
+		u.charge(cb, 30)
+		u.end(a, ca, 10, "completed", 10)
+		time.Sleep(time.Second) // less than a step of the period, 3.6s
+		u.end(b, cb, 30, "completed", 30)
+		time.Sleep(time.Hour + 3*time.Second) // gone from the total, not yet from b
+		cb, _, _ = u.take(b)
+		if r := u.charge(cb, 100); r.full != hasRoom {
+			t.Fatalf("the whole budget: %+v", r)
+		}
+		if s := u.stats(); s.BudgetRemaining != 0 || s.Clients["b"].BudgetUsed < 100 {
+			t.Errorf("while it runs: %d left for all, %+v", s.BudgetRemaining, s.Clients["b"])
+		}
+		u.end(b, cb, 100, "completed", 100)
+		time.Sleep(2 * time.Hour)
+		if running, left := u.of(b); running != 0 || left != 100 {
+			t.Errorf("b after the period: %d running, %d left", running, left)
+		}
+		if s := u.stats(); s.BudgetRemaining != 100 || s.Clients["b"].BudgetUsed != 0 {
+			t.Errorf("after the period: %d left for all, %+v", s.BudgetRemaining, s.Clients["b"])
+		}
+	})
+}
+
 // TestDelegationUseClients: clients with the same name from elsewhere are
 // apart, and those that are not listed are bounded, forgotten when idle, and
 // beyond that share one limit. The totals and the metrics count all of them.

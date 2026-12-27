@@ -59,9 +59,15 @@ func (b *packetBudget) charge(n int, now time.Time) bool {
 	if n > b.remaining(now) {
 		return false
 	}
-	b.running += n
+	b.take(n)
 	return true
 }
+
+// take charges n packets, left or not: for a budget that only counts what is
+// used, because another one bounds it.
+//
+//declscope:shared // delegationuse.go counts for a client what the total has room for
+func (b *packetBudget) take(n int) { b.running += n }
 
 // wait returns how long it takes until n packets are left if no other test
 // starts, or 0 if that depends on the tests that are running.

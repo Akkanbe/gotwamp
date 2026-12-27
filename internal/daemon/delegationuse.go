@@ -231,7 +231,11 @@ func (u *delegationUse) charge(c *clientUse, n int) budgetRefusal {
 		r.full, r.left = allFull, all
 		r.usedBy = u.most(func(c *clientUse) int { return c.budget.used(now) })
 	default:
-		c.budget.charge(n, now)
+		// The limits that hold have room. Without one of its own a client
+		// only counts what it uses, and the end of a test can count a moment
+		// longer there than in the total (budgetSteps): the test is charged
+		// all the same, or its end would give back what it never took.
+		c.budget.take(n)
 		u.all.budget.charge(n, now)
 		return r
 	}
