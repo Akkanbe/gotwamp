@@ -451,6 +451,7 @@ sender:
 | `max_packet_size` | `9000` | 14–65507 | UDP payloads larger than this are dropped (`malformed`) |
 | `dont_fragment` | `false` | — | Send the replies of Full and Light with the DF bit (IPv4) and never fragment them (IPv4 and IPv6). A reply above the MTU of the outgoing interface is not sent: it is counted as dropped (`reply_too_large`) and logged at most once a minute. For a test of the path MTU in both directions; any sender with large packets then loses replies. Changes require a restart |
 | `read_buffer` | `0` | `0` or 4KiB–512MiB | Receive buffer (SO_RCVBUF) of each Light listener and each Full test socket. `0` is the built-in 1MiB. The kernel grants at most `net.core.rmem_max`; gotwampd logs it at startup when it grants less than requested (a warning when this key is set, information for the default). See [Drops at high packet rates](troubleshooting.md#drops-at-high-packet-rates) |
+| `ipv6_source_prefix` | `64` | 32–128 | Length of the prefix that the limits per source count an IPv6 address by: `control.max_connections_per_source`, `control.max_sessions_per_source`, `light.max_flows_per_source` and `light.rate_limit_pps`. One host commonly has a whole /64 and would pass a limit per address. All hosts of a /64 then share a limit, so set the limits for the whole subnet, or `128` to count each address. All link-local addresses of a link are one source, except with `128`. IPv4 addresses always count one by one. The four limits are off by default, and without one of them this key has no effect. Changes require a restart |
 
 ### `reflector.control` (TWAMP Full: Server and Session-Reflector)
 
@@ -460,9 +461,10 @@ sender:
 | `interface` | (empty) | Interface name, at most 15 octets | Network interface or VRF that every address of `listen`, and the test sockets of the Full sessions, are bound to with `SO_BINDTODEVICE`. Empty binds to none. It must exist when gotwampd starts. There is one for all of Full: a second VRF needs a second gotwampd | |
 | `acl` | `[]` (allow all) | ACL | Allowed Control-Clients. Other connections get a Server Greeting with Modes=0 and are closed | |
 | `max_connections` | `64` | 1–1,000,000 | Concurrent control connections. Excess connections are rejected with Modes=0 | |
-| `max_connections_per_source` | `0` (no limit) | 0–1,000,000 | Concurrent control connections per client address. Excess connections are rejected with Modes=0, as for `max_connections`. Set it so that one host cannot take every slot. Clients behind one NAT address share the limit | |
+| `max_connections_per_source` | `0` (no limit) | 0–1,000,000 | Concurrent control connections per client address (IPv6: per `reflector.ipv6_source_prefix`). Excess connections are rejected with Modes=0, as for `max_connections`. Set it so that one host cannot take every slot. Clients behind one NAT address share the limit | |
 | `max_sessions_per_connection` | `16` | 1–1,000,000 | Sessions per connection. Excess gets Accept=4 | |
 | `max_sessions` | `1024` | 1–1,000,000 | Sessions across the whole daemon. Excess gets Accept=5 | |
+| `max_sessions_per_source` | `0` (no limit) | 0–1,000,000 | Sessions per client address (IPv6: per `reflector.ipv6_source_prefix`) over all its control connections. Excess gets Accept=5, as for `max_sessions`. Sessions that still reflect after Stop-Sessions or a lost connection count until they are released (their Timeout, at most `refwait`), so leave room above the number that one client runs at once. Clients behind one NAT address share the limit | |
 | `rate_limit_pps` | `0` (unlimited) | 0–100,000,000 | Most test packets per second that each Full test session reflects: a token bucket per session, with a burst of 1 second. Excess packets are dropped (`rate_limit`), and the sender sees them as lost on the forward path. Set it above the rate of the fastest measurement, at least twice for low rates or `interval_distribution: exponential` ([Limiting the packet rate](troubleshooting.md#limiting-the-packet-rate)) | |
 | `setup_timeout` | `30s` | 1s–1h | Time from accepting a control connection to its complete Set-Up-Response. A shorter `servwait` still applies | |
 | `servwait` | `900s` | Positive | Time before closing a control connection that is idle outside of sessions (RFC 5357 SERVWAIT) | |
@@ -487,9 +489,10 @@ sender:
 | `listeners[].interface` | (empty) | Interface name, at most 15 octets. An address cannot be listed both with and without one | Network interface or VRF that this listener is bound to with `SO_BINDTODEVICE`. Empty binds to none. It must exist when gotwampd starts. To serve several VRFs, list the address once for each | |
 | `acl` | `[]` (allow all) | ACL | Allowed sources. Other packets are dropped (`acl`) | |
 | `sequence` | `per_flow` | `per_flow` / `copy_sender` | Count the Reflector Sequence Number per flow, or copy the Sender's value (stateless) | CMP-10 |
-| `flow_timeout` | `900s` | Positive | Time before discarding the state of an idle flow | |
+| `flow_timeout` | `900s` | Positive | Time before discarding the state of an idle flow. Setting the clock does not change it | |
 | `max_flows` | `65536` | 1–100,000,000 | Maximum number of stateful flows. New flows beyond this are stateless (copy the Sender's value) | |
-| `rate_limit_pps` | `0` (unlimited) | 0–100,000,000 | Token bucket per source address (burst of 1 second). Excess packets are dropped (`rate_limit`) | |
+| `max_flows_per_source` | `0` (no limit) | 0–100,000,000 | Maximum number of stateful flows per source address (IPv6: per `reflector.ipv6_source_prefix`), so that one host cannot fill `max_flows` with ports or SSIDs. New flows beyond this are stateless, as beyond `max_flows`. A sender that takes a new port for every run leaves a flow behind for `flow_timeout` each time: leave room for those | |
+| `rate_limit_pps` | `0` (unlimited) | 0–100,000,000 | Token bucket per source address (IPv6: per `reflector.ipv6_source_prefix`; burst of 1 second). Excess packets are dropped (`rate_limit`) | |
 | `dscp_policy` | `copy` | `copy` / `fixed` | DSCP of reflected packets. `copy` uses the received value (ECN set to Not-ECT), `fixed` uses `dscp_fixed` | CMP-08 |
 | `dscp_fixed` | `0` | DSCP | DSCP when `dscp_policy: fixed` | |
 | `dscp_ecn_monitoring` | `false` | — | Reply in the RFC 7750 format (44-octet header) and write the received DSCP / ECN at offset 41. For Light this is determined by configuration (RFC 7750 §2.2.3), so configure the Sender side the same way | |

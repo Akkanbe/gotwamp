@@ -6,6 +6,8 @@ import (
 	"net/netip"
 	"sync"
 	"time"
+
+	"github.com/Akkanbe/gotwamp/internal/control/server"
 )
 
 // Flow is a snapshot of one Light flow (SPEC §6.6), as ListReflectorSessions
@@ -45,8 +47,13 @@ type flowKey struct {
 // flow is the state of one flow.
 type flow struct {
 	Flow
-	// last is the reply sent last.
+	// last is the reply sent last. Its time has a monotonic reading, which the
+	// arrival times of the socket lack: LastReceived cannot tell an idle flow
+	// from a clock that was set.
 	last sentReply
+	// unanswered is when the last packet that got no reply was handled, with a
+	// monotonic reading too; zero for none.
+	unanswered time.Time
 }
 
 // sentReply is what a flow remembers of a reply: its Reflector Sequence
@@ -60,7 +67,8 @@ type sentReply struct {
 type flowPacket struct {
 	// seq is the Reflector Sequence Number to use.
 	seq uint32
-	// stateful is false when the table was full: the rest is then zero.
+	// stateful is false when the table, or the share of the source, was full:
+	// the rest is then zero.
 	stateful bool
 	// received counts the packets of the flow, this one included, and
 	// reflected the replies before it.
@@ -71,34 +79,46 @@ type flowPacket struct {
 
 // flowTable holds the per-flow state of the Light reflector. A flow idle for
 // longer than timeout is forgotten: the next packet starts it again from
-// sequence 0. Once max flows exist, packets of new flows get no state.
+// sequence 0. Once max flows exist, or maxPerSource of one source, packets of
+// new flows get no state.
 type flowTable struct {
-	mu       sync.Mutex
-	flows    map[flowKey]*flow
-	timeout  time.Duration
-	max      int
-	overflow uint64
+	mu           sync.Mutex
+	flows        map[flowKey]*flow
+	timeout      time.Duration
+	max          int
+	maxPerSource int // 0 means no limit, and perSource is not kept
+	perSource    map[sourceKey]int
+	ipv6Prefix   int
+	overflow     uint64
 }
 
-// newFlowTable returns an empty table.
-func newFlowTable(timeout time.Duration, maxFlows int) *flowTable {
-	return &flowTable{flows: make(map[flowKey]*flow), timeout: timeout, max: maxFlows}
+// newFlowTable returns an empty table with the limits of cfg.
+func newFlowTable(cfg Config) *flowTable {
+	return &flowTable{
+		flows: make(map[flowKey]*flow), timeout: cfg.FlowTimeout, max: cfg.MaxFlows,
+		maxPerSource: cfg.MaxFlowsPerSource, perSource: make(map[sourceKey]int), ipv6Prefix: cfg.IPv6SourcePrefix,
+	}
 }
 
 // receive records a packet of the flow k arriving at now and returns the
 // Reflector Sequence Number to use and the state of the flow. A stateless
-// packet (the table is full) gets senderSeq. With copySender the sequence
+// packet (a limit is reached) gets senderSeq. With copySender the sequence
 // number is always senderSeq, but the flow is still counted.
+//
+// The arrival times only hint at an idle flow: they jump when the clock is set.
+// The monotonic clock decides, and is read only when they do, not per packet.
 func (t *flowTable) receive(k flowKey, now time.Time, senderSeq uint32, copySender bool) flowPacket {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	f, ok := t.flows[k]
-	if ok && now.Sub(f.LastReceived) > t.timeout {
-		delete(t.flows, k)
-		ok = false
+	if ok {
+		if gap := now.Sub(f.LastReceived); (gap > t.timeout || gap < 0) && t.idle(f, time.Now()) {
+			t.remove(k)
+			ok = false
+		}
 	}
 	if !ok {
-		if len(t.flows) >= t.max {
+		if !t.admit(k) {
 			t.overflow++
 			return flowPacket{seq: senderSeq}
 		}
@@ -129,24 +149,81 @@ func (t *flowTable) reflected(k flowKey, r sentReply) {
 	}
 }
 
-// expire forgets the flows idle for longer than the timeout at now.
+// unanswered records that no reply was sent for a packet of the flow k, handled
+// at the time at, which has a monotonic reading: the flow is not idle.
+func (t *flowTable) unanswered(k flowKey, at time.Time) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if f, ok := t.flows[k]; ok {
+		f.unanswered = at
+	}
+}
+
+// admit counts a new flow of the key k for its source, unless the table or the
+// share of the source is full. The caller holds mu.
+func (t *flowTable) admit(k flowKey) bool {
+	if len(t.flows) >= t.max {
+		return false
+	}
+	if t.maxPerSource == 0 {
+		return true
+	}
+	src := t.source(k)
+	if t.perSource[src] >= t.maxPerSource {
+		return false
+	}
+	t.perSource[src]++
+	return true
+}
+
+// remove forgets the flow k, which exists. The caller holds mu.
+func (t *flowTable) remove(k flowKey) {
+	delete(t.flows, k)
+	if t.maxPerSource == 0 {
+		return
+	}
+	if src := t.source(k); t.perSource[src] > 1 {
+		t.perSource[src]--
+	} else {
+		delete(t.perSource, src)
+	}
+}
+
+// source returns what the limit per source counts a flow of the key k for.
+func (t *flowTable) source(k flowKey) sourceKey {
+	return sourceKey{server.Source(k.src.Addr(), t.ipv6Prefix), k.ifname}
+}
+
+// idle reports whether f has been idle for longer than the timeout at now, a
+// time with a monotonic reading. A flow whose first packet is still being
+// answered counts from now on. The caller holds mu.
+func (t *flowTable) idle(f *flow, now time.Time) bool {
+	if f.last.at.IsZero() && f.unanswered.IsZero() {
+		f.unanswered = now
+	}
+	return now.Sub(f.last.at) > t.timeout && now.Sub(f.unanswered) > t.timeout
+}
+
+// expire forgets the flows idle for longer than the timeout at now, a time with
+// a monotonic reading.
 func (t *flowTable) expire(now time.Time) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	for k, f := range t.flows {
-		if now.Sub(f.LastReceived) > t.timeout {
-			delete(t.flows, k)
+		if t.idle(f, now) {
+			t.remove(k)
 		}
 	}
 }
 
-// list returns a snapshot of the flows not yet expired at now, unordered.
+// list returns a snapshot of the flows not yet expired at now, a time with a
+// monotonic reading, unordered.
 func (t *flowTable) list(now time.Time) []Flow {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	out := make([]Flow, 0, len(t.flows))
 	for _, f := range t.flows {
-		if now.Sub(f.LastReceived) <= t.timeout {
+		if !t.idle(f, now) {
 			out = append(out, f.Flow)
 		}
 	}

@@ -4,9 +4,12 @@ package server_test
 
 import (
 	"bytes"
+	"fmt"
 	"io"
+	"log/slog"
 	"net"
 	"net/netip"
+	"strings"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -425,6 +428,142 @@ func TestMaxConnectionsPerSource(t *testing.T) {
 		<-done4
 		<-done5
 	})
+}
+
+// connectFrom completes the handshake of a client at from, whose control
+// connection has the address family of from.
+func (hs *harness) connectFrom(from string) (raw, <-chan struct{}) {
+	hs.t.Helper()
+	client, to := netip.MustParseAddrPort(from), serverAddr
+	if client.Addr().Unmap().Is6() {
+		to = netip.MustParseAddrPort("[2001:db8:ffff::2]:862")
+	}
+	conn, done := hs.dialTo(client, to)
+	return hs.rawHandshakeOn(conn), done
+}
+
+// TestMaxSessionsPerSource checks that one address cannot take every session
+// slot: above its own limit it gets Accept 5 on each of its connections, which
+// stay open, and others still get sessions. A session counts until its release:
+// one that is left behind drains until REFWAIT.
+func TestMaxSessionsPerSource(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		var log syncBuffer
+		hs := newHarness(t, server.Config{})
+		s, err := server.New(server.Config{Rand: &testRand{}, MaxSessionsPerConnection: 2, MaxSessionsPerSource: 3, RefWait: 30 * time.Second}, hs.h, slog.New(slog.NewTextHandler(&log, nil)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		hs.s = s
+		long := validRequest()
+		long.Timeout = ntptime.FromDuration(time.Hour)
+		check := func(what string, r raw, want wire.Accept) {
+			t.Helper()
+			if as := r.request(long); as.Accept != want {
+				t.Errorf("%s: accept %v, want %v", what, as.Accept, want)
+			}
+		}
+		a, aDone := hs.connectFrom("192.0.2.1:1001")
+		b, _ := hs.connectFrom("[::ffff:192.0.2.1]:1002") // the same address
+		other, _ := hs.connectFrom("192.0.2.2:1001")
+		check("first session", a, wire.AcceptOK)
+		check("second session", a, wire.AcceptOK)
+		check("third session", b, wire.AcceptOK)
+		check("fourth session", b, wire.AcceptTemporaryLimit)
+		if want := `accept="temporary resource limitation" err="sessions per source limit: 192.0.2.1 has 3 (max_sessions_per_source)"`; !strings.Contains(log.String(), want) {
+			t.Errorf("no %s in the log:\n%s", want, log.String())
+		}
+		check("another address", other, wire.AcceptOK)
+
+		// The sessions of a drain once it is gone, and count.
+		a.send((&wire.StartSessions{}).Append(nil))
+		a.recv(wire.StartAckSize)
+		_ = a.conn.Close()
+		<-aDone
+		time.Sleep(30*time.Second - time.Nanosecond)
+		synctest.Wait()
+		check("while two sessions drain", b, wire.AcceptTemporaryLimit)
+		if n := hs.s.Status().SessionsActive; n != 4 {
+			t.Errorf("%d sessions, want 4: the drained ones hold their slots", n)
+		}
+		time.Sleep(time.Nanosecond)
+		synctest.Wait()
+		check("after REFWAIT", b, wire.AcceptOK)
+
+		// Two of three are used. A new connection takes the last.
+		c, cDone := hs.connectFrom("192.0.2.1:1003")
+		check("the last slot", c, wire.AcceptOK)
+		check("over the limit again", c, wire.AcceptTemporaryLimit)
+		_ = c.conn.Close() // releases its session, which never started
+		<-cDone
+		d, _ := hs.connectFrom("192.0.2.1:1004")
+		check("after an unstarted session went", d, wire.AcceptOK)
+		check("and no more", d, wire.AcceptTemporaryLimit)
+	})
+}
+
+// TestIPv6SourcePrefix checks which clients share the limits per source of the
+// control server. The addresses are those the connections report; no IPv6
+// socket is involved.
+func TestIPv6SourcePrefix(t *testing.T) {
+	for _, tc := range []struct {
+		prefix        int // 0 for the default
+		first, second string
+		shares        bool
+	}{
+		{0, "[2001:db8::1]:1", "[2001:db8::2]:1", true},
+		{0, "[2001:db8::1]:1", "[2001:db8:0:1::1]:1", false},
+		{128, "[2001:db8::1]:1", "[2001:db8::1]:2", true},
+		{128, "[2001:db8::1]:1", "[2001:db8::2]:1", false},
+		{32, "[2001:db8::1]:1", "[2001:db8:1::1]:1", true},
+		{0, "192.0.2.1:1", "192.0.2.2:1", false},
+		{0, "[::ffff:192.0.2.1]:1", "[::ffff:192.0.2.2]:1", false},
+		{0, "[::ffff:192.0.2.1]:1", "192.0.2.1:2", true},
+	} {
+		name := fmt.Sprintf("%s and %s by %d", tc.first, tc.second, tc.prefix)
+		t.Run("connections/"+name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				hs := newHarness(t, server.Config{MaxConnectionsPerSource: 1, IPv6SourcePrefix: tc.prefix})
+				first, firstDone := hs.connectFrom(tc.first)
+				refused := func() bool {
+					conn, _ := hs.dial(netip.MustParseAddrPort(tc.second))
+					defer conn.Close()
+					var g wire.ServerGreeting
+					_ = g.Decode(raw{t, conn}.recv(wire.ServerGreetingSize))
+					return g.Modes == 0
+				}
+				if got := refused(); got != tc.shares {
+					t.Errorf("second connection refused %v, want %v", got, tc.shares)
+				}
+				_ = first.conn.Close()
+				<-firstDone
+				synctest.Wait()
+				if refused() {
+					t.Error("refused after the first connection ended")
+				}
+			})
+		})
+		t.Run("sessions/"+name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				hs := newHarness(t, server.Config{MaxSessionsPerSource: 1, IPv6SourcePrefix: tc.prefix})
+				request := func(from string) wire.Accept {
+					r, _ := hs.connectFrom(from)
+					req := validRequest()
+					if netip.MustParseAddrPort(from).Addr().Unmap().Is6() {
+						req.IPVN = wire.IPVN6
+					}
+					return r.request(req).Accept
+				}
+				want := wire.AcceptOK
+				if tc.shares {
+					want = wire.AcceptTemporaryLimit
+				}
+				if a, b := request(tc.first), request(tc.second); a != wire.AcceptOK || b != want {
+					t.Errorf("accepts %v and %v, want %v and %v", a, b, wire.AcceptOK, want)
+				}
+			})
+		})
+	}
 }
 
 // TestReceiverAddressZone: a session on the link-local address of the control

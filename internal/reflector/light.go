@@ -24,6 +24,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/Akkanbe/gotwamp/internal/control/server"
 	"github.com/Akkanbe/gotwamp/internal/tstamp"
 	"github.com/Akkanbe/gotwamp/internal/twamp/wire"
 )
@@ -74,7 +75,7 @@ type Status struct {
 	// FlowsActive is the number of flows with state.
 	FlowsActive int
 	// FlowsOverflow counts packets of new flows handled statelessly
-	// because the flow table was full.
+	// because the flow table was full, or their source had its share of it.
 	FlowsOverflow uint64
 }
 
@@ -126,7 +127,7 @@ func ListenLight(cfg Config, deps Deps) (*Light, error) {
 		clock:     deps.Clock,
 		taiOffset: deps.TAIOffset,
 		log:       deps.Logger,
-		flows:     newFlowTable(cfg.FlowTimeout, cfg.MaxFlows),
+		flows:     newFlowTable(cfg),
 		acl:       make([]netip.Prefix, len(cfg.ACL)),
 		hook:      deps.Hook,
 	}
@@ -314,7 +315,7 @@ func (l *Light) handle(ln *listener, est *estimator, keys *stampKeyring, buf []b
 		ln.counters.dropped[DropACL].Add(1)
 		return
 	}
-	if l.limiter != nil && !l.limiter.allow(src, ln.ifname, rx.At) {
+	if l.limiter != nil && !l.limiter.allow(server.Source(src, l.cfg.IPv6SourcePrefix), ln.ifname, rx.At) {
 		ln.counters.dropped[DropRateLimit].Add(1)
 		return
 	}
@@ -349,6 +350,9 @@ func (l *Light) handle(ln *listener, est *estimator, keys *stampKeyring, buf []b
 	if in != nil {
 		if m, ok = l.hook.Reply(in, buf[:m]); !ok || m < wire.SenderHeaderSize || m > len(buf) {
 			ln.counters.dropped[DropMalformed].Add(1)
+			if fp.stateful {
+				l.flows.unanswered(key, time.Now())
+			}
 			return
 		}
 	}
@@ -358,6 +362,9 @@ func (l *Light) handle(ln *listener, est *estimator, keys *stampKeyring, buf []b
 	}
 	t3, err := sendReply(ln.conn, buf[:m], from, replyFrom, tos, clk, sealer)
 	if err != nil {
+		if fp.stateful {
+			l.flows.unanswered(key, t3)
+		}
 		if l.tooLarge.refused(ln.conn, err, m, from, replyFrom, tos) {
 			ln.counters.dropped[DropReplyTooLarge].Add(1)
 			return

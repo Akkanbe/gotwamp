@@ -348,6 +348,9 @@ type Reflector struct {
 	// the test sockets of Full sessions ask for; 0 is the built-in 1 MiB.
 	// The kernel grants at most net.core.rmem_max.
 	ReadBuffer Size `yaml:"read_buffer"`
+	// IPv6SourcePrefix is the length of the prefix that the limits per source
+	// of Full and Light count an IPv6 address by; 128 counts each address.
+	IPv6SourcePrefix int `yaml:"ipv6_source_prefix"`
 }
 
 // ControlServer configures the TWAMP-Control server (Full mode).
@@ -359,7 +362,8 @@ type ControlServer struct {
 	MaxConnectionsPerSource  int           `yaml:"max_connections_per_source"` // 0 = no limit
 	MaxSessionsPerConnection int           `yaml:"max_sessions_per_connection"`
 	MaxSessions              int           `yaml:"max_sessions"`
-	RateLimitPPS             int           `yaml:"rate_limit_pps"` // test packets of each session; 0 = unlimited
+	MaxSessionsPerSource     int           `yaml:"max_sessions_per_source"` // 0 = no limit
+	RateLimitPPS             int           `yaml:"rate_limit_pps"`          // test packets of each session; 0 = unlimited
 	SetupTimeout             time.Duration `yaml:"setup_timeout"`
 	ServWait                 time.Duration `yaml:"servwait"`
 	RefWait                  time.Duration `yaml:"refwait"`
@@ -389,14 +393,15 @@ type ControlServer struct {
 
 // LightReflector configures the TWAMP Light reflector.
 type LightReflector struct {
-	Listeners    []LightListener `yaml:"listeners"`
-	ACL          []string        `yaml:"acl"`
-	Sequence     string          `yaml:"sequence"` // per_flow | copy_sender
-	FlowTimeout  time.Duration   `yaml:"flow_timeout"`
-	MaxFlows     int             `yaml:"max_flows"`
-	RateLimitPPS int             `yaml:"rate_limit_pps"`
-	DSCPPolicy   string          `yaml:"dscp_policy"` // copy | fixed
-	DSCPFixed    DSCP            `yaml:"dscp_fixed"`
+	Listeners         []LightListener `yaml:"listeners"`
+	ACL               []string        `yaml:"acl"`
+	Sequence          string          `yaml:"sequence"` // per_flow | copy_sender
+	FlowTimeout       time.Duration   `yaml:"flow_timeout"`
+	MaxFlows          int             `yaml:"max_flows"`
+	MaxFlowsPerSource int             `yaml:"max_flows_per_source"` // 0 = no limit
+	RateLimitPPS      int             `yaml:"rate_limit_pps"`
+	DSCPPolicy        string          `yaml:"dscp_policy"` // copy | fixed
+	DSCPFixed         DSCP            `yaml:"dscp_fixed"`
 	// DSCPECNMonitoring answers in the RFC 7750 layout, reporting the DSCP
 	// and ECN each test packet arrived with; Senders must expect it.
 	DSCPECNMonitoring bool `yaml:"dscp_ecn_monitoring"`
@@ -603,8 +608,9 @@ func Default() *Config {
 				STAMPLocation:   true,
 				TimestampFormat: "match_sender",
 			},
-			TTL:           255,
-			MaxPacketSize: 9000,
+			TTL:              255,
+			MaxPacketSize:    9000,
+			IPv6SourcePrefix: 64,
 		},
 		Store: Store{
 			Backend: "memory",

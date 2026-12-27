@@ -96,6 +96,7 @@ reflector:
     max_connections_per_source: 0
     max_sessions_per_connection: 16
     max_sessions: 1024
+    max_sessions_per_source: 0
     rate_limit_pps: 0
     setup_timeout: 30s
     servwait: 900s
@@ -117,11 +118,13 @@ reflector:
     sequence: per_flow
     flow_timeout: 900s
     max_flows: 65536
+    max_flows_per_source: 0
     rate_limit_pps: 0
     dscp_policy: copy
     dscp_fixed: 0
   ttl: 255
   max_packet_size: 9000
+  ipv6_source_prefix: 64
 
 export:
   jsonl:

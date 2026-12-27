@@ -23,7 +23,7 @@ A reflector sends a reply to every packet it accepts. Understand the design limi
 | Setting | Recommendation | Reason |
 |------|------|------|
 | `reflector.light.acl` | Allow only the prefixes of the measuring hosts | The default allows all. Stops reflection attacks and unrelated traffic (dropped as `acl`) |
-| `reflector.light.rate_limit_pps` | A few times the expected measurement rate (e.g. 500 for a 100pps measurement) | Token bucket per source address. Excess is dropped as `rate_limit` |
+| `reflector.light.rate_limit_pps` | A few times the expected measurement rate (e.g. 500 for a 100pps measurement) | Token bucket per source address (IPv6: per /64, `reflector.ipv6_source_prefix`). Excess is dropped as `rate_limit` |
 | `reflector.control.acl` | Allow only the prefixes of the Control-Clients | Connections that do not match get a Greeting with Modes=0 and are closed |
 | `reflector.control.rate_limit_pps` | A few times the fastest expected measurement rate | Token bucket per Full test session. Off by default. See [Limiting the packet rate](#limiting-the-packet-rate) |
 | `reflector.light.listeners` | Listen only on the addresses you need | Default is `0.0.0.0:862` and `[::]:862` |
@@ -63,7 +63,7 @@ By default the reflector answers every packet of an accepted Full session, howev
 | Setting | Limits | Dropped packets |
 |------|------|------|
 | `reflector.control.rate_limit_pps` | Each Full test session | `rate_limit` with `kind="full"` |
-| `reflector.light.rate_limit_pps` | Each source address of the Light listeners | `rate_limit` with `kind="light"` |
+| `reflector.light.rate_limit_pps` | Each source of the Light listeners: an IPv4 address, or an IPv6 /64 (`reflector.ipv6_source_prefix`), whose hosts share the limit | `rate_limit` with `kind="light"` |
 
 - Both are token buckets that hold one second of the rate: with 500, a session can send 500 packets at once, and 500 per second after that.
 - **Dropped packets look like loss of the network to the sender**, in Full on the forward path. Before you set a limit, find the fastest measurement (1 / `interval`), and leave room: twice the rate for low rates and for `interval_distribution: exponential`, whose packets bunch. After setting it, `gotwamp_reflector_packets_dropped_total{reason="rate_limit"}` has to stay at 0 for your own measurements.
@@ -75,13 +75,15 @@ By default the reflector answers every packet of an accepted Full session, howev
 | Setting | Default | When exceeded |
 |------|------|-----------|
 | `reflector.control.max_connections` | 64 | Rejected with a Modes=0 Greeting (`gotwamp_reflector_control_connections_total{result="rejected"}`) |
-| `reflector.control.max_connections_per_source` | 0 (no limit) | Rejected in the same way; the log line `control server: connection refused` has `reason=max_connections_per_source`. Set it (for example to 8) when one host must not be able to take every slot of `max_connections` |
+| `reflector.control.max_connections_per_source` | 0 (no limit) | Rejected in the same way; the log line `control server: connection refused` has `reason=max_connections_per_source`. Set it (for example to 8) when one host must not be able to take every slot of `max_connections`. The clients of one IPv6 /64 share the limit (`reflector.ipv6_source_prefix`, 128 to count each address) |
 | `reflector.control.max_sessions_per_connection` | 16 | Accept=4 (permanent resource limitation) in Accept-Session |
 | `reflector.control.max_sessions` | 1024 | Accept=5 (temporary resource limitation) |
+| `reflector.control.max_sessions_per_source` | 0 (no limit) | Accept=5 as well; the log line `control server: request refused` has `sessions per source limit` and the address or IPv6 prefix in `err`. Sessions left behind count until their Timeout or REFWAIT is over, so the refusals end by themselves. Set it when one host must not be able to take every slot of `max_sessions` |
 | `reflector.control.rate_limit_pps` | 0 (no limit) | Test packets of a Full session are dropped (`rate_limit`) |
 | `reflector.control.test_port_range` | 20000-29999 | Accept=5 if no port is free. A requested Receiver Port below 1024 (except 862 and ports inside this range) is not honored; a port is chosen from this range instead (because the daemon holds CAP_NET_BIND_SERVICE) |
 | `reflector.control.max_padding` | 9000 | Accept=3 (not supported) |
 | `reflector.light.max_flows` | 65536 | New flows are reflected statelessly (the Sender Sequence Number is copied). `gotwamp_reflector_light_flows_overflow_total` increases |
+| `reflector.light.max_flows_per_source` | 0 (no limit) | The same, for new flows of a source (IPv4 address or IPv6 /64) that has this many. Other sources are not affected |
 | `reflector.max_packet_size` | 9000 | Dropped (`malformed`) |
 | `daemon.limits.max_sessions` | 10000 | Monitoring sessions of the sender, configured and API-created together. `gotwamp session add` fails with `too many sessions`, and so does a reload that would exceed it ([config.md](config.md)) |
 
@@ -95,7 +97,7 @@ By default the reflector answers every packet of an accepted Full session, howev
 | Timeout in the Request | Set by the client (gotwamp uses `timeout`, default 2s) | After Stop-Sessions (or after the control connection drops), reflection continues for this long; later packets are dropped as `drained`. **Capped at REFWAIT** (so a huge Timeout cannot hold sessions and sockets indefinitely) |
 | `partial_message_timeout` | 60s | Closes the connection if the rest of a partially received control message does not arrive within this time |
 | Control connection drop | - | Sessions not yet started are released immediately; started sessions are released after the Timeout |
-| `reflector.light.flow_timeout` | 900s | Discards the state (Sequence Number) of an idle Light flow. The next packet starts again from 0 |
+| `reflector.light.flow_timeout` | 900s | Discards the state (Sequence Number) of an idle Light flow. The next packet starts again from 0. Setting the clock does not discard it |
 
 Even if a client disappears without sending Stop-Sessions, its sessions are released after REFWAIT (default 15 minutes). To shorten this, lower `refwait` (keep it well above the measurement interval).
 
@@ -409,7 +411,7 @@ Check `gotwamp_reflector_packets_dropped_total{reason}`.
 
 On the sender side, replies that arrive but are not measured are counted in `gotwamp_sender_replies_discarded_total{reason}` ([metrics.md](metrics.md)): `late` means the `timeout` is shorter than the round trip, `auth` a key mismatch or tampering, `foreign_source` that replies come from another address or port than the target (NAT, or a reflector answering from another address).
 
-If the Light Sequence Number resets to 0 mid-run, the sender is sending at intervals longer than `flow_timeout` (default 900s), or `max_flows` has been exceeded.
+If the Light Sequence Number resets to 0 mid-run, the sender is sending at intervals longer than `flow_timeout` (default 900s), or `max_flows` has been exceeded. If the replies copy the Sender Sequence Number although `sequence` is `per_flow`, `max_flows` or `max_flows_per_source` has been reached.
 
 ### Reflector in authenticated modes (`reflector.control.modes`)
 
@@ -429,7 +431,7 @@ If the Light Sequence Number resets to 0 mid-run, the sender is sending at inter
 - `gotwamp session list`: every monitoring session with its latest result, by name. A gRPC client of its own gets at most 400 sessions per `ListSessions` response and has to follow `next_page_token` for the rest; `sessions_total` tells how many there are.
 - `gotwamp reflector`: reflector listeners, counters, and the list of Full sessions and Light flows (`ListReflectorSessions`).
   - `gotwamp reflector sessions` lists the oldest entries first and stops at 1,000; a last line such as `2 of 2 Full sessions and 998 of 65536 Light flows shown` says that there are more. `--limit N` shows more, `--limit 0` all of them.
-  - Far more Light flows than measuring hosts means that spoofed or unwanted sources fill the flow table (`reflector.light.max_flows`). The flows of measurements that ran before the flood are at the top of the list. Set `reflector.light.acl` (§1).
+  - Far more Light flows than measuring hosts means that spoofed or unwanted sources fill the flow table (`reflector.light.max_flows`). The flows of measurements that ran before the flood are at the top of the list. Set `reflector.light.acl` (§1). `reflector.light.max_flows_per_source` keeps one source from filling it.
 - `journalctl -u gotwampd`: bind errors at startup, configuration warnings, reasons for run failures. `daemon.log.level: debug` logs details such as send failures (applied on reload).
 - `thresholds breached` or `thresholds not evaluated` in the log: a monitoring session meets one of its `thresholds`, or has one without a usable value ([config.md](config.md#thresholds)). `breached` has the values and `not_evaluated` the reasons, by condition. The record comes when the outcome changes and then once per hour, with the number of runs or windows since the record before in `results`; `thresholds passed` (Info) ends it. For the outcome of every run or window, see `gotwamp stats` or `gotwamp_sender_threshold_results_total`.
 - `/healthz`: 200 while the daemon is running.

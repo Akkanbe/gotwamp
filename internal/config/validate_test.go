@@ -853,6 +853,46 @@ func TestControlProtectionKeys(t *testing.T) {
 	}
 }
 
+// TestReflectorSourceLimits: the limits per source of the reflector are off by
+// default, have ranges, and count an IPv6 source by a /64 unless told otherwise.
+func TestReflectorSourceLimits(t *testing.T) {
+	parse := func(reflector string) (*Config, error) {
+		return Parse([]byte("reflector: {" + reflector + "}"))
+	}
+	for in, want := range map[string][3]int{
+		"":                                      {0, 0, 64},
+		"control: {max_sessions_per_source: 0}": {0, 0, 64},
+		"control: {max_sessions_per_source: 1000000}": {1_000_000, 0, 64},
+		"light: {max_flows_per_source: 0}":            {0, 0, 64},
+		"light: {max_flows_per_source: 100000000}":    {0, 100_000_000, 64},
+		"ipv6_source_prefix: 32":                      {0, 0, 32},
+		"ipv6_source_prefix: 128":                     {0, 0, 128},
+	} {
+		c, err := parse(in)
+		if err != nil {
+			t.Errorf("%s: %v", in, err)
+			continue
+		}
+		r := c.Reflector
+		if got := [3]int{r.Control.MaxSessionsPerSource, r.Light.MaxFlowsPerSource, r.IPv6SourcePrefix}; got != want {
+			t.Errorf("%s: %v, want %v", in, got, want)
+		}
+	}
+	for in, want := range map[string]string{
+		"control: {max_sessions_per_source: -1}":      "reflector.control.max_sessions_per_source: -1 is out of range 0-1000000",
+		"control: {max_sessions_per_source: 1000001}": "reflector.control.max_sessions_per_source: 1000001 is out of range",
+		"light: {max_flows_per_source: -1}":           "reflector.light.max_flows_per_source: -1 is out of range 0-100000000",
+		"light: {max_flows_per_source: 100000001}":    "reflector.light.max_flows_per_source: 100000001 is out of range",
+		"ipv6_source_prefix: 0":                       "reflector.ipv6_source_prefix: 0 is out of range 32-128",
+		"ipv6_source_prefix: 31":                      "reflector.ipv6_source_prefix: 31 is out of range",
+		"ipv6_source_prefix: 129":                     "reflector.ipv6_source_prefix: 129 is out of range",
+	} {
+		if _, err := parse(in); err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%s: err = %v, want %q", in, err, want)
+		}
+	}
+}
+
 // TestMaxPBKDF2Count: sessions inherit max_pbkdf2_count from sender.defaults,
 // and it is bounded on both sides.
 func TestMaxPBKDF2Count(t *testing.T) {

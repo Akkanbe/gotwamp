@@ -651,7 +651,7 @@ Used only on connections that have negotiated Individual Session Control (Modes 
 | 2 | Internal error | Socket creation failure, etc. |
 | 3 | Some aspect of request is not supported | Unexpected Command Number (§5.7), Conf-* ≠ 0, Slots/Packets ≠ 0, IPVN ∉ {4,6}, IPVN differs from the address family of the control connection, a Receiver Address that is not one of the host (§5.8), one of the two addresses IPv4-mapped and the other IPv6, with `sender_address: peer` a non-zero Sender Address that is not the control connection's peer (§6.4.1), bits other than DSCP in Type-P, Padding Length exceeding the limit (`max_padding`), in Full `header length + Padding Length > max_packet_size` (a length that cannot be reflected; header length is 14 for Unauth and Mixed, 48 for A / E; with Symmetrical Size, 41 (42 with DSCP and ECN Monitoring) / 112 respectively; §6.4), violation of the RFC 6038 padding lower bound, which applies when Reflect Octets has been negotiated (with L as Length of padding to reflect, 0 included, Padding Length ≤ L; if not Symmetrical Size, additionally Padding Length < 27 + L, or 64 + L for A / E; errata EID 6409. DSCP and ECN Monitoring does not change these bounds, as RFC 7750 §2.2.2 has only a SHOULD of 28 octets: in Unauth and Mixed the reply grows instead (§6.4 step 5). The exception is both together with Symmetrical Size in Unauth and Mixed: < 2 + L. **This deviates from RFC 6038 §4.3**, by whose letter a Padding Length of 27 + L to 29 + L has to be refused there, as it cannot give packets of equal length. It would then also refuse the 28 octets that RFC 7750 §2.2.2 recommends; that RFC did not update the bound). In Full also, with Reflect Octets, a reply that would exceed `max_packet_size` (44 + L with DSCP and ECN Monitoring in Unauth and Mixed) |
 | 4 | Permanent resource limitation | Configured limit (max_sessions_per_connection) reached |
-| 5 | Temporary resource limitation | No free port, daemon-wide session limit reached |
+| 5 | Temporary resource limitation | No free port, daemon-wide session limit reached, session limit of the client address reached (max_sessions_per_source) |
 
 The Client treats every non-zero value as a failure and records the value in the result (`run_error.accept`, with the reason `rejected`, §9.5).
 
@@ -803,11 +803,13 @@ The bind address is the same address, in the same address family, as the local a
 
 - The Server applies `partial_message_timeout` to reads on each connection, and closes the connection immediately on an HMAC check failure (after Auth is introduced) or an invalid length
 - The Set-Up-Response as a whole must arrive within `setup_timeout` (default 30s) of the accept, however slowly its octets come; `partial_message_timeout` does not extend this. Otherwise a peer that sends nothing after the Greeting would hold a connection slot for SERVWAIT without having authenticated
-- The Server limits the number of connections (`max_connections`, default 64), concurrent connections per client address (`max_connections_per_source`, default 0 = no limit), sessions per connection (`max_sessions_per_connection`, default 16), and daemon-wide sessions (`max_sessions`, default 1024) (the resource-limiting requirement of RFC 4656 §6.5)
+- The Server limits the number of connections (`max_connections`, default 64), concurrent connections per client address (`max_connections_per_source`, default 0 = no limit), sessions per connection (`max_sessions_per_connection`, default 16), daemon-wide sessions (`max_sessions`, default 1024), and sessions per client address (`max_sessions_per_source`, default 0 = no limit) (the resource-limiting requirement of RFC 4656 §6.5)
+- `max_sessions_per_source` counts the sessions of a client address over all its control connections, for as long as each holds a slot of `max_sessions`: from Accept-Session until its release, so also the sessions that reflect for their Timeout, at most REFWAIT, after Stop-Sessions or the end of their connection. Without it, one client can take every slot with sessions that it leaves behind. The client address is that of the control connection, not the Sender Address of the request. A Request-TW-Session beyond the limit is refused as for `max_sessions`: Accept=5, the connection stays open, and the log record `control server: request refused` names the limit and the source
+- The limits per client address count an IPv6 client by its prefix of `reflector.ipv6_source_prefix` bits (default 64, §9.9)
 - RFC 4656 §6.5 also asks for a limit on the use of **network capacity**, on by default with a conservatively low value (MUST). What bounds it in Full are the limits above, the size limits below, and the reflector itself: at most one reply per packet received from the Sender Address, no longer than that packet (above the length of the reply header, §6.4), and none after Stop-Sessions + Timeout or REFWAIT. So a client cannot make gotwampd send more packets than it is sent. `reflector.control.rate_limit_pps` also limits the packet rate of each Full test session, but **it is off by default (0)**, so the requirement is met in part only: a low default would drop the packets of measurements that work today. Restrict who may connect with `reflector.control.acl`, or set the limit
 - `reflector.control.rate_limit_pps: N` (1–100,000,000 packets per second; 0 = no limit) works as follows:
   - **On received packets.** The Request-TW-Session of TWAMP has neither a send schedule nor a number of packets (RFC 5357 §3.5), so the Server cannot compute the capacity a session needs and refuse it, as RFC 4656 §6.5 suggests. The Session-Reflector limits the packets as they arrive (§6.4 step 3)
-  - **A token bucket per test session**, as `reflector.light.rate_limit_pps` has per source address (§6.6). It holds N tokens, one second of the rate, and is full when the session starts; it gains N tokens per second, by the receive times (T2). Each packet that is about to be reflected takes one token. So a session gets at most N + N × t replies in any t seconds. When the clock is set back by more than a second the bucket gains nothing for that step and goes on from the new time. A receive time up to a second before the last one changes nothing: it may be the order in which packets were read, and no span of time gives tokens twice
+  - **A token bucket per test session**, as `reflector.light.rate_limit_pps` has per source (§6.6). It holds N tokens, one second of the rate, and is full when the session starts; it gains N tokens per second, by the receive times (T2). Each packet that is about to be reflected takes one token. So a session gets at most N + N × t replies in any t seconds. When the clock is set back by more than a second the bucket gains nothing for that step and goes on from the new time. A receive time up to a second before the last one changes nothing: it may be the order in which packets were read, and no span of time gives tokens twice
   - **A packet without a token is dropped**, counted under the drop reason `rate_limit` (§9.6, `kind="full"`), like any other dropped packet: it is not reflected, takes no Reflector Sequence Number and does not extend REFWAIT. The Session-Sender sees it as lost, and because the Sequence Numbers have no gap, as lost on the forward path. Choose N above the rate of the fastest measurement, at least twice for low rates and exponential schedules (§6.5)
   - **Only packets of the Session-Sender take tokens.** Those that fail the HMAC, come from another source, or arrive before Start-Sessions or after Timeout are dropped for their own reason first. In the unauthenticated modes a forged packet with the Sender Address does take one
   - **The limit is per session**, the same for every session and client. The capacity of all of Full is bounded by `max_sessions` × N packets per second of up to `max_packet_size` octets each way
@@ -1018,12 +1020,14 @@ Reflector flow management:
 
 - Flow key = (source address, source port, destination address, destination port), and the interface of a listener that is bound to one (§6.1.1). In STAMP mode also the SSID (§6.7)
 - `sequence: per_flow` (default): the Reflector Sequence Number counts from 0 per flow. A flow is discarded after `flow_timeout` (default 900s = REFWAIT) of inactivity. When `max_flows` (default 65536) is exceeded, new flows are treated as stateless (copying the Sender's value) and `flows_overflow_total` is incremented
+- `max_flows_per_source` (default 0 = no limit but `max_flows`) caps the flows of one source, so that one host cannot fill the table with source ports or SSIDs. A new flow beyond it is stateless and counted in `flows_overflow_total`, as beyond `max_flows`; the flows that the source has go on. A source is an IPv4 address, or an IPv6 prefix of `reflector.ipv6_source_prefix` bits (§9.9), on the interface of the listener
+- The inactivity is measured on the monotonic clock, as REFWAIT is (§6.4): a clock that is set, forward or back, neither restarts the Reflector Sequence Number of a flow in use nor keeps an idle one. Arrival times are on the wall clock and only hint at an idle flow: the monotonic clock is read when they are more than `flow_timeout` apart or go back, and not for each packet. After a step back an idle flow may last until the next sweep of the table, at most a minute more. The times of a flow in `ListReflectorSessions` stay wall-clock times
 - `sequence: copy_sender`: always copy the Sender Sequence Number (the stateless behavior of RFC 5357 Appendix I; the same as STAMP stateless)
 - Per-flow statistics (received count, reflected count, last receive time) are available via `ReflectorService.ListReflectorSessions`
 
 Reflector protection:
 
-- ACL (`acl: [cidr...]`; empty allows all) and a per-source token bucket (`rate_limit_pps`, default 0 = unlimited)
+- ACL (`acl: [cidr...]`; empty allows all) and a per-source token bucket (`rate_limit_pps`, default 0 = unlimited). A source is what `max_flows_per_source` counts: an IPv4 address or an IPv6 prefix, on the interface of the listener
 - Timestamp format of the replies (`timestamp_format`, CMP-24): `match_sender` (default) answers each packet in the format its Z bit names, as SR OS does, so that one listener serves NTP and PTPv2 senders at the same time. `ntp` and `ptpv2` fix the format, whatever arrives. RFC 8186 §2.3.1 leaves the format of TWAMP Light to configuration. In STAMP mode (§6.7) RFC 8762 §4.2.1 makes NTP the default of the Session-Reflector: with `match_sender` a sender on the default format gets NTP replies; `ntp` gives NTP to every sender
 - The reply length does not exceed the received length (41 only when received length < 41). The amplification factor is at most 41/14 ≈ 2.9×, and the documentation recommends configuring an ACL or rate limit. In STAMP mode (§6.7) and with `dscp_ecn_monitoring` the reply length is max(received length, 44), so at most 44/14 ≈ 3.1×
 - Two reflectors that accept each other's address can be made to loop with one spoofed packet (source: one reflector, destination: the other). For Light, the ACL prevents it and `rate_limit_pps` caps it. Full has the same problem when a client may name any Sender Address (§6.4.1), and one Full session can loop with a Light listener as well
@@ -1571,9 +1575,10 @@ reflector:
     interface: ""                        # Bind every address of listen and the Full test sockets to it (§6.1.1). Empty = none
     acl: []                              # CIDR allow list. Empty = allow all
     max_connections: 64
-    max_connections_per_source: 0        # Per client address. 0 = no limit but max_connections (§5.10)
+    max_connections_per_source: 0        # Per client address (IPv6: ipv6_source_prefix). 0 = no limit but max_connections (§5.10)
     max_sessions_per_connection: 16
     max_sessions: 1024
+    max_sessions_per_source: 0           # Per client address (IPv6: ipv6_source_prefix), over all its connections. 0 = no limit but max_sessions (§5.10)
     rate_limit_pps: 0                    # Test packets per second, per Full test session. 0 = unlimited (§5.10)
     setup_timeout: 30s                   # 1s-1h. For the complete Set-Up-Response, from the accept (§5.7)
     servwait: 900s
@@ -1598,7 +1603,8 @@ reflector:
     sequence: per_flow                   # per_flow | copy_sender
     flow_timeout: 900s
     max_flows: 65536
-    rate_limit_pps: 0                    # Per source. 0 = unlimited
+    max_flows_per_source: 0              # Per source address (IPv6: ipv6_source_prefix). 0 = no limit but max_flows (§6.6)
+    rate_limit_pps: 0                    # Per source address (IPv6: ipv6_source_prefix). 0 = unlimited
     dscp_policy: copy                    # copy | fixed
     dscp_fixed: 0
     dscp_ecn_monitoring: false           # Write the received DSCP/ECN into the reply's S-DSCP-ECN (RFC 7750)
@@ -1611,6 +1617,7 @@ reflector:
   max_packet_size: 9000
   dont_fragment: false                   # Never fragment the replies, Full and Light (§6.1.2). Changes require a restart
   read_buffer: 0                         # SO_RCVBUF of the Light listeners and the Full test sockets, e.g. 8MiB. 0 = 1MiB. Changes require a restart
+  ipv6_source_prefix: 64                 # 32-128. The limits per source count an IPv6 address by this prefix. 128 = each address (§9.9)
 
 export:
   jsonl:
@@ -1672,7 +1679,7 @@ Validation rules (excerpt):
 - Two sessions with `stamp` and the same `ssid` other than 0 give a warning (§6.7)
 - `timestamp_format` applies to both modes, like `dscp_ecn_monitoring`, and combines with everything, `stamp` included. `daemon.clock.tai_offset` is `auto` or a duration of whole seconds in 0s–100s
 - `thresholds` has the syntax of §7.7. `min_samples` is 1–1,000,000 and `accuracy_budget` 0–1h. A test with thresholds whose `min_samples` exceeds its packets (`count`, or `window / interval`) is an error, as none could be evaluated. `sender.defaults` are not checked for that, since a session can have a `count` of its own. `thresholds: ""` in a session drops those of `sender.defaults`
-- `reflector.control.max_padding` is at least 1, and `pbkdf2_count` is a power of 2 in 1024–32768. `rate_limit_pps`, of `reflector.control` and of `reflector.light`, is 0–100,000,000
+- `reflector.control.max_padding` is at least 1, and `pbkdf2_count` is a power of 2 in 1024–32768. `rate_limit_pps`, of `reflector.control` and of `reflector.light`, is 0–100,000,000. `max_connections_per_source` and `max_sessions_per_source` are 0–1,000,000, `max_flows_per_source` is 0–100,000,000, and `reflector.ipv6_source_prefix` 32–128
 - `max_pbkdf2_count` is 1024–4,194,304. TWAMP Light, which has no Server Greeting, ignores it
 - `reflector.control.dscp` (the DSCP of control connections) is a reserved key and is not accepted in v0.x (§5.1)
 - DSCP values such as `dscp` are decimal (a leading 0 does not make them octal: `010` is 10), hexadecimal with a `0x` prefix, or a name
@@ -2218,9 +2225,10 @@ One record per line. Common fields: `type`, `time` (RFC 3339 with nanoseconds), 
 |-----------|------|------|
 | `control.acl` / `light.acl` | Allow all | CIDR allow list. Rejection is Greeting Modes=0 (control) / drop (light) |
 | `control.max_connections` | 64 | Concurrent control connections (same default as Junos maximum-connections) |
-| `control.max_connections_per_source` | 0 (no limit) | Concurrent control connections per client address, refused like `max_connections`. An IPv6 host with a whole /64 has many addresses, so this does not replace the ACL |
+| `control.max_connections_per_source` | 0 (no limit) | Concurrent control connections per client address (IPv6: per prefix, `ipv6_source_prefix`), refused like `max_connections`. A client with many addresses or prefixes has as many shares, so this does not replace the ACL |
 | `control.max_sessions_per_connection` | 16 | |
 | `control.max_sessions` | 1024 | Daemon-wide |
+| `control.max_sessions_per_source` | 0 (no limit) | Sessions per client address (IPv6: per prefix) over all its connections, those that drain included, refused like `max_sessions` (§5.10) |
 | `control.rate_limit_pps` | 0 (no limit) | Token bucket per Full test session, with a burst of one second (§5.10) |
 | `control.setup_timeout` | 30s | Accept to complete Set-Up-Response. A shorter SERVWAIT still applies |
 | `control.servwait` / `control.refwait` | 900s | RFC 5357 default |
@@ -2228,7 +2236,9 @@ One record per line. Common fields: `type`, `time` (RFC 3339 with nanoseconds), 
 | `control.test_port_range` | 20000-29999 | Range for alternate ports |
 | `light.flow_timeout` | 900s | Expiry of per-flow state |
 | `light.max_flows` | 65536 | |
-| `light.rate_limit_pps` | 0 | Per-source token bucket |
+| `light.max_flows_per_source` | 0 (no limit) | Flows with state per source address (IPv6: per prefix). New flows beyond it are stateless, as beyond `light.max_flows` (§6.6) |
+| `light.rate_limit_pps` | 0 | Token bucket per source address (IPv6: per prefix) |
+| `ipv6_source_prefix` | 64 | Length of the prefix (32–128) that the limits per source, `control.max_connections_per_source`, `control.max_sessions_per_source`, `light.max_flows_per_source` and `light.rate_limit_pps`, count an IPv6 address by: a host commonly has a whole /64 to send from, and would pass a limit per address. All hosts of a /64 share a limit then; 128 counts each address. Link-local addresses count by the prefix and the link, so all hosts of a link are one source. IPv4 addresses, IPv4-mapped ones too, always count one by one. Those limits are off by default, and without one of them the key has no effect. It is a key of `reflector` itself, as it is for Full and Light |
 | `max_packet_size` | 9000 | UDP payloads larger than this are dropped |
 | `dont_fragment` | false | Never fragment the replies of Full and Light. One above the MTU is dropped, counted and logged (§6.1.2) |
 | `read_buffer` | 0 (= 1MiB) | SO_RCVBUF of the Light listeners and the Full test sockets, up to `net.core.rmem_max` (§6.1) |
@@ -2734,8 +2744,8 @@ A peer profile holds what §11.1 and §11.2 say of one kind of peer, for the tes
 ### 12.3 Security
 
 - External input (control messages, test packets, configuration, gRPC requests) is validated for length and range
-- Reflector's exposed surface: ACL, limits, rate limits (per source in Light, per session in Full; both off by default), reply length ≤ received length (except below 41; below 44 in STAMP mode, below 112 for A / E. §6.4, §6.6)
-- Control connections: a peer that does not complete the set-up loses its connection after `setup_timeout`, and `max_connections_per_source` keeps one address from taking every slot (§5.10). After an unauthenticated set-up a connection may still idle for SERVWAIT; the per-source limit and the ACL cover that
+- Reflector's exposed surface: ACL, limits, rate limits (per source in Light, per session in Full; both off by default), a cap on the flows of one source in Light (`max_flows_per_source`, off by default), reply length ≤ received length (except below 41; below 44 in STAMP mode, below 112 for A / E. §6.4, §6.6)
+- Control connections: a peer that does not complete the set-up loses its connection after `setup_timeout`, and `max_connections_per_source` keeps one address from taking every slot, as `max_sessions_per_source` does for the session slots (§5.10). After an unauthenticated set-up a connection may still idle for SERVWAIT; the per-source limit and the ACL cover that
 - Reflection loops and third parties: with the default `sender_address: any`, a client the ACL allows can make two Full reflectors loop, or point one at a third party. `sender_address: peer`, authenticated or encrypted modes only (not mixed), and an ACL limited to trusted clients each prevent it (§6.4.1)
 - An unknown KeyID costs the same key derivation as a wrong passphrase and gets the same Accept, so neither the reply nor its timing tells which identities exist
 - API clients: over TCP, `read_only_names` limits a client to the RPCs that change nothing (§9.5), and `delegated_names` to these and to ad hoc tests within `daemon.delegation`. The destinations are checked on the address the test really uses. By default only port 862 of them can be reached, by a TCP connection and by UDP (`control_ports`, `light_ports`), and besides it the UDP ports that a TWAMP server there names for its sessions: such a server is trusted for its own address. With other ports in the lists, a client can probe them with the address of gotwampd. A client cannot keep the others from measuring if `max_concurrent_per_client` and `budget_packets_per_client` are set. The name of a target that is refused has been looked up. What one client can make the daemon hold is bounded by `daemon.limits`: ad hoc tests (`max_concurrent_tests`), watches (`max_watchers`) and monitoring sessions (`max_sessions`). Session lists are paged by number and size, so that no set of sessions makes them exceed the gRPC message limit; the one exception is a single session of more than 3 MiB, which is a page of its own
@@ -2803,12 +2813,13 @@ A peer profile holds what §11.1 and §11.2 say of one kind of peer, for the tes
 | Sender | thresholds / min_samples / accuracy_budget | (none) / 1 / 0 (no limit) |
 | Sender | padding (A / E) | 64 when not specified (symmetric at 112 octets, §5.9, ADR 0015). Mixed: 27 |
 | Reflector | setup_timeout / servwait / refwait / partial_message_timeout | 30s / 900s / 900s / 60s |
-| Reflector | max_connections / max_connections_per_source / max_sessions_per_connection / max_sessions | 64 / 0 (no limit) / 16 / 1024 |
+| Reflector | max_connections / max_connections_per_source / max_sessions_per_connection / max_sessions / max_sessions_per_source | 64 / 0 (no limit) / 16 / 1024 / 0 (no limit) |
+| Reflector | ipv6_source_prefix | 64 (128 = each address) |
 | Reflector | control.rate_limit_pps / light.rate_limit_pps | 0 (no limit) / 0 (no limit) |
 | Reflector | test_port_range | 20000-29999 |
 | Reflector | control.interface / light.listeners[].interface | (empty = not bound) / (empty = not bound) |
 | Reflector | verify_sender / sender_address | address / any |
-| Reflector | light.sequence / flow_timeout / max_flows | per_flow / 900s / 65536 |
+| Reflector | light.sequence / flow_timeout / max_flows / max_flows_per_source | per_flow / 900s / 65536 / 0 (no limit) |
 | Reflector | light.dscp_policy / light.dscp_ecn_monitoring | copy / false |
 | Reflector | max_packet_size / max_padding | 9000 / 9000 (Full returns Accept 3 when header length (14 / 48 for A and E) + padding > max_packet_size) |
 | Reflector | dont_fragment | false |

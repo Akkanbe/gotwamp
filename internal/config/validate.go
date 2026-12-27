@@ -779,6 +779,7 @@ func (k *checker) reflector(r *Reflector) {
 	k.between("reflector.control.max_connections_per_source", c.MaxConnectionsPerSource, 0, 1_000_000)
 	k.between("reflector.control.max_sessions_per_connection", c.MaxSessionsPerConnection, 1, 1_000_000)
 	k.between("reflector.control.max_sessions", c.MaxSessions, 1, 1_000_000)
+	k.between("reflector.control.max_sessions_per_source", c.MaxSessionsPerSource, 0, 1_000_000)
 	k.between("reflector.control.rate_limit_pps", c.RateLimitPPS, 0, maxRateLimit)
 	// Not tied to servwait: a configuration that lowered it below the default
 	// of setup_timeout stays valid, and the shorter of the two applies.
@@ -815,6 +816,7 @@ func (k *checker) reflector(r *Reflector) {
 	k.oneOf("reflector.light.sequence", l.Sequence, "per_flow", "copy_sender")
 	k.positive("reflector.light.flow_timeout", l.FlowTimeout)
 	k.between("reflector.light.max_flows", l.MaxFlows, 1, 100_000_000)
+	k.between("reflector.light.max_flows_per_source", l.MaxFlowsPerSource, 0, 100_000_000)
 	k.between("reflector.light.rate_limit_pps", l.RateLimitPPS, 0, maxRateLimit)
 	k.oneOf("reflector.light.dscp_policy", l.DSCPPolicy, "copy", "fixed")
 	k.oneOf("reflector.light.timestamp_format", l.TimestampFormat, "match_sender", "ntp", "ptpv2")
@@ -822,6 +824,7 @@ func (k *checker) reflector(r *Reflector) {
 	k.between("reflector.ttl", r.TTL, 1, 255)
 	k.between("reflector.max_packet_size", r.MaxPacketSize, 14, maxUDPPayload)
 	k.readBuffer("reflector.read_buffer", r.ReadBuffer)
+	k.between("reflector.ipv6_source_prefix", r.IPv6SourcePrefix, 32, 128)
 	if len(c.Listen) == 0 && len(l.Listeners) == 0 {
 		k.warnf("reflector", "is enabled but lists no address in control.listen or light.listeners: nothing is reflected")
 	}

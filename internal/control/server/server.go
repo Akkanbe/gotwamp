@@ -38,6 +38,7 @@ const (
 	defaultRefWait                  = 900 * time.Second
 	defaultPartialMessageTimeout    = 60 * time.Second
 	defaultMaxPadding               = 9000
+	defaultIPv6SourcePrefix         = 64
 )
 
 // Config configures a Server. Zero values take the defaults.
@@ -48,12 +49,21 @@ type Config struct {
 	// MaxConnections caps concurrent control connections.
 	MaxConnections int
 	// MaxConnectionsPerSource caps the concurrent control connections of one
-	// client address; 0 means no limit but MaxConnections.
+	// client address (see IPv6SourcePrefix); 0 means no limit but
+	// MaxConnections.
 	MaxConnectionsPerSource int
 	// MaxSessionsPerConnection caps the sessions of one connection (Accept 4).
 	MaxSessionsPerConnection int
 	// MaxSessions caps the sessions of the server (Accept 5).
 	MaxSessions int
+	// MaxSessionsPerSource caps the sessions that one client address (see
+	// IPv6SourcePrefix) has over all its connections, those that drain after
+	// their connection ended included (Accept 5); 0 means no limit but
+	// MaxSessions.
+	MaxSessionsPerSource int
+	// IPv6SourcePrefix is the length of the prefix that the limits per source
+	// count an IPv6 client address by (32–128).
+	IPv6SourcePrefix int
 	// SetupTimeout closes a connection whose complete Set-Up-Response has
 	// not arrived this long after it was accepted. A shorter ServWait still
 	// applies.
@@ -110,6 +120,9 @@ func (c Config) WithDefaults() Config {
 	if c.MaxSessions == 0 {
 		c.MaxSessions = defaultMaxSessions
 	}
+	if c.IPv6SourcePrefix == 0 {
+		c.IPv6SourcePrefix = defaultIPv6SourcePrefix
+	}
 	if c.SetupTimeout == 0 {
 		c.SetupTimeout = defaultSetupTimeout
 	}
@@ -151,8 +164,11 @@ func (c Config) Validate() error {
 			errs = append(errs, fmt.Errorf("acl entry %v is not a prefix", p))
 		}
 	}
-	if c.MaxConnections < 0 || c.MaxConnectionsPerSource < 0 || c.MaxSessionsPerConnection < 0 || c.MaxSessions < 0 {
+	if c.MaxConnections < 0 || c.MaxConnectionsPerSource < 0 || c.MaxSessionsPerConnection < 0 || c.MaxSessions < 0 || c.MaxSessionsPerSource < 0 {
 		errs = append(errs, errors.New("connection and session limits must not be negative"))
+	}
+	if c.IPv6SourcePrefix < 32 || c.IPv6SourcePrefix > 128 {
+		errs = append(errs, fmt.Errorf("ipv6 source prefix %d is out of range 32-128", c.IPv6SourcePrefix))
 	}
 	if c.SetupTimeout < 0 || c.ServWait < 0 || c.RefWait < 0 || c.PartialMessageTimeout < 0 {
 		errs = append(errs, errors.New("setup timeout, servwait, refwait and partial message timeout must not be negative"))
@@ -194,12 +210,14 @@ type Server struct {
 
 	mu       sync.Mutex
 	conns    map[*conn]struct{}
-	sources  map[netip.Addr]int // conns by client address
+	sources  map[netip.Addr]int // conns by client address, as Source has it
 	sessions map[wire.SID]*session
-	accepted uint64
-	rejected uint64
-	serving  int // Serve calls running
-	ivs      ivHistory
+	// sourceSessions counts sessions by client address, as Source has it.
+	sourceSessions map[netip.Addr]int
+	accepted       uint64
+	rejected       uint64
+	serving        int // Serve calls running
+	ivs            ivHistory
 
 	// draining counts the drain timers of closed connections that have not
 	// been stopped, including those already running release.
@@ -223,14 +241,15 @@ func New(cfg Config, handler SessionHandler, logger *slog.Logger) (*Server, erro
 		start = cfg.Now()
 	}
 	s := &Server{
-		cfg:       cfg,
-		handler:   handler,
-		log:       logger,
-		startTime: ntptime.FromTime(start),
-		deriveKey: wire.DeriveKey,
-		conns:     make(map[*conn]struct{}),
-		sources:   make(map[netip.Addr]int),
-		sessions:  make(map[wire.SID]*session),
+		cfg:            cfg,
+		handler:        handler,
+		log:            logger,
+		startTime:      ntptime.FromTime(start),
+		deriveKey:      wire.DeriveKey,
+		conns:          make(map[*conn]struct{}),
+		sources:        make(map[netip.Addr]int),
+		sessions:       make(map[wire.SID]*session),
+		sourceSessions: make(map[netip.Addr]int),
 	}
 	for _, p := range cfg.ACL {
 		if p.Addr().Is4In6() && p.Bits() >= 96 {
@@ -417,16 +436,44 @@ func (s *Server) newSID(addr [4]byte, now time.Time) (wire.SID, error) {
 	return wire.SID{}, errors.New("no unique SID")
 }
 
-// register adds a session unless the server-wide limit is reached or its SID
-// was taken meanwhile.
-func (s *Server) register(ss *session) bool {
+var errSessionLimit = errors.New("server session limit")
+
+// sessionLimit returns an error when a limit leaves no room for another
+// session of the client source: max_sessions or max_sessions_per_source.
+func (s *Server) sessionLimit(source netip.Addr) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if _, taken := s.sessions[ss.info.SID]; taken || len(s.sessions) >= s.cfg.MaxSessions {
-		return false
+	return s.sessionLimitLocked(source)
+}
+
+func (s *Server) sessionLimitLocked(source netip.Addr) error {
+	if len(s.sessions) >= s.cfg.MaxSessions {
+		return errSessionLimit
+	}
+	if limit := s.cfg.MaxSessionsPerSource; limit > 0 && s.sourceSessions[source] >= limit {
+		counted := source.String()
+		if source.Is6() && s.cfg.IPv6SourcePrefix < source.BitLen() {
+			counted = fmt.Sprintf("%v/%d", source, s.cfg.IPv6SourcePrefix)
+		}
+		return fmt.Errorf("sessions per source limit: %s has %d (max_sessions_per_source)", counted, s.sourceSessions[source])
+	}
+	return nil
+}
+
+// register adds a session unless a limit was reached or its SID taken
+// meanwhile.
+func (s *Server) register(ss *session) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if _, taken := s.sessions[ss.info.SID]; taken {
+		return errSessionLimit
+	}
+	if err := s.sessionLimitLocked(ss.owner.source); err != nil {
+		return err
 	}
 	s.sessions[ss.info.SID] = ss
-	return true
+	s.sourceSessions[ss.owner.source]++
+	return nil
 }
 
 // release closes a session once and forgets it.
@@ -438,6 +485,7 @@ func (s *Server) release(ss *session) {
 	}
 	ss.released = true
 	delete(s.sessions, ss.info.SID)
+	uncount(s.sourceSessions, ss.owner.source)
 	if ss.timer != nil && ss.timer.Stop() {
 		s.draining.Done() // the timer will not run
 	}
@@ -474,11 +522,11 @@ func (s *Server) admit(c *conn) (refused string) {
 		refused = refusedACL
 	case len(s.conns) >= s.cfg.MaxConnections:
 		refused = refusedLimit
-	case s.cfg.MaxConnectionsPerSource > 0 && s.sources[c.peer.Addr()] >= s.cfg.MaxConnectionsPerSource:
+	case s.cfg.MaxConnectionsPerSource > 0 && s.sources[c.source] >= s.cfg.MaxConnectionsPerSource:
 		refused = refusedSourceLimit
 	default:
 		s.conns[c] = struct{}{}
-		s.sources[c.peer.Addr()]++
+		s.sources[c.source]++
 		s.accepted++
 		return ""
 	}
@@ -502,12 +550,17 @@ func (s *Server) allowed(a netip.Addr) bool {
 func (s *Server) leave(c *conn) {
 	s.mu.Lock()
 	delete(s.conns, c)
-	if a := c.peer.Addr(); s.sources[a] > 1 {
-		s.sources[a]--
-	} else {
-		delete(s.sources, a)
-	}
+	uncount(s.sources, c.source)
 	s.mu.Unlock()
+}
+
+// uncount takes one from the count of a source, and forgets a source at 0.
+func uncount(counts map[netip.Addr]int, source netip.Addr) {
+	if counts[source] > 1 {
+		counts[source]--
+	} else {
+		delete(counts, source)
+	}
 }
 
 // addrPortOf converts a net.Addr to a netip.AddrPort with an unmapped
