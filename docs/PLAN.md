@@ -135,12 +135,12 @@ Decisions confirmed in the interview on 2026-10-03. See SPEC §2 for the detaile
 
 ## 3. Deliverables
 
-Status as of 2026-12-26 (v0.4 of this plan). What has not run yet is said in each row; §6 "Next phase" has the details.
+Status as of 2026-12-27 (v0.19 of this plan). What has not run yet is said in each row; §6 "Next phase" has the details.
 
 | Deliverable | Description |
 |--------|------|
 | `gotwampd` | Resident daemon. Sender role (Control-Client / Session-Sender / scheduler / result store / exporter), reflector role (Server / Session-Reflector / Light reflector, STAMP mode), gRPC API over the UDS and optionally TCP + mTLS, Prometheus HTTP (`/metrics`, `/healthz`), JSON Lines writer, OTLP export (ADR 0018), result store in memory or SQLite |
-| `gotwamp` | CLI. `ping` (ad hoc measurement), `session list\|show\|add\|update\|remove\|start\|stop`, `stats`, `watch`, `status`, `reflector status\|sessions`, `config validate\|reload`, `version`; `--server` / `--tls-*` for a remote daemon; `ping --direct` measures without the daemon (ADR 0019) |
+| `gotwamp` | CLI. `ping` (ad hoc measurement), `session list\|show\|add\|update\|remove\|start\|stop`, `stats`, `watch`, `status`, `reflector status\|sessions`, `config validate\|resolve\|schema\|reload`, `profile list\|show`, `selftest`, `doctor`, `capabilities`, `mcp` (ADR 0020), `version`; `--server` / `--tls-*` for a remote daemon; `ping --direct` measures without the daemon (ADR 0019) |
 | `api/proto/gotwamp/v1/*.proto` | gRPC API definitions (`daemon`, `sender`, `reflector`, `types`); the generated code is in `internal/api/gen/gotwamp/v1` |
 | `internal/twamp` and other libraries | Protocol implementation. Structured so it can later become a public API under `pkg/` |
 | `deploy/systemd/gotwampd.service` | systemd unit (CAP_NET_BIND_SERVICE, dedicated user, hardening). The CI `package` job installs the deb and starts the unit under systemd (passed on 2026-12-26, run 51905574610) |
@@ -149,10 +149,10 @@ Status as of 2026-12-26 (v0.4 of this plan). What has not run yet is said in eac
 | `.goreleaser.yaml`, `deploy/nfpm/` | linux/amd64 and arm64 tar.gz, deb and rpm (with the systemd unit), checksums. `release.yml` runs goreleaser on a `v*` tag (docs/ops/release.md); so far built only locally (snapshot, and a locally tagged clone) |
 | `deploy/containerlab/` | Interop topology (`gotwamp-interop.clab.yml`: perfSONAR / SR Linux / vJunos-router), the lab image, and NOS configurations (`configs/srl.cli`, `configs/vjunos.set`). Not yet deployed |
 | `deploy/staging/` | docker compose test bench on one host: a sender, three reflectors (default, authenticated modes, extensions + STAMP), tc / netem impairment, scenarios, optional perfSONAR and Prometheus + Grafana (`make staging-*`, docs/ops/staging.md) |
-| `test/` | `golden/` (byte sequences from the RFC figures), `component/` (netns + netem, tshark, the accuracy measurement; `make test-component`, `make accuracy`), `soak/` (`make soak`, with send-interval statistics), `load/` (reflector load, TWAMP Light and Full, `make load`), `interop/perfsonar/` (perfSONAR in Docker, `make interop`) |
-| `docs/` | Documentation index and glossary (README.md), specification (SPEC.md), this plan, research notes (research/), ADRs 0001–0019 (adr/), operations guide (ops/: config, metrics with an example Grafana dashboard, troubleshooting, interop, staging, accuracy, performance, release) |
+| `test/` | `golden/` (byte sequences from the RFC figures), `component/` (netns + netem, tshark, the accuracy measurement; `make test-component`, `make accuracy`), `soak/` (`make soak`, with send-interval statistics), `load/` (reflector load, TWAMP Light and Full, `make load`), `interop/` (perfSONAR, twamp-light, twampy, emirica and the STAMP peers in Docker, `make interop` and `make interop-*`), `conformance/` (the RFC inventory of docs/conformance), `mcp/` (the MCP server against a daemon), `kernels/` (the socket tests on other kernels, `make test-kernels`) |
+| `docs/` | Documentation index and glossary (README.md), specification (SPEC.md), this plan, research notes (research/), ADRs 0001–0031 (adr/), the RFC conformance inventory (conformance/), operations guide (ops/: config with a JSON Schema, metrics with an example Grafana dashboard, output, mcp, troubleshooting, interop, staging, accuracy, performance, release) |
 | `README.md`, `CHANGELOG.md`, `LICENSE` | Project overview and quick start, the change log (Keep a Changelog; everything is still under "Unreleased"), Apache-2.0 |
-| CI | GitHub Actions: `ci.yml` (build for amd64 / arm64, unit tests with race and coverage, component, short soak, lint including declscope, proto, govulncheck, `package`: the deb under systemd; also nightly), `interop.yml` (perfSONAR, nightly), `fuzz.yml` (every fuzz target, nightly) and `release.yml` (on a `v*` tag). `ci.yml` and `interop.yml` are green on `main` (see §6, N2); `fuzz.yml`, `release.yml` and the `package` job have not run yet |
+| CI | GitHub Actions: `ci.yml` (build for amd64 / arm64, unit tests with race and coverage, component with the accuracy measurement, short soak and load, lint including declscope, proto, govulncheck, `package`: the deb under systemd; also nightly), `interop.yml` (perfSONAR and the open-source peers, a job each, nightly), `fuzz.yml` (every fuzz target, nightly) and `release.yml` (on a `v*` tag). `ci.yml` and `interop.yml` are green on `main` (see §6, N2); `fuzz.yml` and `release.yml` have not run yet |
 
 ---
 
@@ -160,13 +160,13 @@ Status as of 2026-12-26 (v0.4 of this plan). What has not run yet is said in eac
 
 | Category | Tool | Notes |
 |------|--------|------|
-| Language | Go 1.27 (development machine: go1.27.4 linux/amd64) | The `go` directive in `go.mod` is 1.27. No CGO required (`CGO_ENABLED=0`) |
+| Language | Go 1.27 (development machine: go1.27.5 linux/amd64) | The `go` directive in `go.mod` is 1.27.5. No CGO required (`CGO_ENABLED=0`) |
 | Main dependencies | `google.golang.org/grpc`, `google.golang.org/protobuf`, `github.com/spf13/cobra`, `github.com/prometheus/client_golang`, `golang.org/x/sys`, `gopkg.in/yaml.v3`, `modernc.org/sqlite`, `go.opentelemetry.io/proto/otlp` | The protocol layer (`internal/twamp`) uses the standard library only |
 | proto generation | `buf` (`buf generate`, `buf lint`, `buf breaking`) | `protoc-gen-go`, `protoc-gen-go-grpc` |
 | Static analysis | `golangci-lint`, `go vet`, `govulncheck`, `gofumpt` | Required in CI |
 | Testing | `go test -race`, `go test -fuzz`, `testing/synctest` (Go 1.25+) | Time-dependent logic is verified deterministically with synctest |
 | Packet verification | `tcpdump`, `tshark` (Wireshark's `twamp` dissector) | Used for third-party verification of the on-wire format |
-| Interoperability | Docker, containerlab, vrnetlab, `perfsonar/testpoint` image, Juniper vJunos-router, Nokia SR Linux (`ghcr.io/nokia/srlinux`), Arista cEOS-lab | See §8 for details |
+| Interoperability | Docker, containerlab, vrnetlab, `perfsonar/testpoint` image, Juniper vJunos-router, Nokia SR Linux (`ghcr.io/nokia/srlinux`), and the open-source peers of §8.1 | See §8 for details |
 | Network emulation | `tc netem` (injecting delay, loss, reordering, duplication) | Used in component tests |
 | Release | `goreleaser` (linux/amd64, linux/arm64, deb/rpm, containers) | SBOM (syft) is optional |
 
@@ -174,7 +174,7 @@ Status as of 2026-12-26 (v0.4 of this plan). What has not run yet is said in eac
 
 ## 5. Repository Layout
 
-The actual tree as of 2026-12-26 (v0.3 of this plan; v0.1 showed the planned layout).
+The actual tree as of 2026-12-27 (v0.19 of this plan; v0.1 showed the planned layout).
 
 ```
 gotwamp/
@@ -235,16 +235,19 @@ gotwamp/
 │   ├── load/                # reflector load test, Light and Full (make load, LOAD_RUN=TestLoadFull)
 │   ├── conformance/         # checks and generates the RFC inventory of docs/conformance
 │   ├── mcp/                 # the MCP server against a daemon, with read-only access
-│   └── interop/             # perfsonar, twamplight, twampy, stamp (stamp-suite, teaparty); interoptest (shared helpers); fixtures (captures)
+│   ├── kernels/             # runs the socket tests on other kernels in QEMU (make test-kernels)
+│   └── interop/             # perfsonar, twamplight, twampy, emirica, stamp (stamp-suite, teaparty); interoptest (shared helpers); fixtures (captures)
 ├── docs/
 │   ├── README.md            # documentation index and glossary
 │   ├── SPEC.md              # implementation specification
 │   ├── PLAN.md              # this document
 │   ├── adr/                 # Architecture Decision Records
 │   ├── research/            # RFC / OSS / vendor research
-│   └── ops/                 # operations guide (configuration, metrics, troubleshooting, interop, staging, accuracy, performance, release)
+│   ├── conformance/         # requirement files of the RFCs, evidence records and the generated tables
+│   ├── PLAN-history.md      # earlier states of this plan
+│   └── ops/                 # operations guide (configuration, metrics, output, mcp, troubleshooting, interop, staging, accuracy, performance, release)
 ├── .github/workflows/       # ci.yml, interop.yml, fuzz.yml, release.yml
-├── .github/scripts/         # helpers of the workflows (fuzz.sh, go-test-report.sh)
+├── .github/scripts/         # helpers of the workflows (fuzz.sh, coverage.sh, race-detector.sh, go-test-json.sh, go-test-report.sh)
 ├── Makefile                 # build / test / lint / proto / fuzz / soak / load / test-component / accuracy / interop / staging / release-snapshot
 ├── buf.yaml, buf.gen.yaml
 ├── .golangci.yml, .declscope.yaml
@@ -252,6 +255,8 @@ gotwamp/
 ├── go.mod, go.sum
 ├── CHANGELOG.md
 ├── CLAUDE.md                # development guidelines
+├── AGENTS.md                # instructions for coding agents, with a map of where a change goes
+├── CONTRIBUTING.md, SECURITY.md
 ├── LICENSE (Apache-2.0)
 └── README.md
 ```
@@ -700,10 +705,10 @@ source separately in the P3 results. The STAMP work needs the peers of P2 and an
 | Unit (golden) | `twamp/wire`, `ntptime`, `errest` | Exact match against byte sequences derived from RFC figures, boundary values (minimum length / maximum padding / IPv6), round-trip property | `go test` (every PR) |
 | Unit (fuzz) | All decoders | The seed corpus runs as unit tests; `go test -fuzz` runs every target in `fuzz.yml`, which keeps the corpus between runs | Every PR (seeds) / nightly (fuzzing) |
 | Unit (logic) | `stats`, `schedule`, `store`, `config` | Expected values for known inputs, time determinism via `testing/synctest` | Every PR |
-| Component | sender ⇄ reflector (Light / Full) | Same-process loopback, `netns` + `veth` + `tc netem` (delay, jitter, loss, duplication, reordering), resilience to source spoofing and malformed packets | Every PR (loopback) / nightly (netns, requires root or CAP_NET_ADMIN) |
-| Interoperability | perfSONAR, NOS containers | Bring up the §8 topologies with containerlab / docker compose, measure bidirectionally and check against thresholds | nightly / manual |
+| Component | sender ⇄ reflector (Light / Full) | Same-process loopback, `netns` + `veth` + `tc netem` (delay, jitter, loss, duplication, reordering), resilience to source spoofing and malformed packets | Every PR and nightly, in CI with netns and netem; locally `make test-component` (sudo) |
+| Interoperability | perfSONAR, open-source peers, NOS containers | Bring up the §8 topologies with containerlab / docker compose, measure bidirectionally and check against thresholds | nightly (perfSONAR and the open-source peers) / manual (NOS) |
 | Accuracy | `tstamp`, send loop | Distribution of differences against known delay (netem), kernel vs userspace, degradation under load (CPU contention) | Manual + report |
-| Performance / endurance | Whole daemon | Scaling of sessions × pps, 24h soak, allocation checks with pprof, `-race` | nightly / before release |
+| Performance / endurance | Whole daemon | Scaling of sessions × pps, 24h soak, allocation checks with pprof, `-race` | Every PR (short soak and load) / before release |
 | Static | Everything | golangci-lint, govulncheck, buf lint/breaking | Every PR |
 
 Test data handling: pcaps and expected values obtained from interop are stored in `test/interop/fixtures/` and used as the basis for regression judgments.
@@ -787,8 +792,8 @@ Use suite-qualified IDs in reports. For example, `plan/I-05` below covers NOS Li
 
 ### 8.4 Automation
 
-- Today `make interop` runs perfSONAR with Docker Compose. `INTEROP_CLI=1` adds the CLI script. P2 adds separate jobs for
-  independent peers and containerlab, each producing the same result format. Keep licensed runs such as vJunos manual
+- `make interop` runs perfSONAR with Docker Compose, and `INTEROP_CLI=1` adds the CLI script. `interop.yml` has a job of
+  its own for each independent peer (`make interop-twamplight`, `-twampy`, `-emirica`, `-stamp`). containerlab is not automated. Keep licensed runs such as vJunos manual
 - Check captures against expected fields and retain sanitized fixtures from isolated labs. Record unsupported features,
   unavailable images and skipped runs separately from failures
 

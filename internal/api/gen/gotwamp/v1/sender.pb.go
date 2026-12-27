@@ -31,7 +31,7 @@ const (
 	ScheduleType_SCHEDULE_TYPE_UNSPECIFIED ScheduleType = 0
 	// Start a run every frequency.
 	ScheduleType_SCHEDULE_TYPE_PERIODIC ScheduleType = 1
-	// Run back to back, summarizing every window.
+	// One run that sends all the time, summarizing every window.
 	ScheduleType_SCHEDULE_TYPE_CONTINUOUS ScheduleType = 2
 )
 
@@ -82,7 +82,7 @@ type SessionState int32
 const (
 	// Not known.
 	SessionState_SESSION_STATE_UNSPECIFIED SessionState = 0
-	// Created, not yet scheduled.
+	// Not used: a session is scheduled when it is created.
 	SessionState_SESSION_STATE_CREATED SessionState = 1
 	// Scheduled and running.
 	SessionState_SESSION_STATE_RUNNING SessionState = 2
@@ -527,7 +527,7 @@ func (x *SessionSpec) GetControlGroup() string {
 // Session is the current view of a monitoring session.
 type Session struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// The definition, as given.
+	// The definition, with every parameter filled in.
 	Spec *SessionSpec `protobuf:"bytes,1,opt,name=spec,proto3" json:"spec,omitempty"`
 	// Lifecycle state.
 	State SessionState `protobuf:"varint,2,opt,name=state,proto3,enum=gotwamp.v1.SessionState" json:"state,omitempty"`

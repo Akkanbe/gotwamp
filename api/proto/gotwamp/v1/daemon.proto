@@ -320,7 +320,7 @@ message StampCapability {
   repeated StampTlv sender_tlvs = 14;
   // The TLVs that the Session-Reflector answers; it returns the others as not
   // understood. The HMAC TLV is among them when the Light reflector has keys
-  // for it. Empty in local, which has no reflector.
+  // for it. Empty for gotwamp itself, which has no reflector.
   repeated StampTlv reflector_tlvs = 15;
 }
 

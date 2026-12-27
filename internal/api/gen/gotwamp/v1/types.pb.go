@@ -27,7 +27,7 @@ const (
 type Mode int32
 
 const (
-	// Inherit the default (full).
+	// Take that of the peer profile, else of sender.defaults, else full.
 	Mode_MODE_UNSPECIFIED Mode = 0
 	// TWAMP with TWAMP-Control negotiation (RFC 5357).
 	Mode_MODE_FULL Mode = 1
@@ -1775,13 +1775,15 @@ type TestSpec struct {
 	// and the test socket are bound to (SO_BINDTODEVICE). Unset takes that of
 	// sender.defaults, empty binds to none.
 	Interface *string `protobuf:"bytes,30,opt,name=interface,proto3,oneof" json:"interface,omitempty"`
-	// TWAMP-Control TCP port (Full). Zero means the default, 862.
+	// TWAMP-Control TCP port (Full). Zero means that of
+	// sender.defaults, 862 unless configured.
 	ControlPort uint32 `protobuf:"varint,5,opt,name=control_port,json=controlPort,proto3" json:"control_port,omitempty"`
 	// Reflector UDP port. Zero means the Sender Port (Full) or 862 (Light).
 	ReceiverPort *uint32 `protobuf:"varint,6,opt,name=receiver_port,json=receiverPort,proto3,oneof" json:"receiver_port,omitempty"`
 	// Sender UDP port. Zero picks one from sender_port_range.
 	SenderPort *uint32 `protobuf:"varint,7,opt,name=sender_port,json=senderPort,proto3,oneof" json:"sender_port,omitempty"`
-	// Number of packets per run. Zero means continuous (not allowed in RunTest).
+	// Number of packets per run, at least 1 and in RunTest at most 100,000. A
+	// continuous session does not use it.
 	Count *uint32 `protobuf:"varint,8,opt,name=count,proto3,oneof" json:"count,omitempty"`
 	// Interval between packets; their mean interval where
 	// interval_distribution is exponential.
@@ -1796,7 +1798,8 @@ type TestSpec struct {
 	PaddingFill PaddingFill `protobuf:"varint,12,opt,name=padding_fill,json=paddingFill,proto3,enum=gotwamp.v1.PaddingFill" json:"padding_fill,omitempty"`
 	// DSCP of test packets, 0-63.
 	Dscp *uint32 `protobuf:"varint,13,opt,name=dscp,proto3,oneof" json:"dscp,omitempty"`
-	// TTL / Hop Limit of test packets, 1-255. Zero means the default, 255.
+	// TTL / Hop Limit of test packets, 1-255. Zero means that of
+	// sender.defaults, 255 unless configured.
 	Ttl uint32 `protobuf:"varint,14,opt,name=ttl,proto3" json:"ttl,omitempty"`
 	// Never fragment the test packets: they leave with the DF bit (IPv4), and
 	// the sending host does not fragment them either (IPv4 and IPv6). One that
@@ -1811,7 +1814,8 @@ type TestSpec struct {
 	// Read timeout of each TWAMP-Control exchange.
 	ControlTimeout *durationpb.Duration `protobuf:"bytes,16,opt,name=control_timeout,json=controlTimeout,proto3" json:"control_timeout,omitempty"`
 	// Largest Count (PBKDF2 iterations) of a Server Greeting that a Full test
-	// accepts, 1024-4194304 (RFC 5357 §6). Zero means the default, 32768.
+	// accepts, 1024-4194304 (RFC 5357 §6). Zero means that of
+	// sender.defaults, 32768 unless configured.
 	MaxPbkdf2Count uint32 `protobuf:"varint,34,opt,name=max_pbkdf2_count,json=maxPbkdf2Count,proto3" json:"max_pbkdf2_count,omitempty"`
 	// Interoperability knobs.
 	Compat *CompatOptions `protobuf:"bytes,17,opt,name=compat,proto3" json:"compat,omitempty"`

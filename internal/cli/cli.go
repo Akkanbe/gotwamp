@@ -2,8 +2,8 @@
 
 // Package cli implements the gotwamp command (SPEC §10): a thin gRPC client
 // of gotwampd over its Unix domain socket, or over TCP with mutual TLS
-// (--server, ADR 0010). Only "ping --direct" does without gotwampd: it
-// measures in its own process, with package testrun (ADR 0019).
+// (--server, ADR 0010). Only "ping --direct", "selftest" and "doctor" measure
+// without gotwampd, in their own process and with package testrun (ADR 0019).
 package cli
 
 import (
@@ -42,7 +42,7 @@ const (
 	// its thresholds (--fail-on, SPEC §7.7).
 	ExitBreached     = 5
 	ExitNotEvaluated = 6
-	ExitInterrupted  = 130 // SIGINT
+	ExitInterrupted  = 130 // SIGINT or SIGTERM
 )
 
 // exitStatuses explains the exit statuses for "gotwamp capabilities".

@@ -8,11 +8,11 @@ import "gotwamp/v1/types.proto";
 
 // SenderService runs ad-hoc tests and manages monitoring sessions.
 service SenderService {
-  // RunTest runs one ad-hoc test and streams its events. The count field of
-  // the spec is required (at most 100,000). Cancelling the RPC aborts the run
-  // and sends Stop-Sessions. The test of a delegated caller has to be within
-  // daemon.delegation: PermissionDenied if it is not, ResourceExhausted if
-  // there is no room for it now. Nothing is sent then. A comparison
+  // RunTest runs one ad-hoc test and streams its events. The count of the
+  // spec, that of sender.defaults if unset, is 1-100,000. Cancelling the RPC
+  // aborts the run and sends Stop-Sessions. The test of a delegated caller has
+  // to be within daemon.delegation: PermissionDenied if it is not,
+  // ResourceExhausted if there is no room for it now. Nothing is sent then. A comparison
   // (TestSpec.compare) is one test, whose stream ends with the event comparison
   // instead of summary.
   rpc RunTest(RunTestRequest) returns (stream TestEvent);
@@ -52,7 +52,7 @@ enum ScheduleType {
   SCHEDULE_TYPE_UNSPECIFIED = 0;
   // Start a run every frequency.
   SCHEDULE_TYPE_PERIODIC = 1;
-  // Run back to back, summarizing every window.
+  // One run that sends all the time, summarizing every window.
   SCHEDULE_TYPE_CONTINUOUS = 2;
 }
 
@@ -60,7 +60,7 @@ enum ScheduleType {
 enum SessionState {
   // Not known.
   SESSION_STATE_UNSPECIFIED = 0;
-  // Created, not yet scheduled.
+  // Not used: a session is scheduled when it is created.
   SESSION_STATE_CREATED = 1;
   // Scheduled and running.
   SESSION_STATE_RUNNING = 2;
@@ -109,7 +109,7 @@ message SessionSpec {
 
 // Session is the current view of a monitoring session.
 message Session {
-  // The definition, as given.
+  // The definition, with every parameter filled in.
   SessionSpec spec = 1;
   // Lifecycle state.
   SessionState state = 2;

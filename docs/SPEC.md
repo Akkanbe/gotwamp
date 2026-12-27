@@ -1426,7 +1426,7 @@ RFC 8186 lets the test packets carry truncated PTPv2 timestamps: 32 bits of seco
 
 | Item | Specification |
 |------|------|
-| Startup | `gotwampd --config /etc/gotwamp/gotwampd.yaml [--log-level debug]`. If the configuration file does not exist, only the reflector role is enabled, with default values (the same applies when `--config` is given explicitly: a Warn log is emitted, and a SIGHUP after the file is put in place loads it) |
+| Startup | `gotwampd --config /etc/gotwamp/gotwampd.yaml [--log-level debug] [--log-format text]`. The two options go before `daemon.log` of the file. If the configuration file does not exist, only the reflector role is enabled, with default values (the same applies when `--config` is given explicitly: a Warn log is emitted, and a SIGHUP after the file is put in place loads it) |
 | Roles | Enabled independently with `sender.enabled` / `reflector.enabled`. If both are false, startup fails |
 | SIGTERM / SIGINT | Graceful shutdown: stop starting new runs, send Stop-Sessions for in-progress runs, close the reflector's control connections, flush the exporters, and exit within 5 seconds (NFR-05) |
 | SIGHUP | Configuration reload (§9.3) |
@@ -1665,7 +1665,7 @@ Validation rules (excerpt):
 - periodic: `frequency ≥ count × interval + timeout + 1s`. An error if not satisfied. With `interval_distribution: exponential`, `count + 6√count + 18` takes the place of `count`: the sending of a run takes longer than that less than once in 60 million runs (§6.5)
 - continuous: `window / interval ≥ 10`
 - `interval_distribution` is `fixed` or `exponential`
-- `padding ≤ max_padding on the reflector side` cannot be verified, so values above 1472 (the non-fragmenting limit for IPv4 with MTU 1500) produce a warning. It says that the packets are fragmented on such a path, or with `dont_fragment` that they are lost there or not sent
+- `padding ≤ max_padding on the reflector side` cannot be verified, so a padding that makes a test packet, or its reply, longer than 1472 octets (the non-fragmenting limit for IPv4 with MTU 1500) produces a warning. It says that the packets are fragmented on such a path, or with `dont_fragment` that they are lost there or not sent
 - `dscp` is 0–63 or a name. `ttl` 1–255. `interval ≥ 1ms`. `count` 1–1,000,000 (periodic)
 - An integer key takes a YAML integer. A number with a fraction or an exponent is an error that names the key and the value, also when it is whole (`99.9`, `10.0`, `1e3`): YAML makes all of them floating-point numbers
 - `labels` keys match `[a-zA-Z_][a-zA-Z0-9_]*`. The metric label names `session` / `target` / `mode` / `direction` / `stat` / `kind` / `result` / `stage` / `reason` / `le` are reserved. A key that begins with `__`, which Prometheus reserves, gives a warning in the configuration file: the label is missing from the Prometheus metrics (§9.6), but not from the other outputs
@@ -1835,15 +1835,15 @@ message TestSpec {
   string source_address = 4;
   optional string interface = 30;    // Interface or VRF device the control connection and the test socket are bound to (§6.1.1). Unset: sender.defaults. Empty: none
   uint32 control_port = 5;
-  uint32 receiver_port = 6;
-  uint32 sender_port = 7;
-  uint32 count = 8;                  // 0 = continuous (not allowed in RunTest)
+  optional uint32 receiver_port = 6;
+  optional uint32 sender_port = 7;
+  optional uint32 count = 8;         // At most 100,000 in RunTest. Not used by a continuous session
   google.protobuf.Duration interval = 9;               // The mean where the distribution is exponential
   IntervalDistribution interval_distribution = 28;     // FIXED | EXPONENTIAL (§6.5). UNSPECIFIED: sender.defaults
   google.protobuf.Duration timeout = 10;
-  uint32 padding = 11;
+  optional uint32 padding = 11;
   PaddingFill padding_fill = 12;
-  uint32 dscp = 13;
+  optional uint32 dscp = 13;
   uint32 ttl = 14;
   optional bool dont_fragment = 43;  // Never fragment the test packets (§6.1.2). Unset: sender.defaults
   SecurityMode security = 15;        // Full only. A / E / M require key_id to be in sender.keys_file (InvalidArgument otherwise)
@@ -2039,8 +2039,11 @@ message TestEvent {
     PacketLost lost = 3;             // seq, t1
     RunSummary summary = 4;
     RunError error = 5;              // stage (connect|greeting|setup|request|start|test|stop|internal), message, accept code, reason (4)
+    EventsDropped dropped = 6;       // WatchResults only: count (events dropped since the previous one delivered)
     ComparisonSummary comparison = 21;  // In place of summary, at the end of a comparison
   }
+  string session = 10;               // Empty for an ad hoc test
+  string run_id = 11;
   optional uint32 row = 22;          // In a comparison, the row the event belongs to, from 0. Unset for the event comparison, and in other tests
 }
 
@@ -2068,7 +2071,8 @@ message DscpReceived {
 }
 ```
 
-- If `count` in `RunTest` is unspecified (0), `sender.defaults.count` is used. If the resolved value is not 1–100,000, InvalidArgument (continuous is not allowed. ADR 0005). Cancelling the RPC aborts the run and sends Stop-Sessions. Concurrency is limited to `max_concurrent_tests`, and WatchResults to `max_watchers`
+- If `count` in `RunTest` is unset, `sender.defaults.count` is used. If the resolved value, a 0 in the request included, is not 1–100,000, InvalidArgument (continuous is not allowed. ADR 0005). Cancelling the RPC aborts the run and sends Stop-Sessions. Concurrency is limited to `max_concurrent_tests`, and WatchResults to `max_watchers`
+- Other status codes of `SenderService`: FailedPrecondition with the sender role disabled (every RPC but `StopTest`), and for `UpdateSession` and `DeleteSession` of a session of the configuration file; AlreadyExists for a name that `CreateSession` finds taken; NotFound for a session, or a run of `StopTest`, that does not exist. `WatchResults` takes at most 1,024 names. A `RunTest` client that does not read the last results within 5 seconds of the end of the test gets DeadlineExceeded, and ResourceExhausted at once if `max_concurrent_tests` finished tests already wait so (constants)
 - A `TestSpec` without a `mode`, in `RunTest`, `ResolveTest`, `CreateSession` and `UpdateSession`, takes that of the peer profile that applies (its own, else the one of `sender.defaults`), else `sender.defaults.mode`, which is Full unless configured. If the request then asks for something that this mode does not have, the answer is InvalidArgument with the names of the fields and where the mode comes from: the client may not have known the mode, and the value would have no effect. In Light these are `control_port`, `security` other than unauthenticated, `key_id` without `stamp_authenticated` or `stamp_hmac_tlv`, `max_pbkdf2_count`, `extensions`, `require_extensions`, `octets_to_reflect` and `padding_to_reflect`, in Full `stamp`, `ssid` and every `stamp_…` field. Values that ask for nothing (0, false, empty) are accepted. This is not checked in a request that sets `mode`, which can be a resolved `TestSpec` with the parameters of both modes: the rules of §9.2 for a session that sets its mode apply to it
 - **Thresholds**: `RunTest` and `ResolveTest` do not take `thresholds` from `sender.defaults`, an exception to ADR 0005: they would change the exit code of a `gotwamp ping` that asks for none (ADR 0023). Monitoring sessions do, and `min_samples` and `accuracy_budget` are inherited by both. The resolved `spec` always has the three fields: a gotwampd that leaves them out does not know them, and would ignore them
 - **Comparisons** (`compare`, §7.7.1): the resolved `spec` of the whole has `compare`, and leaves the compared field (`dscp` or `padding`) unset. All events have the run ID of the test, with which `StopTest` stops every row. The stream has a `started` event for each row, whose `spec` is that of the row: its value, its share of `count`, `N × interval` and no `compare`. In Full they come together, once every row has its session (§5.6.2). `packet` and `lost` events have the `row`. After the last row the event `comparison` comes in place of `summary`. An `error` event has the `row` that failed: without a `comparison` before it when a row could not be set up, and after it when a row failed later. A gotwampd that does not know `compare` would ignore it and run one test. It leaves it out of the `spec` of `ResolveTest` too, by which `gotwamp` recognizes it before it asks for a test
@@ -2195,7 +2199,7 @@ One record per line. Common fields: `type`, `time` (RFC 3339 with nanoseconds), 
 
 - Time values are in seconds (floating point). `window_summary` has the same shape as `run_summary` with a different `type`
 - `replies_discarded` in a summary has the fields of the API message (§9.5), all of them always. The older fields `late` and `stray` of the summary repeat two of them
-- In addition to the example above, summaries include `pending`, `not_sent_too_large` / `not_sent_mtu` (§7.2; the MTU is null when there are none or it is not known), `late`, `stray`, `lost_forward_est` / `lost_reverse_est` / `loss_split_valid`, `negative_owd`, `invalid_rtt`, `tx_timestamp_missing` / `tx_timestamp_invalid`, `unsupported_timestamp_format`, `reflected_mismatch`, `aborted` / `invalid`, `clock.max_clock_error_unknown` / `clock.tx_timestamps`, and `dscp_reflected: {count, mode, remarked, ce}` (null if absent). Packet records include `dscp_reflected` / `ecn_reflected` (null if absent), and `dscp_received` / `ecn_received` of the reply
+- In addition to the example above, summaries include `pending`, `not_sent_too_large` / `not_sent_mtu` (§7.2; the MTU is null when there are none or it is not known), `late`, `stray`, `lost_forward_est` / `lost_reverse_est` / `loss_split_valid`, `reordered_reverse`, `send_errors`, `negative_owd`, `invalid_rtt`, `tx_timestamp_missing` / `tx_timestamp_invalid`, `unsupported_timestamp_format`, `reflected_mismatch`, `aborted` / `invalid`, `clock.max_clock_error_unknown` / `clock.tx_timestamps`, `samples` in each delay (how many values its percentiles are from), `ipdv_rtt_p95`, `pdv_rtt_p99`, `pdv_rtt_p999` and the IPDV of each direction (`ipdv_fwd_*`, `ipdv_rev_*`) in `jitter`, and `dscp_reflected: {count, mode, remarked, ce}` (null if absent). A `window_summary` has `window`, the number of the window in its run. Packet records include `window`, `rtt_raw` (T4 − T1), `clock_offset_hint`, `t1_from_kernel`, `kind`, `dscp_reflected` / `ecn_reflected` (null if absent), and `dscp_received` / `ecn_received` of the reply
 - `negotiation` in a summary has the fields of the API message (§9.5) with configuration names: `state` is `negotiated` (Full, the fields of the example) or `configured` (Light, only `assumed`: `dscp_ecn_monitoring`, `stamp`), and the whole is null when it is not known. `reason` in a run_error is a lower-case reason of §9.5, left out when the failure is not classified
 - `stamp` in a summary has the fields of `StampSummary` (§9.5), null without `stamp`, and in a packet record those of `StampReply`, null for test packets without a TLV. Names are those of the configuration (`class_of_service`, `sw_local`), and what no reply had is null
 - `timestamps` in a summary is `{sender, reflector, tai_offset}` (§9.5): the formats are `ntp`, `ptpv2` or `mixed`, `reflector` is null without a reply, `tai_offset` is in seconds and null when unknown or not used, and the whole is null when it is not known. Packet records have `sender_timestamp_format` and `reflector_timestamp_format`, by the Z bits of the reply
@@ -2210,11 +2214,11 @@ One record per line. Common fields: `type`, `time` (RFC 3339 with nanoseconds), 
 ### 9.8 Logging
 
 - `log/slog`. JSON (default) or text. Levels debug/info/warn/error
-- Run start, end, and failure, control connection accept/reject (with reason), configuration reload differences, and clock synchronization state changes are logged at info. Per-packet events are at debug
+- Run start and end, control connection accept/reject (with reason), configuration reload differences, and clock synchronization state changes are logged at info; a run of a monitoring session that failed or was skipped at warn, and a configuration that a reload refused at error. Packets are not logged one by one, except a reply that the reflector could not send: at debug, or at warn at most once a minute if it is too large for the MTU (§6.1.2)
 - The outcome of the thresholds of a monitoring session (§7.7) is logged when it changes, and with the first run or window that completes after the session starts, is created or is redefined: `thresholds breached` and `thresholds not evaluated` at warn, with the values in `breached` and the reasons in `not_evaluated`, by condition, and `thresholds passed` at info. While a session stays breached or not evaluated, the record is repeated at most once per hour (fixed), with the values of the latest result. `results` is the number of results with that outcome since the record before, this one included. Every result is in the metrics, the events and the JSON Lines records. Aborted and invalid runs do not count: they have records of their own
-- Peer address, port, and SID are output as structured fields. Packet content dumps are debug only
+- Peer address, port, and SID are output as structured fields. Packet contents are not logged
 - Monitoring session logs carry session, run_id, and target (plus SID for Full); ad hoc measurement logs carry run_id, target, and mode. The startup log includes the actual timestamping mode
-- Delegated measurements (§9.5) leave audit records with `component` `audit`: `delegated test started` and `delegated test ended` at info, `delegated test refused` at warn. Each has `client` (the CN of the certificate, or `uid:N` over the UDS), `client_id` (`sha256:` and the fingerprint of the certificate, or `uid:N`), `share` (the name that its use counts for, §9.5), `remote` and `target`, with `source_address` if the request has one; unless the request is invalid, `run_id` and the parameters (`mode`, `control_port`, `receiver_port`, `packets`, `interval`, `interval_distribution`, `timeout`, `padding`, `dont_fragment`, `interface`, `dscp`, `security`, `key_id`, `profile`; for a comparison also `compare`, such as `dscp=0,34,46`, with the largest padding of the rows in `padding`, the first DSCP in `dscp`, and an empty `sid`); and `address`, once the target was looked up. The end has `outcome` (`completed`, `stopped`, `time_limit`, `failed`), `sent`, `received`, `lost`, `sid`, `error`, `budget_remaining` and `client_budget_remaining`; a refusal has `reason`, as in the metric, and `error`. One for `concurrency` or `budget` also has `used_by`: the clients that use the most, up to 5, with their tests or packets, such as `agent-a: 9000, uid:1000: 800`. The caller is not told these names
+- Delegated measurements (§9.5) leave audit records with `component` `audit`: `delegated test started` and `delegated test ended` at info, `delegated test refused` at warn. Each has `client` (the CN of the certificate, or `uid:N` over the UDS), `client_id` (`sha256:` and the fingerprint of the certificate, or `uid:N`), `share` (the name that its use counts for, §9.5), `remote` and `target`, with `source_address` if the request has one; unless the request is invalid, `run_id` and the parameters (`mode`, `control_port`, `receiver_port`, `packets`, `interval`, `interval_distribution`, `timeout`, `padding`, `dont_fragment`, `interface`, `dscp`, `security`, `key_id`, `profile`; for a comparison also `compare`, such as `dscp=0,34,46`, with the largest padding of the rows in `padding`, the first DSCP in `dscp`, and an empty `sid`); and `address`, once the target was looked up. The end has `took`, `outcome` (`completed`, `stopped`, `time_limit`, `failed`), `remote_endpoint` (the UDP address the packets went to), `sent`, `received`, `lost`, `sid`, `error`, `budget_remaining` and `client_budget_remaining`; a refusal has `reason`, as in the metric, and `error`. One for `concurrency` or `budget` also has `used_by`: the clients that use the most, up to 5, with their tests or packets, such as `agent-a: 9000, uid:1000: 800`. The caller is not told these names
 - Time values are output as strings of the form `43.5ms` in both JSON and text (not as nanosecond integers)
 - Failures to read the clock state are logged once at Warn when they begin and once at Info on recovery (even if the state itself does not change)
 - Secrets (keys, passphrases, pfs contents, OTLP header values) appear in neither logs nor errors
@@ -2299,12 +2303,12 @@ With `export.otlp.enabled`, the results of the monitoring sessions are sent as O
 | Command | Description |
 |---------|------|
 | `gotwamp ping TARGET [flags]` | Ad hoc measurement. Streams per-packet lines and prints a summary at the end. `--direct` needs no daemon (§10.5) |
-| `gotwamp session list` | List monitoring sessions (name, target, mode, schedule, state, last result), all of them, by name. The CLI follows the pages of `ListSessions` (§9.5); JSON output is one document |
+| `gotwamp session list` | List monitoring sessions (name, target, mode, schedule, state, source (`config` or `api`), last result), all of them, by name. The CLI follows the pages of `ListSessions` (§9.5); JSON output is one document |
 | `gotwamp session show NAME` | Details (spec, the control connection of a session with a `control_group`, and the most recent summary) |
 | `gotwamp session add -f FILE.yaml` / `gotwamp session add NAME --target ... [same flags as ping] --frequency 60s [--control-group GROUP]` | Add (API-originated). A gotwampd that does not know `control_group` leaves it out, of which the CLI warns. With `-f` the file describes the whole session: every flag of the command that describes one is refused (exit code 2), and only the global flags go with it. `--continuous` excludes `--frequency`, `--jitter` and `--count`, and `--window` needs `--continuous` (exit code 2) |
 | `gotwamp session update NAME -f FILE.yaml` | Update (recreate). Takes the flags of `session add` instead of `-f` too, with the same rules. FILE.yaml accepts the same keys as `sender.sessions[]` (including `profile`, `dont_fragment`, `reflector_sequence`, `dscp_ecn_monitoring`, `security`, `key_id`, `extensions`, `require_extensions`, `octets_to_reflect`, `padding_to_reflect`, `stamp`, `ssid`, `stamp_zero_ssid`, `stamp_tlvs`, `stamp_reply_dscp`, `stamp_authenticated`, `stamp_hmac_tlv`, `timestamp_format`, `thresholds`, `min_samples`, `accuracy_budget`). `tx_timestamp_wait` cannot be specified for API sessions (taken from sender.defaults) |
 | `gotwamp session remove NAME` | Delete |
-| `gotwamp session start NAME` / `stop NAME` | Pause / resume |
+| `gotwamp session start NAME` / `stop NAME` | Resume / pause |
 | `gotwamp stats NAME [--last N] [--since DURATION]` | Recent run/window summaries |
 | `gotwamp watch [NAME ...] [--packets]` | Stream results |
 | `gotwamp mcp` | Serve the state and the results of gotwampd to an AI agent, over the Model Context Protocol on stdin and stdout. Read-only, unless `--allow-tests` lets the agent run bounded measurements (§10.8) |
@@ -2463,7 +2467,7 @@ When one-way delay is invalid, both the forward and reverse lines get `(unsync: 
 
 **twping's formats** (`-M`, `-R`) are for tools written for perfSONAR's twping. They exclude each other and `--output json` / `jsonl`; `-R` excludes `-q`, and `-M` prints the same with and without it. Errors and warnings go to stderr, as with JSON, and the exit codes are those of §10.4. When gotwampd dropped events because the CLI was too slow to take them, a warning says how many packets the output lacks. gotwamp computes the delay statistics of `-M` from the packets by twping's definitions, so they differ slightly from those of its own summary.
 
-`-M` prints `KEY<TAB>VALUE` lines in this order, then an empty line. Delays and errors are in seconds, in C's `%g`; times are 64-bit NTP timestamps (seconds × 2^32) as decimal numbers. "Same" means the definition of twping (owamp `stats.c`).
+`-M` prints `KEY<TAB>VALUE` lines in twping's order, then an empty line; the table groups the keys by meaning. Delays and errors are in seconds, in C's `%g`; times are 64-bit NTP timestamps (seconds × 2^32) as decimal numbers. "Same" means the definition of twping (owamp `stats.c`).
 
 | Key | Value | Compared with twping |
 |------|------|------|
@@ -2510,7 +2514,7 @@ These are the Sender Sequence Number; T1 and T2, each with its synchronized flag
 | 4 | Protocol/control error (Server refusal, timeout, Modes mismatch, a required extension that is not offered, no SSID in a reply with `--stamp-zero-ssid stop`, also when replies arrived) |
 | 5 | ping: a threshold (`--fail-on`, §7.7) was breached, also when all packets were lost |
 | 6 | ping: no threshold was breached, but at least one could not be evaluated |
-| 130 | Interrupted (SIGINT). ping prints the summary up to the point of interruption |
+| 130 | Interrupted (SIGINT or SIGTERM). ping prints the summary up to the point of interruption |
 
 Output that cannot be written (a closed pipe, a full disk) is a general error, code 1, for every command; a subcommand that does not exist (`gotwamp config valdate`) is an invalid argument, code 2, and not the help of its parent with code 0.
 
@@ -2787,6 +2791,7 @@ A peer profile holds what §11.1 and §11.2 say of one kind of peer, for the tes
 |------|------|------|
 | Common | Control port | 862/tcp |
 | Common | Light reflection port | 862/udp |
+| Common | sender.enabled / reflector.enabled | false / true |
 | Sender | profile | (empty = none) |
 | Sender | mode | full (with a profile: that of the profile) |
 | Sender | count / interval / timeout | 100 / 100ms / 2s |
@@ -2797,6 +2802,8 @@ A peer profile holds what §11.1 and §11.2 say of one kind of peer, for the tes
 | Sender | sender_port_range | 49152-57343 |
 | Sender | interface | (empty = not bound) |
 | Sender | receiver_port (Full) | Same as Sender Port |
+| Sender | sender_port | 0 (= one of sender_port_range) |
+| Sender | zero_addresses / accept_alternate_port / tolerate_zero_multiplier / control_dscp | false / true / true / 0 |
 | Sender | start_time | zero |
 | Sender | control_timeout / end_delay | 15s / 0s |
 | Sender | max_pbkdf2_count | 32768 |
@@ -2816,11 +2823,13 @@ A peer profile holds what §11.1 and §11.2 say of one kind of peer, for the tes
 | Reflector | max_connections / max_connections_per_source / max_sessions_per_connection / max_sessions / max_sessions_per_source | 64 / 0 (no limit) / 16 / 1024 / 0 (no limit) |
 | Reflector | ipv6_source_prefix | 64 (128 = each address) |
 | Reflector | control.rate_limit_pps / light.rate_limit_pps | 0 (no limit) / 0 (no limit) |
-| Reflector | test_port_range | 20000-29999 |
+| Reflector | test_port_range / control.honor_requested_port | 20000-29999 / true |
+| Reflector | control.acl / light.acl | (empty = every source) / (empty = every source) |
 | Reflector | control.interface / light.listeners[].interface | (empty = not bound) / (empty = not bound) |
 | Reflector | verify_sender / sender_address | address / any |
 | Reflector | light.sequence / flow_timeout / max_flows / max_flows_per_source | per_flow / 900s / 65536 / 0 (no limit) |
-| Reflector | light.dscp_policy / light.dscp_ecn_monitoring | copy / false |
+| Reflector | light.dscp_policy / light.dscp_fixed / light.dscp_ecn_monitoring | copy / 0 / false |
+| Reflector | ttl | 255 |
 | Reflector | max_packet_size / max_padding | 9000 / 9000 (Full returns Accept 3 when header length (14 / 48 for A and E) + padding > max_packet_size) |
 | Reflector | dont_fragment | false |
 | Reflector | read_buffer | 0 (= 1MiB) |
@@ -2836,6 +2845,10 @@ A peer profile holds what §11.1 and §11.2 say of one kind of peer, for the tes
 | daemon | clock.tai_offset / error added while it is unknown | auto (the kernel's) / 64s (constant) |
 | daemon | hardware_interface | (empty. For the Light sender, the interface on the route to the destination) |
 | daemon | UDS / metrics listen | /run/gotwamp/gotwampd.sock / 127.0.0.1:9862 |
+| daemon | api.socket_mode / api.socket_group | 0660 / gotwamp |
+| daemon | log.level / log.format | info / json |
+| daemon | clock.sync / clock.max_error | auto / 0s |
+| daemon | realtime.lock_os_thread | false |
 | daemon | api.tcp.listen | (empty = disabled) |
 | daemon | api.tcp.allowed_names / delegated_names / read_only_names | (empty = every certificate the CA signed has full access) |
 | daemon | API over TCP: TLS handshake deadline / concurrency | 10s / 64 |
@@ -2846,7 +2859,7 @@ A peer profile holds what §11.1 and §11.2 say of one kind of peer, for the tes
 | daemon | delegation: max_rate_pps / max_packets / max_duration / max_padding / max_concurrent | 50 / 1000 / 60s / 1400 / 2 |
 | daemon | delegation: budget_packets / budget_period / time for the lookup of a target | 10,000 / 1h / 10s (constant) |
 | daemon | delegation: max_concurrent_per_client / budget_packets_per_client / clients not in `delegated_names` counted apart | 0 / 0 (= the limits of all clients) / 1024 (constant) |
-| daemon | export.jsonl: path / records / rotate.max_size / rotate.max_files / rotate.daily | /var/lib/gotwamp/results.jsonl / run_summary, window_summary, run_error (empty = these) / 100MiB (0 = 100MiB) / 10 (0 = none kept) / false |
+| daemon | export.jsonl: enabled / path / records / rotate.max_size / rotate.max_files / rotate.daily | false / /var/lib/gotwamp/results.jsonl / run_summary, window_summary, run_error (empty = these) / 100MiB (0 = 100MiB) / 10 (0 = none kept) / false |
 | daemon | export.otlp: enabled / protocol / url_path / compression / tls.insecure / temporality | false / grpc / /v1/metrics / gzip / false / cumulative |
 | daemon | export.otlp: timeout / queue_size / batch_size / flush_interval | 10s / 2048 / 64 / 5s |
 | daemon | OTLP retry backoff / give-up time / request size limit / shutdown flush | 1s–30s / 5 min / 3 MiB / 2s (constants) |

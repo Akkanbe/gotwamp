@@ -382,9 +382,10 @@ type ControlServer struct {
 	// when KeysFile is set (see OfferedModes).
 	Modes []string `yaml:"modes"`
 	// Extensions are the TWAMP extensions offered: individual_session_control
-	// (RFC 5938), reflect_octets and symmetrical_size (RFC 6038), and
-	// dscp_ecn_monitoring (RFC 7750). The client picks among them, so
-	// offering costs nothing; all four by default.
+	// (RFC 5938), reflect_octets and symmetrical_size (RFC 6038),
+	// dscp_ecn_monitoring (RFC 7750) and ptpv2_timestamp (RFC 8186). The
+	// client picks among them, so offering costs nothing; all five by
+	// default.
 	Extensions []string `yaml:"extensions"`
 	// EnforceStartTime drops the test packets that arrive before the Start
 	// Time of their Request-TW-Session, by the reflector's clock (CMP-26).

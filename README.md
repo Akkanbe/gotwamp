@@ -205,6 +205,7 @@ reverse  min/median/max = 0.00/0.01/0.04 ms   (unsync: clocks not synchronized)
 reflector processing min/max = 53/248 us
 jitter   ipdv mean 0.02 ms, max 0.03 ms; pdv p95 0.03 ms; rfc3550 0.00 ms
 hops     forward 0, reverse 0
+features unauthenticated; in use: none
 timestamps: kernel (sender), reflector synced: no
 ```
 

@@ -724,7 +724,7 @@ gotwamp_delegated_tests_total{result="failed"} 0
 }
 
 // TestDocumentedMetrics: docs/ops/metrics.md lists exactly the metrics the
-// Collector has, and the other operations documents name no metric beside them.
+// Collector has.
 func TestDocumentedMetrics(t *testing.T) {
 	names := func(path, pattern string) []string {
 		b, err := os.ReadFile(path)
@@ -752,16 +752,42 @@ func TestDocumentedMetrics(t *testing.T) {
 			t.Errorf("docs/ops/metrics.md has %s, which does not exist", n)
 		}
 	}
-	others, err := filepath.Glob("../../../docs/ops/*.md")
-	if err != nil || len(others) < 5 {
-		t.Fatalf("documents: %v, %v", others, err)
+}
+
+// TestDocumentsNameMetrics: a metric that the README, a document of docs/ops, an
+// example alert or the Grafana dashboard names exists. metrics.md has every
+// metric (TestDocumentedMetrics); the others name some.
+func TestDocumentsNameMetrics(t *testing.T) {
+	read := func(path string) string {
+		b, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(b)
 	}
-	for _, path := range others {
-		for _, n := range names(path, "`(gotwamp_[a-z0-9_]+[a-z0-9])[`{ ]") {
-			if !slices.Contains(code, n) {
-				t.Errorf("%s has %s, which does not exist", filepath.Base(path), n)
+	exists := map[string]bool{}
+	for _, m := range regexp.MustCompile(`desc\("(gotwamp_[a-z0-9_]+)"`).FindAllStringSubmatch(read("collector.go"), -1) {
+		exists[m[1]] = true
+	}
+	files, err := filepath.Glob("../../../docs/ops/*")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// "gotwamp_sender_*" and the names of the packages (gotwamp_0.1.0_…) are
+	// no metrics: a name ends in a letter or digit, and has a letter first.
+	name := regexp.MustCompile(`\bgotwamp_[a-z][a-z0-9_]*[a-z0-9]\b`)
+	series := regexp.MustCompile(`_(bucket|sum|count)$`)
+	found := 0
+	for _, path := range append(files, "../../../README.md") {
+		for _, n := range name.FindAllString(read(path), -1) {
+			found++
+			if !exists[n] && !exists[series.ReplaceAllString(n, "")] {
+				t.Errorf("%s names %s, which does not exist", filepath.Base(path), n)
 			}
 		}
+	}
+	if found < 100 {
+		t.Fatalf("found only %d names in the documents", found)
 	}
 }
 

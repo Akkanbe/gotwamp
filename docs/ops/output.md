@@ -62,7 +62,7 @@ When `gotwamp` and gotwampd have different versions, a field that `gotwamp` does
 | 4 | The control connection or the peer failed: refused, timed out, no common security mode, a required extension not offered, or no SSID in a reply with `--stamp-zero-ssid stop`. Also a call that an older gotwampd does not know | `ping`: the document, with an `error` event. Otherwise empty |
 | 5 | `ping`: a threshold (`--fail-on`) was breached, also when no reply arrived. With `--compare`, that of any value | The document |
 | 6 | `ping`: no threshold was breached, but at least one could not be evaluated: it did not pass either | The document |
-| 130 | Interrupted (SIGINT) | `ping`: the document, with the summary up to then and `"aborted": true` |
+| 130 | Interrupted (SIGINT or SIGTERM) | `ping`: the document, with the summary up to then and `"aborted": true` |
 
 - Except for a `ping` that lost every packet, a command that fails writes one line to stderr that starts with `gotwamp: `. The text is for people and can change. Decide by the exit status and, for a failed run, by `reason`
 - There is no JSON document for errors other than those of a run. When stdout is empty, the exit status tells what happened

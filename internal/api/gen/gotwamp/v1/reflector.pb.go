@@ -90,7 +90,8 @@ const (
 	DropReason_DROP_REASON_UNKNOWN_SESSION DropReason = 3
 	// Rate limit exceeded: that of the source (Light) or of the session (Full).
 	DropReason_DROP_REASON_RATE_LIMIT DropReason = 4
-	// Arrived before Start-Sessions.
+	// Arrived before Start-Sessions, or before the Start Time where
+	// reflector.control.enforce_start_time is set.
 	DropReason_DROP_REASON_NOT_STARTED DropReason = 5
 	// Arrived after Stop-Sessions plus Timeout.
 	DropReason_DROP_REASON_DRAINED DropReason = 6

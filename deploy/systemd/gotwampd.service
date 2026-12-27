@@ -24,7 +24,7 @@ RestartSec=5s
 RestartPreventExitStatus=1
 
 # /run/gotwamp holds the API socket (0660, group gotwamp); /var/lib/gotwamp
-# holds the JSON Lines results.
+# holds the JSON Lines results and the SQLite result store.
 RuntimeDirectory=gotwamp
 RuntimeDirectoryMode=0750
 StateDirectory=gotwamp

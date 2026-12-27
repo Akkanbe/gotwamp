@@ -38,7 +38,8 @@ enum DropReason {
   DROP_REASON_UNKNOWN_SESSION = 3;
   // Rate limit exceeded: that of the source (Light) or of the session (Full).
   DROP_REASON_RATE_LIMIT = 4;
-  // Arrived before Start-Sessions.
+  // Arrived before Start-Sessions, or before the Start Time where
+  // reflector.control.enforce_start_time is set.
   DROP_REASON_NOT_STARTED = 5;
   // Arrived after Stop-Sessions plus Timeout.
   DROP_REASON_DRAINED = 6;
