@@ -605,11 +605,16 @@ func TestRefusedForSize(t *testing.T) {
 					t.Fatalf("WriteTo of %d octets: %v, want EMSGSIZE", size, err)
 				}
 			}
-			if mtu, err := tx.(MTUReporter).RefusingMTU(rx.LocalAddr(), netip.Addr{}, -1, size); err != nil || mtu != lo.MTU {
+			// For the MTU of lo, 65536, some kernels tell the largest IPv4
+			// packet, 65535, with which they compared the packet.
+			told := func(mtu int) bool {
+				return mtu == lo.MTU || f.network == "udp4" && lo.MTU > 65535 && mtu == 65535
+			}
+			if mtu, err := tx.(MTUReporter).RefusingMTU(rx.LocalAddr(), netip.Addr{}, -1, size); err != nil || !told(mtu) {
 				t.Errorf("RefusingMTU = %d, %v; want %d", mtu, err, lo.MTU)
 			}
 			// The source and the TOS of a packet that sets its own.
-			if mtu, err := tx.(MTUReporter).RefusingMTU(rx.LocalAddr(), f.loopback, 0xb8, size); err != nil || mtu != lo.MTU {
+			if mtu, err := tx.(MTUReporter).RefusingMTU(rx.LocalAddr(), f.loopback, 0xb8, size); err != nil || !told(mtu) {
 				t.Errorf("RefusingMTU from %v with TOS 0xb8 = %d, %v; want %d", f.loopback, mtu, err, lo.MTU)
 			}
 			if mtu, err := tx.(MTUReporter).RefusingMTU(rx.LocalAddr(), netip.Addr{}, -1, 100); err == nil {
