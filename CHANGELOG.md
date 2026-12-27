@@ -226,6 +226,9 @@ From the audit of the whole implementation (2026-12-27, SPEC 0.19). What a user 
 
 ### Fixed
 
+- Delegated tests keep their shared limit when an individual slot becomes free. A refusal now names the client limit when both concurrency limits are reached. Client and total packet charges expire together, keeping status and Prometheus counts consistent.
+- `gotwamp` uses the literal Unix socket path even with `#`, `?` or `%` in the name. A write error in the built-in help or `--version` output now gives exit code 1.
+
 Found by the reviews from the maintenance and operations point of view (A: statistics and monitoring, B: daemon / CLI / configuration / distribution, C: protocol and data path).
 
 - The per-packet records in the result store always belong to the same run or window as the latest summary of the session: a run that loses every packet has a record of each, a window just opened no longer discards the records of the one before, and records go when their summary leaves the history. The records are internal: no API returns them yet.

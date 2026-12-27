@@ -72,7 +72,11 @@ func TestSocketPaths(t *testing.T) {
 	go func() { _ = srv.Serve(lis) }()
 	t.Cleanup(srv.Stop)
 
-	for _, sock := range []string{"d.sock", "./d.sock", filepath.Join(dir, "d.sock")} {
+	const special = "a%20b?#.sock"
+	if err := os.Symlink("d.sock", special); err != nil {
+		t.Fatal(err)
+	}
+	for _, sock := range []string{"d.sock", "./d.sock", filepath.Join(dir, "d.sock"), special, filepath.Join(dir, special)} {
 		var out, errb bytes.Buffer
 		code := Main(t.Context(), []string{"--socket", sock, "status", "--timeout", "5s"}, BuildInfo{},
 			Env{Stdout: &out, Stderr: &errb, Getenv: func(string) string { return "" }})
@@ -215,6 +219,16 @@ func TestRPCErrorMessages(t *testing.T) {
 		var ee *exitError
 		if err := g.rpcError(tc.err); !errors.As(err, &ee) || ee.code != tc.code || err.Error() != tc.want {
 			t.Errorf("rpcError(%v) = %v (exit %v), want %q (exit %d)", tc.err, err, ee, tc.want, tc.code)
+		}
+	}
+}
+
+func TestBuiltinOutputFails(t *testing.T) {
+	h := newHarness(t)
+	for _, args := range [][]string{{"--version"}, {"--help"}, {"ping", "--help"}, {"help", "ping"}, {"config"}} {
+		code, errs := h.runOutput(t.Context(), fullDisk{}, args...)
+		if code != ExitFailure || !strings.Contains(errs, errFullDisk.Error()) {
+			t.Errorf("%v: exit %d, stderr %q", args, code, errs)
 		}
 	}
 }

@@ -1,10 +1,8 @@
 package daemon
 
 import (
-	"cmp"
 	"fmt"
 	"maps"
-	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -68,6 +66,9 @@ type delegationUse struct {
 	clients map[clientKey]*clientUse
 	// others is how many of clients are not listed.
 	others int
+	// overflow remembers who shares the extra entry until its use expires.
+	// Once it fills, all newcomers share until then.
+	overflow map[clientKey]struct{}
 	// tests and refusals are counters by outcome and by reason, sent is one
 	// of packets, and counters has refusals and packets by label.
 	tests, refusals map[string]uint64
@@ -144,15 +145,23 @@ const (
 	allFull
 )
 
-// client returns the entry of k, a new one if it has none. The caller holds
-// the lock and takes a place at once: an entry without any use may go.
-func (u *delegationUse) client(k clientKey) *clientUse {
-	c := u.clients[k]
-	if c != nil {
-		return c
+var overflowKey = clientKey{kind: clientOverflow, name: otherClients}
+
+// account returns the key under which k's use counts. A client that has
+// used the shared entry keeps it even when an individual slot becomes free.
+// The caller holds the lock.
+func (u *delegationUse) account(k clientKey, now time.Time) clientKey {
+	if k.kind == clientListed || u.clients[k] != nil {
+		return k
 	}
-	if k.kind != clientListed && u.others >= maxClients {
-		now := time.Now()
+	if shared := u.clients[overflowKey]; shared != nil {
+		if shared.running == 0 && shared.budget.used(now) == 0 {
+			clear(u.overflow)
+		} else if _, ok := u.overflow[k]; ok || len(u.overflow) >= maxClients {
+			return overflowKey
+		}
+	}
+	if u.others >= maxClients {
 		maps.DeleteFunc(u.clients, func(k clientKey, c *clientUse) bool {
 			gone := k.kind != clientListed && k.kind != clientOverflow && c.running == 0 && c.budget.used(now) == 0
 			if gone {
@@ -161,19 +170,10 @@ func (u *delegationUse) client(k clientKey) *clientUse {
 			return gone
 		})
 		if u.others >= maxClients {
-			k = clientKey{kind: clientOverflow, name: otherClients}
-			if c := u.clients[k]; c != nil {
-				return c
-			}
+			return overflowKey
 		}
 	}
-	_, packets := u.clientLimits()
-	c = &clientUse{budget: packetBudget{limit: packets, period: u.limits.BudgetPeriod}}
-	u.clients[k] = c
-	if k.kind != clientListed && k.kind != clientOverflow {
-		u.others++
-	}
-	return c
+	return k
 }
 
 // take takes a place for a test of k, or tells which limit has none; usedBy
@@ -183,16 +183,26 @@ func (u *delegationUse) client(k clientKey) *clientUse {
 func (u *delegationUse) take(k clientKey) (c *clientUse, full useLimit, usedBy string) {
 	u.mu.Lock()
 	defer u.mu.Unlock()
-	if own := u.clients[k]; own != nil && u.limits.MaxConcurrentPerClient > 0 && own.running >= u.limits.MaxConcurrentPerClient {
+	key := u.account(k, time.Now())
+	c = u.clients[key]
+	if n := u.limits.MaxConcurrentPerClient; n > 0 && c != nil && c.running >= n {
 		return nil, clientFull, ""
 	}
 	if u.all.running >= u.limits.MaxConcurrent {
 		return nil, allFull, u.most(func(c *clientUse) int { return c.running })
 	}
-	c = u.client(k)
-	// The shared entry of the clients beyond maxClients.
-	if n := u.limits.MaxConcurrentPerClient; n > 0 && c.running >= n {
-		return nil, clientFull, ""
+	if c == nil {
+		_, packets := u.clientLimits()
+		c = &clientUse{budget: packetBudget{limit: packets, period: u.limits.BudgetPeriod}}
+		u.clients[key] = c
+		if key == overflowKey {
+			u.overflow = make(map[clientKey]struct{})
+		} else if key.kind != clientListed {
+			u.others++
+		}
+	}
+	if key == overflowKey && len(u.overflow) < maxClients {
+		u.overflow[k] = struct{}{}
 	}
 	c.running++
 	u.all.running++
@@ -231,10 +241,6 @@ func (u *delegationUse) charge(c *clientUse, n int) budgetRefusal {
 		r.full, r.left = allFull, all
 		r.usedBy = u.most(func(c *clientUse) int { return c.budget.used(now) })
 	default:
-		// The limits that hold have room. Without one of its own a client
-		// only counts what it uses, and the end of a test can count a moment
-		// longer there than in the total (budgetSteps): the test is charged
-		// all the same, or its end would give back what it never took.
 		c.budget.take(n)
 		u.all.budget.charge(n, now)
 		return r
@@ -259,15 +265,27 @@ func (u *delegationUse) most(use func(*clientUse) int) string {
 		name string
 		used int
 	}
-	var list []entry
+	// Keep only the five leaders while holding the accounting lock.
+	// Equal counts are ordered by name for a stable audit record.
+	var top [5]entry
 	for k, c := range u.clients {
-		if n := use(c); n > 0 {
-			list = append(list, entry{k.name, n})
+		n := use(c)
+		if n == 0 {
+			continue
+		}
+		for i, e := range top {
+			if n > e.used || n == e.used && k.name < e.name {
+				copy(top[i+1:], top[i:])
+				top[i] = entry{k.name, n}
+				break
+			}
 		}
 	}
-	slices.SortFunc(list, func(a, b entry) int { return cmp.Or(b.used-a.used, strings.Compare(a.name, b.name)) })
-	var text []string
-	for _, e := range list[:min(len(list), 5)] {
+	text := make([]string, 0, len(top))
+	for _, e := range top {
+		if e.used == 0 {
+			break
+		}
 		text = append(text, fmt.Sprintf("%s: %d", auditText(e.name), e.used))
 	}
 	return strings.Join(text, ", ")
@@ -298,40 +316,31 @@ func (u *delegationUse) end(k clientKey, c *clientUse, charged int, outcome stri
 	u.mu.Lock()
 	defer u.mu.Unlock()
 	now := time.Now()
-	for _, e := range []*clientUse{c, &u.all} {
-		e.running--
-		e.budget.end(charged, now)
-	}
+	c.running--
+	u.all.running--
+	at := u.all.budget.end(charged, now)
+	c.budget.endAt(charged, at)
 	u.tests[outcome]++
 	u.sent += sent
 	u.counters[u.label(k)].sent += sent
 	return c.budget.remaining(now), u.all.budget.remaining(now)
 }
 
-// of returns the tests that run for k, and what is left of its budget.
+// status reads the client and the total at one instant, so that a test
+// cannot start, end or expire between the two readings.
 //
 //declscope:shared // delegation.go tells the client
-func (u *delegationUse) of(k clientKey) (running, left int) {
+func (u *delegationUse) status(k clientKey) (running, left, allRunning, allLeft int) {
 	u.mu.Lock()
 	defer u.mu.Unlock()
-	c := u.clients[k]
-	if c == nil && k.kind != clientListed && u.others >= maxClients {
-		c = u.clients[clientKey{kind: clientOverflow, name: otherClients}]
-	}
+	now := time.Now()
+	c := u.clients[u.account(k, now)]
 	if c == nil {
 		_, left = u.clientLimits()
-		return 0, left
+	} else {
+		running, left = c.running, c.budget.remaining(now)
 	}
-	return c.running, c.budget.remaining(time.Now())
-}
-
-// total returns the tests that run, and what is left of the budget of all.
-//
-//declscope:shared // delegation.go tells the client
-func (u *delegationUse) total() (running, left int) {
-	u.mu.Lock()
-	defer u.mu.Unlock()
-	return u.all.running, u.all.budget.remaining(time.Now())
+	return running, left, u.all.running, u.all.budget.remaining(now)
 }
 
 // label is the client in the metrics.

@@ -469,9 +469,8 @@ func (d *delegation) access(c caller) *gotwampv1.ClientAccess {
 		return a
 	}
 	l := &d.limits
-	allRunning, allLeft := d.use.total()
 	tests, packets := d.use.clientLimits()
-	running, left := d.use.of(c.share)
+	running, left, allRunning, allLeft := d.use.status(c.share)
 	a.Delegation = &gotwampv1.DelegationStatus{
 		MaxRatePps: count32(l.MaxRatePPS), MaxPackets: count32(l.MaxPackets), MaxDuration: durationpb.New(l.MaxDuration), MaxPadding: count32(l.MaxPadding),
 		MaxConcurrent: count32(l.MaxConcurrent), Running: count32(allRunning),

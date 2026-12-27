@@ -58,7 +58,7 @@ func TestDelegationUsePeriod(t *testing.T) {
 			t.Errorf("more than a whole share: %+v", r)
 		}
 		time.Sleep(r.wait)
-		if running, left := u.of(a); running != 0 || left != 60 {
+		if running, left, _, _ := u.status(a); running != 0 || left != 60 {
 			t.Errorf("a after the period: %d running, %d left", running, left)
 		}
 		if r := run(b, 20); r.full != hasRoom {
@@ -88,10 +88,8 @@ func TestDelegationUseWithoutShare(t *testing.T) {
 	}
 }
 
-// TestDelegationUseCountsWithoutShare: a client without a limit of its own is
-// charged what the total has room for, also while the end of its last test
-// still counts for it and no longer in the total, where it ended in the same
-// step of the period as the test of another client.
+// TestDelegationUseCountsWithoutShare: two clients finishing in one step
+// regain the full budget together.
 func TestDelegationUseCountsWithoutShare(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		u := newDelegationUse(config.Delegation{MaxConcurrent: 4, BudgetPackets: 100, BudgetPeriod: time.Hour}, []string{"a", "b"})
@@ -103,17 +101,17 @@ func TestDelegationUseCountsWithoutShare(t *testing.T) {
 		u.end(a, ca, 10, "completed", 10)
 		time.Sleep(time.Second) // less than a step of the period, 3.6s
 		u.end(b, cb, 30, "completed", 30)
-		time.Sleep(time.Hour + 3*time.Second) // gone from the total, not yet from b
+		time.Sleep(time.Hour + 3*time.Second) // both charges have expired
 		cb, _, _ = u.take(b)
 		if r := u.charge(cb, 100); r.full != hasRoom {
 			t.Fatalf("the whole budget: %+v", r)
 		}
-		if s := u.stats(); s.BudgetRemaining != 0 || s.Clients["b"].BudgetUsed < 100 {
+		if s := u.stats(); s.BudgetRemaining != 0 || s.Clients["b"].BudgetUsed != 100 {
 			t.Errorf("while it runs: %d left for all, %+v", s.BudgetRemaining, s.Clients["b"])
 		}
 		u.end(b, cb, 100, "completed", 100)
 		time.Sleep(2 * time.Hour)
-		if running, left := u.of(b); running != 0 || left != 100 {
+		if running, left, _, _ := u.status(b); running != 0 || left != 100 {
 			t.Errorf("b after the period: %d running, %d left", running, left)
 		}
 		if s := u.stats(); s.BudgetRemaining != 100 || s.Clients["b"].BudgetUsed != 0 {
@@ -160,7 +158,7 @@ func TestDelegationUseClients(t *testing.T) {
 		if fmt.Sprint(got) != fmt.Sprint([]useLimit{hasRoom, hasRoom, clientFull}) {
 			t.Errorf("clients beyond the most: %v", got)
 		}
-		if running, _ := u.of(clientKey{clientUser, "z"}); running != 2 {
+		if running, _, _, _ := u.status(clientKey{clientUser, "z"}); running != 2 {
 			t.Errorf("a client that shares is told %d running tests", running)
 		}
 		if len(u.clients) != maxClients+2 {
@@ -233,7 +231,7 @@ func TestDelegationUseConcurrent(t *testing.T) {
 	for i := range charged {
 		n := charged[i].Load()
 		sum += n
-		_, left := u.of(clientKey{clientListed, string(rune('a' + i))})
+		_, left, _, _ := u.status(clientKey{clientListed, string(rune('a' + i))})
 		if n > 300 || int64(left) != 300-n {
 			t.Errorf("client %d was charged %d and has %d left", i, n, left)
 		}
@@ -241,4 +239,102 @@ func TestDelegationUseConcurrent(t *testing.T) {
 	if s := u.stats(); sum > 1000 || s.Running != 0 || int64(s.BudgetRemaining) != 1000-sum {
 		t.Errorf("%d charged, stats %+v", sum, s)
 	}
+}
+
+// The total and every client must release the same packets on the same tick.
+func TestDelegationUseExpiry(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		u := newDelegationUse(config.Delegation{MaxConcurrent: 2, BudgetPackets: 20, BudgetPacketsPerClient: 10, BudgetPeriod: time.Hour}, []string{"a", "b"})
+		for _, name := range []string{"a", "b"} {
+			k := clientKey{clientListed, name}
+			c, _, _ := u.take(k)
+			u.charge(c, 10)
+			u.end(k, c, 10, "completed", 10)
+			time.Sleep(time.Second)
+		}
+		time.Sleep(time.Hour + 2*time.Second)
+		s := u.stats()
+		if got := s.Clients["a"].BudgetUsed + s.Clients["b"].BudgetUsed; got != 20-s.BudgetRemaining {
+			t.Errorf("clients use %d packets but the total is %d", got, 20-s.BudgetRemaining)
+		}
+	})
+}
+
+func TestDelegationUseOverflow(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		u := newDelegationUse(config.Delegation{MaxConcurrent: 1, MaxConcurrentPerClient: 1, BudgetPackets: 2 * maxClients, BudgetPacketsPerClient: 1, BudgetPeriod: time.Hour}, nil)
+		for i := range maxClients {
+			k := clientKey{clientUser, fmt.Sprint(i)}
+			c, _, _ := u.take(k)
+			u.charge(c, 1)
+			u.end(k, c, 1, "completed", 1)
+		}
+		time.Sleep(time.Minute)
+		k := clientKey{clientUser, "shared"}
+		c, _, _ := u.take(k)
+		u.charge(c, 1)
+		if _, full, _ := u.take(k); full != clientFull {
+			t.Errorf("both concurrency limits reached: got %v, want the client limit", full)
+		}
+		u.end(k, c, 1, "completed", 1)
+		// The first clients' charges expire while the shared one still counts.
+		time.Sleep(time.Hour - 30*time.Second)
+		if _, left, _, total := u.status(k); left != 0 || total != 2*maxClients-1 {
+			t.Errorf("packets left: client %d, all %d", left, total)
+		}
+		c, _, _ = u.take(k)
+		if r := u.charge(c, 1); r.full != clientFull {
+			t.Fatalf("shared charge forgotten when a place became free: %+v", r)
+		}
+		u.refuse(k, c, 0, "client_budget")
+		time.Sleep(time.Minute)
+		if _, left, _, total := u.status(k); left != 1 || total != 2*maxClients {
+			t.Errorf("after expiry: client %d, all %d", left, total)
+		}
+	})
+}
+
+func TestDelegationUseLeaders(t *testing.T) {
+	u := newDelegationUse(config.Delegation{MaxConcurrent: 10}, nil)
+	for _, name := range []string{"z", "a", "b", "f", "e", "d", "c", "z", "b", "z"} {
+		u.take(clientKey{clientUser, name})
+	}
+	if _, full, by := u.take(clientKey{clientUser, "new"}); full != allFull || by != "z: 3, b: 2, a: 1, c: 1, d: 1" {
+		t.Errorf("full = %v, used by %q", full, by)
+	}
+}
+
+func BenchmarkDelegationRefusal(b *testing.B) {
+	u := newDelegationUse(config.Delegation{MaxConcurrent: maxClients, BudgetPackets: maxClients, BudgetPeriod: time.Hour}, nil)
+	for i := range maxClients {
+		u.take(clientKey{clientUser, fmt.Sprint(i)})
+	}
+	k := clientKey{clientUser, "extra"}
+	b.ReportAllocs()
+	for b.Loop() {
+		u.take(k)
+	}
+}
+
+func TestDelegationUseOverflowBound(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		u := newDelegationUse(config.Delegation{MaxConcurrent: 1, BudgetPackets: 3 * maxClients, BudgetPeriod: time.Hour}, []string{"listed"})
+		for i := range 2*maxClients + 10 {
+			k := clientKey{clientUser, fmt.Sprint(i)}
+			c, _, _ := u.take(k)
+			u.charge(c, 1)
+			u.end(k, c, 1, "completed", 1)
+		}
+		if len(u.overflow) != maxClients {
+			t.Errorf("remembered %d shared clients", len(u.overflow))
+		}
+		if _, left, _, _ := u.status(clientKey{clientListed, "listed"}); left != 3*maxClients {
+			t.Errorf("listed client has %d packets left", left)
+		}
+		time.Sleep(2 * time.Hour)
+		c, _, _ := u.take(clientKey{clientUser, "new"})
+		if c == u.clients[overflowKey] || len(u.overflow) != 0 {
+			t.Error("still sharing after the last charge expired")
+		}
+	})
 }
