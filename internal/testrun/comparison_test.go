@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net"
 	"net/netip"
 	"os"
 	"slices"
@@ -20,6 +21,7 @@ import (
 
 	gotwampv1 "github.com/Akkanbe/gotwamp/internal/api/gen/gotwamp/v1"
 	"github.com/Akkanbe/gotwamp/internal/config"
+	"github.com/Akkanbe/gotwamp/internal/schedule"
 	"github.com/Akkanbe/gotwamp/internal/sender"
 	"github.com/Akkanbe/gotwamp/internal/tstamp"
 	"github.com/Akkanbe/gotwamp/internal/twamp/errest"
@@ -466,6 +468,26 @@ func TestComparisonSetupFails(t *testing.T) {
 			}
 		}
 	})
+}
+
+// TestComparisonPanics: a panic outside the rows, here while their control
+// connection is set up, fails the test and not the process (SPEC §12.2).
+func TestComparisonPanics(t *testing.T) {
+	spec := byDSCP(0, 46)
+	spec.Mode = gotwampv1.Mode_MODE_FULL
+	a, err := NewAdHoc(config.Default(), nil, spec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	a.rows.rows[0].plan.fc.Dial = func(context.Context, netip.Addr, netip.AddrPort) (net.Conn, error) { panic("boom") }
+	r := &Runner{}
+	if err := a.ResolveTarget(t.Context(), r); err != nil {
+		t.Fatal(err)
+	}
+	_, err = a.Run(t.Context(), r)
+	if se, ok := errors.AsType[*schedule.StageError](err); !ok || se.Stage != "internal" || !strings.Contains(err.Error(), "boom") {
+		t.Errorf("err = %v", err)
+	}
 }
 
 // TestComparisonRowFails: a row that fails during the run leaves the others

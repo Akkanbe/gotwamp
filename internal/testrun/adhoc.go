@@ -91,7 +91,9 @@ func (a *AdHoc) Address() netip.Addr { return a.test.plan.addr }
 // comparison only has the packet counts of all rows, and the first remote.
 func (a *AdHoc) Run(ctx context.Context, r *Runner) (sender.Summary, error) {
 	if a.rows != nil {
-		return a.rows.run(ctx, r, a.Address(), a.ID, a.queue.offer, a.queue.put)
+		return recovered(func() (sender.Summary, error) {
+			return a.rows.run(ctx, r, a.Address(), a.ID, a.queue.offer, a.queue.put)
+		})
 	}
 	return a.test.run(ctx, r, streamEvents{offer: a.queue.offer, put: a.queue.put, summary: func(sum sender.Summary) {
 		s := SummaryProto(sum, "", a.ID, a.test.spec, a.test.sid, gotwampv1.SummaryKind_SUMMARY_KIND_RUN)

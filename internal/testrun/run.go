@@ -339,11 +339,11 @@ func displayLocal(local, target netip.AddrPort, ifname string) netip.AddrPort {
 // recovered runs f; a panic in it fails the run instead of the process
 // (SPEC §12.2), as the scheduler does for monitoring sessions.
 //
-//declscope:shared // ad hoc runs go through it (adhoc.go)
-func recovered(f func() (sender.Summary, error)) (sum sender.Summary, err error) {
+//declscope:shared // ad hoc runs and the goroutines of the pool go through it
+func recovered[T any](f func() (T, error)) (v T, err error) {
 	defer func() {
-		if v := recover(); v != nil {
-			err = &schedule.StageError{Stage: "internal", Err: fmt.Errorf("panic: %v", v)}
+		if p := recover(); p != nil {
+			err = &schedule.StageError{Stage: "internal", Err: fmt.Errorf("panic: %v", p)}
 		}
 	}()
 	return f()

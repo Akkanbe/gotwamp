@@ -365,6 +365,28 @@ func TestComparisonStopped(t *testing.T) {
 	p.drained(t)
 }
 
+// TestComparisonStoppedAnytime: whenever a comparison is stopped, also while it
+// connects and while it falls back to a connection for each row, it ends
+// without an error event, and no socket, session or connection is left.
+func TestComparisonStoppedAnytime(t *testing.T) {
+	for name, limit := range map[string]int{"one connection": 0, "fallback": 1} {
+		t.Run(name, func(t *testing.T) {
+			cfg := jointServer()
+			cfg.MaxSessionsPerConnection = limit
+			p := newSharedPeer(t, cfg)
+			for after := time.Duration(0); after < 20*time.Millisecond; after += time.Millisecond {
+				ctx, cancel := context.WithCancel(t.Context())
+				time.AfterFunc(after, cancel)
+				res := p.compare(ctx, t, jointDSCP, []uint32{0, 34, 46}, longer)
+				if !errors.Is(res.err, context.Canceled) || res.failure != nil {
+					t.Errorf("after %v: %v; %v", after, res.err, res.failure)
+				}
+			}
+			p.drained(t)
+		})
+	}
+}
+
 // breakingConn fails to read after a while.
 type breakingConn struct {
 	tstamp.Conn

@@ -14,6 +14,7 @@ import (
 
 	"github.com/Akkanbe/gotwamp/internal/control/client"
 	"github.com/Akkanbe/gotwamp/internal/control/server"
+	"github.com/Akkanbe/gotwamp/internal/schedule"
 	"github.com/Akkanbe/gotwamp/internal/sender"
 	"github.com/Akkanbe/gotwamp/internal/twamp/wire"
 )
@@ -317,6 +318,35 @@ func TestControlPoolConnectFails(t *testing.T) {
 		}
 		p.sharing("a", ControlNotConnected)
 		p.err = nil
+		p.join("a")
+		p.pool.Close()
+	})
+}
+
+// TestControlPoolConnectPanics: a panic while the connection is set up, which
+// happens on a goroutine of the pool, fails the runs that wait for it and not
+// the process (SPEC §12.2); the next one tries again.
+func TestControlPoolConnectPanics(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		p := newPoolPeer(t, server.FeatureModes)
+		key := newControlKey(sender.DefaultConfig(netip.AddrPort{}), sender.FullConfig{Server: poolServer})
+		errs := make(chan error, 2)
+		for _, name := range []string{"a", "b"} {
+			go func() {
+				_, err := p.pool.acquire(t.Context(), name, "g", key, func(context.Context) (*sender.Control, error) {
+					time.Sleep(time.Second) // the other waits by then
+					panic("boom")
+				})
+				errs <- err
+			}()
+		}
+		for range 2 {
+			err := <-errs
+			if se, ok := errors.AsType[*schedule.StageError](err); !ok || se.Stage != "internal" || !strings.Contains(err.Error(), "boom") {
+				t.Errorf("err = %v", err)
+			}
+		}
+		p.sharing("a", ControlNotConnected)
 		p.join("a")
 		p.pool.Close()
 	})

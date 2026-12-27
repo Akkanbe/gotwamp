@@ -32,7 +32,7 @@ type controlKey struct {
 // newControlKey returns the key of the connection that a run with cfg and fc
 // would open.
 //
-//declscope:shared // runFull asks the pool for a connection with it
+//declscope:shared // runShared asks the pool for a connection with it
 func newControlKey(cfg sender.Config, fc sender.FullConfig) controlKey {
 	k := controlKey{
 		server: fc.Server, source: cfg.Source.Addr(), iface: cfg.Interface,
