@@ -70,7 +70,7 @@ func eachFamily(t *testing.T, cases func(t *testing.T, f family)) {
 	})
 	t.Run("ipv6", func(t *testing.T) {
 		if !hasIPv6(t) {
-			t.Skip("this host has no IPv6 address besides loopback")
+			interoptest.SkipWithoutIPv6(t, "this host has no IPv6 address besides loopback")
 		}
 		cases(t, family{loopback: netip.IPv6Loopback(), ip: "6"})
 	})

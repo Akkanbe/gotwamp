@@ -37,6 +37,12 @@ make test-component   # network namespaces and netem; needs sudo
 make interop          # perfSONAR; needs Docker (docs/ops/interop.md)
 ```
 
+A test that needs IPv6 skips on a host without it. `GOTWAMP_REQUIRE_IPV6=1` makes it fail instead, as in the `test` job
+of CI, whose log and summary list every test that was skipped. For the component tests `-component.strict` does the
+same (`make test-component-ci`), since `sudo` drops the variable. After a change of a socket option or of the
+timestamps, `make test-kernels` runs the tests on kernels from Linux 5.4 on, with IPv6, in QEMU
+([test/kernels/README.md](test/kernels/README.md)).
+
 What is expected of the tests:
 
 - `go test -race ./...` passes. Coverage is 90% or more in `internal/twamp` and `internal/stats`, and 70% or more

@@ -687,7 +687,7 @@ requirements:
         status: implemented
         spec: ["6.4"]
         code: [internal/twamp/wire/reflector.go#ReflectorPacket.Reflect]
-        tests: [internal/sender.TestRunFullExtensions]
+        tests: [internal/twamp/wire.TestGoldenReflectOctets, internal/sender.TestRunFullExtensions]
 
   - id: RFC6038-5.2.1-02
     section: "5.2.1"

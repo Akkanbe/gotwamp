@@ -46,7 +46,8 @@ python3 test/golden/twping.py   # rewrites both files (the inputs are fixed)
 
 The following files, transcribed by hand from the RFC figures, are checked by `internal/twamp/wire/golden_ext_test.go`.
 
-- `start-n-sessions.hex` / `stop-n-ack.hex`: the Individual Session Control messages of RFC 5938 §3.2 / §3.5
+- `start-n-sessions.hex` / `start-n-ack.hex` / `stop-n-sessions.hex` / `stop-n-ack.hex`: the Individual Session Control
+  messages of RFC 5938 §3.2 to §3.5
 - `sender-packet-symmetrical.hex` / `reflector-packet-symmetrical.hex`: Symmetrical Size per RFC 6038 §5.1.4 / §5.2.2
   (the sender's 27-octet MBZ and the padding returned unchanged)
 - `reflector-packet-auth-dscpecn.hex`: the authenticated / encrypted reply with the S-DSCP-ECN octet, RFC 7750 §2.2.1
@@ -54,8 +55,9 @@ The following files, transcribed by hand from the RFC figures, are checked by `i
   `reflector_dscpecn_auth` / `reflector_dscpecn_enc` in `auth-vectors.txt`)
 - `sender-packet-symmetrical-dscpecn.hex` / `reflector-packet-symmetrical-dscpecn.hex`: Symmetrical Size combined with
   DSCP and ECN Monitoring, RFC 7750 §2.2.2 Figure 4 (28 MBZ octets) and the reply
-- `sender-packet-reflect-octets.hex` / `reflector-packet-reflect-octets-dscpecn.hex`: Reflect Octets with the least
-  padding RFC 6038 §4.2 allows, and the reply with DSCP and ECN Monitoring, 3 octets longer so that no octet to be
+- `sender-packet-reflect-octets.hex` / `reflector-packet-reflect-octets.hex` /
+  `reflector-packet-reflect-octets-dscpecn.hex`: Reflect Octets with the least padding RFC 6038 §4.2 allows, the reply
+  of the same length (§5.2.1), and the reply with DSCP and ECN Monitoring, 3 octets longer so that no octet to be
   reflected is lost
 - `stamp-sender.hex` / `stamp-reflector.hex`: the STAMP base packets of RFC 8762 §4.2.1 / §4.3.1 and the SSID / TLV of RFC 8972
 - `stamp-tlvs-sender.hex` / `stamp-tlvs-reflector.hex`: the STAMP TLVs of RFC 8972 §4.1–§4.7 (Figures 7–15) as a

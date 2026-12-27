@@ -142,6 +142,17 @@ endif
 	TWAMPY_DIR='$(abspath $(TWAMPY_DIR))' TWAMPY_IMAGE='$(TWAMPY_IMAGE)' \
 		CGO_ENABLED=1 $(GO) test $(RACE) -tags interop -count=1 -v ./test/interop/twampy/...
 
+# Image of emirica/twamp-protocol that make interop-emirica builds.
+EMIRICA_IMAGE ?= gotwamp-interop-emirica
+
+.PHONY: interop-emirica
+interop-emirica: ## Run the emirica/twamp-protocol interop tests in Docker (EMIRICA_BIN=DIR: without Docker, its binaries are in DIR)
+ifeq ($(EMIRICA_BIN),)
+	docker build -t $(EMIRICA_IMAGE) test/interop/emirica
+endif
+	EMIRICA_BIN='$(abspath $(EMIRICA_BIN))' EMIRICA_IMAGE='$(EMIRICA_IMAGE)' \
+		CGO_ENABLED=1 $(GO) test $(RACE) -tags interop -count=1 -v ./test/interop/emirica/...
+
 # Images of the STAMP peers that make interop-stamp builds.
 STAMP_SUITE_IMAGE ?= gotwamp-interop-stamp-suite
 TEAPARTY_IMAGE ?= gotwamp-interop-teaparty
@@ -159,6 +170,19 @@ endif
 cover: ## Run the tests with coverage and print the per-function summary
 	CGO_ENABLED=1 $(GO) test $(RACE) -coverprofile=coverage.out ./...
 	$(GO) tool cover -func=coverage.out | tail -n 1
+
+.PHONY: cover-json
+cover-json: ## Run make cover as CI does: with the events of go test -json, for .github/scripts/go-test-json.sh
+	CGO_ENABLED=1 $(GO) test $(RACE) -json -coverprofile=coverage.out ./...
+	$(GO) tool cover -func=coverage.out | tail -n 1
+
+# Kernels that make test-kernels boots, by the version of an Ubuntu kernel;
+# empty for those that test/kernels/run.sh names.
+KERNELS ?=
+
+.PHONY: test-kernels
+test-kernels: ## Run the socket tests on older and newer kernels in QEMU (test/kernels/README.md; no root)
+	test/kernels/run.sh $(KERNELS)
 
 .PHONY: lint
 lint: lint-fmt lint-vet lint-golangci lint-declscope lint-proto ## Run every linter

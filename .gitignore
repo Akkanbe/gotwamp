@@ -41,6 +41,7 @@ go.work.sum
 soak*.csv
 # Logs of the CI test steps (.github/workflows/ci.yml)
 /go-test.log
+/go-test.json
 /race-probe.log
 # Packet captures, except the fixtures under test/
 *.pcap

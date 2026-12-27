@@ -32,11 +32,11 @@ the security modes the requirement applies to.
 
 | Profile, role | Applicable | Implemented | Partial | Not implemented | Unreviewed | Tested | Verified | NOS | Hardware | Not applicable |
 |---|--:|--:|--:|--:|--:|--:|--:|--:|--:|--:|
-| full, Control-Client | 103 | 96 | 4 | 3 | 0 | 90 | 15 | 0 | 0 | 0 |
-| full, Server | 120 | 107 | 7 | 6 | 0 | 106 | 17 | 0 | 0 | 2 |
-| full, Session-Sender | 64 | 61 | 3 | 0 | 0 | 52 | 18 | 0 | 0 | 0 |
-| full, Session-Reflector | 98 | 93 | 4 | 1 | 0 | 82 | 23 | 0 | 0 | 3 |
-| **All of full** | 385 | 357 | 18 | 10 | 0 | 330 | 73 | 0 | 0 | 5 |
+| full, Control-Client | 103 | 96 | 4 | 3 | 0 | 90 | 20 | 0 | 0 | 0 |
+| full, Server | 120 | 107 | 7 | 6 | 0 | 106 | 22 | 0 | 0 | 2 |
+| full, Session-Sender | 64 | 61 | 3 | 0 | 0 | 52 | 19 | 0 | 0 | 0 |
+| full, Session-Reflector | 98 | 93 | 4 | 1 | 0 | 83 | 33 | 0 | 0 | 3 |
+| **All of full** | 385 | 357 | 18 | 10 | 0 | 331 | 94 | 0 | 0 | 5 |
 | light, Session-Sender | 28 | 26 | 2 | 0 | 0 | 24 | 8 | 0 | 0 | 0 |
 | light, Session-Reflector | 50 | 49 | 0 | 1 | 0 | 44 | 18 | 0 | 0 | 6 |
 | **All of light** | 78 | 75 | 2 | 1 | 0 | 68 | 26 | 0 | 0 | 6 |
@@ -64,14 +64,14 @@ the security modes the requirement applies to.
 | 5938, Server | 27 | 27 | 0 | 0 | 0 | 26 | 0 | 0 | 0 | 0 |
 | 5938, Session-Sender | 2 | 2 | 0 | 0 | 0 | 1 | 0 | 0 | 0 | 0 |
 | 5938, Session-Reflector | 6 | 6 | 0 | 0 | 0 | 6 | 0 | 0 | 0 | 0 |
-| 6038, Control-Client | 12 | 12 | 0 | 0 | 0 | 9 | 0 | 0 | 0 | 0 |
-| 6038, Server | 7 | 5 | 2 | 0 | 0 | 5 | 0 | 0 | 0 | 1 |
+| 6038, Control-Client | 12 | 12 | 0 | 0 | 0 | 9 | 4 | 0 | 0 | 0 |
+| 6038, Server | 7 | 5 | 2 | 0 | 0 | 5 | 4 | 0 | 0 | 1 |
 | 6038, Session-Sender | 15 | 13 | 2 | 0 | 0 | 12 | 0 | 0 | 0 | 0 |
-| 6038, Session-Reflector | 18 | 16 | 2 | 0 | 0 | 10 | 0 | 0 | 0 | 1 |
-| 7750, Control-Client | 2 | 1 | 1 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
-| 7750, Server | 1 | 1 | 0 | 0 | 0 | 1 | 0 | 0 | 0 | 0 |
-| 7750, Session-Sender | 3 | 3 | 0 | 0 | 0 | 3 | 0 | 0 | 0 | 0 |
-| 7750, Session-Reflector | 8 | 8 | 0 | 0 | 0 | 8 | 0 | 0 | 0 | 1 |
+| 6038, Session-Reflector | 18 | 16 | 2 | 0 | 0 | 11 | 3 | 0 | 0 | 1 |
+| 7750, Control-Client | 2 | 1 | 1 | 0 | 0 | 0 | 1 | 0 | 0 | 0 |
+| 7750, Server | 1 | 1 | 0 | 0 | 0 | 1 | 1 | 0 | 0 | 0 |
+| 7750, Session-Sender | 3 | 3 | 0 | 0 | 0 | 3 | 1 | 0 | 0 | 0 |
+| 7750, Session-Reflector | 8 | 8 | 0 | 0 | 0 | 8 | 7 | 0 | 0 | 1 |
 | 8186, Control-Client | 6 | 5 | 1 | 0 | 0 | 5 | 0 | 0 | 0 | 0 |
 | 8186, Server | 6 | 5 | 1 | 0 | 0 | 5 | 0 | 0 | 0 | 1 |
 | 8186, Session-Sender | 6 | 6 | 0 | 0 | 0 | 6 | 0 | 0 | 0 | 0 |
@@ -113,12 +113,12 @@ the security modes the requirement applies to.
 
 | Profile, level | Applicable | Implemented | Partial | Not implemented | Unreviewed | Tested | Verified | NOS | Hardware | Not applicable |
 |---|--:|--:|--:|--:|--:|--:|--:|--:|--:|--:|
-| full, MUST | 204 | 193 | 9 | 2 | 0 | 174 | 23 | 0 | 0 | 4 |
+| full, MUST | 204 | 193 | 9 | 2 | 0 | 175 | 37 | 0 | 0 | 4 |
 | full, MUST NOT | 22 | 18 | 4 | 0 | 0 | 18 | 6 | 0 | 0 | 0 |
-| full, SHOULD | 48 | 40 | 3 | 5 | 0 | 37 | 4 | 0 | 0 | 0 |
+| full, SHOULD | 48 | 40 | 3 | 5 | 0 | 37 | 5 | 0 | 0 | 0 |
 | full, SHOULD NOT | 6 | 4 | 0 | 2 | 0 | 4 | 0 | 0 | 0 | 0 |
-| full, MAY | 31 | 28 | 2 | 1 | 0 | 26 | 1 | 0 | 0 | 0 |
-| full, STATED | 74 | 74 | 0 | 0 | 0 | 71 | 39 | 0 | 0 | 1 |
+| full, MAY | 31 | 28 | 2 | 1 | 0 | 26 | 3 | 0 | 0 | 0 |
+| full, STATED | 74 | 74 | 0 | 0 | 0 | 71 | 43 | 0 | 0 | 1 |
 | light, MUST | 27 | 27 | 0 | 0 | 0 | 24 | 3 | 0 | 0 | 2 |
 | light, MUST NOT | 4 | 4 | 0 | 0 | 0 | 4 | 4 | 0 | 0 | 0 |
 | light, SHOULD | 13 | 10 | 2 | 1 | 0 | 8 | 4 | 0 | 0 | 3 |
@@ -222,7 +222,6 @@ The tests named exist but do not count, and – means that there is none. Most o
 | RFC6038-4.1-02 | full, Control-Client | the Control-Client MAY set multiple Mode field bits in the Setup Response message. | internal/sender.TestRunFullExtensions |
 | RFC6038-5.1.2-03 | full, Session-Reflector | At the Session-Reflector, these octets MUST be reflected the same as the rest of the Packet Padding (to be reflected) field. | internal/sender.TestRunFullExtensions |
 | RFC6038-5.2-01 | full, Session-Reflector | Designated octets in the Packet Padding (to be reflected) field of the Session-Sender's test packet MUST be included in the Session-Reflector's test packet. | internal/sender.TestRunFullExtensions |
-| RFC6038-5.2.1-01 | full, Session-Reflector | When the Reflect Octets mode is selected, the Session-Sender SHALL use the following TWAMP-Test Packet Format in Unauthenticated mode: | internal/sender.TestRunFullExtensions |
 | RFC6038-5.2.1-02 | full, Session-Reflector | The Packet Padding (from Session-Sender) field MUST be the same octets as the Packet Padding (to be reflected) field in the Session-Sender's test packet, and therefore MUST conform to the length specified in the Request-TW-Session message. | internal/sender.TestRunFullExtensions |
 | RFC6038-5.2.3-02 | full, Session-Reflector | The Session-Reflector SHALL use the same TWAMP-Test Packet Format as specified in Section 5.2.1, above. | internal/sender.TestRunFullExtensions |
 | RFC7750-2.1-02 | full, Control-Client | If the Control-Client agrees to monitor DSCP and ECN on some or all test sessions invoked with this control connection, it MUST set the DSCP and ECN Monitoring flag in the Modes field in the Setup Response message. | internal/sender.TestRunFullDSCPECNMonitoring |
@@ -309,6 +308,12 @@ Why a section is not reviewed, or only in part:
 | twampy-controller-alternate-port | independent-software | nokia twampy controller 1.3.2 | peer-to-gotwamp | full | unauthenticated | – | ipv4 | 2026-12-26 | fail | 0 |
 | twampy-controlclient | independent-software | nokia twampy controlclient with sender 1.3.2 | peer-to-gotwamp | full | unauthenticated | – | ipv4 | 2026-12-26 | pass | 4 |
 | twampy-controlclient-family | independent-software | nokia twampy controlclient with sender 1.3.2 | peer-to-gotwamp | full | unauthenticated | – | ipv4 | 2026-12-26 | pass | 0 |
+| emirica-server | independent-software | emirica twamp-protocol server d682c7d | gotwamp-to-peer | full | unauthenticated | reflect-octets, symmetrical-size, dscp-ecn-monitoring | ipv4 | 2026-12-27 | pass | 12 |
+| emirica-server-padding-to-reflect | independent-software | emirica twamp-protocol server d682c7d | gotwamp-to-peer | full | unauthenticated | reflect-octets, symmetrical-size, dscp-ecn-monitoring | ipv4 | 2026-12-27 | fail | 0 |
+| emirica-server-short-replies | independent-software | emirica twamp-protocol server d682c7d | gotwamp-to-peer | full | unauthenticated | symmetrical-size, dscp-ecn-monitoring | ipv4 | 2026-12-27 | fail | 0 |
+| emirica-server-start-n | independent-software | emirica twamp-protocol server d682c7d | gotwamp-to-peer | full | unauthenticated | – | ipv4 | 2026-12-27 | fail | 0 |
+| emirica-client | independent-software | emirica twamp-protocol client d682c7d | peer-to-gotwamp | full | unauthenticated | reflect-octets, symmetrical-size, dscp-ecn-monitoring | ipv4 | 2026-12-27 | pass | 27 |
+| emirica-client-start-sessions | independent-software | emirica twamp-protocol client d682c7d | peer-to-gotwamp | full | unauthenticated | – | ipv4 | 2026-12-27 | fail | 0 |
 | srlinux-start | virtual-nos | Nokia SR Linux 26.7.2-519 | gotwamp-to-peer | full | unauthenticated | – | ipv4 | 2026-12-26 | no-peer | 0 |
 | stampsuite-sender | independent-software | stamp-suite reflector 1.1.0 | gotwamp-to-peer | light | unauthenticated | – | ipv4 | 2026-12-26 | pass | 15 |
 | stampsuite-sender-tlvs | independent-software | stamp-suite reflector 1.1.0 | gotwamp-to-peer | light | unauthenticated | – | ipv4 | 2026-12-26 | pass | 19 |
@@ -345,7 +350,7 @@ Why a section is not reviewed, or only in part:
 | loopback-security | loopback | gotwamp | both | full | authenticated, encrypted, mixed | – | ipv4 | 2026-12-26 | pass | 0 |
 | loopback-light | loopback | gotwamp | both | light | unauthenticated | – | ipv4 | 2026-12-26 | pass | 0 |
 
-Extensions without independent evidence: individual-session-control, reflect-octets, symmetrical-size, dscp-ecn-monitoring, ptpv2-timestamp.
+Extensions without independent evidence: individual-session-control, ptpv2-timestamp.
 
 ## Changing the data
 

@@ -35,12 +35,16 @@ func listen(t *testing.T, opts Options) (Conn, error) {
 	return c, err
 }
 
-// received sends one datagram to c and returns its metadata.
+// received sends one datagram to c and returns its metadata. When c has the
+// kernel's timestamps, it first waits for the kernel to take them.
 func received(t *testing.T, c Conn) RxMeta {
 	t.Helper()
 	peer, err := listen(t, Options{Mode: ModeUserspace})
 	if err != nil {
 		t.Fatal(err)
+	}
+	if c.Mode() != ModeUserspace {
+		awaitKernelTimestamp(t, peer, c)
 	}
 	if _, err := peer.WriteTo([]byte{1}, c.LocalAddr(), -1); err != nil {
 		t.Fatal(err)

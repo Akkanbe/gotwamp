@@ -3,21 +3,34 @@
 package interoptest
 
 import (
+	"fmt"
 	"net"
 	"net/netip"
+	"os"
 	"testing"
 	"time"
 )
 
 // RequireIPv6Loopback skips the test, for the reason given, when the host
-// cannot bind ::1.
+// cannot bind ::1 (see SkipWithoutIPv6).
 func RequireIPv6Loopback(t *testing.T, reason string) {
 	t.Helper()
 	conn, err := net.ListenPacket("udp6", "[::1]:0")
 	if err != nil {
-		t.Skipf("%s: %v", reason, err)
+		SkipWithoutIPv6(t, fmt.Sprintf("%s: %v", reason, err))
 	}
 	_ = conn.Close()
+}
+
+// SkipWithoutIPv6 skips the test on a host that lacks the IPv6 it needs. With
+// GOTWAMP_REQUIRE_IPV6 set it fails the test instead. What a peer cannot do
+// over IPv6 is not its subject: that is a plain skip.
+func SkipWithoutIPv6(t *testing.T, reason string) {
+	t.Helper()
+	if os.Getenv("GOTWAMP_REQUIRE_IPV6") != "" {
+		t.Fatalf("GOTWAMP_REQUIRE_IPV6 is set, but %s", reason)
+	}
+	t.Skip(reason)
 }
 
 // AwaitReply sends probe to addr, where the reflector called name is about to

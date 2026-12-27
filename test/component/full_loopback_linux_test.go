@@ -28,6 +28,9 @@ func TestFullLoopback(t *testing.T) {
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			ln, err := net.Listen("tcp", netip.AddrPortFrom(c.addr, 0).String())
+			if err != nil && c.name == "ipv6" {
+				skipWithoutIPv6(t, err)
+			}
 			if err != nil {
 				skipUnmet(t, "cannot listen on %v: %v", c.addr, err)
 			}

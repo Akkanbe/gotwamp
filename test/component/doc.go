@@ -8,7 +8,8 @@
 //	make test-component    # go test -tags integration -exec sudo ./test/component/...
 //
 // With -component.strict (make test-component-ci, as CI runs them) a missing
-// privilege or tool fails a test instead of skipping it.
+// privilege or tool fails a test instead of skipping it, and so does missing
+// IPv6. For the tests without root, GOTWAMP_REQUIRE_IPV6 does the latter.
 //
 // TestAccuracyVethNetem measures the RTT error (docs/ops/accuracy.md); make
 // accuracy runs it alone and writes its report.

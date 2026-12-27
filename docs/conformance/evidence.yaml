@@ -51,6 +51,12 @@ settings:
   alternate-port-ignored: "The Server answered with another port, and the client sent to the one it had asked for."
   other-address: "The test packets came from another local address than the control connection, and the request named none."
   verify-sender-none: "control.verify_sender none: the Full reflector takes the first source that sends to the session."
+  extensions-required: "The client was set to fail when the Server does not offer an extension."
+  padding-to-reflect: "Reflect Octets with a Length of padding to reflect above 0."
+  dscp-ecn-short-replies: >-
+    DSCP and ECN Monitoring with test packets below the 44 octets that the header of the reply needs.
+  start-n-ignored: "The Server took Modes bit 4 and did not answer Start-N-Sessions."
+  start-sessions-under-bit-4: "The client chose Modes bit 4 and started its sessions with Start-Sessions."
   family-mismatch: "The request has another IPVN than the address family of the control connection."
 records:
   - id: perfsonar-open-sender
@@ -981,6 +987,194 @@ records:
       A request with IPVN 6 on a control connection over IPv4: gotwampd refused it, and twampy logged "ERROR CODE 3 in
       <<Session Accept>>" and ended.
     unrecorded: *twampy-commit
+
+  - id: emirica-server
+    case: I-15
+    level: independent-software
+    outcome: pass
+    date: "2026-12-27"
+    commit: "3ea0aff14ebb923bd9c2f14d104cb6cfd9a5c6d0"
+    peer: &emirica-server
+      name: "emirica twamp-protocol server"
+      version: "d682c7d"
+      platform: "linux/amd64, development container, loopback, built from source with gcc 13.3.0, not CI"
+      digest: "commit d682c7d40d67362edc112d68e3ecbd4a84ed654a"
+    direction: gotwamp-to-peer
+    profile: full
+    families: [ipv4]
+    security: [unauthenticated]
+    features: [reflect-octets, symmetrical-size, dscp-ecn-monitoring]
+    settings: [padding, padding-none, dscp-46, extensions-required]
+    tests:
+      - test/interop/emirica.TestGotwampToServer
+      - test/interop/emirica.TestServerWithoutRequiredExtension
+      - test/interop/emirica.TestBinaries
+    links: [docs/ops/interop.md]
+    observed: >-
+      Each of the three extensions, their combinations and none of them, with paddings from the least that each allows to
+      1472 octets of UDP payload. The server printed the Modes gotwamp chose, returned the Octets to be reflected in
+      Accept-Session, and answered every packet with as many octets as it received. gotwamp read DSCP 46 from the
+      S-DSCP-ECN octet of every reply. The server does not look at the MBZ octets, the padding or the Length of padding to
+      reflect, so where gotwamp puts them was seen in the capture only and is not verified. Without an extension that was
+      required, gotwamp ended the run before it sent a test packet.
+    unrecorded: &emirica-commit >-
+      The exact source of gotwamp: the commit given is the base, and the working tree had uncommitted changes. IPv6,
+      the Docker image of the peer and CI were not run.
+    verifies:
+      - RFC4656-3.1-10
+      - RFC4656-4.1.2-02
+      - RFC5357-3.1-01
+      - RFC5357-3.5-06
+      - RFC5357-4.2.1-04
+      - RFC5357-4.2.1-21
+      - RFC6038-4.1-01
+      - RFC6038-4.1-02
+      - RFC6038-4.2-01
+      - RFC6038-4.4-01
+      - RFC7750-2.1-02
+      - RFC7750-2.2.1-03
+
+  - id: emirica-server-padding-to-reflect
+    case: I-15
+    level: independent-software
+    outcome: fail
+    date: "2026-12-27"
+    commit: "3ea0aff14ebb923bd9c2f14d104cb6cfd9a5c6d0"
+    peer: *emirica-server
+    direction: gotwamp-to-peer
+    profile: full
+    families: [ipv4]
+    security: [unauthenticated]
+    features: [reflect-octets, symmetrical-size, dscp-ecn-monitoring]
+    settings: [padding, padding-to-reflect]
+    tests: [test/interop/emirica.TestGotwampToServer, test/interop/emirica.TestBinaries]
+    links: [docs/ops/interop.md]
+    observed: >-
+      A defect of the peer: the padding of its replies is all zeros, although RFC 6038 Section 5.2.1 asks for the octets to
+      be reflected. That goes for the Server octets it sends itself, which gotwamp had put at the start of the padding.
+      gotwamp measured, and counted every reply in reflected_mismatch.
+    unrecorded: *emirica-commit
+
+  - id: emirica-server-short-replies
+    case: I-15
+    level: independent-software
+    outcome: fail
+    date: "2026-12-27"
+    commit: "3ea0aff14ebb923bd9c2f14d104cb6cfd9a5c6d0"
+    peer: *emirica-server
+    direction: gotwamp-to-peer
+    profile: full
+    families: [ipv4]
+    security: [unauthenticated]
+    features: [symmetrical-size, dscp-ecn-monitoring]
+    settings: [padding, padding-none, dscp-ecn-short-replies]
+    tests: [test/interop/emirica.TestServerShortDSCPECNReplies]
+    links: [docs/ops/interop.md]
+    observed: >-
+      A defect of the peer: it answered packets of 14 to 43 octets with 41 to 43 octets, less than the 44 of the header in
+      RFC 7750 Section 2.2.1. gotwamp discarded all of them as malformed and reported 100% loss. A padding of 30, or of 2
+      with Symmetrical Size, avoids it.
+    unrecorded: *emirica-commit
+
+  - id: emirica-server-start-n
+    case: I-15
+    level: independent-software
+    outcome: fail
+    date: "2026-12-27"
+    commit: "3ea0aff14ebb923bd9c2f14d104cb6cfd9a5c6d0"
+    peer: *emirica-server
+    direction: gotwamp-to-peer
+    profile: full
+    families: [ipv4]
+    security: [unauthenticated]
+    settings: [padding, start-n-ignored]
+    tests: [test/interop/emirica.TestServerIgnoresStartNSessions]
+    links: [docs/ops/interop.md]
+    observed: >-
+      A server told to offer Modes bit 4 does so, but its source has none of the commands of RFC 5938. It did not answer
+      Start-N-Sessions, and gotwamp ended the run in the start stage. This is no evidence for RFC 5938.
+    unrecorded: *emirica-commit
+
+  - id: emirica-client
+    case: I-15
+    level: independent-software
+    outcome: pass
+    date: "2026-12-27"
+    commit: "3ea0aff14ebb923bd9c2f14d104cb6cfd9a5c6d0"
+    peer: &emirica-client
+      name: "emirica twamp-protocol client"
+      version: "d682c7d"
+      platform: "linux/amd64, development container, loopback, built from source with gcc 13.3.0, not CI"
+      digest: "commit d682c7d40d67362edc112d68e3ecbd4a84ed654a"
+    direction: peer-to-gotwamp
+    profile: full
+    families: [ipv4]
+    security: [unauthenticated]
+    features: [reflect-octets, symmetrical-size, dscp-ecn-monitoring]
+    settings: [padding, padding-none, dscp-46]
+    tests:
+      - test/interop/emirica.TestClientToGotwampd
+      - test/interop/emirica.TestClientPaddingRefused
+      - test/interop/emirica.TestClientTwoSessions
+      - test/interop/emirica.TestBinaries
+    links: [docs/ops/interop.md]
+    observed: >-
+      Each of the three extensions, their combinations and none of them, with payloads from the least that each allows to
+      1472 octets. The client printed the Modes gotwampd offered, the Reflected octets it had asked for and Server octets 0,
+      and for every packet a reply with its own Sequence Number, the Reflector's from 0, a Sender TTL of 255 and DSCP 46.
+      With DSCP and ECN Monitoring it read back the TOS octet 185 it had sent (DSCP 46, ECT(1)). One octet less than the
+      least gave Accept 3. The client puts the Server octets at the start of the padding but looks at neither the padding nor
+      the length of a reply. That gotwampd returned them, where the RFC says, was seen in the capture only, with Server
+      octets that the test wrote into Accept-Session, and is not verified.
+    unrecorded: *emirica-commit
+    verifies:
+      - RFC4656-2-01
+      - RFC4656-3.5-01
+      - RFC4656-3.7-01
+      - RFC4656-4.1.2-02
+      - RFC5357-3.5-01
+      - RFC5357-3.5-14
+      - RFC5357-4.2-03
+      - RFC5357-4.2-07
+      - RFC5357-4.2.1-01
+      - RFC5357-4.2.1-04
+      - RFC5357-4.2.1-06
+      - RFC5357-4.2.1-21
+      - RFC6038-4.2-01
+      - RFC6038-4.3-01
+      - RFC6038-4.3-02
+      - RFC6038-4.3-03
+      - RFC6038-5.1.4-01
+      - RFC6038-5.2-02
+      - RFC6038-5.2.2-01
+      - RFC7750-2.1-01
+      - RFC7750-2.2.1-01
+      - RFC7750-2.2.1-02
+      - RFC7750-2.2.1-03
+      - RFC7750-2.2.1-05
+      - RFC7750-2.2.1-06
+      - RFC7750-2.2.1-09
+      - RFC7750-2.2.2-02
+
+  - id: emirica-client-start-sessions
+    case: I-15
+    level: independent-software
+    outcome: fail
+    date: "2026-12-27"
+    commit: "3ea0aff14ebb923bd9c2f14d104cb6cfd9a5c6d0"
+    peer: *emirica-client
+    direction: peer-to-gotwamp
+    profile: full
+    families: [ipv4]
+    security: [unauthenticated]
+    settings: [padding, start-sessions-under-bit-4]
+    tests: [test/interop/emirica.TestClientStartSessionsUnderIndividualControl]
+    links: [docs/ops/interop.md]
+    observed: >-
+      Told to choose Modes bit 4, the client does so and then sends Start-Sessions, which RFC 5938 replaces with
+      Start-N-Sessions. gotwampd closed the connection, and the client reported 100% loss. This is no evidence for
+      RFC 5938.
+    unrecorded: *emirica-commit
 
   - id: srlinux-start
     level: virtual-nos

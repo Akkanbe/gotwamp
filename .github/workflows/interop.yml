@@ -3,7 +3,8 @@ name: interop
 # Nightly interoperability tests against other implementations, one job per
 # peer (docs/ops/interop.md): perfSONAR twampd/twping (TWAMP Full),
 # getCUJO/twamp-light (TWAMP Light, PLAN §8.3 case I-16),
-# nokia/twampy (TWAMP Light and its TWAMP-Control client, case I-14), and
+# nokia/twampy (TWAMP Light and its TWAMP-Control client, case I-14),
+# emirica/twamp-protocol (TWAMP Full with RFC 6038 and RFC 7750, case I-15), and
 # stamp-suite and teaparty (STAMP, cases I-12 and I-13).
 # ci.yml covers build, unit tests and lint.
 on:
@@ -50,6 +51,12 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
+      # The peer needs an IPv6 address besides ::1 (docs/ops/interop.md), which
+      # a runner may not have: without GOTWAMP_REQUIRE_IPV6 the tests skip.
+      - name: Show the IPv6 addresses of the runner
+        run: |
+          ip -6 addr
+          sysctl net.ipv6.conf.all.disable_ipv6
       - uses: actions/checkout@v7
       - uses: actions/setup-go@v7
         with:
@@ -60,6 +67,9 @@ jobs:
   twampy:
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    env:
+      # The peers run on the network of the runner, which has ::1.
+      GOTWAMP_REQUIRE_IPV6: "1"
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-go@v7
@@ -72,9 +82,27 @@ jobs:
       - name: nokia/twampy interoperability
         run: make interop-twampy
 
+  emirica:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      # The peer has no option for the control port and refuses to run as root,
+      # and gotwamp's server is on the same port in the other direction.
+      - name: Let every user bind port 862
+        run: sudo sysctl -w net.ipv4.ip_unprivileged_port_start=862
+      - name: emirica/twamp-protocol interoperability (RFC 6038 and RFC 7750, PLAN §8.3 case I-15)
+        run: make interop-emirica
+
   stamp:
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    env:
+      # The peers run on the network of the runner, which has ::1.
+      GOTWAMP_REQUIRE_IPV6: "1"
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-go@v7

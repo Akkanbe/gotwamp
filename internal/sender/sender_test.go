@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net"
 	"net/netip"
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -118,6 +119,9 @@ func TestLoopback(t *testing.T) {
 				addr = "[::1]:0"
 			}
 			pc, err := net.ListenPacket(network, addr)
+			if err != nil && network == "udp6" {
+				skipWithoutIPv6(t, err)
+			}
 			if err != nil {
 				t.Skipf("no %s loopback: %v", network, err)
 			}
@@ -130,6 +134,17 @@ func TestLoopback(t *testing.T) {
 			}
 		})
 	}
+}
+
+// skipWithoutIPv6 skips the test on a host that lacks the IPv6 it needs, as
+// err says. With GOTWAMP_REQUIRE_IPV6 set, as in CI, it fails the test
+// instead: a skip is easy to miss, and would leave IPv6 untested.
+func skipWithoutIPv6(t *testing.T, err error) {
+	t.Helper()
+	if os.Getenv("GOTWAMP_REQUIRE_IPV6") != "" {
+		t.Fatalf("GOTWAMP_REQUIRE_IPV6 is set, but this host lacks the IPv6 the test needs: %v", err)
+	}
+	t.Skipf("this host lacks the IPv6 the test needs: %v", err)
 }
 
 // loopbackRun runs 5 packets to the echo at target with the timestamping
