@@ -2,9 +2,9 @@
 
 | Item | Value |
 |------|------|
-| Version | 0.14 (draft) |
+| Version | 0.15 (draft) |
 | Created | 2026-10-03 |
-| Updated | 2026-12-27 (0.14) |
+| Updated | 2026-12-27 (0.15) |
 | Subject | gotwamp (a TWAMP Sender / Reflector implementation in Go) |
 | Related documents | [docs/PLAN.md](PLAN.md) implementation plan, [docs/research/](research/) research notes |
 
@@ -36,6 +36,7 @@ Version history:
 | 0.12 | 2026-12-26 | (Seventh update of the day.) Reflects the decisions on PLAN §11 #34–#38 and further items of the value phase: a packet-rate limit for each Full session (off by default), a configurable maximum Count, the stability rule of the JSON output (ADR 0022); `gotwamp mcp`, a read-only MCP server (new §10.8, ADR 0020); peer profiles (new §11.4, ADR 0021); nokia/twampy, stamp-suite and teaparty as peers in §11, with the knobs verified against them. Corrections: the sections of RFC 8972 cited in §6.7, and what offsets 41–43 hold for a STAMP sender with an SSID |
 | 0.13 | 2026-12-26 | (Eighth update of the day.) Reflects the decisions on PLAN §11 #25, #28 and #30: quality per metric in every summary and thresholds on the results (`--fail-on`, `thresholds`, exit statuses 5 and 6), the per-packet records of the store follow the latest summary, and STAMP TLVs and sessions by SSID (RFC 8972, without the authenticated mode). See the table of changes below |
 | 0.14 | 2026-12-27 | Reflects the decision on PLAN §11 #31 and the rest of #28: delegated measurements with `gotwamp mcp --allow-tests` (ADR 0026), the STAMP authenticated mode and HMAC TLV with keys by SSID (ADR 0025), `stamp_zero_ssid`, and the gaps the requirement inventory found. The threshold log tells changes; `jitter_rfc3550` is undefined below two samples in every output. Details in "Changes in 0.14" |
+| 0.15 | 2026-12-27 | Second update of the day. Reflects the decision on PLAN §11 #32 and the rest of P3 item 1: monitoring sessions that share a TWAMP-Control connection (`control_group`, ADR 0027), and comparisons of DSCP values or packet sizes in one ad hoc test with conditions against a baseline (`ping --compare`, ADR 0028). Details in "Changes in 0.15" |
 
 Changes in 0.2:
 
@@ -179,6 +180,13 @@ Changes in 0.11 (2026-12-26, the sixth update of the day. Reflects the first ite
 | §5.4 / §6.4 / §6.6 / §7.6 / §8.3 / §8.4 / §8.7 (new) / §9 / §10 / §11.2 / §13 / Appendix A | PTPv2 timestamps (RFC 8186): Modes bit 9, `timestamp_format`, reply in kind (CMP-24), the TAI offset (`daemon.clock.tai_offset`), the format reported for each end | PLAN P4 |
 | §11.2 / §11.3 | Each compatibility knob names the peers it was verified against, or "from documentation". The perfSONAR items of §11.3 are closed, and the RFC 5938 / 6038 / 7750 / STAMP, IPv4-mapped and SR Linux items are narrowed | PLAN P2, docs/conformance |
 
+
+Changes in 0.15 (2026-12-27, the second update of the day. Reflects the decision on docs/PLAN.md §11 #32 and the rest of §6 P3 item 1. What is implemented is taken as authoritative):
+
+| Section | Summary of changes | Source |
+|----|----------|------|
+| §3 / §4.4 / §5.6 / §5.6.1 (new) / §9.2 / §9.3 / §9.5 / §10.2 / §13 / Appendix A | Monitoring sessions can share a TWAMP-Control connection: sessions with the same `control_group` run on one connection when what belongs to the connection is the same and the Server offers Individual Session Control (RFC 5938), and on connections of their own otherwise, with the reason in the status. Off by default. A session leaves with Stop-N-Sessions; a lost connection invalidates every run on it | ADR 0027, PLAN §11 #32 |
+| §4.4 / §7.7 / §7.7.1 (new) / §9.5 / §9.8 / §10.3 / §10.4 / §10.8 / Appendix A | Comparisons of DSCP values or packet sizes in one ad hoc test (`compare`, `ping --compare`), whose rows share the schedule and the traffic of one test; conditions against the baseline (`METRIC>baseline+LIMIT`), and the reason `baseline_unusable`. The bounds of `daemon.limits` and `daemon.delegation` hold for the comparison as a whole | ADR 0028, PLAN §6 P3 item 1 |
 
 Changes in 0.14 (2026-12-27. Reflects the decision on docs/PLAN.md §11 #31 and the rest of #28. What is implemented is taken as authoritative):
 
@@ -325,7 +333,7 @@ The results of the interview (2026-10-03) are organised here as requirements. Fo
 | TWAMP Full | Ordinary TWAMP, in which sessions are negotiated through TWAMP-Control |
 | TWAMP Light | A form in which the Session-Sender and Session-Reflector run from preconfiguration without TWAMP-Control (RFC 5357 Appendix I) |
 | Session | A single test stream. In Full, it corresponds to one Request-TW-Session. A "monitoring session" in gotwampd is a unit defined in the configuration that repeatedly generates runs |
-| run | One execution of a monitoring session (in Full, one control connection; in Light, sending count packets). An ad hoc measurement is one run |
+| run | One execution of a monitoring session (in Full, one control connection or a session on a shared one, §5.6.1; in Light, sending count packets). An ad hoc measurement is one run |
 | window | The time span that divides statistics in a continuous session |
 | flow | A logical session that the Light reflector identifies by (source address, source port, destination address, destination port) |
 | T1 | Sender's transmit time (Timestamp of the Sender packet) |
@@ -432,7 +440,9 @@ cmd/gotwampd, cmd/gotwamp
 | Target | goroutine structure | Lifetime management |
 |------|---------------|----------|
 | Monitoring session | One scheduler goroutine per session. When a run executes, a send goroutine and a receive goroutine are started | The session's `context.Context`. Cancelled on deletion or reload |
+| Shared control connection (§5.6.1) | One goroutine carries out the control commands of every session on it, one watches the connection while no command is under way, and one ends it | The connection pool of the monitoring sessions, not the context of a run. Closed after the runs at shutdown |
 | Ad hoc measurement (RunTest) | A runner is started per RPC. Events are sent to the stream | The RPC's context. On client disconnect, the run is aborted and Stop-Sessions is sent |
+| Comparison (§7.7.1), in RunTest and `ping --direct` | One runner per row, which start together | Those of the test: whatever ends it ends every row. A row that fails during the run leaves the others running |
 | `gotwamp ping --direct` | One goroutine runs the test and queues its events; another hands them to the printer, so that a slow terminal does not hold up the run | The process. The first interrupt cancels the run, and Stop-Sessions is sent |
 | control server | listener goroutine + 1 goroutine per connection (state machine) + 1 reflection goroutine per session | Connection context. On disconnect, the sessions under it are released after Timeout |
 | light reflector | 1 receive goroutine per listener (N workers if needed). Replies are sent from the same goroutine | daemon context |
@@ -630,7 +640,7 @@ The Client treats every non-zero value as a failure and records the value in the
 | any | Read timeout (`control_timeout`, default 15s) | Fail `control timeout in <stage> (after <timeout>)` (e.g. `control timeout in greeting (after 15s)`; stage uses the same names as `RunError.stage`), TCP close | CLOSED |
 
 - While ACTIVE, nothing is sent on the control connection (RFC 4656 §3.4). However, reception continues in order to detect disconnection by the Server
-- The default is one control connection and one session per run. Multiple sessions on the same connection and connection reuse are deferred (§13)
+- The default is one control connection and one session per run. Monitoring sessions that ask for it share one connection (§5.6.1)
 - There is a setting to wait `end_delay` (default 0s; twping uses 1s) before sending Stop-Sessions. Loss of the control connection also ends the wait. The summary of a bounded run is reported after Stop-Sessions, and is invalid when the control connection was lost or Stop-Sessions failed
 
 Client behavior when Individual Session Control (RFC 5938) has been negotiated:
@@ -640,7 +650,34 @@ Client behavior when Individual Session Control (RFC 5938) has been negotiated:
 - If a Request-TW-Session is refused, the connection is not closed (because other sessions are running). This is an exception to "the connection is closed" in ACCEPT_WAIT in the table above
 - If some sessions are refused in a Start-N-Ack, return the sessions that could be started together with an error carrying the Accept value
 - Because Stop-N-Sessions has no Accept field, a stop that "invalidates the results" cannot be sent even for an aborted run (§5.3)
-- Since the gotwampd sender uses one session per run, even with ISC negotiated it only starts and stops one session with Start-N / Stop-N
+- A run on a connection of its own starts and stops its one session with Start-N / Stop-N
+
+#### 5.6.1 Sharing a Control Connection
+
+Monitoring sessions of gotwampd to the same peer can run on one control connection instead of one each. It is opt-in: only sessions with the same `control_group` (§9.2) share, and without the key nothing changes. Ad hoc measurements always have a connection of their own. ADR 0027 has the reasons.
+
+**What has to be the same.** A connection serves sessions that agree on everything that belongs to it: the address and port of the Server after name resolution, the source address and `interface`, `security` with `key_id` and the key itself, `control_timeout`, `max_pbkdf2_count`, `control_dscp`, and the extensions requested and required (`extensions`, `require_extensions`, `dscp_ecn_monitoring`, `timestamp_format`, and Reflect Octets where `octets_to_reflect` or `padding_to_reflect` asks for it), since the Set-Up-Response chooses them once. What belongs to a test session may differ: the DSCP, the padding, the ports, the packets and their timing, `timeout`, `end_delay`, `zero_addresses`, `start_time` and `accept_alternate_port`.
+
+**Individual Session Control is needed.** Without it a connection has one Start-Sessions and one Stop-Sessions for all its sessions (RFC 5357 §3.7, §3.8). A session with a `control_group` requests it by itself. When the Server does not offer it, each run has a connection of its own, as without the key. The next run asks again. `require_extensions: [individual_session_control]` fails instead (§5.4).
+
+**The sessions are independent** (RFC 5938 §4.1). Each run requests, starts and stops its own SID. A connection answers one command at a time, so the commands of the sessions wait for each other: stops go first, then starts, then requests. Stops that wait together go into one Stop-N-Sessions, starts into one Start-N-Sessions. The next command is sent only after the acknowledgement of the last (RFC 5938 §3.2 would allow more). A run that ends, is aborted, or whose session is stopped, deleted or redefined leaves the connection with a Stop-N-Sessions for its SID. A session that the client declines (`accept_alternate_port: false`) is stopped the same way, where a connection of its own is closed. If a run ends while the Server still owes an answer, the exchange goes on for the others, and a session accepted for the run that is gone is stopped. A stop waits at most 2 seconds, as on a connection of its own (§5.6): a run that ends while the Server takes longer than that over the command of another session has its results marked invalid, as after a Stop-Sessions that failed, and its session is stopped once the Server has answered.
+
+**When a session gets a connection of its own** (state `SEPARATE`, §9.5), the log says why, once until the reason changes:
+
+| Reason | When |
+|------|------|
+| `NO_INDIVIDUAL_SESSION_CONTROL` | The Server does not offer Individual Session Control |
+| `MISMATCH` | The group has a connection that other sessions use, and this session differs from it in the settings above. The detail names them. In the configuration file such a difference is an error where the file shows it (§9.2); it remains possible with host names and with sessions of the API |
+| `CONNECTION_FULL` | The Server refused the session with Accept 4 (its limit of sessions per connection, §5.5; gotwampd counts sessions during their Timeout after the stop as well). The run then connects anew |
+
+**Loss.** If the Server closes the connection, or an exchange on it fails (no answer within `control_timeout`, an invalid message), it is gone for every session on it. Each run under way stops sending at once, closes its test socket, and ends with the results so far marked invalid and a run error that names the cause (`CONTROL_LOST`, or `CONTROL_TIMEOUT` when the Server did not answer). Each session then goes on by its own schedule (§9.3); the first run opens the next connection, and the others join it. A connection that could not be opened fails every run that waited for it.
+
+**Lifetime.** The connection opens with the first run that needs it, and stays open between runs, so that periodic sessions find it again. It closes
+
+- at once when none of its sessions is left: stopped, deleted, or redefined to use another
+- 10 minutes after the end of the last run on it. This is below the default SERVWAIT of 900 seconds (RFC 5357 §3.1), so that normally the client ends the connection, not the Server. The bound is fixed. A session with a longer `frequency` connects anew for each run
+
+A Server with a shorter SERVWAIT closes an idle connection earlier. The client watches for that also between runs; no result is affected, and the next run connects anew. If an open connection turns out to be lost at the very moment a run that joined it asks for its session, the run connects once more before it fails, except when the Server did not answer in time.
 
 ### 5.7 Server State Machine
 
@@ -1155,6 +1192,7 @@ A metric needs `min_samples` samples (default 1). The delay differences need one
 | `reflector_sequence_unusable` | `loss_split_valid` is false (§7.2) |
 | `aborted_run` | The run was stopped before its end. For thresholds only: the metrics hold for the packets sent until then |
 | `invalid_run` | The results of the run are invalid (§5.6). No metric is usable |
+| `baseline_unusable` | In a comparison (§7.7.1), the first row has no usable value of the metric. For thresholds only |
 
 - The reasons about the clocks apply to `fwd_delay` and `rev_delay` only. RTT stays usable when they are not, and so do the delay differences
 - `one_way` tells what is known of the accuracy of the one-way delays: `sender_synced`, `reflector_synced`, `error_bound` (the largest sum of the errors both ends told, unset when an end did not tell it) and, with an `accuracy_budget`, `budget` and `within_budget`. The one-way delays are not usable when the bound exceeds the budget. A bound that is not known is within no budget
@@ -1176,6 +1214,30 @@ A metric needs `min_samples` samples (default 1). The delay differences need one
 - The outcome of the test is breached if any condition is, else not evaluated if any was not, else passed
 - `reordered_reverse` and the two directions of `dup` are not metrics: a reflector that does not number its replies on its own (`copy_sender`) makes them 0 or misleading, and the summary cannot tell
 - Without thresholds a summary has no outcome, and nothing else changes
+
+#### 7.7.1 Comparisons
+
+An ad hoc test can compare 2 to 8 values of one parameter, DSCP or padding: whether the path treats traffic classes differently, or loses large packets (ADR 0028). Each value is a **row**, and the first is the **baseline**. Every other parameter is the same for all rows. Monitoring sessions do not have comparisons: a session per value has the same purpose, and Prometheus compares their metrics (docs/ops/metrics.md).
+
+**One test's traffic, shared.** `count` and `interval` are those of the whole comparison, which sends what one test with them sends. With N rows:
+
+- Fixed schedule: packet k of the comparison leaves at `t0 + k × interval` and belongs to row `k mod N`. A row therefore sends every `N × interval`, starting `r × interval` after the first row (r = 0 for the baseline). The rows see the same path at the same time, and no two of their packets leave together
+- Exponential schedule (§6.5): each row is a Poisson stream of its own with the mean `N × interval`, from a common `t0`. Together they are a Poisson stream with the mean `interval`
+- A row sends `count div N` packets, and the first `count mod N` rows one more, so that the rows add up to `count`. There must be at least one packet per row
+
+**One start.** Each row has its own socket and Sender Port, and in Full its own control connection. The rows are set up at the same time. No row sends a test packet before every row is ready; if one cannot be set up, nothing is sent and the test fails with the error of that row. Once they have started, a row that fails leaves the others running, and the test fails with that error after their results. A comparison is refused with a fixed Sender Port, which the rows cannot share. With an `ssid` the rows have the same one, and the Sender Port tells them apart.
+
+**What is refused**: fewer than 2 or more than 8 values; a value twice; a DSCP outside 0–63; a padding that the test does not accept (§9.2), as in a test of its own; `dscp` in a comparison of DSCP values, or `padding` in one of padding; fewer packets than rows; and `min_samples` greater than the packets of a row, when there are thresholds.
+
+**Results.** Each row has a summary like that of a test of its own, with the `quality` above, and the DSCP that its replies arrived with. A row with too few samples has the reason in its `quality`; its metrics are not compared.
+
+**Thresholds** apply to every row. A comparison takes one more form of condition, `METRIC>baseline+LIMIT` or `METRIC>=baseline+LIMIT`, such as `rtt.p95>baseline+5ms` or `loss>baseline+1%`:
+
+- The value is that of the row less that of the baseline, and is negative where the row is better. The limit has the form it has without `baseline`; for `loss` it is in percentage points
+- The baseline does not have these conditions: its verdict lists the others only
+- It is **not evaluated** when the row has no usable value, with the reasons of the row, or when the baseline has none, with `baseline_unusable`. It is never passed then
+- Without a comparison such a condition is refused. The other conditions mean what they mean in any test
+- The outcome of the comparison is breached if a condition of any row is, else not evaluated if any was not or a row has no results, else passed
 
 ---
 
@@ -1381,6 +1443,7 @@ sender:
     min_samples: 1                       # Fewest samples a metric is usable with (§7.7)
     accuracy_budget: 0s                  # Largest clock error the one-way delays are usable with (§7.7). 0 = no limit
   sessions:
+    # control_group: NAME                # Full only. Sessions with the same name share one control connection (§5.6.1). Not in defaults
     - name: tokyo-osaka
       target: 192.0.2.10                 # Host names allowed. ipv: auto | 4 | 6
       ipv: auto
@@ -1495,6 +1558,7 @@ store:
 Validation rules (excerpt):
 
 - `name` is unique across sessions and matches `[a-z0-9][a-z0-9_-]{0,62}`
+- `control_group` is empty or matches the pattern of `name`. It is a key of `sender.sessions[]` only, not of `sender.defaults`. On a Light session it is an error. A session with one has `individual_session_control` in its resolved `extensions`. Two sessions of a group that differ in a setting of the connection (§5.6.1) are an error, which names the first difference; targets are compared when both are IP addresses. A session of the API that differs from its group is accepted and gets connections of its own
 - periodic: `frequency ≥ count × interval + timeout + 1s`. An error if not satisfied. With `interval_distribution: exponential`, `count + 6√count + 18` takes the place of `count`: the sending of a run takes longer than that less than once in 60 million runs (§6.5)
 - continuous: `window / interval ≥ 10`
 - `interval_distribution` is `fixed` or `exponential`
@@ -1543,6 +1607,7 @@ Validation rules (excerpt):
 
 - Session lifecycle: on creation it is immediately `running` → `stopped` (`gotwamp session stop`) → `running` (start) → `deleted`. There is no `created` (created but not started) state. A session whose spec changes on reload is re-created, carrying over its previous state (`running` / `stopped`)
 - Sessions from the configuration (`source: config`) are distinguished from sessions from the API (`source: api`). Reload targets only config sessions; API sessions are kept until the daemon restarts (session definitions are not persisted. Even with `store.backend: sqlite`, only results survive. §9.4)
+- Sessions that share a control connection (§5.6.1) follow the same rules, each for itself: a reload that changes, adds or removes one stops and starts that one alone, and the others keep their runs
 - Applying reload differences: sessions are matched by name, and only those whose spec changed are stopped and re-created. Sessions being stopped are aborted together before waiting for them to finish (Full Stop-Sessions are not waited for serially). Reflector listener changes involve re-binding, so a warning is logged
 - A changed `interface` of a session, or of `sender.defaults` for the sessions that inherit it, is a changed spec: the session is re-created. The `interface` keys of `reflector` take a restart, like every `reflector` key
 - A changed `sender.read_buffer` applies to the sockets opened from then on (ad hoc measurements and the next run of every session, API sessions included) and re-creates no session. A continuous session keeps its socket until its run ends (e.g. `gotwamp session stop` and `start`)
@@ -1606,6 +1671,8 @@ Clients over the UDS, and those over TCP that `allowed_names` lets in, may call 
 | (no key) | `source_address`, and an `interface` other than that of `sender.defaults`: another path can lead to another host of the same address | PermissionDenied |
 | `max_concurrent` | Tests at once. They count towards `daemon.limits.max_concurrent_tests` too, whose excess is also ResourceExhausted | ResourceExhausted |
 | `budget_packets` | The `count` of every test that ran within the last `budget_period`. A test takes its whole count when it starts, sent or not, and it counts until `budget_period` after its end | ResourceExhausted, with the time until there is room if that is known |
+
+A comparison (§7.7.1) counts as one test, whose traffic it has: the `count` and `interval` of the whole, the largest padding of its rows, the longest time that a row can take, one place of `max_concurrent` and of `max_concurrent_tests`, and one lookup of the target, whose address all rows use. It is refused as a whole. What it has more of is sockets, and in Full control connections: one per row.
 
 - `ResolveTest` of a delegated caller checks the bounds of one test, and gives the same errors. It does not look up names, and does not check `max_concurrent` and the budget
 - `StopTest` of a delegated caller reaches the tests that the same client started as a delegated one, and is NotFound for others. The client is told by its certificate, or by its user over the UDS
@@ -1683,6 +1750,12 @@ message TestSpec {
   optional string thresholds = 35;             // §7.7. Unset: none in RunTest and ResolveTest, sender.defaults in a monitoring session
   optional uint32 min_samples = 36;            // §7.7
   google.protobuf.Duration accuracy_budget = 37;  // §7.7. Zero: no limit
+  TestComparison compare = 46;             // §7.7.1. RunTest and ResolveTest only; InvalidArgument in a session
+}
+
+message TestComparison {             // §7.7.1
+  ComparisonDimension dimension = 1; // DSCP | PADDING
+  repeated uint32 values = 2;        // One row each, 2-8. The first is the baseline
 }
 
 enum Extension {                     // Unknown values are InvalidArgument
@@ -1808,6 +1881,7 @@ message ThresholdResult {
   optional double value = 4;         // Unset when not evaluated
   double limit = 5;  ThresholdUnit unit = 6;  // RATIO | PACKETS | SECONDS, for value and limit
   repeated QualityReason reasons = 7;  // Why it was not evaluated
+  optional double baseline = 17;       // The baseline's value, for METRIC>baseline+LIMIT (§7.7.1): value and limit are then differences to it. Unset for others, and when it has none
 }
 
 message RepliesDiscarded {           // By the reasons of §6.5; the packets they would have answered are lost
@@ -1846,13 +1920,37 @@ message TestEvent {
     PacketLost lost = 3;             // seq, t1
     RunSummary summary = 4;
     RunError error = 5;              // stage (connect|greeting|setup|request|start|test|stop|internal), message, accept code, reason (4)
+    ComparisonSummary comparison = 21;  // In place of summary, at the end of a comparison
   }
+  optional uint32 row = 22;          // In a comparison, the row the event belongs to, from 0. Unset for the event comparison, and in other tests
+}
+
+message ComparisonSummary {          // §7.7.1
+  TestSpec spec = 1;                 // As in ResolveTestResponse
+  repeated ComparisonRow rows = 2;   // In the order of compare.values
+  uint32 sent = 3;  uint32 received = 4;  uint32 lost = 5;  // Of all rows
+  bool aborted = 6;                  // A row was stopped before its end
+  optional ThresholdOutcome outcome = 7;  // Unset: the test has no thresholds
+}
+
+message ComparisonRow {
+  uint32 value = 1;                  // DSCP or padding
+  RunSummary summary = 2;            // Unset: the row failed before it had results
+  RunError error = 3;                // Unset: it did not fail
+  DscpReceived dscp_received = 4;    // DSCP of the replies as they arrived. Unset: none is known
+}
+
+message DscpReceived {
+  uint64 count = 1;                  // Replies whose DSCP is known
+  uint32 mode = 2;                   // Most frequent DSCP
+  uint64 other = 3;                  // Replies with another one
 }
 ```
 
 - If `count` in `RunTest` is unspecified (0), `sender.defaults.count` is used. If the resolved value is not 1–100,000, InvalidArgument (continuous is not allowed. ADR 0005). Cancelling the RPC aborts the run and sends Stop-Sessions. Concurrency is limited to `max_concurrent_tests`, and WatchResults to `max_watchers`
 - A `TestSpec` without a `mode`, in `RunTest`, `ResolveTest`, `CreateSession` and `UpdateSession`, takes that of the peer profile that applies (its own, else the one of `sender.defaults`), else `sender.defaults.mode`, which is Full unless configured. If the request then asks for something that this mode does not have, the answer is InvalidArgument with the names of the fields and where the mode comes from: the client may not have known the mode, and the value would have no effect. In Light these are `control_port`, `security` other than unauthenticated, `key_id` without `stamp_authenticated` or `stamp_hmac_tlv`, `max_pbkdf2_count`, `extensions`, `require_extensions`, `octets_to_reflect` and `padding_to_reflect`, in Full `stamp`, `ssid` and every `stamp_…` field. Values that ask for nothing (0, false, empty) are accepted. This is not checked in a request that sets `mode`, which can be a resolved `TestSpec` with the parameters of both modes: the rules of §9.2 for a session that sets its mode apply to it
 - **Thresholds**: `RunTest` and `ResolveTest` do not take `thresholds` from `sender.defaults`, an exception to ADR 0005: they would change the exit code of a `gotwamp ping` that asks for none (ADR 0023). Monitoring sessions do, and `min_samples` and `accuracy_budget` are inherited by both. The resolved `spec` always has the three fields: a gotwampd that leaves them out does not know them, and would ignore them
+- **Comparisons** (`compare`, §7.7.1): the resolved `spec` of the whole has `compare`, and leaves the compared field (`dscp` or `padding`) unset. All events have the run ID of the test, with which `StopTest` stops every row. The stream has a `started` event for each row, whose `spec` is that of the row: its value, its share of `count`, `N × interval` and no `compare`. `packet` and `lost` events have the `row`. After the last row the event `comparison` comes in place of `summary`. An `error` event has the `row` that failed: without a `comparison` before it when a row could not be set up, and after it when a row failed later. A gotwampd that does not know `compare` would ignore it and run one test. It leaves it out of the `spec` of `ResolveTest` too, by which `gotwamp` recognizes it before it asks for a test
 - `ResolveTest` takes the `TestSpec` of a `RunTest` and refuses what `RunTest` refuses before it starts, with the same codes. `spec` in the response is the one that `RunStarted` would carry: `sender.defaults` and the built-in defaults filled in. `sources` lists every parameter that has not simply its built-in default, as `ParameterSource{parameter, origin}`. `parameter` is the field name (`compat.end_delay` for one in `compat`); `origin` is `REQUEST`, `DERIVED` (it follows from another parameter, as the padding from the security mode), `PROFILE` (the peer profile that `spec.profile` names, §11.4) or `SENDER_DEFAULTS`. The resolved `spec` always has `profile`, empty when none applies: a gotwampd that leaves it out does not know profiles, and would ignore one. It opens no socket, sends nothing and does not look the target up, so it does not count towards `max_concurrent_tests` and a read-only client may call it. It is an RPC of its own and not a field of `RunTestRequest`, because an older gotwampd would ignore the field and send the packets; it answers Unimplemented instead
 - `GetCapabilities` returns `Capabilities`: version, commit, Go version, platform (`os/arch`), API version (`gotwamp.v1`), and the lists below. They come from the tables that the code itself works with, and asking sends nothing
   - `roles`: `TwampRole` (`CONTROL_CLIENT`, `SERVER`, `SESSION_SENDER`, `SESSION_REFLECTOR`), its modes (Full, Light), and `enabled` by the configuration
@@ -1894,7 +1992,8 @@ message TestEvent {
 - Binding to an interface (§6.1.1): `ReflectorListener.interface = 5` and `LightFlow.interface = 8`, empty without one. The order of the Light flows ends with the interface, after the destination, and then the SSID
 - STAMP (§6.7): `LightFlow.ssid = 18`, 0 for none. A session created or updated with the SSID of another STAMP session is accepted, with a warning in the log. The enums `StampTlv`, `StampSyncSource` and `StampTimestampMethod` have the values of the wire (RFC 8972 Tables 2, 7 and 9)
 - The same RPCs are available over the TCP + mTLS API. Keys for authenticated modes exist only in gotwampd's keys files; requests carry only `key_id` (keys never travel over the API)
-- Session CRUD takes the same schema as an element of `sessions[]` in the configuration (`SessionSpec = TestSpec + schedule + labels + name`)
+- Session CRUD takes the same schema as an element of `sessions[]` in the configuration (`SessionSpec = TestSpec + schedule + labels + name + control_group`)
+- Shared control connections (§5.6.1): `SessionSpec.control_group = 5`. `Session.control = 11` is set for a session with a `control_group`: `ControlConnection{group, sharing, sessions, sessions_total, reason, detail, local}`. `sharing` is `NOT_CONNECTED` (no run yet, or the connection is closed), `SHARED` (`sessions` are the others on the connection, whether or not they have a run at the moment, at most 16 of `sessions_total`, and `local` is its local endpoint) or `SEPARATE` (the latest run had a connection of its own; `reason` and `detail` tell why). `TestSpec` has no such field, so that an ad hoc measurement cannot ask for it
 - API backward compatibility: fields in `gotwamp.v1` are reserved rather than deleted. `buf breaking` runs in CI
 
 ### 9.6 Prometheus Metrics
@@ -1923,7 +2022,7 @@ Labels: `session`, `target`, `mode` (+ user-defined labels). The results of ad h
 | `gotwamp_sender_runs_total{result="success\|error\|skipped"}` | counter | Number of runs |
 | `gotwamp_sender_run_errors_total{stage}` | counter | By failure stage (stage is connect / greeting / setup / request / start / test / stop / internal) |
 | `gotwamp_sender_threshold_results_total{result="passed\|breached\|not_evaluated"}` | counter | Runs and windows by the outcome of their thresholds (§7.7), without aborted and invalid ones. Only for sessions with thresholds |
-| `gotwamp_sender_control_setup_seconds` | histogram | From connect to Start-Ack (Full) |
+| `gotwamp_sender_control_setup_seconds` | histogram | From connect to Start-Ack (Full). A run that joins a shared control connection (§5.6.1) does not connect, so its value is lower |
 | `gotwamp_sender_replies_discarded_total{reason="malformed\|auth\|late\|stray\|foreign_source"}` | counter | Datagrams received but not used for measurement (§6.5, ADR 0016). Every reason is always exported. The summaries have the same counts in `replies_discarded` (§9.5, §9.7) |
 | `gotwamp_sender_negative_owd_total` / `gotwamp_sender_invalid_rtt_total` | counter | Negative one-way delay (§7.4) / negative rtt |
 | `gotwamp_sender_tx_timestamp_missing_total` | counter | Transmissions for which no kernel TX timestamp was obtained (§8.2) |
@@ -1988,7 +2087,7 @@ One record per line. Common fields: `type`, `time` (RFC 3339 with nanoseconds), 
 - The outcome of the thresholds of a monitoring session (§7.7) is logged when it changes, and with the first run or window that completes after the session starts, is created or is redefined: `thresholds breached` and `thresholds not evaluated` at warn, with the values in `breached` and the reasons in `not_evaluated`, by condition, and `thresholds passed` at info. While a session stays breached or not evaluated, the record is repeated at most once per hour (fixed), with the values of the latest result. `results` is the number of results with that outcome since the record before, this one included. Every result is in the metrics, the events and the JSON Lines records. Aborted and invalid runs do not count: they have records of their own
 - Peer address, port, and SID are output as structured fields. Packet content dumps are debug only
 - Monitoring session logs carry session, run_id, and target (plus SID for Full); ad hoc measurement logs carry run_id, target, and mode. The startup log includes the actual timestamping mode
-- Delegated measurements (§9.5) leave audit records with `component` `audit`: `delegated test started` and `delegated test ended` at info, `delegated test refused` at warn. Each has `client` (the CN of the certificate, or `uid:N` over the UDS), `client_id` (`sha256:` and the fingerprint of the certificate, or `uid:N`), `remote` and `target`, with `source_address` if the request has one; unless the request is invalid, `run_id` and the parameters (`mode`, `control_port`, `receiver_port`, `packets`, `interval`, `interval_distribution`, `timeout`, `padding`, `interface`, `dscp`, `security`, `key_id`, `profile`); and `address`, once the target was looked up. The end has `outcome` (`completed`, `stopped`, `time_limit`, `failed`), `sent`, `received`, `lost`, `sid`, `error` and `budget_remaining`; a refusal has `reason`, as in the metric, and `error`
+- Delegated measurements (§9.5) leave audit records with `component` `audit`: `delegated test started` and `delegated test ended` at info, `delegated test refused` at warn. Each has `client` (the CN of the certificate, or `uid:N` over the UDS), `client_id` (`sha256:` and the fingerprint of the certificate, or `uid:N`), `remote` and `target`, with `source_address` if the request has one; unless the request is invalid, `run_id` and the parameters (`mode`, `control_port`, `receiver_port`, `packets`, `interval`, `interval_distribution`, `timeout`, `padding`, `interface`, `dscp`, `security`, `key_id`, `profile`; for a comparison also `compare`, such as `dscp=0,34,46`, with the largest padding of the rows in `padding`, the first DSCP in `dscp`, and an empty `sid`); and `address`, once the target was looked up. The end has `outcome` (`completed`, `stopped`, `time_limit`, `failed`), `sent`, `received`, `lost`, `sid`, `error` and `budget_remaining`; a refusal has `reason`, as in the metric, and `error`
 - Time values are output as strings of the form `43.5ms` in both JSON and text (not as nanosecond integers)
 - Failures to read the clock state are logged once at Warn when they begin and once at Info on recovery (even if the state itself does not change)
 - Secrets (keys, passphrases, pfs contents, OTLP header values) appear in neither logs nor errors
@@ -2061,8 +2160,8 @@ With `export.otlp.enabled`, the results of the monitoring sessions are sent as O
 |---------|------|
 | `gotwamp ping TARGET [flags]` | Ad hoc measurement. Streams per-packet lines and prints a summary at the end. `--direct` needs no daemon (§10.5) |
 | `gotwamp session list` | List monitoring sessions (name, target, mode, schedule, state, last result), all of them, by name. The CLI follows the pages of `ListSessions` (§9.5); JSON output is one document |
-| `gotwamp session show NAME` | Details (spec and the most recent summary) |
-| `gotwamp session add -f FILE.yaml` / `gotwamp session add NAME --target ... [same flags as ping] --frequency 60s` | Add (API-originated) |
+| `gotwamp session show NAME` | Details (spec, the control connection of a session with a `control_group`, and the most recent summary) |
+| `gotwamp session add -f FILE.yaml` / `gotwamp session add NAME --target ... [same flags as ping] --frequency 60s [--control-group GROUP]` | Add (API-originated). A gotwampd that does not know `control_group` leaves it out, of which the CLI warns |
 | `gotwamp session update NAME -f FILE.yaml` | Update (recreate). FILE.yaml accepts the same keys as `sender.sessions[]` (including `profile`, `reflector_sequence`, `dscp_ecn_monitoring`, `security`, `key_id`, `extensions`, `require_extensions`, `octets_to_reflect`, `padding_to_reflect`, `stamp`, `ssid`, `stamp_zero_ssid`, `stamp_tlvs`, `stamp_reply_dscp`, `stamp_authenticated`, `stamp_hmac_tlv`, `timestamp_format`, `thresholds`, `min_samples`, `accuracy_budget`). `tx_timestamp_wait` cannot be specified for API sessions (taken from sender.defaults) |
 | `gotwamp session remove NAME` | Delete |
 | `gotwamp session start NAME` / `stop NAME` | Pause / resume |
@@ -2136,9 +2235,10 @@ Follows twping's short options and adds long names alongside them.
 | `--stamp-hmac-tlv` | off | Protect the TLVs with an HMAC TLV of the key `--key-id` (§6.7). `--stamp-authenticated` with `--stamp-tlv` always does |
 | `--dry-run` | off | Check the test and print its parameters with every default resolved, and where each comes from. Nothing is sent |
 | `--timestamp-format ntp\|ptpv2` | ntp | Timestamp format of the test packets (RFC 8186, §8.7). Full: requested from the Server, NTP if it does not offer it. Light: the reflector answers as it is configured |
-| `--fail-on CONDITIONS` | (none) | Thresholds (§7.7), such as `'loss>1%,rtt.p95>20ms'`, quoted because of the shell's `>`. Repeatable, which adds conditions. A breach is exit code 5, a threshold that could not be evaluated 6 (§10.4) |
+| `--fail-on CONDITIONS` | (none) | Thresholds (§7.7), such as `'loss>1%,rtt.p95>20ms'`, quoted because of the shell's `>`. Repeatable, which adds conditions. With `--compare` they apply to every row, and `'rtt.p95>baseline+5ms'` compares each with the first (§7.7.1). A breach is exit code 5, a threshold that could not be evaluated 6 (§10.4) |
 | `--min-samples N` | 1 | Fewest samples a metric is usable with (§7.7) |
 | `--accuracy-budget D` | (none) | Largest clock error the one-way delays are usable with (§7.7) |
+| `--compare DIMENSION=VALUES` | (none) | Compare 2–8 values of one parameter in one test (§7.7.1): `dscp=be,af41,ef` (values or names) or `padding=0,500,1400`. The first is the baseline. `-c` and `-i` are those of the whole comparison, whose rows take turns. Excludes the flag of the same parameter, `-D` or `-s`, a `--sender-port` other than 0, and `-M` / `-R`. Not for monitoring sessions |
 | `--direct` | off | Measure in the CLI's own process, without gotwampd (§10.5) |
 | `--keys-file PATH` | (empty; environment variable `GOTWAMP_KEYS_FILE`) | With `--direct` only: keys file for A / E / M, `--stamp-authenticated` and `--stamp-hmac-tlv` (pfs format, §5.4), of mode 0600 or less |
 | `--timestamping auto\|kernel\|userspace` | auto | With `--direct` only: timestamping mode (§8.1). `hardware` is refused |
@@ -2193,6 +2293,19 @@ When one-way delay is invalid, both the forward and reverse lines get `(unsync: 
   threshold fwd_delay.p95>10ms: not evaluated (reflector not synchronized)
   ```
 - A gotwampd that does not know thresholds would leave them out and every result would pass. With `--fail-on`, `--min-samples` or `--accuracy-budget`, `ping`, `session add` and `session update` therefore first ask it with `ResolveTest`, and fail with exit code 4, before anything takes effect, when it does not
+- **Comparisons** (`--compare`): the first line is that of the whole comparison, with the control server in Full and the reflector in Light. Per-packet lines start with the value of their row. The summary has the totals, a table with a line per row, and the thresholds of each row. `DSCP AT` tells the most frequent DSCP that the test packets had at the reflector, with `--dscp-ecn` or the Class of Service TLV, and that of the replies here, `-` where it is not known; other DSCPs seen are in the NOTE column, as is why a row lacks samples. `P95 VS BASE` is the difference of the p95 to the baseline, `-` where either has no usable one. The baseline is marked `*`
+
+  ```
+  TWAMP full 192.0.2.10:862: comparison of dscp be,af41,ef, 300 packets in turn, interval 100ms, padding 27
+  --- 192.0.2.10 TWAMP comparison ---
+  300 sent, 131 lost (43.667%), 3 rows of dscp, compared with be
+  DSCP  SENT  LOST            MEDIAN  P95      P99      P95 VS BASE  DSCP AT REFLECTOR/SENDER  NOTE
+  be *  100   0 (0.000%)      8.29ms  8.61ms   9.02ms   -            be/be                     -
+  af41  100   31 (31.000%)    8.25ms  14.73ms  15.12ms  +6.12ms      be/be                     69 remarked on the way there
+  ef    100   100 (100.000%)  -       -        -        -            -/-                       no replies
+  af41: threshold rtt.p95>baseline+5ms: BREACHED (+6.12ms: 14.73ms against 8.61ms)
+  ef: threshold rtt.p95>baseline+5ms: not evaluated (no replies)
+  ```
 - A run error reads `error in STAGE: MESSAGE [REASON]`, the reason being a lower-case name of §9.5, left out when the failure is not classified
 - **`-i` and twping**: the suffixes are those of twping, in either case. Without one, the distribution is that of `sender.defaults` (fixed unless configured), where twping takes a plain number as the mean of an exponential distribution: `twping -i 0.1` is `gotwamp ping -i 0.1e`. twping's lists of several slots (`0.1e,1f`) are refused with exit code 2
 - **`--dry-run`** resolves the test as the run would: the flags, `sender.defaults` of gotwampd (with `--direct`, the built-in defaults), and the same validation with the same exit codes. It opens no control connection and no test socket, sends no packet and **does not look the target up**, as a DNS query is traffic too; the output says so. Through gotwampd it uses `ResolveTest` (§9.5). A gotwampd that does not know the RPC makes it fail with exit code 4 and runs nothing. JSON output is the `ResolveTestResponse`
@@ -2252,7 +2365,7 @@ These are the Sender Sequence Number; T1 and T2, each with its synchronized flag
 | 6 | ping: no threshold was breached, but at least one could not be evaluated |
 | 130 | Interrupted (SIGINT). ping prints the summary up to the point of interruption |
 
-Codes 5 and 6 occur only with `--fail-on`. A failed or interrupted run keeps its own code whatever the thresholds say (2, 3, 4, 130), and when all packets were lost and no condition is breached, the code is 1. The exit codes are the same with `ping --direct`, where 3 does not occur. Those of `selftest` and `doctor` are in §10.6 and §10.7. `gotwamp capabilities` lists them.
+Codes 5 and 6 occur only with `--fail-on`. A failed or interrupted run keeps its own code whatever the thresholds say (2, 3, 4, 130), and when all packets were lost and no condition is breached, the code is 1. For a comparison (`--compare`), 5 means that a condition of any row was breached, 6 that none was and that at least one could not be evaluated, 1 that no row got a reply, and a row that failed gives the code of its failure. The exit codes are the same with `ping --direct`, where 3 does not occur. Those of `selftest` and `doctor` are in §10.6 and §10.7. `gotwamp capabilities` lists them.
 
 ### 10.5 `gotwamp ping --direct`
 
@@ -2334,12 +2447,12 @@ A server of the Model Context Protocol (MCP): an MCP client, such as an AI agent
 | `resolve_test` | The fields of `TestSpec`, `target`* | `ResolveTestResponse` |
 | `get_reflector_status` | | `GetReflectorStatusResponse` |
 | `list_reflector_sessions` | `kind`, `limit` (50, at most 1000), `page_token` | `ListReflectorSessionsResponse` |
-| `run_test` (only with `--allow-tests`) | The fields of `TestSpec`, `target`* | `run_id`, `summary` (`RunSummary`), `error` (`RunError`, if the test failed after it had results) |
+| `run_test` (only with `--allow-tests`) | The fields of `TestSpec`, `target`* | `run_id`, `summary` (`RunSummary`), or `comparison` (`ComparisonSummary`) for a test with `compare`, `error` (`RunError`, if the test failed after it had results) |
 
 - **Arguments** are the request in the JSON form of Protocol Buffers. The input schema of a tool describes each of them and refuses others. A value above its maximum is an error, not cut
 - **Results** have the shapes of [docs/ops/output.md](ops/output.md), as `structuredContent` and as the first text block. Further text blocks are notes for the model: that there are more entries, with the page token that leads to them, that there are older summaries, or that events were dropped
 - `watch_results` ends after `max_events` events or `max_seconds` seconds (`ended_by`), with an empty list if nothing came. If the stream breaks after the first event, the result has the events up to then, `ended_by: error` and the reason. It has no per-packet events. While it runs it counts towards `max_watchers`
-- `run_test` answers when the test is over. It first asks for `GetStatus` and `ResolveTest`, and refuses a test that can take more than 5 minutes, and any test if gotwampd does not report the delegated level: an older one would not bound it. A test that `ResolveTest` refuses is asked for all the same, so that `RunTest` refuses it and leaves an audit record. A test does not outlive its call: canceling the call, or the end of the process, stops it, so there is no tool to stop one. A test that ended early has its aborted summary and a note; one without a summary is an error with the stage, the reason and the message. Per-packet events are not returned
+- `run_test` answers when the test is over. It first asks for `GetStatus` and `ResolveTest`, and refuses a test that can take more than 5 minutes, and any test if gotwampd does not report the delegated level: an older one would not bound it. A test that `ResolveTest` refuses is asked for all the same, so that `RunTest` refuses it and leaves an audit record. A test does not outlive its call: canceling the call, or the end of the process, stops it, so there is no tool to stop one. A test that ended early has its aborted summary and a note; one without a summary is an error with the stage, the reason and the message. Per-packet events are not returned. A test with `compare` is refused if the resolved test does not have it, as that of an older gotwampd: one stream would be measured
 - **Annotations**: `run_test` has `readOnlyHint: false`, `destructiveHint: false`, `idempotentHint: false` and `openWorldHint: true`; the other tools have `readOnlyHint: true` and `openWorldHint: false`
 - **Errors**: wrong arguments, a gotwampd that cannot be reached or that refuses, and an RPC that an older gotwampd does not know are results with `isError` and the reason, so that the model sees them. The server goes on. Each call has its own connection to gotwampd, so a gotwampd that comes back, and a renewed client certificate, need no restart. `--rpc-timeout` applies to each RPC other than `WatchResults` and `RunTest`
 - **Access**: the read-only tools can reach the RPCs that a client in `read_only_names` may call, and no others; `run_test` can reach `RunTest` as well. Every call also asks gotwampd for no more than the read-only level, or the delegated level with `--allow-tests` (§9.5), so the bounds and the audit records hold over the UDS too, where the connection itself has full access
@@ -2504,10 +2617,10 @@ A peer profile holds what §11.1 and §11.2 say of one kind of peer, for the tes
 | RFC 6038 Reflect Octets / Symmetrical Size | **Implemented (M7-2, §5.3–§5.5, §6.2, §6.4)**. `wire.PaddingLayout` (`SenderHeaderSize`, `Validate`). The Symmetrical Size MBZ (27, 64 for A / E) is not included in Padding Length; the sender's header is longer by that amount. The reflector does not move padding (the original reservation "include the MBZ in the padding" was wrong and was corrected in M7-2) |
 | RFC 7750 DSCP/ECN monitoring | **Implemented** (`dscp_ecn_monitoring`, §5.4, §6.2–§6.4). S-DSCP-ECN at offset 41, or 81 for A / E. Light takes it from the configuration, Full negotiates Modes bit 8 (`wire.PaddingLayout.DSCPECN`, `server.SessionSpec.DSCPECNMonitoring`) |
 | RFC 8186 PTPv2 timestamps | **Implemented** (`timestamp_format`, `clock.tai_offset`, §8.7). `internal/twamp/ptptime` alongside `ntptime`, `wire.TimeFormat` for the choice between them, Modes bit 9 in Full (`server.SessionSpec.PTPv2Timestamps`), reply-in-kind in Light and STAMP (CMP-24) |
-| RFC 5938 Individual Session Control | **Implemented (M7-2, §5.3, §5.6, §5.7)**. Start-N / Stop-N (`wire.SessionControl`), per-SID start/stop on the server, `StartN` / `StopN` on the client. gotwampd's sender remains one session per run |
+| RFC 5938 Individual Session Control | **Implemented (M7-2, §5.3, §5.6, §5.7)**. Start-N / Stop-N (`wire.SessionControl`), per-SID start/stop on the server, `StartN` / `StopN` on the client. A run of gotwampd's sender has one session; several runs can share a connection (§5.6.1) |
 | STAMP (RFC 8762/8972) | **Implemented (§6.7, ADR 0012, ADR 0024, ADR 0025)**. STAMP mode of the Light reflector and STAMP sending by the Light sender, sessions by SSID, the TLVs of RFC 8972 except Access Report, the authenticated mode and the HMAC TLV (`internal/twamp/wire/stamp.go`, `stampauth.go`, `stamptlv.go`, `tlvrequest.go`, `tlvreflect.go`). The hook on the Light reply path (`reflector.Deps.Hook`) is kept |
 | Hardware timestamping | **Implemented (M7-4, §8.1, §8.4, ADR 0014)**. `tstamp`'s `ModeHardware`, `Options.Interface`, `RxMeta.Hardware` / `HardwareRejected`, `HardwareReporter`. Settings `timestamping: hardware` / `hardware_interface` / `clock.hardware_error`, proto `TIMESTAMPING_MODE_HARDWARE`. Correcting the difference between the PHC and CLOCK_REALTIME (PTP_SYS_OFFSET) is future work |
-| Control connection reuse / multiple sessions | The Control-Client is kept as a state machine that can send multiple Request-TW-Session messages in the IDLE state (§5.6). If ISC (RFC 5938) is negotiated, sessions can also be added while ACTIVE (the client package supports this). gotwampd's sender remains one connection and one session per run (continuous uses a single connection for the whole run) |
+| Control connection reuse / multiple sessions | The Control-Client is kept as a state machine that can send multiple Request-TW-Session messages in the IDLE state (§5.6). If ISC (RFC 5938) is negotiated, sessions can also be added while ACTIVE (the client package supports this). **Implemented for monitoring sessions** with the same `control_group` (§5.6.1, ADR 0027; `client.Shared`). Without it, gotwampd's sender has one connection and one session per run (continuous uses a single connection for the whole run) |
 | Remote management (gRPC over TCP + mTLS), OTLP | gRPC over TCP + mTLS is **implemented (M7-5, ADR 0010, §9.5, §9.10)**. OTLP export is **implemented (ADR 0018, §9.11)**. Further exports can be added via the `ResultSink` interface |
 | Result persistence | **Implemented with SQLite (M7-7, §9.4, ADR 0013)**. The `store.Store` interface is unchanged, and `sqlite.Store` has `store.Memory` in front of it. `since` in `GetSessionStats` reaches back as far as `retention` using the DB's `Range`. Persistence of per-packet records and automatic VACUUM are out of scope |
 
@@ -2533,6 +2646,8 @@ A peer profile holds what §11.1 and §11.2 say of one kind of peer, for the tes
 | Sender | start_time | zero |
 | Sender | control_timeout / end_delay | 15s / 0s |
 | Sender | max_pbkdf2_count | 32768 |
+| Sender | control_group (sessions only) | (empty = a control connection of its own) |
+| Sender | Close of a shared control connection without a run | 600s (fixed, §5.6.1) |
 | Sender | tx_timestamp_wait | 1ms |
 | Sender | reflector_sequence / dscp_ecn_monitoring | stateful / false |
 | Sender | security / key_id / keys_file | unauthenticated / (empty) / (empty) |
@@ -2589,6 +2704,7 @@ A peer profile holds what §11.1 and §11.2 say of one kind of peer, for the tes
 | CLI | `mcp`: message length / calls in progress / time to finish after the end of stdin | 1 MiB / 8 / 2s (constants) |
 | CLI | `mcp` tools: sessions, summaries, events per call / reflector sessions per call / `watch_results` time | 5 (at most 100) / 50 (at most 1000) / 30s (at most 300s) |
 | CLI | `mcp`: `--allow-tests` / longest test of `run_test` | false / 5 min (constant) |
+| CLI, daemon | Comparison: rows / time from the last row that is ready to `t0` | 2–8 / 10 ms (constants) |
 | CLI | `ping --direct`: timestamping / TAI offset / keys file / other test parameters | auto / auto / (empty) / the Sender rows above |
 
 ### Appendix B. Packet Size Quick Reference (Unauthenticated / Mixed)

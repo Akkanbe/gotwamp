@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	mrand "math/rand/v2"
 	"net"
 	"net/netip"
@@ -26,6 +27,9 @@ type Observer struct {
 	// ControlSetup is told how long a Full run took from connecting to
 	// Start-Ack.
 	ControlSetup func(time.Duration)
+	// Ready is told that the run is set up, and returns when its send
+	// schedule starts (sender.WithStart). Without it the run starts at once.
+	Ready func(context.Context) (time.Time, error)
 }
 
 // Start is what is known of a run when it starts.
@@ -53,6 +57,9 @@ type Runner struct {
 	// address the socket sends to, or the zero Addr where the local address
 	// already follows from the control connection.
 	Listen func(network string, local netip.AddrPort, opts tstamp.Options, target netip.Addr) (tstamp.Conn, error)
+	// Controls holds the control connections that monitoring sessions share;
+	// nil: every run has its own.
+	Controls *ControlPool
 }
 
 // listen opens a test socket.
@@ -83,6 +90,9 @@ func (r *Runner) Run(ctx context.Context, p *Plan, cfg sender.Config, hooks send
 	}
 	if r.TAIOffset != nil {
 		opts = append(opts, sender.WithTAIOffset(r.TAIOffset))
+	}
+	if obs.Ready != nil {
+		opts = append(opts, sender.WithStart(obs.Ready))
 	}
 	addr, err := tstamp.BoundTarget(addr, cfg.Interface)
 	if err != nil {
@@ -134,13 +144,75 @@ func (r *Runner) runFull(ctx context.Context, p *Plan, cfg sender.Config, addr n
 			obs.ControlSetup(time.Since(begin))
 		}
 	}
-	sum, err := sender.RunFull(ctx, cfg, fc, opts...)
+	sum, err := r.runShared(ctx, p, cfg, fc, opts)
 	var ce *client.Error
 	if errors.As(err, &ce) {
 		// The stage is a field of its own; the cause keeps the sentinels.
 		err = &schedule.StageError{Stage: ce.Stage.String(), Accept: int(ce.Accept), Err: ce.Err}
 	}
 	return sum, err
+}
+
+// runShared carries out a Full run on the control connection of the group of
+// p, if it has one and shares it, else on one of its own.
+func (r *Runner) runShared(ctx context.Context, p *Plan, cfg sender.Config, fc sender.FullConfig, opts []sender.Option) (sender.Summary, error) {
+	if p.group == "" || r.Controls == nil {
+		return sender.RunFull(ctx, cfg, fc, opts...)
+	}
+	key, settings := newControlKey(cfg, fc), fc
+	connect := func(ctx context.Context) (*sender.Control, error) { return sender.ConnectShared(ctx, cfg, settings) }
+	accepted, tell := false, fc.Accepted
+	fc.Accepted = func(sid wire.SID, reflector netip.AddrPort, n sender.Negotiation) {
+		accepted = true
+		if fc.Control != nil && fc.Control.Shared() {
+			r.Controls.joined(p.session, p.group)
+		}
+		tell(sid, reflector, n)
+	}
+	for again := true; ; again = false {
+		lease, err := r.Controls.acquire(ctx, p.session, p.group, key, connect)
+		if err != nil {
+			return sender.Summary{}, err
+		}
+		fc.Control = lease.control
+		sum, err := func() (sender.Summary, error) {
+			defer lease.release() // a panic must not keep the connection
+			return sender.RunFull(ctx, cfg, fc, opts...)
+		}()
+		var ce *client.Error
+		if err == nil || accepted || lease.control == nil || !errors.As(err, &ce) {
+			return sum, err
+		}
+		switch {
+		case ce.Accept == wire.AcceptPermanentLimit && lease.control.Shared():
+			r.Controls.full(p.session, p.group)
+			fc.Control = nil
+			return sender.RunFull(ctx, cfg, fc, opts...)
+		case again && lease.reused && lease.control.Err() != nil && connectionEnded(err):
+			// Lost before the run had a session: once more.
+		default:
+			return sum, err
+		}
+	}
+}
+
+// connectionEnded reports whether err, the failure of a run that asked for its
+// session on a shared control connection, says that the connection had ended:
+// the connection told so, or the exchange of the run itself met its end, as on
+// one that a middlebox dropped while it was idle. A Server that did not answer
+// in time is not one of them, and neither is one that broke the protocol.
+func connectionEnded(err error) bool {
+	switch {
+	case errors.Is(err, client.ErrTimeout):
+		return false
+	case errors.Is(err, client.ErrControlLost), errors.Is(err, io.EOF), errors.Is(err, io.ErrUnexpectedEOF):
+		return true
+	case errors.Is(err, context.Canceled), errors.Is(err, context.DeadlineExceeded):
+		return false // a net.Error too
+	}
+	// syscall.Errno is a net.Error as well: a reset connection.
+	_, ok := errors.AsType[net.Error](err)
+	return ok
 }
 
 // target resolves the target of p in the address family the plan asks for,

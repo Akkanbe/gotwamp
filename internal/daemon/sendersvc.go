@@ -166,7 +166,7 @@ func (s *senderService) planTest(spec *gotwampv1.TestSpec, delegated bool) (*tes
 		return nil, invalid("%v", err)
 	}
 	if delegated {
-		if err := s.delegation.check(&test.Params, &cfg.Sender.Defaults, spec); err != nil {
+		if err := s.delegation.check(test, &cfg.Sender.Defaults, spec); err != nil {
 			return test, err
 		}
 	}
@@ -316,6 +316,9 @@ func (s *senderService) sessionView(st schedule.Status) *gotwampv1.Session {
 		RunsFailed:  st.RunsFailed,
 		RunsSkipped: st.Skipped,
 		LastRunAt:   optTimestamp(st.LastRun),
+	}
+	if g := opts.def.ControlGroup; g != "" {
+		v.Control = controlConnectionProto(g, s.runner.tests.Controls.Status(st.Spec.Name))
 	}
 	if st.State == schedule.StateStopped {
 		v.State = gotwampv1.SessionState_SESSION_STATE_STOPPED

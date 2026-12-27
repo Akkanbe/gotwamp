@@ -84,7 +84,7 @@ Bucket boundaries are set by `daemon.metrics.rtt_buckets`.
 | `gotwamp_sender_forward_delay_seconds` | Forward one-way delay T2 − T1. Observed only for valid packets when the clocks at both ends are synchronized |
 | `gotwamp_sender_reverse_delay_seconds` | Reverse one-way delay T4 − T3. Same conditions as above |
 | `gotwamp_sender_reflector_delay_seconds` | Reflector processing time T3 − T2 |
-| `gotwamp_sender_control_setup_seconds` | Time from the TWAMP-Control connection to Start-Ack (`mode="full"` only) |
+| `gotwamp_sender_control_setup_seconds` | Time from the TWAMP-Control connection to Start-Ack (`mode="full"` only). A run that finds the shared connection of its [`control_group`](config.md#sharing-a-control-connection) open has no connection set-up in it |
 
 ### Latest run / window (gauges)
 
@@ -193,6 +193,37 @@ work.
   In Prometheus the first and last become `job` and `instance`. `export.otlp.resource_attributes` changes or adds to them.
 - Not exported: the delay histograms, `gotwamp_sender_control_setup_seconds`, and the reflector and daemon metrics (scrape
   `/metrics` for those), nor run IDs and error texts (JSON Lines and the log have them).
+
+## Comparing traffic classes or packet sizes
+
+`gotwamp ping --compare` compares classes once ([SPEC §7.7.1](../SPEC.md#771-comparisons)). To compare them all the time, define a session for each, equal but for the class, with labels that say which belong together:
+
+```yaml
+sender:
+  enabled: true
+  sessions:
+    - { name: tokyo-be, target: 192.0.2.10, dscp: be, labels: { path: tokyo, class: be }, schedule: { type: periodic, frequency: 60s } }
+    - { name: tokyo-ef, target: 192.0.2.10, dscp: ef, labels: { path: tokyo, class: ef }, schedule: { type: periodic, frequency: 60s } }
+```
+
+```promql
+# How much slower the p95 of each class is than that of best effort, in seconds
+gotwamp_sender_last_run_rtt_seconds{stat="p95", class!="be"}
+  - on (path) group_left () gotwamp_sender_last_run_rtt_seconds{stat="p95", class="be"}
+
+# How much more each class lost over the last hour (0.01 is one percentage point)
+(
+    sum by (path, class) (increase(gotwamp_sender_packets_lost_total{class!="be"}[1h]))
+  / sum by (path, class) (increase(gotwamp_sender_packets_sent_total{class!="be"}[1h]))
+)
+- on (path) group_left ()
+(
+    sum by (path) (increase(gotwamp_sender_packets_lost_total{class="be"}[1h]))
+  / sum by (path) (increase(gotwamp_sender_packets_sent_total{class="be"}[1h]))
+)
+```
+
+A class without a reply has no p95 and is missing from the first result, so alert on its loss as well. The same works for packet sizes, with a label for the padding.
 
 ## Example alerts
 

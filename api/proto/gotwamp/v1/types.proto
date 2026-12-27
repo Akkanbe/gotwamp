@@ -349,6 +349,30 @@ message TestSpec {
   // are usable, at most 1h. Zero sets no limit. A bound that is not known
   // exceeds every limit.
   google.protobuf.Duration accuracy_budget = 37;
+  // Compares values of one parameter with each other: RunTest and ResolveTest
+  // only (SPEC §7.7.1). The parameter itself (dscp or padding) stays unset;
+  // count and interval are those of all rows together.
+  TestComparison compare = 46;
+}
+
+// TestComparison asks for a test of 2 to 8 rows that differ in one parameter,
+// take turns and share the traffic of one test (SPEC §7.7.1).
+message TestComparison {
+  // The parameter that differs.
+  ComparisonDimension dimension = 1;
+  // Its value in each row. The first row is the baseline.
+  repeated uint32 values = 2;
+}
+
+// ComparisonDimension is the parameter in which the rows of a comparison
+// differ.
+enum ComparisonDimension {
+  // Not a parameter.
+  COMPARISON_DIMENSION_UNSPECIFIED = 0;
+  // TestSpec.dscp.
+  COMPARISON_DIMENSION_DSCP = 1;
+  // TestSpec.padding.
+  COMPARISON_DIMENSION_PADDING = 2;
 }
 
 // Extension is a TWAMP extension negotiated in the Modes field.
@@ -839,6 +863,9 @@ enum QualityReason {
   QUALITY_REASON_ABORTED_RUN = 12;
   // The run failed, and its results are invalid.
   QUALITY_REASON_INVALID_RUN = 13;
+  // The first row of a comparison has no usable value to compare with. For
+  // thresholds only.
+  QUALITY_REASON_BASELINE_UNUSABLE = 23;
 }
 
 // MetricQuality says whether a metric of a RunSummary can be used.
@@ -936,6 +963,10 @@ message ThresholdResult {
   ThresholdUnit unit = 6;
   // Why the condition was not evaluated. Empty otherwise.
   repeated QualityReason reasons = 7;
+  // Value of the metric in the first row of a comparison, for a condition
+  // METRIC>baseline+LIMIT: value and limit are then differences to it. Unset
+  // for other conditions, and when the first row has no usable value.
+  optional double baseline = 17;
 }
 
 // ThresholdVerdict is the outcome of TestSpec.thresholds.
@@ -1147,9 +1178,55 @@ message TestEvent {
     RunError error = 5;
     // Events were dropped for a slow subscriber (WatchResults only).
     EventsDropped dropped = 6;
+    // All rows of a comparison ended. It takes the place of summary.
+    ComparisonSummary comparison = 21;
   }
   // Monitoring session the event belongs to. Empty for an ad-hoc test.
   string session = 10;
   // Run the event belongs to.
   string run_id = 11;
+  // Row of a comparison the event belongs to, from 0. Unset for the event
+  // comparison, and in any other test.
+  optional uint32 row = 22;
+}
+
+// ComparisonSummary is the result of a comparison (SPEC §7.7.1).
+message ComparisonSummary {
+  // The test, with its defaults resolved. The parameter that differs is unset;
+  // each row has its own in the spec of its summary.
+  TestSpec spec = 1;
+  // The rows, in the order of TestComparison.values. The first is the
+  // baseline.
+  repeated ComparisonRow rows = 2;
+  // Packets sent, answered and lost, of all rows together.
+  uint32 sent = 3;
+  uint32 received = 4;
+  uint32 lost = 5;
+  // A row was stopped before its end.
+  bool aborted = 6;
+  // Breached if a threshold of any row is, else not evaluated if any was not
+  // or a row has no results, else passed. Unset when the test has none.
+  optional ThresholdOutcome outcome = 7;
+}
+
+// ComparisonRow is the result of one row of a comparison.
+message ComparisonRow {
+  // Its DSCP or padding.
+  uint32 value = 1;
+  // What it measured. Unset when the row failed before it had results.
+  RunSummary summary = 2;
+  // Why it failed. Unset when it did not.
+  RunError error = 3;
+  // DSCP that the replies arrived with. Unset when it is not known of any.
+  DscpReceived dscp_received = 4;
+}
+
+// DscpReceived counts the replies by the DSCP they arrived with.
+message DscpReceived {
+  // Replies whose DSCP is known.
+  uint64 count = 1;
+  // Their most frequent DSCP.
+  uint32 mode = 2;
+  // How many arrived with another one.
+  uint64 other = 3;
 }

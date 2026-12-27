@@ -43,7 +43,9 @@ type SenderServiceClient interface {
 	// the spec is required (at most 100,000). Cancelling the RPC aborts the run
 	// and sends Stop-Sessions. The test of a delegated caller has to be within
 	// daemon.delegation: PermissionDenied if it is not, ResourceExhausted if
-	// there is no room for it now. Nothing is sent then.
+	// there is no room for it now. Nothing is sent then. A comparison
+	// (TestSpec.compare) is one test, whose stream ends with the event comparison
+	// instead of summary.
 	RunTest(ctx context.Context, in *RunTestRequest, opts ...grpc.CallOption) (grpc.ServerStreamingClient[TestEvent], error)
 	// StopTest ends an ad-hoc test early. Its RunTest stream delivers the
 	// aborted summary and closes, as when the test completes. A delegated caller
@@ -231,7 +233,9 @@ type SenderServiceServer interface {
 	// the spec is required (at most 100,000). Cancelling the RPC aborts the run
 	// and sends Stop-Sessions. The test of a delegated caller has to be within
 	// daemon.delegation: PermissionDenied if it is not, ResourceExhausted if
-	// there is no room for it now. Nothing is sent then.
+	// there is no room for it now. Nothing is sent then. A comparison
+	// (TestSpec.compare) is one test, whose stream ends with the event comparison
+	// instead of summary.
 	RunTest(*RunTestRequest, grpc.ServerStreamingServer[TestEvent]) error
 	// StopTest ends an ad-hoc test early. Its RunTest stream delivers the
 	// aborted summary and closes, as when the test completes. A delegated caller

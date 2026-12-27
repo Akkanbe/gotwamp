@@ -41,7 +41,9 @@ type runParams struct {
 	// clock may be nil.
 	clock func() (bool, time.Duration)
 	// tai reports the TAI offset; it may be nil.
-	tai   func() (time.Duration, bool)
+	tai func() (time.Duration, bool)
+	// start gives the start of the schedule; nil starts at once.
+	start func(context.Context) (time.Time, error)
 	hooks Hooks
 	// deviates spaces the packets of an exponential schedule; nil for a
 	// fixed one.
@@ -79,7 +81,14 @@ func runSession(ctx context.Context, p runParams) (Summary, error) {
 		}
 		r.rxCrypto, _ = wire.NewTestCrypto(sec.mode, sec.keys)
 	}
-	return r.execute(ctx)
+	t0 := time.Now()
+	if p.start != nil {
+		var err error
+		if t0, err = p.start(ctx); err != nil {
+			return Summary{}, err
+		}
+	}
+	return r.execute(ctx, t0)
 }
 
 func newRun(cfg Config, conn tstamp.Conn, packet []byte, clock func() (bool, time.Duration), hooks Hooks) *run {
@@ -189,8 +198,8 @@ type run struct {
 	failure error
 }
 
-func (r *run) execute(ctx context.Context) (Summary, error) {
-	t0 := time.Now()
+// execute runs the test, whose send schedule starts at t0.
+func (r *run) execute(ctx context.Context, t0 time.Time) (Summary, error) {
 	start := t0.Add(r.schedule.next())
 	first := r.newWindow(0, r.seqBase, start)
 	if r.fresh {

@@ -159,6 +159,15 @@ func jsonShape(key string, v any) any {
 //declscope:shared // outputdoc_test.go shows a lost packet with it
 func oddLoss(t *testing.T, to netip.AddrPort) netip.AddrPort {
 	t.Helper()
+	return lossy(t, to, func(b []byte) bool { return binary.BigEndian.Uint32(b)%2 == 1 })
+}
+
+// lossy relays test packets to the reflector at to and back, but for those
+// that drop chooses.
+//
+//declscope:shared // comparison_test.go drops the packets of one row with it
+func lossy(t *testing.T, to netip.AddrPort, drop func([]byte) bool) netip.AddrPort {
+	t.Helper()
 	front, err := net.ListenUDP("udp4", &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1)})
 	if err != nil {
 		t.Fatal(err)
@@ -181,7 +190,7 @@ func oddLoss(t *testing.T, to netip.AddrPort) netip.AddrPort {
 			if err != nil {
 				return
 			}
-			if n < 4 || binary.BigEndian.Uint32(b)%2 == 1 {
+			if n < 4 || drop(b[:n]) {
 				continue
 			}
 			_, _ = back.Write(b[:n])

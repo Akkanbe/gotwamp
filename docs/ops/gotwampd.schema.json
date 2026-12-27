@@ -1464,6 +1464,13 @@
                   }
                 ]
               },
+              "control_group": {
+                "type": [
+                  "string",
+                  "number"
+                ],
+                "pattern": "^(?:[a-z0-9][a-z0-9_-]{0,62})?$"
+              },
               "control_port": {
                 "description": "Inherited from sender.defaults when left out.",
                 "type": "integer",

@@ -282,7 +282,7 @@ When `gotwamp ping` exits with code 4 (or `gotwamp_sender_run_errors_total{stage
 | `accept=4` / `accept=5` | Peer resource limits | Reduce concurrent sessions, or raise the peer's limits |
 | `request: server offered an alternate port` | `accept_alternate_port: false` and the peer returned a different port | Revert to the default (`true`), or set a port the peer accepts with `receiver_port` |
 | `... control timeout after 15s` | The peer does not respond. Juniper ACX has a known bug where Start-Ack is delayed by about 10 seconds | Increase `control_timeout` |
-| `test: control connection lost` | The control connection dropped during the measurement (peer restart, NAT timeout) | The result is treated as invalid. Across NAT, check the keepalive interval |
+| `test: control connection lost` | The control connection dropped during the measurement (peer restart, NAT timeout) | The result is treated as invalid. Across NAT, check the keepalive interval. Sessions with the same `control_group` get it together: they share the connection |
 | Total packet loss (exit code 1) | Test packets do not arrive, or replies do not come back | See "Total loss" below |
 
 ### TWAMP extensions (RFC 5938 / RFC 6038 / RFC 7750 / RFC 8186) and STAMP
@@ -292,6 +292,8 @@ When `gotwamp ping` exits with code 4 (or `gotwamp_sender_run_errors_total{stage
 - **A Full session with `timestamp_format: ptpv2` reports `ntp`**: the peer does not offer Modes bit 9 (RFC 8186), and both directions use NTP (`negotiation.skipped` lists `ptpv2_timestamp`). On gotwampd, `reflector.control.extensions` must include `ptpv2_timestamp` (the default does). `--require-extension ptpv2_timestamp` makes such a run fail instead.
 - **A Light session with `timestamp_format: ptpv2` gets `ntp` replies**, or the other way round: Light negotiates nothing. The format of the replies is up to the reflector (`reflector.light.timestamp_format` on gotwampd), and gotwamp reads either.
 - **Stop with ISC**: in runs that use Individual Session Control, Stop-N-Sessions has no Accept field. So even if a socket fails during the measurement, gotwamp cannot send the peer a Stop that "invalidates the results" (gotwamp records that run as failed on its side).
+- **Sessions with a `control_group` do not share a connection**: `gotwamp session show NAME` says why in the row `control`, and gotwampd logs `session has a control connection of its own`. Either the peer does not offer Individual Session Control (on gotwampd, `reflector.control.extensions` must include `individual_session_control`), or the settings of the connection differ (the detail names them), or the peer refused one more session on the connection (`accept=4`; on gotwampd, raise `reflector.control.max_sessions_per_connection`). The measurement runs in all three cases. See [config.md](config.md#sharing-a-control-connection).
+- **One session of a `control_group` fails with a control timeout, and then all do**: a command without an answer makes the connection unusable for all of its sessions. Each reconnects with its next run. If the peer often answers late, raise `control_timeout` for the whole group, or take the sessions out of the group.
 - **`reflected_mismatch` increases**: the peer accepted Reflect Octets but the reflected padding does not match the request. This is a defect in the peer's implementation; the measurement still runs.
 - **STAMP replies counted as "foreign"**: when sending with `stamp` and `ssid`, the SSID in the reply is neither your own SSID nor 0. These are replies for another sender sharing the same reflector, so pick non-overlapping `ssid` values.
 - **Reply length of a reflector in STAMP mode**: with `reflector.light.stamp: true`, a 41-octet TWAMP request also gets a 44-octet reply (the STAMP base packet). For senders that compare reply lengths strictly, use a request padding of 30 or more.
@@ -311,6 +313,34 @@ When replies arrive but cannot be used, the summary has a `discarded` line with 
 - **Peer defines sessions by 4-tuple**: Cisco IOS-XE Light, Huawei, SONiC and others require the source port to match as well. Fix `sender_port`.
 - **MTU**: a large `padding` causes fragmentation, and fragments may not be reflected. Keep padding at or below 1458 on IPv4 and 1438 on IPv6, or 1424 and 1404 with `--security auth` / `encrypted` (`gotwamp ping` prints a warning otherwise).
 - **IPv6 UDP checksum**: gotwamp always computes it. Combined with implementations that send 0, packets may be discarded on the peer side (Nokia's default).
+
+### Comparing traffic classes and packet sizes
+
+When only some traffic suffers, compare it with the rest in one test. The values take turns, so they see the path at the same time, and together they send what one test with that `-c` and `-i` sends. The first value is the baseline:
+
+```bash
+gotwamp ping -q -c 300 --dscp-ecn --compare dscp=be,af41,ef --fail-on 'loss>baseline+1%,rtt.p95>baseline+5ms' TARGET
+gotwamp ping -q -c 300 --compare padding=0,500,1400,1472 --fail-on 'loss>baseline+1%' TARGET
+```
+
+Exit status 5 means that a value is worse than allowed, 6 that none is but one could not be compared.
+
+| What the table shows | Likely cause |
+|------|------|
+| One class has loss, the others none | A policer or a full queue for that class. Loss that starts above a certain rate is a policer: repeat with a larger `-i` |
+| One class has a higher delay, no loss | Its queue is served later: a shaper, or a scheduler that prefers others |
+| A class has the loss and delay of `be`, and `DSCP AT` shows another value at the reflector | The path remarks it: look for the first hop that does not trust the marking. Without `--dscp-ecn` (or, with STAMP, `--stamp-tlv class_of_service`) the reflector does not tell, and the column has `-` |
+| Only the DSCP at the sender differs | The way back remarks it, or the reflector does not copy the DSCP of the test packets to its replies |
+| All loss begins at a size, and it is total | MTU: fragments, or packets above the tunnel's or the interface's MTU, are dropped. Narrow it down with sizes in between |
+| Loss grows with the size | A policer counts octets, or the line has bit errors |
+| Delay grows with the size, no loss | Normal on a slow link: a larger packet takes longer to send |
+| `no replies` or `too few samples` | Nothing can be said of the delay of that value, and thresholds on it are `not evaluated`. Its loss still counts |
+
+- **Fragments**: gotwamp lets its test packets be fragmented. A padding above the MTU therefore shows a problem only where fragments are dropped, by a firewall or a reflector for example. The path is fine for UDP if all sizes pass, but not necessarily free of fragmentation. `gotwamp ping` warns when a packet exceeds 1500 octets with its headers
+- **Enough packets**: each value gets `-c` divided by the number of values. Set `--min-samples` so that a p95 over a handful of packets does not decide
+- **One replies, the others do not, in Light**: a peer that accepts one source port only cannot be compared against, since each value has a source port of its own
+- **`connect` or `greeting` fails in Full only with `--compare`**: each value has a control connection of its own, up to 8 at a time. Raise the peer's limit of connections by client, or compare fewer values
+- **A difference that comes and goes**: with so few packets, chance plays a part. Repeat the test, or compare all the time with [a session for each class](metrics.md#comparing-traffic-classes-or-packet-sizes)
 
 ## 5. Packets are not reflected (reflector side)
 

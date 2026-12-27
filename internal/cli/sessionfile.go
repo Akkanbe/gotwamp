@@ -23,6 +23,7 @@ type sessionFile struct {
 	Target                 string         `yaml:"target"`
 	IPV                    string         `yaml:"ipv"`
 	Source                 string         `yaml:"source"`
+	ControlGroup           string         `yaml:"control_group"`
 	Profile                *string        `yaml:"profile"`
 	Mode                   *string        `yaml:"mode"`
 	ControlPort            *uint32        `yaml:"control_port"`
@@ -241,7 +242,7 @@ func parseSessionFile(b []byte) (*gotwampv1.SessionSpec, error) {
 	default:
 		return nil, fmt.Errorf("schedule.type %q is not periodic or continuous", f.Schedule.Type)
 	}
-	return &gotwampv1.SessionSpec{Name: f.Name, Spec: t, Schedule: s, Labels: f.Labels}, nil
+	return &gotwampv1.SessionSpec{Name: f.Name, Spec: t, Schedule: s, Labels: f.Labels, ControlGroup: f.ControlGroup}, nil
 }
 
 func optDuration(d *time.Duration) *durationpb.Duration {

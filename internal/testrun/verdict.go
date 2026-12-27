@@ -15,16 +15,26 @@ import (
 //
 //declscope:shared // SummaryProto reports both, for every way to run a test
 func verdictProto(s sender.Summary, spec *gotwampv1.TestSpec) (*gotwampv1.ResultQuality, *gotwampv1.ThresholdVerdict) {
-	c := stats.Criteria{MinSamples: uint64(spec.GetMinSamples()), AccuracyBudget: spec.GetAccuracyBudget().AsDuration()}
-	var err error
-	c.Thresholds, err = stats.ParseThresholds(spec.GetThresholds())
-	q, v := c.Judge(&s.Summary, s.Aborted, s.Invalid)
-	switch {
-	case err != nil:
+	thresholds, err := stats.ParseThresholds(spec.GetThresholds())
+	q, v := judge(s, spec, thresholds, nil)
+	if err != nil {
 		// Validated before the run, so it is a stored result of another
 		// version. What cannot be read did not pass.
-		return qualityProto(&q), &gotwampv1.ThresholdVerdict{Outcome: gotwampv1.ThresholdOutcome_THRESHOLD_OUTCOME_NOT_EVALUATED}
-	case v.Outcome == "":
+		v = &gotwampv1.ThresholdVerdict{Outcome: gotwampv1.ThresholdOutcome_THRESHOLD_OUTCOME_NOT_EVALUATED}
+	}
+	return q, v
+}
+
+// judge assesses a summary by the thresholds and the other demands of spec.
+// base is the baseline of relative thresholds, nil without one.
+//
+//declscope:shared // the rows of a comparison have a baseline
+func judge(s sender.Summary, spec *gotwampv1.TestSpec, thresholds []stats.Threshold, base *stats.Baseline) (*gotwampv1.ResultQuality, *gotwampv1.ThresholdVerdict) {
+	c := stats.Criteria{
+		Thresholds: thresholds, MinSamples: uint64(spec.GetMinSamples()), AccuracyBudget: spec.GetAccuracyBudget().AsDuration(), Baseline: base,
+	}
+	q, v := c.Judge(&s.Summary, s.Aborted, s.Invalid)
+	if v.Outcome == "" {
 		return qualityProto(&q), nil
 	}
 	verdict := &gotwampv1.ThresholdVerdict{Outcome: outcomeProto(v.Outcome)}
@@ -36,6 +46,7 @@ func verdictProto(s sender.Summary, spec *gotwampv1.TestSpec) (*gotwampv1.Result
 			Limit:     r.Limit,
 			Unit:      gotwampv1.ThresholdUnit(enumValue(gotwampv1.ThresholdUnit_value, "THRESHOLD_UNIT_", string(r.Unit))),
 			Reasons:   reasonsProto(r.Reasons),
+			Baseline:  r.Baseline,
 		}
 		if r.Outcome != stats.OutcomeNotEvaluated {
 			p.Value = ptr(r.Value)

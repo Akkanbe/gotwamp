@@ -12,7 +12,9 @@ service SenderService {
   // the spec is required (at most 100,000). Cancelling the RPC aborts the run
   // and sends Stop-Sessions. The test of a delegated caller has to be within
   // daemon.delegation: PermissionDenied if it is not, ResourceExhausted if
-  // there is no room for it now. Nothing is sent then.
+  // there is no room for it now. Nothing is sent then. A comparison
+  // (TestSpec.compare) is one test, whose stream ends with the event comparison
+  // instead of summary.
   rpc RunTest(RunTestRequest) returns (stream TestEvent);
   // StopTest ends an ad-hoc test early. Its RunTest stream delivers the
   // aborted summary and closes, as when the test completes. A delegated caller
@@ -99,6 +101,10 @@ message SessionSpec {
   Schedule schedule = 3;
   // Extra Prometheus labels, at most 8. session, target and mode are reserved.
   map<string, string> labels = 4;
+  // Sessions with the same group share one TWAMP-Control connection, if they
+  // agree on its settings and the server offers Individual Session Control
+  // (RFC 5938). Full only. Empty: every run has a connection of its own.
+  string control_group = 5;
 }
 
 // Session is the current view of a monitoring session.
@@ -123,6 +129,56 @@ message Session {
   uint64 runs_skipped = 9;
   // When the last run or window completed or failed.
   google.protobuf.Timestamp last_run_at = 10;
+  // The TWAMP-Control connection of a session with a control_group; unset
+  // without one.
+  ControlConnection control = 11;
+}
+
+// ControlSharing tells what TWAMP-Control connection a session with a
+// control_group uses.
+enum ControlSharing {
+  // The server does not say.
+  CONTROL_SHARING_UNSPECIFIED = 0;
+  // No connection is open for the session: it had no run yet, it is stopped,
+  // or the connection has closed.
+  CONTROL_SHARING_NOT_CONNECTED = 1;
+  // The session uses the connection of its group.
+  CONTROL_SHARING_SHARED = 2;
+  // The latest run of the session had a connection of its own.
+  CONTROL_SHARING_SEPARATE = 3;
+}
+
+// ControlSeparateReason tells why a session does not share the connection of
+// its control_group.
+enum ControlSeparateReason {
+  // The session shares, or had no run yet.
+  CONTROL_SEPARATE_REASON_UNSPECIFIED = 0;
+  // The server does not offer Individual Session Control (RFC 5938).
+  CONTROL_SEPARATE_REASON_NO_INDIVIDUAL_SESSION_CONTROL = 1;
+  // The connection of the group has other settings, such as another server
+  // address or security mode.
+  CONTROL_SEPARATE_REASON_MISMATCH = 2;
+  // The server refused one more session on the connection (Accept 4).
+  CONTROL_SEPARATE_REASON_CONNECTION_FULL = 3;
+}
+
+// ControlConnection is the state of a session in its control_group.
+message ControlConnection {
+  // The control_group of the session.
+  string group = 1;
+  // Whether the session shares a connection.
+  ControlSharing sharing = 2;
+  // The other sessions on the connection, by name, whether or not they have a
+  // run in progress: the first 16. SHARED only.
+  repeated string sessions = 3;
+  // How many other sessions there are.
+  uint32 sessions_total = 7;
+  // Why the session does not share. SEPARATE only.
+  ControlSeparateReason reason = 4;
+  // The reason in words, such as the settings that differ. SEPARATE only.
+  string detail = 5;
+  // Local endpoint of the connection. SHARED only.
+  Endpoint local = 6;
 }
 
 // RunTestRequest is the request of RunTest.

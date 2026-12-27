@@ -30,11 +30,12 @@ func Resolve(cfg *config.Config, keys keystore.Store, spec *gotwampv1.TestSpec) 
 	if err != nil {
 		return nil, err
 	}
-	return &gotwampv1.ResolveTestResponse{
-		Spec: test.spec,
-		Sources: parameterSources("", config.ProfileKeys(test.Params.Profile),
-			spec.ProtoReflect(), test.spec.ProtoReflect(), requested.ProtoReflect(), bare.ProtoReflect()),
-	}, nil
+	sources := parameterSources("", config.ProfileKeys(test.Params.Profile),
+		spec.ProtoReflect(), test.spec.ProtoReflect(), requested.ProtoReflect(), bare.ProtoReflect())
+	// The rows of a comparison have a value of their own each.
+	compared := comparedField(test.spec)
+	sources = slices.DeleteFunc(sources, func(s *gotwampv1.ParameterSource) bool { return s.GetParameter() == compared })
+	return &gotwampv1.ResolveTestResponse{Spec: test.spec, Sources: sources}, nil
 }
 
 // builtInSpec resolves a request over the built-in defaults and the peer

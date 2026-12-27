@@ -209,6 +209,7 @@ func overlayCompat(p *config.TestParams, c *gotwampv1.CompatOptions) error {
 	return nil
 }
 
+//declscope:shared // the rows of a comparison have one each
 func dscp(v uint32) (config.DSCP, error) {
 	if v > 63 {
 		return 0, fmt.Errorf("dscp %d is out of range 0-63", v)

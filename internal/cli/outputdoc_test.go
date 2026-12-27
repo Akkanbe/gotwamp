@@ -416,6 +416,18 @@ func recordExamples(t *testing.T) map[string]recording {
 		at(t, "events.1.summary.rtt"))
 	record("ping-thresholds", message(&gotwampv1.ThresholdVerdict{}),
 		command(ping, []string{"-p", control, "--fail-on", "loss>1%,rtt.max>1ns,fwd_delay.p95>5ms", "--accuracy-budget", "1ns"}), at(t, "events.3.summary.thresholds"))
+	large := lossy(t, p.light, func(b []byte) bool { return len(b) > 1000 })
+	kept := []string{"sent", "received", "lost", "loss_ratio", "rtt", "thresholds"}
+	record("ping-comparison", event, command([]string{
+		"ping", "--output", "jsonl", "-q", "--light", "-r", fmt.Sprint(large.Port()), "--compare", "padding=0,1400", "--fail-on", "loss>1%,rtt.p95>baseline+5ms",
+	}, socket, short, []string{"-c", "6", "-L", "300ms"}), func(n *yaml.Node) *yaml.Node {
+		if child(n, "comparison") == nil {
+			return nil
+		}
+		keep(t, "comparison", "rows", "sent", "received", "lost", "aborted", "outcome")(n)
+		keep(t, "comparison.rows.0.summary", kept...)(n)
+		return keep(t, "comparison.rows.1.summary", kept...)(n)
+	})
 	noExtensions := []string{"-p", fmt.Sprint(other.control.Port())}
 	record("ping-fallback", negotiation, command(ping, noExtensions, []string{"--isc", "--symmetrical"}), at(t, "events.0.started.negotiation"))
 	record("ping-required", eventList, command(ping, noExtensions, []string{"--require-extension", "symmetrical_size"}))
@@ -586,7 +598,7 @@ var alwaysPresent = []string{
 	"DelegationStatus.max_duration", "DelegationStatus.budget_period",
 	"FullReflectorSession.control_peer", "FullReflectorSession.sender", "FullReflectorSession.reflector", "FullReflectorSession.timeout", "FullReflectorSession.accepted_at",
 	"LightFlow.source", "LightFlow.destination", "LightFlow.first_received_at", "LightFlow.last_received_at",
-	"ResolveTestResponse.spec", "Capabilities.stamp",
+	"ResolveTestResponse.spec", "ComparisonSummary.spec", "Capabilities.stamp",
 }
 
 // TestOutputDocumentAbsentFields: the document tells for every field that can

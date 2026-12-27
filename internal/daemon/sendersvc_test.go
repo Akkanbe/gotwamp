@@ -159,6 +159,62 @@ func TestRunTestFull(t *testing.T) {
 	})
 }
 
+// TestRunTestComparison: the rows of a comparison are runs of their own, in
+// Full with a control connection and an SID each. StopTest ends them all.
+func TestRunTestComparison(t *testing.T) {
+	c := testConfig(t)
+	r := start(t, c, Options{})
+	defer r.stop(t)
+	client := gotwampv1.NewSenderServiceClient(r.conn)
+	full := &gotwampv1.TestSpec{
+		Target: "127.0.0.1", ControlPort: uint32(r.d.ControlAddrs()[0].Port()), Count: proto.Uint32(7), DscpEcnMonitoring: proto.Bool(true),
+		Interval: durationpb.New(10 * time.Millisecond), Timeout: durationpb.New(time.Second),
+		Compare: &gotwampv1.TestComparison{Dimension: gotwampv1.ComparisonDimension_COMPARISON_DIMENSION_DSCP, Values: []uint32{0, 46}},
+	}
+	stream, err := client.RunTest(t.Context(), &gotwampv1.RunTestRequest{Spec: full})
+	if err != nil {
+		t.Fatal(err)
+	}
+	evs := collect(t, stream)
+	sids := map[string]bool{}
+	for _, ev := range evs {
+		if st := ev.GetStarted(); st != nil {
+			sids[string(st.GetSid())] = true
+		}
+	}
+	sum := evs[len(evs)-1].GetComparison()
+	if len(sids) != 2 || len(sum.GetRows()) != 2 || sum.GetSent() != 7 || sum.GetReceived() != 7 {
+		t.Fatalf("%d SIDs; %v", len(sids), sum)
+	}
+	for i, row := range sum.GetRows() {
+		d := row.GetSummary().GetDscpReflected()
+		if row.GetSummary().GetReceived() != uint32(4-i) || !sids[string(row.GetSummary().GetSid())] || d.GetMode() != row.GetValue() {
+			t.Errorf("row %d = %v", i, row)
+		}
+	}
+
+	long := lightSpec(r.d.LightAddrs()[0], 100_000)
+	long.Compare = &gotwampv1.TestComparison{Dimension: gotwampv1.ComparisonDimension_COMPARISON_DIMENSION_PADDING, Values: []uint32{0, 1000}}
+	if stream, err = client.RunTest(t.Context(), &gotwampv1.RunTestRequest{Spec: long}); err != nil {
+		t.Fatal(err)
+	}
+	first, err := stream.Recv()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := client.StopTest(t.Context(), &gotwampv1.StopTestRequest{RunId: first.GetRunId()}); err != nil {
+		t.Fatal(err)
+	}
+	for _, ev := range collect(t, stream) {
+		if ev.GetError() != nil || ev.GetComparison() != nil && !ev.GetComparison().GetAborted() {
+			t.Errorf("after StopTest: %v", ev)
+		}
+	}
+	if got := strings.Count(r.logs.String(), `msg="ad-hoc test ended"`); got != 2 {
+		t.Errorf("%d tests ended, want 2", got)
+	}
+}
+
 func TestRunTestFullRejected(t *testing.T) {
 	c := testConfig(t)
 	c.Reflector.Control.MaxPadding = 10

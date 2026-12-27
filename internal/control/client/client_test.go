@@ -192,12 +192,12 @@ func TestReuseAfterStop(t *testing.T) {
 		}
 	})
 	ctx := t.Context()
-	c, err := client.Handshake(ctx, cc, client.Config{RejectAlternatePort: true})
+	c, err := client.Handshake(ctx, cc, client.Config{})
 	if err != nil {
 		t.Fatal(err)
 	}
 	for _, port := range []uint16{6000, 6001} {
-		if s, err := c.Request(ctx, client.Request{SenderPort: port}); err != nil || s.AlternatePort {
+		if s, err := c.Request(ctx, client.Request{SenderPort: port, RejectAlternatePort: true}); err != nil || s.AlternatePort {
 			t.Fatalf("request %d: %+v, %v", port, s, err)
 		}
 	}
@@ -459,14 +459,13 @@ func TestFailures(t *testing.T) {
 		},
 		{
 			name: "alternate port refused",
-			cfg:  client.Config{RejectAlternatePort: true},
 			server: func(s script) {
 				s.handshake()
 				s.recv(wire.RequestTWSessionSize)
 				s.send(&wire.AcceptSession{Port: 20001})
 			},
 			run: func(ctx context.Context, c *client.Client) error {
-				_, err := c.Request(ctx, client.Request{SenderPort: 1})
+				_, err := c.Request(ctx, client.Request{SenderPort: 1, RejectAlternatePort: true})
 				return err
 			},
 			stage: client.StageRequest, cause: client.ErrAlternatePort,

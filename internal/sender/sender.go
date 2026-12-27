@@ -228,6 +228,7 @@ type options struct {
 	seed  io.Reader
 	clock func() (synced bool, maxErr time.Duration)
 	tai   func() (offset time.Duration, known bool)
+	start func(context.Context) (time.Time, error)
 	hooks Hooks
 }
 
@@ -326,6 +327,14 @@ func WithClock(status func() (synced bool, maxErr time.Duration)) Option {
 // (SPEC §8.7).
 func WithTAIOffset(tai func() (offset time.Duration, known bool)) Option {
 	return func(o *options) { o.tai = tai }
+}
+
+// WithStart makes Run call start before its first packet and take the time it
+// returns as the start of the send schedule (t0, SPEC §6.5), so that several
+// Senders can run by one clock. start may block. An error ends the run before
+// it sends anything, without a summary. TWAMP Full calls it after Start-Ack.
+func WithStart(start func(context.Context) (time.Time, error)) Option {
+	return func(o *options) { o.start = start }
 }
 
 // WithHooks sets the receivers of results.
@@ -549,7 +558,7 @@ func (s *Sender) Run(ctx context.Context) (Summary, error) {
 	}
 	s.used = true
 	p := runParams{
-		cfg: s.cfg, conn: s.conn, packet: s.packet, clock: s.opts.clock, tai: s.opts.tai, hooks: s.opts.hooks, deviates: s.deviates,
+		cfg: s.cfg, conn: s.conn, packet: s.packet, clock: s.opts.clock, tai: s.opts.tai, start: s.opts.start, hooks: s.opts.hooks, deviates: s.deviates,
 		fresh: s.opts.full, sec: s.opts.security, negotiation: s.Negotiation(),
 	}
 	if l := s.opts.layout.layout.ReflectLength; l > 0 {

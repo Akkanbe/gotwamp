@@ -291,13 +291,26 @@ type TestParams struct {
 
 // Session is a monitoring session (sender.sessions[]).
 type Session struct {
-	Name       string            `yaml:"name"`
-	Target     string            `yaml:"target"`
-	IPV        string            `yaml:"ipv"` // auto | 4 | 6
-	Source     string            `yaml:"source"`
-	Schedule   Schedule          `yaml:"schedule"`
-	Labels     map[string]string `yaml:"labels"`
-	TestParams `yaml:",inline"`
+	Name   string `yaml:"name"`
+	Target string `yaml:"target"`
+	IPV    string `yaml:"ipv"` // auto | 4 | 6
+	Source string `yaml:"source"`
+	// ControlGroup names the sessions that share one TWAMP-Control
+	// connection (SPEC §5.6.1). It is no TestParams: neither
+	// sender.defaults nor an ad hoc test has it.
+	ControlGroup string            `yaml:"control_group"`
+	Schedule     Schedule          `yaml:"schedule"`
+	Labels       map[string]string `yaml:"labels"`
+	TestParams   `yaml:",inline"`
+}
+
+// ResolveGroup makes a Full session with a control group ask for Individual
+// Session Control, which sharing needs. It follows Resolve.
+func (s *Session) ResolveGroup() {
+	if s.ControlGroup != "" && s.Mode == "full" && !slices.Contains(s.Extensions, "individual_session_control") {
+		// Extensions may share its array with the defaults.
+		s.Extensions = append(slices.Clone(s.Extensions), "individual_session_control")
+	}
 }
 
 // Schedule says when a monitoring session runs.
@@ -661,6 +674,7 @@ func Parse(b []byte) (*Config, error) {
 			return nil, fmt.Errorf("yaml: sender.sessions[%d]: %w", i, err)
 		}
 		s.Resolve(start)
+		s.ResolveGroup()
 		c.Sender.Sessions[i] = s
 		c.fromProfile = append(c.fromProfile, slices.DeleteFunc(ProfileKeys(name), func(key string) bool {
 			return slices.Contains(written, key)

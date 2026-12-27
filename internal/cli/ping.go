@@ -35,6 +35,7 @@ type pingFlags struct {
 	padding        uint32
 	paddingFill    string
 	dscp           string
+	compare        string // of ping only: a monitoring session has none
 	ttl            uint32
 	source         string
 	iface          string
@@ -124,7 +125,7 @@ func newPingCommand(g *globals) *cobra.Command {
 			if err := direct.check(cmd.Flags().Changed); err != nil {
 				return err
 			}
-			if err := twping.check(g.output, pf.quiet); err != nil {
+			if err := twping.check(g.output, pf.quiet, spec.GetCompare() != nil); err != nil {
 				return err
 			}
 			if dryRun {
@@ -144,6 +145,8 @@ func newPingCommand(g *globals) *cobra.Command {
 	}
 	pf.register(cmd.Flags())
 	direct.register(cmd.Flags(), g.getenv)
+	cmd.Flags().StringVar(&pf.compare, "compare", "",
+		"compare 2-8 values of one parameter in one test: `DIMENSION=VALUES`, such as dscp=be,af41,ef or padding=0,500,1400. The values take turns and share --count and --interval; the first is the baseline")
 	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "check the test and print its parameters with every default resolved; send nothing, not even a DNS query")
 	cmd.Flags().BoolVarP(&pf.quiet, "quiet", "q", false, "print the summary only")
 	twping.register(cmd.Flags())
@@ -294,6 +297,17 @@ func (pf *pingFlags) spec(fs *pflag.FlagSet, target string) (*gotwampv1.TestSpec
 		}
 		v := uint32(d)
 		s.Dscp = &v
+	}
+	if set("compare") {
+		if s.Compare, err = parseComparison(pf.compare); err != nil {
+			return nil, exitf(ExitUsage, "--compare: %w", err)
+		}
+		switch {
+		case s.Dscp != nil && s.GetCompare().GetDimension() == gotwampv1.ComparisonDimension_COMPARISON_DIMENSION_DSCP:
+			return nil, exitf(ExitUsage, "--compare dscp=... gives the DSCPs; --dscp (-D) excludes it")
+		case s.Padding != nil && s.GetCompare().GetDimension() == gotwampv1.ComparisonDimension_COMPARISON_DIMENSION_PADDING:
+			return nil, exitf(ExitUsage, "--compare padding=... gives the padding; --padding (-s) excludes it")
+		}
 	}
 	if set("ttl") {
 		if pf.ttl < 1 || pf.ttl > 255 {
@@ -533,7 +547,8 @@ func runPing(ctx context.Context, g *globals, w io.Writer, open openRun, spec *g
 	})
 	defer g.onInterrupt(nil)
 
-	out := newPingPrinter(w, g.output, quiet, twping)
+	out := newPingPrinter(w, g.output, quiet, spec.GetCompare(), twping)
+	warned := map[string]bool{"": true} // the rows of a comparison have the same
 	for {
 		ev, err := src.recv()
 		if errors.Is(err, io.EOF) {
@@ -549,11 +564,11 @@ func runPing(ctx context.Context, g *globals, w io.Writer, open openRun, spec *g
 			return err
 		}
 		if s := ev.GetStarted(); s != nil {
-			if msg := fragmentWarning(s); msg != "" {
-				g.warn(msg)
-			}
-			if msg := skippedWarning(s.GetNegotiation()); msg != "" {
-				g.warn(msg)
+			for _, msg := range []string{fragmentWarning(s), skippedWarning(s.GetNegotiation())} {
+				if !warned[msg] {
+					warned[msg] = true
+					g.warn(msg)
+				}
 			}
 		}
 		if err := out.event(ev); err != nil {

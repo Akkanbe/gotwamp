@@ -63,6 +63,8 @@ New records start from [0000-template.md](adr/0000-template.md).
 | [0024](adr/0024-stamp-tlvs-and-ssid-sessions.md) | STAMP: TLVs of RFC 8972 and sessions by SSID; authentication stays out |
 | [0025](adr/0025-stamp-authentication.md) | STAMP has an authenticated mode and an HMAC TLV of its own; the reflector finds the key by the SSID |
 | [0026](adr/0026-delegated-measurements.md) | Delegated measurements: bounded ad hoc tests for clients such as AI agents, and `gotwamp mcp --allow-tests` |
+| [0027](adr/0027-shared-control-connections.md) | Monitoring sessions that share a control connection (`control_group`, RFC 5938) |
+| [0028](adr/0028-comparisons.md) | Comparisons: DSCP values or packet sizes in one ad hoc test with shared traffic, and thresholds against a baseline |
 
 ### Operations ([ops/](ops/))
 

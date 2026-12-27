@@ -148,6 +148,8 @@ func TestDryRunIsTheRun(t *testing.T) {
 }
 
 // unspaced is s without the white space that protojson varies.
+//
+//declscope:shared // comparison_test.go looks for the rows of a dry run
 func unspaced(s string) string { return strings.Join(strings.Fields(s), "") }
 
 // TestDryRunErrors: a dry run fails as the run would, with its exit status.

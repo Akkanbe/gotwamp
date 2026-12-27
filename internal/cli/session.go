@@ -151,6 +151,7 @@ func newSessionEditCommand(g *globals, verb string, aliases []string) *cobra.Com
 	var (
 		file   string
 		target string
+		group  string
 		sf     scheduleFlags
 	)
 	pf := newTestFlags()
@@ -178,7 +179,7 @@ func newSessionEditCommand(g *globals, verb string, aliases []string) *cobra.Com
 				if err != nil {
 					return err
 				}
-				spec = &gotwampv1.SessionSpec{Name: args[0], Spec: test, Schedule: sf.schedule(), Labels: sf.labels}
+				spec = &gotwampv1.SessionSpec{Name: args[0], Spec: test, Schedule: sf.schedule(), Labels: sf.labels, ControlGroup: group}
 			default:
 				return exitf(ExitUsage, "give -f FILE.yaml, or NAME and --target")
 			}
@@ -200,6 +201,9 @@ func newSessionEditCommand(g *globals, verb string, aliases []string) *cobra.Com
 					}
 					s = resp.GetSession()
 				}
+				if want := spec.GetControlGroup(); want != "" && s.GetSpec().GetControlGroup() == "" {
+					g.warn("this gotwampd is too old for control_group: the session does not share its control connection")
+				}
 				return g.printSession(cmd.OutOrStdout(), s)
 			})
 		},
@@ -207,6 +211,7 @@ func newSessionEditCommand(g *globals, verb string, aliases []string) *cobra.Com
 	f := cmd.Flags()
 	f.StringVarP(&file, "file", "f", "", "YAML file with one session (the schema of sender.sessions[])")
 	f.StringVar(&target, "target", "", "reflector host name or address")
+	f.StringVar(&group, "control-group", "", "share one control connection with the sessions of the same group (Full only)")
 	pf.register(f)
 	sf.register(cmd)
 	return cmd
@@ -268,6 +273,9 @@ func (g *globals) printSession(w io.Writer, s *gotwampv1.Session) error {
 		t.GetCount(), intervalText(t), t.GetTimeout().AsDuration(), t.GetPadding(), t.GetDscp(), t.GetTtl())
 	if demands := demandsText(t); demands != "" {
 		row("thresholds", "%s", demands)
+	}
+	if c := s.GetControl(); c != nil {
+		row("control", "%s", controlText(c))
 	}
 	row("state", "%s (%s)%s", stateName(s.GetState()), sourceName(s.GetSource()), map[bool]string{true: ", run in progress"}[s.GetRunning()])
 	row("runs", "%d ok, %d failed, %d skipped", s.GetRunsOk(), s.GetRunsFailed(), s.GetRunsSkipped())

@@ -35,6 +35,10 @@ func summaryEvent(s *gotwampv1.RunSummary) *gotwampv1.TestEvent {
 	return &gotwampv1.TestEvent{RunId: "R1", Event: &gotwampv1.TestEvent_Summary{Summary: s}}
 }
 
+func comparisonEvent(aborted bool) *gotwampv1.TestEvent {
+	return &gotwampv1.TestEvent{RunId: "R1", Event: &gotwampv1.TestEvent_Comparison{Comparison: &gotwampv1.ComparisonSummary{Sent: 4, Aborted: aborted}}}
+}
+
 // TestMCPRunTest: the answer is the summary, with a note when the test ended
 // early, or the reason why there is none.
 func TestMCPRunTest(t *testing.T) {
@@ -50,6 +54,9 @@ func TestMCPRunTest(t *testing.T) {
 		{"completed", []*gotwampv1.TestEvent{started, summaryEvent(&gotwampv1.RunSummary{Sent: 2})}, "", "", "summary"},
 		{"aborted", []*gotwampv1.TestEvent{started, summaryEvent(&gotwampv1.RunSummary{Sent: 1, Aborted: true})}, "", "stopped early", "summary"},
 		{"failed late", []*gotwampv1.TestEvent{started, summaryEvent(&gotwampv1.RunSummary{Sent: 1}), failure}, "", "The test failed", "error"},
+		{"a comparison", []*gotwampv1.TestEvent{started, started, comparisonEvent(false)}, "", "", "comparison"},
+		{"an aborted comparison", []*gotwampv1.TestEvent{started, started, comparisonEvent(true)}, "", "stopped early", "comparison"},
+		{"a comparison with a row that failed", []*gotwampv1.TestEvent{started, started, comparisonEvent(true), failure}, "", "The test failed", "error"},
 		{"failed", []*gotwampv1.TestEvent{failure}, "the test failed (RUN_STAGE_CONNECT,", "", ""},
 		{"nothing", nil, "the test was stopped before it had results", "", ""},
 	} {
@@ -63,6 +70,9 @@ func TestMCPRunTest(t *testing.T) {
 			continue
 		}
 		if a.IsError || a.Structured["run_id"] != "R1" || a.Structured[tt.member] == nil || (tt.notes == "") != (a.notes() == "") || !strings.Contains(a.notes(), tt.notes) {
+			t.Errorf("%s: %+v", tt.name, a)
+		}
+		if _, ok := a.Structured["summary"]; ok == strings.Contains(tt.name, "comparison") {
 			t.Errorf("%s: %+v", tt.name, a)
 		}
 	}
@@ -88,6 +98,8 @@ func TestMCPRunTestRefused(t *testing.T) {
 		{"an old gotwampd", func(f *fakeDaemon) { f.access = nil }, `{"target":"192.0.2.1"}`, "too old"},
 		// It cannot be, but such an answer would mean that nothing is bounded.
 		{"full access", func(f *fakeDaemon) { f.access.Level = gotwampv1.AccessLevel_ACCESS_LEVEL_FULL }, `{"target":"192.0.2.1"}`, "too old"},
+		// The harness resolves a test without compare.
+		{"a gotwampd without comparisons", func(*fakeDaemon) {}, `{"target":"192.0.2.1","compare":{"dimension":"COMPARISON_DIMENSION_DSCP","values":[0,46]}}`, "too old for compare"},
 		{"read-only", func(f *fakeDaemon) { f.access.Level = gotwampv1.AccessLevel_ACCESS_LEVEL_READ_ONLY }, `{"target":"192.0.2.1"}`, "read_only_names"},
 	} {
 		h := newRunHarness(t, time.Second)

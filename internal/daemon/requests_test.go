@@ -51,6 +51,9 @@ func TestCheckSessionRequest(t *testing.T) {
 		{"profile port", mod(func(s *gotwampv1.SessionSpec) {
 			s.Spec.Profile, s.Spec.ReceiverPort = proto.String("srlinux-stamp"), proto.Uint32(5000)
 		}), "receiver_port: 5000 conflicts with profile srlinux-stamp"},
+		{"comparison", mod(func(s *gotwampv1.SessionSpec) {
+			s.Spec.Compare = &gotwampv1.TestComparison{Dimension: gotwampv1.ComparisonDimension_COMPARISON_DIMENSION_DSCP, Values: []uint32{0, 46}}
+		}), "a monitoring session has no comparison"},
 		{"test field", mod(func(s *gotwampv1.SessionSpec) { s.Spec.Ttl = 300 }), "ttl"},
 	}
 	for _, tc := range cases {

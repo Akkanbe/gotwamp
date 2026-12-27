@@ -32,6 +32,7 @@ func sessionSpec(s config.Session, d config.Daemon, keys keystore.Store) (schedu
 	if err != nil {
 		return schedule.SessionSpec{}, fmt.Errorf("session %s: %w", s.Name, err)
 	}
+	plan.Share(s.Name, s.ControlGroup)
 	criteria, err := s.Criteria()
 	if err != nil {
 		return schedule.SessionSpec{}, fmt.Errorf("session %s: %w", s.Name, err)
@@ -91,13 +92,17 @@ func sessionFromProto(defaults config.TestParams, ps *gotwampv1.SessionSpec) (co
 		return config.Session{}, err
 	}
 	s := config.Session{
-		Name:       ps.GetName(),
-		Target:     ps.GetSpec().GetTarget(),
-		IPV:        testrun.IPVName(ps.GetSpec().GetIpv()),
-		Source:     ps.GetSpec().GetSourceAddress(),
+		Name:   ps.GetName(),
+		Target: ps.GetSpec().GetTarget(),
+		IPV:    testrun.IPVName(ps.GetSpec().GetIpv()),
+		Source: ps.GetSpec().GetSourceAddress(),
+
+		ControlGroup: ps.GetControlGroup(),
+
 		Labels:     maps.Clone(ps.GetLabels()),
 		TestParams: params,
 	}
+	s.ResolveGroup()
 	sc := ps.GetSchedule()
 	switch sc.GetType() {
 	case gotwampv1.ScheduleType_SCHEDULE_TYPE_UNSPECIFIED, gotwampv1.ScheduleType_SCHEDULE_TYPE_PERIODIC:
@@ -130,5 +135,7 @@ func sessionSpecProto(s config.Session) *gotwampv1.SessionSpec {
 		Spec:     testrun.SpecProto(s.Target, s.IPV, s.Source, s.TestParams),
 		Schedule: sc,
 		Labels:   maps.Clone(s.Labels),
+
+		ControlGroup: s.ControlGroup,
 	}
 }

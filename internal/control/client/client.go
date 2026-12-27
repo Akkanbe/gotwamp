@@ -5,7 +5,8 @@
 // A Client runs over a connected net.Conn. Handshake reads the Server
 // Greeting and completes the mode negotiation; the client is then IDLE and
 // may request any number of sessions before Start. After Stop it is IDLE
-// again, so one connection can carry several runs (SPEC §13).
+// again, so one connection can carry several runs. A Shared carries the
+// sessions of independent callers on one connection (SPEC §5.6.1).
 package client
 
 import (
@@ -38,9 +39,6 @@ type Config struct {
 	// MaxCount is the largest Server Greeting Count accepted (RFC 5357 §6,
 	// max_pbkdf2_count).
 	MaxCount uint32
-	// RejectAlternatePort fails a request when the server offers a Receiver
-	// Port other than the one requested (accept_alternate_port: false).
-	RejectAlternatePort bool
 	// Modes are the security modes the client accepts (Modes bits 0–3); it
 	// chooses the strongest the server offers, in the order encrypted,
 	// authenticated, mixed, unauthenticated, as twping does. Zero accepts
@@ -147,6 +145,10 @@ type Request struct {
 	PaddingToReflect uint16
 	// DSCP is the Type-P DSCP (0–63) the reflector must use.
 	DSCP uint8
+	// RejectAlternatePort fails the request when the server offers a
+	// Receiver Port other than the one requested (accept_alternate_port:
+	// false).
+	RejectAlternatePort bool
 }
 
 // Session is a session the server accepted.
@@ -176,18 +178,24 @@ type Session struct {
 // Client is a Control-Client on one control connection. Its methods are not
 // safe for concurrent use, except Lost and Err.
 type Client struct {
-	conn          net.Conn
-	cfg           Config
-	local, remote netip.AddrPort
-	state         State
-	greeting      wire.ServerGreeting
-	serverStart   wire.ServerStart
-	sec           wire.ControlSecurity // the layer under every message after Set-Up-Response
-	mode          wire.SecurityMode    // negotiated in Set-Up-Response
-	features      wire.Modes           // the extensions negotiated with it
-	keys          wire.SessionKeys     // of the authenticated, encrypted and mixed modes
-	pending       []*Session           // accepted, not yet started
-	active        []*Session           // started, not yet stopped
+	conn net.Conn
+	cfg  Config
+	//declscope:shared // Shared.LocalAddr tells it
+	local       netip.AddrPort
+	remote      netip.AddrPort
+	state       State
+	greeting    wire.ServerGreeting
+	serverStart wire.ServerStart
+	sec         wire.ControlSecurity // the layer under every message after Set-Up-Response
+	mode        wire.SecurityMode    // negotiated in Set-Up-Response
+	features    wire.Modes           // the extensions negotiated with it
+	keys        wire.SessionKeys     // of the authenticated, encrypted and mixed modes
+	// pending are the sessions accepted and not yet started, and active those
+	// started and not yet stopped.
+	//
+	//declscope:shared // Shared starts and stops the ones that are there
+	pending, active []*Session
+	shared          bool // a Shared drives it (share)
 
 	monitorDone chan struct{} // closed when the ACTIVE monitor returns
 	monitoring  bool          // a monitor runs
@@ -407,7 +415,7 @@ func (c *Client) Request(ctx context.Context, r Request) (*Session, error) {
 	}
 	if c.features.Has(wire.ModeReflectOctets) { // else the field is MBZ
 		if as.ServerOctets != 0 && req.PaddingLength < 2 {
-			return nil, c.fail(&Error{Stage: StageRequest, Err: fmt.Errorf("server asks for 2 octets in the padding of the test packets, which is %d long", req.PaddingLength)})
+			return nil, c.decline(ctx, s, &Error{Stage: StageRequest, Err: fmt.Errorf("server asks for 2 octets in the padding of the test packets, which is %d long", req.PaddingLength)})
 		}
 		s.ServerOctets = as.ServerOctets
 	}
@@ -415,13 +423,28 @@ func (c *Client) Request(ctx context.Context, r Request) (*Session, error) {
 		s.TestKeys = wire.DeriveTestKeys(c.keys, as.SID)
 	}
 	if as.Port != req.ReceiverPort {
-		if c.cfg.RejectAlternatePort {
-			return nil, c.fail(&Error{Stage: StageRequest, Err: fmt.Errorf("%w %d for %d", ErrAlternatePort, as.Port, req.ReceiverPort)})
+		if r.RejectAlternatePort {
+			return nil, c.decline(ctx, s, &Error{Stage: StageRequest, Err: fmt.Errorf("%w %d for %d", ErrAlternatePort, as.Port, req.ReceiverPort)})
 		}
 		s.AlternatePort = true
 	}
 	c.pending = append(c.pending, s)
 	return s, nil
+}
+
+// decline gives up a session that the server accepted on terms the caller
+// does not take, and returns why. The connection closes, which releases the
+// session on the server, unless it is shared: the session is then stopped by
+// its SID.
+func (c *Client) decline(ctx context.Context, s *Session, why *Error) error {
+	if !c.shared {
+		return c.fail(why)
+	}
+	// Refused or not, the session never runs.
+	if _, _, err := c.exchangeN(ctx, StageStop, wire.CommandStopNSessions, []*Session{s}); err != nil {
+		return err
+	}
+	return why
 }
 
 // buildRequest fills a Request-TW-Session by SPEC §5.9 and returns it with
@@ -513,15 +536,39 @@ func (c *Client) Start(ctx context.Context) error {
 // monitor on the connection.
 func (c *Client) activate() {
 	c.state = StateActive
-	c.lost = make(chan struct{})
-	c.lostOnce = sync.Once{}
-	c.lostErr = nil
+	if !c.shared { // whose watch period is the life of the connection
+		c.watch()
+	}
 	c.resume()
 }
 
-// resume starts the monitor while ACTIVE, after an exchange paused it.
+// share hands the client to a Shared: the monitor watches the connection
+// from now on, sessions or not, and a session that the client does not take
+// is stopped instead of the connection closed. It needs Individual Session
+// Control, and an IDLE client.
+//
+//declscope:shared // NewShared (shared.go) takes the client over with it
+func (c *Client) share() error {
+	if !c.isc() || c.state != StateIdle {
+		return &Error{Stage: StageSetup, Err: ErrState}
+	}
+	c.shared = true
+	c.watch()
+	c.resume()
+	return nil
+}
+
+// watch begins a watch period of the monitor.
+func (c *Client) watch() {
+	c.lost = make(chan struct{})
+	c.lostOnce = sync.Once{}
+	c.lostErr = nil
+}
+
+// resume starts the monitor while ACTIVE, after an exchange paused it, and
+// on a shared connection while IDLE too.
 func (c *Client) resume() {
-	if c.state != StateActive || c.monitoring {
+	if c.monitoring || c.state == StateClosed || (c.state == StateIdle && !c.shared) {
 		return
 	}
 	c.monitoring = true

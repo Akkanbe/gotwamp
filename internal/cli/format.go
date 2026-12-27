@@ -159,6 +159,8 @@ func yesNo(v bool) string {
 }
 
 // ms formats a duration in milliseconds with its unit, "-" when unset.
+//
+//declscope:shared // the rows of a comparison have delays too
 func ms(d *durationpb.Duration) string {
 	if d == nil {
 		return "-"

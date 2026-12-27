@@ -51,6 +51,9 @@ var sessionPageStrings = map[protoreflect.Name]string{
 	"key_id":         strings.Repeat("k", 80),
 	"run_id":         strings.Repeat("R", 26),
 	"sid":            strings.Repeat("S", 16),
+	"control_group":  strings.Repeat("g", 63),
+	"group":          strings.Repeat("g", 63),
+	"detail":         strings.Repeat("d", 640),
 	"message":        strings.Repeat("m", 640),
 	"thresholds":     strings.Repeat("t", 256),
 	"condition":      strings.Repeat("c", 256/sessionPageThresholds),
@@ -97,11 +100,16 @@ func fillSession(t *testing.T, m protoreflect.Message) {
 			for range 5 {
 				m.Mutable(f).List().Append(protoreflect.ValueOfEnum(f.Enum().Values().Get(1).Number()))
 			}
+		case f.IsList() && f.Name() == "sessions": // those on the same control connection
+			for range maxListedPeers {
+				m.Mutable(f).List().Append(protoreflect.ValueOfString(strings.Repeat("s", 63)))
+			}
 		case f.IsList(): // the extensions, each at most once
 			list := m.Mutable(f).List()
 			for v := 1; v < f.Enum().Values().Len(); v++ {
 				list.Append(protoreflect.ValueOfEnum(f.Enum().Values().Get(v).Number()))
 			}
+		case f.Name() == "compare": // refused in a session (TestCheckSessionRequest)
 		case f.Message() != nil:
 			fillSession(t, m.Mutable(f).Message())
 		default:

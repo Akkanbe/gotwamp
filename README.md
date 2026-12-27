@@ -20,7 +20,8 @@ and reflects the test packets of other TWAMP implementations.
   talks to it over gRPC on a Unix domain socket, or from another host over TCP with mutual TLS (`--server`).
   `gotwamp ping --direct` measures without a daemon.
 - **Monitoring**: periodic or continuous sessions, with results exported as Prometheus metrics, JSON Lines and
-  OTLP metrics (OpenTelemetry Collector), and kept in memory or in SQLite.
+  OTLP metrics (OpenTelemetry Collector), and kept in memory or in SQLite. Sessions to one reflector can share
+  a TWAMP-Control connection (`control_group`).
 - **Security modes**: Unauthenticated, and for TWAMP Full Authenticated / Encrypted / Mixed
   (RFC 4656 / 5357 / 5618). Keys files are compatible with perfSONAR's pfs format.
 - **Extensions**: Individual Session Control (RFC 5938), Reflect Octets / Symmetrical Size (RFC 6038),
@@ -342,6 +343,8 @@ gotwamp ping --light --stamp --ssid 7 192.0.2.10               # as a STAMP (RFC
 gotwamp ping --light --stamp --stamp-tlv location,class_of_service 192.0.2.10   # with TLVs of RFC 8972
 gotwamp ping --light --stamp --stamp-authenticated --key-id lab 192.0.2.10      # STAMP authenticated mode
 gotwamp ping --fail-on 'loss>1%,rtt.p95>20ms' 192.0.2.10       # exit status 5 when a threshold is breached
+gotwamp ping --compare dscp=be,af41,ef 192.0.2.10              # are the classes treated alike? One row per value
+gotwamp ping --compare padding=0,500,1400 192.0.2.10           # are large packets lost?
 gotwamp ping --timestamp-format ptpv2 192.0.2.10               # PTPv2 timestamps (RFC 8186), NTP when not offered
 gotwamp ping -B vrf-blue 192.0.2.10                            # through an interface or a VRF
 gotwamp ping -i 0.1e -c 100 192.0.2.10                         # exponential send schedule (RFC 4656 §5), mean 0.1 s
