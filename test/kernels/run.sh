@@ -14,7 +14,9 @@
 set -euo pipefail
 
 DEFAULT_KERNELS=(5.4 5.15 6.5 6.8 7.0)
-MIRROR=http://archive.ubuntu.com/ubuntu
+# Over TLS: the checksums below come from the index, whose signature is not
+# checked, so the transport is what vouches for both.
+MIRROR=https://archive.ubuntu.com/ubuntu
 # The releases whose archives have those kernels.
 SUITES=(focal-updates jammy-updates noble-updates)
 
