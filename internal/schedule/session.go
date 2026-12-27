@@ -213,6 +213,8 @@ func (s *session) skip() {
 
 // run carries out one run and publishes its events. A panic in the runner
 // fails the run, not the daemon (SPEC §12.2).
+//
+//declscope:shared(test) // the test of a run that is due when the session has been stopped calls it, as no timer can be made to
 func (s *session) run(ctx context.Context, continuous bool) {
 	if ctx.Err() != nil {
 		return // stopped at the moment the run was due: there is no run to report

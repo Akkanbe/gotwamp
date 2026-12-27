@@ -1,3 +1,5 @@
+//declscope:namespace client // reuse the addresses of the scripted control peer
+
 package client_test
 
 import (

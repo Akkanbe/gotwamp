@@ -10,8 +10,8 @@ import (
 	"errors"
 	"fmt"
 	"hash"
-	"strings"
 	"io"
+	"strings"
 )
 
 // This file is the key hierarchy and the TWAMP-Control stream protection of
