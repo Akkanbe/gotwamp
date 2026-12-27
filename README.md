@@ -442,6 +442,7 @@ make tools   # install the development tools into GOBIN (once)
 make build   # bin/gotwampd, bin/gotwamp (static, CGO_ENABLED=0)
 make test    # go test -race ./...
 make test-component  # netns + veth + tc netem component tests (needs sudo, -tags integration)
+make test-kernels    # the socket tests on Linux 5.4 to 7.0 in QEMU, with IPv6 (test/kernels/README.md)
 make lint    # gofumpt, go vet, golangci-lint, declscope, buf lint
 make proto   # regenerate the Go code from api/proto
 make vuln    # govulncheck
@@ -450,6 +451,7 @@ make release-snapshot  # tar.gz / deb / rpm into dist/ with goreleaser (skipped 
 make interop # interoperability tests with perfSONAR (needs Docker, docs/ops/interop.md)
 make interop-twamplight # the same with getCUJO/twamp-light (Docker, or TWAMPLIGHT_BIN=DIR with its binaries)
 make interop-twampy     # with nokia/twampy (Docker, or TWAMPY_DIR=DIR with its source)
+make interop-emirica    # RFC 6038 and RFC 7750 with emirica/twamp-protocol (Docker, or EMIRICA_BIN=DIR with its binaries)
 make interop-stamp      # STAMP with stamp-suite and teaparty (Docker, or STAMP_BIN=DIR with their binaries)
 make soak    # soak test: sessions, exporters and a loopback reflector, checked for leaks
 make load    # load test of the reflector: 10,000 pps for 60 seconds; LOAD_RUN=TestLoadFull for TWAMP Full (docs/ops/performance.md)

@@ -41,8 +41,10 @@ looks at the MTU of the outgoing interface only. It ignores what ICMP errors tol
 packet to the last. What it gives up is that the host tells the MTU of the path. A comparison of sizes finds that without the help of routers.
 
 **The same mode for IPv6.** `IPV6_PMTUDISC_PROBE` compares with the MTU of the interface and does not fragment. There is no DF bit in IPv6: only
-the source fragments (RFC 8200 §4.5), so that not fragmenting at the source is all there is to ask for. This is
-from the source of the kernel; the machine of the observations above has no IPv6, and a component test (`TestDontFragment`) covers it in CI.
+the source fragments (RFC 8200 §4.5), so that not fragmenting at the source is all there is to ask for. Observed on Linux 5.4, 5.15, 6.5, 6.8
+and 7.0, on loopback with an MTU of 1500: an IPv6 packet of 1500 octets leaves without a Fragment header and one of 1501 is refused, while
+`IPV6_PMTUDISC_DONT` sends the latter in two fragments. The component test `TestDontFragment` passes on the same kernels between two network
+namespaces, over IPv4 and IPv6 (`test/kernels`).
 
 **A refused packet counts as sent and becomes lost after the timeout.** It is a test packet that got no reply, and whoever looks at the loss, a
 threshold or the exit status, must see it as such, wherever on the path the size fails. `not_sent_too_large` says how many of the lost ones never
@@ -87,7 +89,9 @@ with exit status 4, as for comparisons and thresholds.
 - A route with an `mtu` below that of the interface is not respected by these packets: they are sent, and it is up to the path to drop them.
 - The test packets of a run with refused ones still take their time: the run ends after the timeout.
 - Kernel transmit timestamps are paired with their packets by a counter of the kernel (`SOF_TIMESTAMPING_OPT_ID`). Before Linux 6.8
-  the kernel counts a packet before it compares its size with the MTU, since then after. A socket therefore sets `OPT_ID` anew
+  the kernel counts a packet before it compares its size with the MTU, since then after. Observed with packets 0 and 1, a refused
+  one and another: Linux 5.4, 5.15 and 6.5 number the last one 3; 6.8, 6.18 and 7.0 number it 2 (`TestKernelNumbersRefusedPacket`
+  logs what the running kernel does). A socket therefore sets `OPT_ID` anew
   after a refused packet, which starts the counter at 0 on every kernel, and keeps the timestamps that were in the queue for the
   packets before. Without this, a monitoring session on an older kernel would lose every transmit timestamp after its first
   refused packet and fall back to user-space send times. A timestamp of an earlier packet that arrives only after a refused

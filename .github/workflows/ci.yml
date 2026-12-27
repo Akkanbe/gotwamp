@@ -56,10 +56,18 @@ jobs:
               exit 1
             fi
           fi
+      # GOTWAMP_REQUIRE_IPV6: the runner has ::1, so a test that finds no IPv6
+      # fails instead of skipping.
       - name: Test (race)
+        env:
+          GOTWAMP_REQUIRE_IPV6: "1"
         run: |
           set -o pipefail
-          make cover 2>&1 | tee go-test.log
+          make cover-json 2>&1 | tee go-test.json | .github/scripts/go-test-json.sh log | tee go-test.log
+      # Also in the summary of the run.
+      - name: List the tests that did not run
+        if: ${{ !cancelled() }}
+        run: .github/scripts/go-test-json.sh skipped go-test.json
       # The raw log is for signed-in users only: annotate the failures.
       - name: Report test failures
         if: failure()

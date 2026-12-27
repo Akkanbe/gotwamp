@@ -487,7 +487,7 @@ func TestDirectTimestamping(t *testing.T) {
 // TestDirectIPv6: Light and Full over IPv6, as through gotwampd.
 func TestDirectIPv6(t *testing.T) {
 	if c, err := net.ListenUDP("udp6", &net.UDPAddr{IP: net.IPv6loopback}); err != nil {
-		t.Skipf("no IPv6: %v", err)
+		skipWithoutIPv6(t, err)
 	} else {
 		_ = c.Close()
 	}
@@ -506,4 +506,15 @@ func TestDirectIPv6(t *testing.T) {
 			t.Errorf("--direct: %+v\nthrough gotwampd: %+v", direct, through)
 		}
 	}
+}
+
+// skipWithoutIPv6 skips the test on a host that lacks the IPv6 it needs, as
+// err says. With GOTWAMP_REQUIRE_IPV6 set, as in CI, it fails the test
+// instead: a skip is easy to miss, and would leave IPv6 untested.
+func skipWithoutIPv6(t *testing.T, err error) {
+	t.Helper()
+	if os.Getenv("GOTWAMP_REQUIRE_IPV6") != "" {
+		t.Fatalf("GOTWAMP_REQUIRE_IPV6 is set, but this host lacks the IPv6 the test needs: %v", err)
+	}
+	t.Skipf("this host lacks the IPv6 the test needs: %v", err)
 }

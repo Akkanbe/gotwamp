@@ -5,6 +5,7 @@ package component
 import (
 	"crypto/rand"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"net/netip"
 	"os"
@@ -63,7 +64,7 @@ func hasIPv6() bool {
 func requireIPv6(t *testing.T) {
 	t.Helper()
 	if !hasIPv6() {
-		skipUnmet(t, "the kernel has no IPv6")
+		skipWithoutIPv6(t, errors.New("the kernel has none"))
 	}
 }
 

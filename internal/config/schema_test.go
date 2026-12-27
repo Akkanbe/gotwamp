@@ -64,6 +64,7 @@ func TestSchemaRules(t *testing.T) {
 		{"sender.defaults.padding", "maximum", `9000`},
 		{"sender.defaults.padding", "default", `null`}, // depends on the security mode
 		{"sender.defaults.key_id", "maxLength", `80`},
+		{"sender.defaults.control_port", "default", `862`},
 		{"sender.sessions[]", "required", `["name","target","schedule"]`},
 		{"sender.sessions[].name", "pattern", `"^[a-z0-9][a-z0-9_-]{0,62}$"`},
 		{"sender.sessions[].ipv", "enum", `["auto","4","6","",4,6]`}, // empty is auto
@@ -75,6 +76,7 @@ func TestSchemaRules(t *testing.T) {
 		{"reflector.control.setup_timeout", "description", `"A duration such as 100ms, 2s or 15m. At least 1s. At most 1h."`},
 		{"reflector.control.pbkdf2_count", "description", `"Must be a power of 2."`},
 		{"reflector.control.listen", "uniqueItems", `true`},
+		{"reflector.control.listen", "default", `["0.0.0.0:862","[::]:862"]`},
 		{"reflector.control.extensions", "uniqueItems", `true`},
 		{"reflector.light.listeners", "default", `[{"interface":"","listen":"0.0.0.0:862"},{"interface":"","listen":"[::]:862"}]`},
 		{"reflector.light.listeners[]", "required", `["listen"]`},

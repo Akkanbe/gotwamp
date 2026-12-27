@@ -18,6 +18,7 @@ import (
 var (
 	goldenSID1 = wire.SID{0xc0, 0, 2, 1, 0xee, 0x6c, 0x15, 0x80, 0x80, 15: 1}
 	goldenSID2 = wire.SID{0xc0, 0, 2, 1, 0xee, 0x6c, 0x15, 0x80, 0x80, 15: 2}
+	goldenSID4 = wire.SID{0xc0, 0, 2, 1, 0xee, 0x6c, 0x15, 0x80, 0x80, 15: 4}
 )
 
 func TestGoldenSessionControl(t *testing.T) {
@@ -26,6 +27,8 @@ func TestGoldenSessionControl(t *testing.T) {
 		msg  wire.SessionControl
 	}{
 		{"start-n-sessions.hex", wire.SessionControl{Command: wire.CommandStartNSessions, SIDs: []wire.SID{goldenSID1, goldenSID2}}},
+		{"start-n-ack.hex", wire.SessionControl{Command: wire.CommandStartNAck, SIDs: []wire.SID{goldenSID1, goldenSID2, goldenSID4}}},
+		{"stop-n-sessions.hex", wire.SessionControl{Command: wire.CommandStopNSessions, SIDs: []wire.SID{goldenSID4, goldenSID1}}},
 		{"stop-n-ack.hex", wire.SessionControl{Command: wire.CommandStopNAck, Accept: wire.AcceptTemporaryLimit, SIDs: []wire.SID{goldenSID2}}},
 	} {
 		t.Run(c.file, func(t *testing.T) {
@@ -100,6 +103,29 @@ func TestGoldenSymmetricalSize(t *testing.T) {
 	refl, extra := layout.Sender(sender[layout.SenderHeaderSize(wire.SecurityUnauthenticated):])
 	if !bytes.Equal(refl, []byte{0, 1, 2, 3}) || len(extra) != 4 {
 		t.Errorf("sender parts %x %x", refl, extra)
+	}
+}
+
+// TestGoldenReflectOctets: the reply starts its padding with the octets to be
+// reflected and is as long as the request.
+func TestGoldenReflectOctets(t *testing.T) {
+	sender := readGolden(t, "sender-packet-reflect-octets.hex")
+	buf := bytes.Repeat([]byte{0xee}, 2048) // stale octets
+	n := copy(buf, sender)
+	p := goldenReplyFields()
+	p.ReflectLength = 4
+	m, err := p.Reflect(buf, n)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = wire.PutTimestamp(buf[:m], goldenT3)
+	want := readGolden(t, "reflector-packet-reflect-octets.hex")
+	if !bytes.Equal(buf[:m], want) || m != n {
+		t.Errorf("reflected\n got  %x\n want %x", buf[:m], want)
+	}
+	var r wire.ReflectorPacket
+	if err := r.Decode(want); err != nil || r.SenderSeq != 7 || !bytes.Equal(r.Padding, sender[14:18]) {
+		t.Errorf("Decode = %+v, %v", r, err)
 	}
 }
 

@@ -175,6 +175,88 @@ func TestControlGroupSessions(t *testing.T) {
 	})
 }
 
+// TestControlGroupRFC5938Server runs three sessions of a group against a
+// server that shares no code with gotwamp's: they are on one connection, each
+// starts and stops by its SID while the others run, and nothing the server
+// receives breaks RFC 5938.
+func TestControlGroupRFC5938Server(t *testing.T) {
+	srv := startRFC5938Server(t)
+	s, _ := controlSender(t, controlSessionYAML("a", srv.port(), "")+controlSessionYAML("b", srv.port(), ", dscp: ef"))
+	stopped := false
+	defer func() {
+		if !stopped {
+			s.stop(t)
+		}
+	}()
+	client := gotwampv1.NewSenderServiceClient(s.conn)
+	controlReports(t, s, "a", "b")
+	connections, sessions, commands := srv.seen(t)
+	started := []int{}
+	for _, c := range commands {
+		if c.command != 7 {
+			t.Errorf("command %+v before any session ended", c)
+		}
+		started = append(started, c.sessions...)
+	}
+	slices.Sort(started)
+	if connections != 1 || sessions != 2 || !slices.Equal(started, []int{0, 1}) {
+		t.Fatalf("%d connections, %d sessions, commands %+v; want both started on one connection", connections, sessions, commands)
+	}
+
+	// One stops and starts again while the other runs on: a Stop-N-Sessions
+	// and a Start-N-Sessions for it alone.
+	if _, err := client.StopSession(t.Context(), &gotwampv1.StopSessionRequest{Name: "b"}); err != nil {
+		t.Fatal(err)
+	}
+	controlReports(t, s, "a")
+	if _, err := client.StartSession(t.Context(), &gotwampv1.StartSessionRequest{Name: "b"}); err != nil {
+		t.Fatal(err)
+	}
+	controlReports(t, s, "a", "b")
+	connections, sessions, all := srv.seen(t)
+	since := all[len(commands):]
+	if connections != 1 || sessions != 3 || len(since) != 2 || since[0].command != 9 || len(since[0].sessions) != 1 ||
+		since[1].command != 7 || !slices.Equal(since[1].sessions, []int{2}) {
+		t.Fatalf("%d connections, %d sessions, commands %+v; want b stopped and started alone", connections, sessions, since)
+	}
+	b := since[0].sessions[0] // 0 or 1
+	for _, name := range []string{"a", "b"} {
+		if n := controlSession(t, s, name).GetRunsFailed(); n != 0 {
+			t.Errorf("%d failed runs of %s: %v", n, name, controlSession(t, s, name).GetLastError())
+		}
+	}
+
+	// A third session, and then the end of all: the stops that wait for the
+	// first one go into one Stop-N-Sessions, or all three do.
+	if _, err := client.CreateSession(t.Context(), &gotwampv1.CreateSessionRequest{Spec: &gotwampv1.SessionSpec{
+		Name: "c", ControlGroup: "lab",
+		Spec: &gotwampv1.TestSpec{
+			Target: "127.0.0.1", ControlPort: uint32(srv.port()),
+			Interval: durationpb.New(10 * time.Millisecond), Timeout: durationpb.New(100 * time.Millisecond),
+		},
+		Schedule: &gotwampv1.Schedule{Type: gotwampv1.ScheduleType_SCHEDULE_TYPE_CONTINUOUS, Window: durationpb.New(300 * time.Millisecond)},
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	controlReports(t, s, "a", "b", "c")
+	stopped = true
+	s.stop(t)
+	connections, sessions, last := srv.seen(t)
+	since = last[len(all):]
+	var ended []int
+	for _, c := range since[min(1, len(since)):] {
+		if c.command != 9 {
+			t.Errorf("command %+v while gotwampd stops", c)
+		}
+		ended = append(ended, c.sessions...)
+	}
+	slices.Sort(ended)
+	if connections != 1 || sessions != 4 || len(since) < 2 || len(since) > 3 || since[0].command != 7 ||
+		!slices.Equal(ended, []int{1 - b, 2, 3}) {
+		t.Errorf("%d connections, %d sessions, commands %+v; want c started, and the three stopped by at most two commands", connections, sessions, since)
+	}
+}
+
 // TestControlGroupSeparate: without RFC 5938 on the server, and with settings
 // that differ, the sessions measure over connections of their own, and say so.
 func TestControlGroupSeparate(t *testing.T) {

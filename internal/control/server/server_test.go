@@ -3,6 +3,7 @@ package server_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"net"
@@ -1340,6 +1341,34 @@ func TestPrivilegedRequestedPort(t *testing.T) {
 	})
 }
 
+// TestWellKnownReceiverPort: a Control-Client asks for the TWAMP-Test Receiver
+// Port 862 for two sessions at a time (RFC 8545 §5.1). The first gets it, and
+// the second an alternate port, with which it goes on.
+func TestWellKnownReceiverPort(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		hs := newHarness(t, server.Config{})
+		c, _, done := hs.handshake()
+		for i, want := range []uint16{862, 20000} {
+			s, err := c.Request(t.Context(), client.Request{SenderPort: 50000 + uint16(i), ReceiverPort: 862})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if s.Request.ReceiverPort != 862 || s.Reflector != netip.AddrPortFrom(serverAddr.Addr(), want) || s.AlternatePort != (want != 862) {
+				t.Errorf("session %d: %+v, want port %d", i, s, want)
+			}
+			hs.h.inUse[862] = true
+		}
+		if err := c.Start(t.Context()); err != nil {
+			t.Error(err)
+		}
+		if got := hs.s.Sessions(); len(got) != 2 || got[0].State != server.SessionActive || got[1].State != server.SessionActive {
+			t.Errorf("sessions after the start: %+v", got)
+		}
+		_ = c.Close()
+		<-done
+	})
+}
+
 // TestInjectedClockDoesNotShiftDeadlines checks that SERVWAIT follows the
 // real clock even when Config.Now is far from it (xreview m4).
 func TestInjectedClockDoesNotShiftDeadlines(t *testing.T) {
@@ -1512,7 +1541,12 @@ func TestRequestFamily(t *testing.T) {
 func TestIPv4MappedControlConnection(t *testing.T) {
 	ln, err := net.Listen("tcp", "[::]:0")
 	if err != nil {
-		t.Skipf("no dual-stack listener: %v", err)
+		skipWithoutIPv6(t, err)
+	}
+	// Without IPv6, Go takes [::] for 0.0.0.0, and no address is mapped.
+	if a := ln.Addr().(*net.TCPAddr); a.IP.To4() != nil {
+		_ = ln.Close()
+		skipWithoutIPv6(t, fmt.Errorf("listening on %v instead of [::]", a))
 	}
 	hs := newHarness(t, server.Config{})
 	ctx, cancel := context.WithCancel(t.Context())
@@ -1523,7 +1557,7 @@ func TestIPv4MappedControlConnection(t *testing.T) {
 	port := ln.Addr().(*net.TCPAddr).Port
 	conn, err := net.Dial("tcp4", net.JoinHostPort("127.0.0.1", strconv.Itoa(port)))
 	if err != nil {
-		t.Skipf("no IPv4 to a dual-stack listener: %v", err)
+		skipWithoutIPv6(t, fmt.Errorf("no IPv4 to a dual-stack listener: %w", err))
 	}
 	c, err := client.Handshake(t.Context(), conn, client.Config{})
 	if err != nil {
@@ -1542,6 +1576,17 @@ func TestIPv4MappedControlConnection(t *testing.T) {
 	if spec.Local.Addr() != lo || spec.Sender.Addr() != lo || spec.ControlPeer.Addr() != lo || [4]byte(spec.SID[:4]) != [4]byte{127, 0, 0, 1} {
 		t.Errorf("session spec %+v: want plain IPv4 addresses", spec)
 	}
+}
+
+// skipWithoutIPv6 skips the test on a host that lacks the IPv6 it needs, as
+// err says. With GOTWAMP_REQUIRE_IPV6 set, as in CI, it fails the test
+// instead: a skip is easy to miss, and would leave IPv6 untested.
+func skipWithoutIPv6(t *testing.T, err error) {
+	t.Helper()
+	if os.Getenv("GOTWAMP_REQUIRE_IPV6") != "" {
+		t.Fatalf("GOTWAMP_REQUIRE_IPV6 is set, but this host lacks the IPv6 the test needs: %v", err)
+	}
+	t.Skipf("this host lacks the IPv6 the test needs: %v", err)
 }
 
 // syncBuffer is a bytes.Buffer safe for a logger and a test reading it.

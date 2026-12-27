@@ -282,7 +282,10 @@ requirements:
         status: implemented
         spec: ["5.3"]
         code: [internal/twamp/wire/isc.go#SessionControl.Append]
-        tests: [internal/twamp/wire.TestGoldenSessionControl, internal/control/client.TestStartNStopN]
+        tests:
+          - internal/twamp/wire.TestGoldenSessionControl
+          - internal/control/client.TestStartNStopN
+          - internal/daemon.TestControlGroupRFC5938Server
       server:
         status: implemented
         spec: ["5.3"]
@@ -394,7 +397,7 @@ requirements:
         status: implemented
         spec: ["5.3"]
         code: [internal/control/client/isc.go#Client.receiveN]
-        tests: [internal/control/client.TestStartNStopN]
+        tests: [internal/control/client.TestStartNStopN, internal/daemon.TestControlGroupRFC5938Server]
       server:
         status: implemented
         spec: ["5.3"]
@@ -482,7 +485,10 @@ requirements:
         status: implemented
         spec: ["5.3"]
         code: [internal/twamp/wire/isc.go#SessionControl.Append]
-        tests: [internal/twamp/wire.TestGoldenSessionControl, internal/control/client.TestStartNStopN]
+        tests:
+          - internal/twamp/wire.TestGoldenSessionControl
+          - internal/control/client.TestStartNStopN
+          - internal/daemon.TestControlGroupRFC5938Server
       server:
         status: implemented
         spec: ["5.3"]
@@ -566,7 +572,7 @@ requirements:
         status: implemented
         spec: ["5.3"]
         code: [internal/control/client/isc.go#Client.receiveN]
-        tests: [internal/control/client.TestStartNStopN]
+        tests: [internal/control/client.TestStartNStopN, internal/daemon.TestControlGroupRFC5938Server]
       server:
         status: implemented
         spec: ["5.3"]

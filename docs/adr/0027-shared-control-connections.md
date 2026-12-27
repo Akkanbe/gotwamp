@@ -89,5 +89,8 @@ no second attempt: it would double the time that a silent Server can hold a run.
   against a gotwampd that does not offer the extension, and was tried by hand against perfSONAR's twampd (owamp 5.2.6), which does not have it.
   twampy, the peer of `make interop-twampy`, has no TWAMP-Control server. A Server whose Individual Session Control is wrong would show in a group
   first; taking `control_group` away goes back to one connection per run.
+- Update of 2026-12-27: a search of the open-source implementations found none that has the commands of RFC 5938
+  (docs/research/oss-implementations.md §9). The sessions of a group also run against a server written in a test from the RFC alone, without
+  gotwamp's server code (`TestControlGroupRFC5938Server`), which is not independent verification.
 - Revisit when another implementation of RFC 5938 is at hand, when a peer needs an idle bound other than 10 minutes, or when the serial commands
   limit a group.

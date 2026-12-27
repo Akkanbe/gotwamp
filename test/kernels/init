@@ -1,0 +1,28 @@
+#!/bin/busybox sh
+# The init of a guest that run.sh boots: loopback, the module veth, then every
+# test binary under /tests with the arguments in the file beside it. The lines
+# that start with KERNELS are for run.sh.
+/bin/busybox mkdir -p /proc /sys /dev /tmp /run /usr/bin /usr/sbin
+/bin/busybox --install -s /bin
+export PATH=/sbin:/bin
+mount -t proc proc /proc
+mount -t sysfs sysfs /sys
+mount -t devtmpfs dev /dev
+mount -t tmpfs tmp /tmp
+mount -t tmpfs run /run
+exec >/dev/ttyS0 2>&1
+# The libraries of ip and tc are in /lib. The tests of IPv6 must not skip.
+export LD_LIBRARY_PATH=/lib HOME=/tmp GOTWAMP_REQUIRE_IPV6=1
+ip link set lo up || poweroff -f
+[ ! -f /veth.ko ] || insmod /veth.ko
+echo "KERNELS kernel $(uname -r) $(uname -v)"
+for t in /tests/*.test; do
+	name=$(basename "$t" .test)
+	cd /tmp || exit
+	# The arguments hold no quotes: the shell splits them.
+	# shellcheck disable=SC2046
+	"$t" $(cat "/tests/$name.args")
+	echo "KERNELS exit $name $?"
+done
+echo "KERNELS done"
+poweroff -f

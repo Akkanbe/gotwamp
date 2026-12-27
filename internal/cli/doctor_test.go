@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -137,10 +138,21 @@ func TestDoctorUsage(t *testing.T) {
 }
 
 // TestDoctorReadBuffer: the larger buffer of the configuration is checked.
+// Older kernels cap a receive buffer at 212992 octets unless told otherwise.
 func TestDoctorReadBuffer(t *testing.T) {
+	granted := "the kernel grants the 1048576 octets of the default"
+	if b, err := os.ReadFile("/proc/sys/net/core/rmem_max"); err == nil {
+		limit, err := strconv.Atoi(strings.TrimSpace(string(b)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if limit < 1<<20 {
+			granted = fmt.Sprintf("the kernel grants %d octets instead of the 1048576 of the default", limit)
+		}
+	}
 	file := filepath.Join(t.TempDir(), "gotwampd.yaml")
 	for _, tc := range []struct{ body, want string }{
-		{"sender: {read_buffer: 8KiB}\n", "the kernel grants the 1048576 octets of the default"},
+		{"sender: {read_buffer: 8KiB}\n", granted},
 		{"sender: {read_buffer: 8KiB}\nreflector: {read_buffer: 4KiB}\n", "the kernel grants the 8192 octets of sender.read_buffer"},
 		{"reflector: {read_buffer: 512MiB}\n", "instead of the 536870912 of reflector.read_buffer"},
 	} {

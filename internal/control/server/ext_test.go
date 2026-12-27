@@ -379,3 +379,55 @@ func TestDSCPECNMonitoring(t *testing.T) {
 		})
 	})
 }
+
+// TestPTPv2Timestamp negotiates RFC 8186 (Modes bit 9): the greeting has the
+// bit where the server offers it, the Set-Up-Response where the client asks
+// for it too, and the session gets PTPv2 replies in that case only.
+func TestPTPv2Timestamp(t *testing.T) {
+	const mode = wire.ModePTPv2Timestamp
+	for _, tt := range []struct {
+		name                 string
+		offered, asked, want wire.Modes
+	}{
+		{"offered and asked for", server.FeatureModes, mode, mode},
+		{"asked for, not offered", server.FeatureModes &^ mode, mode, 0},
+		{"offered, not asked for", server.FeatureModes, 0, 0}, // Erratum 8662
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				hs := newHarness(t, server.Config{Modes: wire.ModeUnauthenticated | tt.offered})
+				conn, done := hs.dial(clientAddr)
+				c, err := client.Handshake(t.Context(), conn, client.Config{Features: tt.asked})
+				if err != nil {
+					t.Fatal(err)
+				}
+				if g := c.Greeting().Modes; g != wire.ModeUnauthenticated|tt.offered || g.Has(1<<9) != tt.offered.Has(mode) || c.Features() != tt.want {
+					t.Errorf("greeting %v, features %v; want %v", g, c.Features(), tt.want)
+				}
+				if _, err := c.Request(t.Context(), client.Request{SenderPort: 50000, PaddingLength: 27}); err != nil {
+					t.Fatal(err)
+				}
+				if spec := hs.h.session(0).spec; spec.PTPv2Timestamps != tt.want.Has(mode) {
+					t.Errorf("session with PTPv2 replies: %v", spec.PTPv2Timestamps)
+				}
+				_ = c.Close()
+				<-done
+			})
+		})
+	}
+	t.Run("chosen without the offer", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			hs := newHarness(t, server.Config{Modes: wire.ModeUnauthenticated})
+			conn, done := hs.dial(clientAddr)
+			r := raw{t, conn}
+			r.recv(wire.ServerGreetingSize)
+			r.send((&wire.SetUpResponse{Mode: wire.ModeUnauthenticated | mode}).Append(nil))
+			r.recv(wire.ServerStartSize)
+			if as := r.request(validRequest()); as.Accept != wire.AcceptOK || hs.h.session(0).spec.PTPv2Timestamps {
+				t.Errorf("accept-session %+v, want a session with NTP replies", as)
+			}
+			_ = conn.Close()
+			<-done
+		})
+	})
+}

@@ -38,12 +38,25 @@ func listenLoopback(t *testing.T, f family, opts Options) Conn {
 	c, err := Listen(f.network, netip.AddrPortFrom(f.loopback, 0), opts)
 	if err != nil {
 		if f.network == "udp6" {
-			t.Skipf("IPv6 loopback unavailable: %v", err)
+			skipWithoutIPv6(t, err)
 		}
 		t.Fatalf("Listen(%s): %v", f.network, err)
 	}
 	t.Cleanup(func() { _ = c.Close() })
 	return c
+}
+
+// skipWithoutIPv6 skips the test on a host that lacks the IPv6 it needs, as
+// err says. With GOTWAMP_REQUIRE_IPV6 set, as in CI, it fails the test
+// instead: a skip is easy to miss, and would leave IPv6 untested.
+//
+//declscope:shared // the test of the wildcard fallback needs IPv6 too
+func skipWithoutIPv6(t *testing.T, err error) {
+	t.Helper()
+	if os.Getenv("GOTWAMP_REQUIRE_IPV6") != "" {
+		t.Fatalf("GOTWAMP_REQUIRE_IPV6 is set, but this host lacks the IPv6 the test needs: %v", err)
+	}
+	t.Skipf("this host lacks the IPv6 the test needs: %v", err)
 }
 
 func readOne(t *testing.T, c Conn, b []byte) (int, netip.AddrPort, RxMeta) {
@@ -60,6 +73,8 @@ func readOne(t *testing.T, c Conn, b []byte) (int, netip.AddrPort, RxMeta) {
 
 // awaitKernelTimestamp waits for Linux's deferred timestamp activation before
 // the measured packets. Every probe is consumed, and missing support still fails.
+//
+//declscope:shared // the tests of the kernel's and the card's timestamps judge one datagram
 func awaitKernelTimestamp(t *testing.T, tx, rx Conn) {
 	t.Helper()
 	readyBy := time.Now().Add(time.Second)
@@ -520,11 +535,14 @@ func TestSourceAddress(t *testing.T) {
 	if _, err := sw.WriteToFrom([]byte{4}, from, netip.IPv6Loopback(), -1); err == nil {
 		t.Error("an IPv6 source on an IPv4 socket was accepted")
 	}
+}
 
-	// IPv6: the destination is reported too.
+// TestSourceAddressIPv6 is TestSourceAddress over IPv6, where the loopback
+// interface has one address only.
+func TestSourceAddressIPv6(t *testing.T) {
 	srv6, err := Listen("udp6", netip.MustParseAddrPort("[::]:0"), Options{})
 	if err != nil {
-		t.Skipf("IPv6 unavailable: %v", err)
+		skipWithoutIPv6(t, err)
 	}
 	defer srv6.Close()
 	cli6 := listenLoopback(t, families[1], Options{})
@@ -659,6 +677,51 @@ func TestRefusedForSize(t *testing.T) {
 			if !slices.Equal(got, want) {
 				t.Errorf("transmit timestamps of packets %v, want %v", got, want)
 			}
+		})
+	}
+}
+
+// TestKernelNumbersRefusedPacket: which number a kernel gives to the packet
+// after one that it refused for its size, without the renumbering of txQueue.
+// Before Linux 6.8 it counts the refused one, since then it does not (SPEC
+// §8.2). The log says which of the two this kernel does and which MTU it
+// tells; test/kernels runs the test on both kinds.
+func TestKernelNumbersRefusedPacket(t *testing.T) {
+	lo, err := net.InterfaceByName("lo")
+	if err != nil {
+		t.Skip(err)
+	}
+	for _, f := range families {
+		t.Run(f.network, func(t *testing.T) {
+			rx := listenLoopback(t, f, Options{})
+			c := listenLoopback(t, f, Options{DontFragment: true, TxTimestamps: true}).(*udpConn)
+			if !c.TxTimestamps() {
+				t.Skip("no transmit timestamps")
+			}
+			// The largest payload of a UDP socket: too large for the MTU of lo
+			// and, over IPv4, also for an IPv4 packet.
+			const size = 65535
+			for i, n := range []int{1, 1, size, 1} {
+				// Not through the Conn, which would renumber.
+				_, err := c.c.WriteToUDPAddrPort(make([]byte, n), rx.LocalAddr())
+				if refused := errors.Is(err, unix.EMSGSIZE); refused != (n == size) || err != nil && !refused {
+					t.Fatalf("packet %d of %d octets, MTU %d: %v", i, n, lo.MTU, err)
+				}
+			}
+			var got []uint32
+			for deadline := time.Now().Add(2 * time.Second); len(got) < 3 && time.Now().Before(deadline); time.Sleep(time.Millisecond) {
+				if _, err := c.ReadTxTimestamps(func(id uint32, _ time.Time) { got = append(got, id) }); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if !slices.Equal(got, []uint32{0, 1, 2}) && !slices.Equal(got, []uint32{0, 1, 3}) {
+				t.Fatalf("this kernel numbers the packets %v, want 0, 1 and then 2 or 3", got)
+			}
+			mtu, err := c.RefusingMTU(rx.LocalAddr(), netip.Addr{}, -1, size)
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Logf("%s: this kernel counts a refused packet: %v; for the MTU %d of lo it tells %d", f.network, got[2] == 3, lo.MTU, mtu)
 		})
 	}
 }
