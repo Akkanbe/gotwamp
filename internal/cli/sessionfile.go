@@ -56,7 +56,12 @@ type sessionFile struct {
 	PaddingToReflect       *uint32        `yaml:"padding_to_reflect"`
 	STAMP                  *bool          `yaml:"stamp"`
 	SSID                   *uint32        `yaml:"ssid"`
+	STAMPTLVs              []string       `yaml:"stamp_tlvs"`
+	STAMPReplyDSCP         *config.DSCP   `yaml:"stamp_reply_dscp"`
 	TimestampFormat        *string        `yaml:"timestamp_format"`
+	Thresholds             *string        `yaml:"thresholds"`
+	MinSamples             *uint32        `yaml:"min_samples"`
+	AccuracyBudget         *time.Duration `yaml:"accuracy_budget"`
 	// TxTimestampWait is a key of sender.sessions[] that the API does not
 	// take; it is read only to say so.
 	TxTimestampWait *time.Duration    `yaml:"tx_timestamp_wait"`
@@ -165,11 +170,19 @@ func parseSessionFile(b []byte) (*gotwampv1.SessionSpec, error) {
 		return nil, fmt.Errorf("require_extensions: %w", err)
 	}
 	t.OctetsToReflect, t.PaddingToReflect, t.Stamp, t.Ssid = f.OctetsToReflect, f.PaddingToReflect, f.STAMP, f.SSID
+	if t.StampTlvs, err = parseStampTLVs(f.STAMPTLVs); err != nil {
+		return nil, fmt.Errorf("stamp_tlvs: %w", err)
+	}
+	if f.STAMPReplyDSCP != nil {
+		v := uint32(*f.STAMPReplyDSCP)
+		t.StampReplyDscp = &v
+	}
 	if f.TimestampFormat != nil {
 		if t.TimestampFormat, err = parseTimestampFormat(*f.TimestampFormat); err != nil {
 			return nil, fmt.Errorf("timestamp_format: %w", err)
 		}
 	}
+	t.Thresholds, t.MinSamples, t.AccuracyBudget = f.Thresholds, f.MinSamples, optDuration(f.AccuracyBudget)
 	if f.TxTimestampWait != nil {
 		return nil, errors.New("tx_timestamp_wait cannot be set for a session created through the API; it comes from sender.defaults")
 	}
@@ -242,6 +255,21 @@ func parseExtensions(names []string) ([]gotwampv1.Extension, error) {
 		exts = append(exts, gotwampv1.Extension(v))
 	}
 	return exts, nil
+}
+
+// parseStampTLVs converts the configuration names of STAMP TLVs.
+//
+//declscope:shared // --stamp-tlv takes the same names
+func parseStampTLVs(names []string) ([]gotwampv1.StampTlv, error) {
+	var tlvs []gotwampv1.StampTlv
+	for _, name := range names {
+		v, ok := enumValue(gotwampv1.StampTlv_value, "STAMP_TLV_", name)
+		if !ok || gotwampv1.StampTlv(v) == gotwampv1.StampTlv_STAMP_TLV_EXTRA_PADDING {
+			return nil, fmt.Errorf("%q is not location, timestamp_information, class_of_service, direct_measurement or follow_up_telemetry", name)
+		}
+		tlvs = append(tlvs, gotwampv1.StampTlv(v))
+	}
+	return tlvs, nil
 }
 
 // enumValue looks the configuration name s (such as "copy_sender") up in

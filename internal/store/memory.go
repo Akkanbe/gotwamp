@@ -1,6 +1,7 @@
 package store
 
 import (
+	"math"
 	"slices"
 	"sync"
 	"sync/atomic"
@@ -15,7 +16,7 @@ const (
 	// defaultHistory is result_history: the summaries kept per session.
 	defaultHistory = 1440
 	// defaultMaxPackets is max_samples_per_run: the per-packet records kept
-	// of the latest run.
+	// of a run or window.
 	defaultMaxPackets = 100_000
 	// defaultWatchBuffer is the event buffer of a Watcher.
 	defaultWatchBuffer = 256
@@ -38,8 +39,13 @@ type Store interface {
 	// Range returns the summaries and run errors of session whose Time is
 	// in [from, to), oldest first.
 	Range(session string, from, to time.Time) []Event
-	// Packets returns the per-packet records of the latest run or window of
-	// session, in arrival order.
+	// Packets returns the per-packet records, replies and lost packets, of
+	// the run or window of the latest summary that Recent returns for
+	// session, in the order they were decided. They change with that summary
+	// only: the records of a run or window under way are not returned yet,
+	// and those of one that ends without a summary never are. There are none
+	// without a summary in the history, and none for a summary read back from
+	// a database, which does not keep them.
 	Packets(session string) []PacketSample
 	// Sessions returns the names of the sessions with results, sorted.
 	Sessions() []string
@@ -67,16 +73,32 @@ type sessionResults struct {
 	ring []storedResult
 	next int
 	full bool
-	// packets holds the latest records of the run and window identified by
-	// packetsRun and packetsWindow, as a ring once it reaches maxPackets.
-	packets       []PacketSample
-	packetsNext   int
-	packetsRun    string
-	packetsWindow int
+	// latest is the latest summary in ring, nil when it has none, and
+	// records are the per-packet records of its run or window.
+	latest  *sender.Summary
+	records packetRing
+	// open holds the records of the windows of openRun that have no summary
+	// yet: one in a periodic run, and in a continuous one several while the
+	// replies of earlier windows are awaited.
+	open    []openWindow
+	openRun string
+}
+
+// openWindow holds the records of a run or window without a summary yet.
+type openWindow struct {
+	window  int
+	records packetRing
+}
+
+// packetRing holds the latest per-packet records of a run or window; next
+// is where the next one goes once it is full.
+type packetRing struct {
+	samples []PacketSample
+	next    int
 }
 
 // NewMemory returns a Memory keeping history summaries per session and
-// maxPackets per-packet records of the latest run. Values ≤ 0 select
+// maxPackets per-packet records of a run or window. Values ≤ 0 select
 // 1440 and 100,000 (SPEC appendix A).
 func NewMemory(history, maxPackets int) *Memory {
 	if history <= 0 {
@@ -103,7 +125,9 @@ func (m *Memory) Publish(e Event) {
 		case EventRunSummary, EventWindowSummary, EventRunError:
 			m.results(name).add(e, m.history)
 		case EventPacket:
-			m.results(name).addPacket(e, m.maxPackets)
+			m.results(name).record(e.RunID, sampleOf(e.Packet), m.maxPackets)
+		case EventLost:
+			m.results(name).record(e.RunID, lostSampleOf(e.Lost), m.maxPackets)
 		}
 	}
 	for w := range m.watchers {
@@ -141,45 +165,77 @@ func (s storedResult) event() Event {
 
 func (r *sessionResults) add(e Event, history int) {
 	if e.Summary != nil {
-		// A completed window may have received no replies at all.
-		r.advancePackets(e.RunID, e.Summary.Window)
+		r.settle(e.RunID, e.Summary)
+	} else {
+		// The run is over: what it left open never gets a summary.
+		r.open = nil
 	}
 	s := storedResult{kind: e.Kind, time: e.Time, session: e.Session, runID: e.RunID, sid: e.SID, summary: e.Summary, err: e.Error}
 	if len(r.ring) < history {
 		r.ring = append(r.ring, s)
 		return
 	}
+	if r.latest != nil && r.ring[r.next].summary == r.latest {
+		// Run errors fill the history: the records go with their summary.
+		r.latest, r.records = nil, packetRing{}
+	}
 	r.ring[r.next] = s
 	r.next = (r.next + 1) % history
 	r.full = true
 }
 
-// advancePackets selects the newest window. Replies from older windows
-// can still arrive while their timeout is running.
-func (r *sessionResults) advancePackets(run string, window int) {
-	if run != r.packetsRun || window > r.packetsWindow {
-		r.packets, r.packetsNext = r.packets[:0], 0
-		r.packetsRun, r.packetsWindow = run, window
+// settle makes sum the latest summary, and the records of its run or window,
+// possibly none, the ones the store shows.
+func (r *sessionResults) settle(run string, sum *sender.Summary) {
+	r.latest, r.records = sum, packetRing{}
+	r.enter(run)
+	if i := r.openIndex(sum.Window); i >= 0 {
+		r.records = r.open[i].records
+		r.open = slices.Delete(r.open, i, i+1)
 	}
 }
 
-func (r *sessionResults) addPacket(e Event, limit int) {
-	r.advancePackets(e.RunID, e.Packet.Window)
-	if e.Packet.Window < r.packetsWindow {
-		return
+// record adds a record to the open window it belongs to, which keeps the
+// latest limit of them.
+func (r *sessionResults) record(run string, p PacketSample, limit int) {
+	r.enter(run)
+	i := r.openIndex(int(p.Window))
+	if i < 0 {
+		i = len(r.open)
+		r.open = append(r.open, openWindow{window: int(p.Window)})
 	}
-	p := sampleOf(e.Packet)
-	if len(r.packets) < limit {
-		r.packets = append(r.packets, p)
-		return
-	}
-	r.packets[r.packetsNext] = p
-	r.packetsNext = (r.packetsNext + 1) % limit
+	r.open[i].records.add(p, limit)
 }
 
-// latest returns the last n results of the ring, all of them when n is 0 or
+// enter drops what another run left open. The runs of a session follow one
+// another, so that run is over.
+func (r *sessionResults) enter(run string) {
+	if run != r.openRun {
+		r.open, r.openRun = nil, run
+	}
+}
+
+func (r *sessionResults) openIndex(window int) int {
+	return slices.IndexFunc(r.open, func(o openWindow) bool { return o.window == window })
+}
+
+func (r *packetRing) add(p PacketSample, limit int) {
+	if len(r.samples) < limit {
+		r.samples = append(r.samples, p)
+		return
+	}
+	r.samples[r.next] = p
+	r.next = (r.next + 1) % limit
+}
+
+// ordered returns a copy of the records, oldest first.
+func (r *packetRing) ordered() []PacketSample {
+	return append(slices.Clone(r.samples[r.next:]), r.samples[:r.next]...)
+}
+
+// last returns the last n results of the ring, all of them when n is 0 or
 // less, oldest first.
-func (r *sessionResults) latest(n int) []Event {
+func (r *sessionResults) last(n int) []Event {
 	if len(r.ring) == 0 {
 		return nil
 	}
@@ -197,12 +253,15 @@ func (r *sessionResults) latest(n int) []Event {
 	return out
 }
 
-// PacketSample is the record the store keeps of one reply: 64 octets rather
-// than the 280 of sender.PacketResult, so that max_samples_per_run records
-// of a session stay within the 64 octets each of SPEC §9.4. Result turns it
-// back into a sender.PacketResult.
+// PacketSample is the record the store keeps of one reply or lost packet: 64
+// octets rather than the 280 of sender.PacketResult, so that
+// max_samples_per_run records of a session stay within the 64 octets each of
+// SPEC §9.4. Lost tells the two apart and turns the record of a lost packet
+// back into a sender.LostPacket, and Result that of a reply into a
+// sender.PacketResult.
 type PacketSample struct {
-	// T4 is the receive time in Unix nanoseconds.
+	// T4 is the receive time in Unix nanoseconds; the send time T1 of a lost
+	// packet.
 	T4 int64
 	// RTT, Forward, Reverse and ReflectorDelay are the delays; zero when
 	// DelayUsable is clear.
@@ -211,7 +270,7 @@ type PacketSample struct {
 	Seq, ReflectorSeq uint32
 	// Window is the window of the packet.
 	Window int32
-	// Kind classifies the reply: a stats.Kind.
+	// Kind classifies the reply: a stats.Kind, or kindLost for a lost packet.
 	Kind uint8
 	// SenderTTL and ReplyTTL are the TTLs (0: unknown).
 	SenderTTL, ReplyTTL uint8
@@ -231,6 +290,23 @@ const (
 	packetDelayUsable
 	packetDSCPECN
 )
+
+// kindLost is the Kind of the record of a lost packet, which is no kind of
+// reply: no stats.Kind has this value.
+const kindLost = math.MaxUint8
+
+func lostSampleOf(l sender.LostPacket) PacketSample {
+	return PacketSample{T4: l.T1.UnixNano(), Seq: l.Seq, Window: int32(l.Window), Kind: kindLost} //nolint:gosec // G115: windows of a run fit
+}
+
+// Lost returns the sender.LostPacket the sample was made from, with T1 in
+// UTC, and reports whether it was: false for the sample of a reply.
+func (p PacketSample) Lost() (sender.LostPacket, bool) {
+	if p.Kind != kindLost {
+		return sender.LostPacket{}, false
+	}
+	return sender.LostPacket{Window: int(p.Window), Seq: p.Seq, T1: time.Unix(0, p.T4).UTC()}, true
+}
 
 func sampleOf(p sender.PacketResult) PacketSample {
 	m := p.Result.Metrics
@@ -257,10 +333,11 @@ func sampleOf(p sender.PacketResult) PacketSample {
 	return s
 }
 
-// Result returns the sender.PacketResult the sample was made from, with
-// what the sample keeps: the sequence numbers, T4, the TTLs, the DSCP and
-// ECN, the delays and flags, with T4 in UTC. T1–T3, the Error Estimates,
-// the clock offset and the hop counts are not kept and come back zero.
+// Result returns the sender.PacketResult the sample of a reply was made
+// from, with what the sample keeps: the sequence numbers, T4, the TTLs, the
+// DSCP and ECN, the delays and flags, with T4 in UTC. T1–T3, the Error
+// Estimates, the clock offset and the hop counts are not kept and come back
+// zero.
 func (p PacketSample) Result() sender.PacketResult {
 	has := func(bit uint8) bool { return p.Flags&bit != 0 }
 	return sender.PacketResult{
@@ -289,7 +366,7 @@ func (m *Memory) Recent(session string, n int) []Event {
 	if r == nil {
 		return nil
 	}
-	return r.latest(n)
+	return r.last(n)
 }
 
 // Range implements Store.
@@ -317,7 +394,7 @@ func (m *Memory) Packets(session string) []PacketSample {
 	if r == nil {
 		return nil
 	}
-	return append(slices.Clone(r.packets[r.packetsNext:]), r.packets[:r.packetsNext]...)
+	return r.records.ordered()
 }
 
 // Sessions implements Store.

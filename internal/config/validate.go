@@ -17,7 +17,9 @@ import (
 
 	"github.com/Akkanbe/gotwamp/internal/clock"
 	"github.com/Akkanbe/gotwamp/internal/profile"
+	"github.com/Akkanbe/gotwamp/internal/stats"
 	"github.com/Akkanbe/gotwamp/internal/twamp/deviate"
+	"github.com/Akkanbe/gotwamp/internal/twamp/wire"
 )
 
 // Problem is one finding of Validate.
@@ -428,6 +430,7 @@ func ValidateTest(target, ipv, source string, p *TestParams) error {
 	var k checker
 	k.endpoints("test", target, ipv, source)
 	k.params("test", p, true)
+	k.evaluable("test", p, int64(p.Count))
 	k.profile("test", p)
 	return k.err()
 }
@@ -456,11 +459,15 @@ func (k *checker) schedule(path string, s *Session) {
 		if sc.Frequency > 0 && sc.Frequency < need {
 			k.errorf(path+".schedule.frequency", "%v is shorter than %s = %v", sc.Frequency, formula, need)
 		}
+		k.evaluable(path, &s.TestParams, int64(s.Count))
 	case "continuous":
 		k.positive(path+".schedule.window", sc.Window)
 		k.atMost(path+".schedule.window", sc.Window, maxScheduleDuration)
 		if sc.Window > 0 && s.Interval > 0 && sc.Window/s.Interval < minWindowPackets {
 			k.errorf(path+".schedule.window", "%v holds fewer than %d intervals of %v", sc.Window, minWindowPackets, s.Interval)
+		}
+		if s.Interval > 0 {
+			k.evaluable(path, &s.TestParams, int64(sc.Window/s.Interval))
 		}
 	default:
 		k.oneOf(path+".schedule.type", sc.Type, "periodic", "continuous")
@@ -499,6 +506,9 @@ func (k *checker) params(path string, p *TestParams, checkCount bool) {
 		header = 48
 	}
 	size := header + p.Padding
+	if p.STAMP {
+		size += wire.TLVRequest{Types: STAMPTLVs(p.STAMPTLVs)}.Size()
+	}
 	// With DSCP and ECN Monitoring the reply holds every octet to reflect
 	// after its 44-octet header, and can be longer than the test packet.
 	if p.Mode == "full" && p.DSCPECNMonitoring && !p.STAMP && header == 14 && !slices.Contains(p.Extensions, "symmetrical_size") {
@@ -528,7 +538,14 @@ func (k *checker) params(path string, p *TestParams, checkCount bool) {
 	k.between(path+".octets_to_reflect", p.OctetsToReflect, 0, 65535)
 	k.between(path+".padding_to_reflect", p.PaddingToReflect, 0, 65535)
 	k.between(path+".ssid", p.SSID, 0, 65535)
+	k.list(path+".stamp_tlvs", p.STAMPTLVs, stampTLVs)
+	if p.STAMPReplyDSCP != "" {
+		if _, err := ParseDSCP(p.STAMPReplyDSCP); err != nil {
+			k.errorf(path+".stamp_reply_dscp", "%v", err)
+		}
+	}
 	k.oneOf(path+".timestamp_format", p.TimestampFormat, "ntp", "ptpv2")
+	k.criteria(path, p)
 	switch {
 	case p.STAMP && p.DSCPECNMonitoring:
 		k.errorf(path+".stamp", "excludes dscp_ecn_monitoring: STAMP keeps offset 41 MBZ (RFC 8762 §4.3.1)")
@@ -536,9 +553,32 @@ func (k *checker) params(path string, p *TestParams, checkCount bool) {
 		k.errorf(path+".padding", "%d is shorter than the 4-octet STAMP Extra Padding TLV header", p.Padding)
 	case p.SSID != 0 && !p.STAMP:
 		k.errorf(path+".ssid", "needs stamp")
+	case len(p.STAMPTLVs) > 0 && !p.STAMP:
+		k.errorf(path+".stamp_tlvs", "needs stamp")
+	case p.STAMPReplyDSCP != "" && !slices.Contains(p.STAMPTLVs, "class_of_service"):
+		k.errorf(path+".stamp_tlvs", "lacks class_of_service, the TLV that carries stamp_reply_dscp")
 	}
 	for _, key := range p.otherModeKeys() {
 		k.errorf(path+"."+key, "does not apply to %s mode", p.Mode)
+	}
+}
+
+// criteria checks the keys of Criteria.
+func (k *checker) criteria(path string, p *TestParams) {
+	if _, err := stats.ParseThresholds(p.Thresholds); err != nil {
+		k.errorf(path+".thresholds", "%v", err)
+	}
+	k.between(path+".min_samples", p.MinSamples, 1, maxCount)
+	k.nonNegative(path+".accuracy_budget", p.AccuracyBudget)
+	k.atMost(path+".accuracy_budget", p.AccuracyBudget, maxTestDuration)
+}
+
+// evaluable refuses thresholds that no result of a test with that many
+// packets could be measured against. sender.defaults are not checked: a
+// session can have a count of its own.
+func (k *checker) evaluable(path string, p *TestParams, packets int64) {
+	if p.Thresholds != "" && packets > 0 && int64(p.MinSamples) > packets {
+		k.errorf(path+".min_samples", "%d is more than the %d packets of the test: no threshold could be evaluated", p.MinSamples, packets)
 	}
 }
 

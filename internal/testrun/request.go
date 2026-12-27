@@ -77,6 +77,9 @@ func CheckSpec(s *gotwampv1.TestSpec) error {
 			return fmt.Errorf("require_extensions: unknown value %d", e)
 		}
 	}
+	if _, err := stampTLVNames(s.GetStampTlvs()); err != nil {
+		return err
+	}
 	if _, err := timestampFormatName(s.GetTimestampFormat()); err != nil {
 		return err
 	}
@@ -87,6 +90,7 @@ func CheckSpec(s *gotwampv1.TestSpec) error {
 		{"interval", s.GetInterval()},
 		{"timeout", s.GetTimeout()},
 		{"control_timeout", s.GetControlTimeout()},
+		{"accuracy_budget", s.GetAccuracyBudget()},
 		{"compat.end_delay", s.GetCompat().GetEndDelay()},
 	}
 	for _, d := range durations {
@@ -163,6 +167,8 @@ func checkOpenMode(spec *gotwampv1.TestSpec, p *config.TestParams) error {
 		mode, other, params = "Full", "Light", []parameter{
 			{"stamp", spec.GetStamp()},
 			{"ssid", spec.GetSsid() != 0},
+			{"stamp_tlvs", len(spec.GetStampTlvs()) > 0},
+			{"stamp_reply_dscp", spec.StampReplyDscp != nil},
 		}
 	}
 	var names []string
@@ -201,7 +207,11 @@ func checkRequest(cfg *config.Config, keys keystore.Store, spec *gotwampv1.TestS
 	if err := CheckSpec(spec); err != nil {
 		return Plan{}, config.TestParams{}, err
 	}
-	params, err := Params(cfg.Sender.Defaults, spec)
+	// The thresholds of sender.defaults are for the monitoring sessions: they
+	// must not change the exit status of a ping that asks for none (ADR 0023).
+	defaults := cfg.Sender.Defaults
+	defaults.Thresholds = ""
+	params, err := Params(defaults, spec)
 	if err != nil {
 		return Plan{}, config.TestParams{}, err
 	}

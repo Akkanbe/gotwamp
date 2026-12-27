@@ -1,6 +1,7 @@
 # STAMP Session-Reflector packet answering stamp-sender.hex (RFC 8762
 # §4.3.1): TWAMP's fields at TWAMP's offsets, the SSID copied, 41-43 MBZ,
-# and the TLVs copied back with the U flag (none is implemented)
+# and the TLVs copied back: the U flag cleared on the one processed, set on
+# the unknown one (RFC 8972 §4)
 00 00 00 00                                         # 0  Sequence Number = 0 (stateful)
 ee 6c 15 80 80 01 00 00                             # 4  Timestamp (T3)
 00 01                                               # 12 Error Estimate
@@ -12,5 +13,5 @@ ee 6c 15 80 80 00 00 00                             # 28 Session-Sender Timestam
 00 00                                               # 38 MBZ (2)
 40                                                  # 40 Ses-Sender TTL = 64
 00 00 00                                            # 41 MBZ (3)
-80 01 00 04 de ad be ef                             # 44 TLVs as received, U set
-80 63 00 02 ab cd
+00 01 00 04 de ad be ef                             # 44 Extra Padding, processed: U clear
+80 63 00 02 ab cd                                   # 52 Type 99, not understood: U set

@@ -6,7 +6,8 @@
 // UDP listeners without TWAMP-Control. Reflecting one packet (SPEC §6.4) is
 // split into the part every reflector shares, in core.go, and what is
 // particular to Light: the ACL, the per-source rate limit and the flow table
-// that numbers the replies of each 4-tuple.
+// that numbers the replies of each 4-tuple, and the TLVs and sessions of STAMP
+// (stamp.go, SPEC §6.7).
 package reflector
 
 import (
@@ -42,10 +43,9 @@ type Deps struct {
 	TAIOffset func() (offset time.Duration, known bool)
 	// Logger receives operational messages; nil discards them.
 	Logger *slog.Logger
-	// Hook takes part in every Light reply, for STAMP (SPEC §13); nil
-	// means none. The Full reflector does not use it.
+	// Hook takes part in every Light reply (SPEC §13); nil means none. The Full reflector does not use it.
 	//
-	//declscope:ignore overexported // the STAMP extension point of SPEC §13, exercised by the tests
+	//declscope:ignore overexported // the extension point of SPEC §13, exercised by the tests
 	Hook Hook
 }
 
@@ -330,10 +330,15 @@ func (l *Light) handle(ln *listener, est *estimator, buf []byte, n int, from net
 		in = &HookPacket{From: from, To: local, Len: n, RX: rx}
 		in.Head = append(in.headBuf[:0], buf[:min(n, len(in.headBuf))]...)
 	}
-	seq, stateful := l.flows.receive(flowKey{from, local, ln.ifname}, rx.At, sp.Seq, l.cfg.Sequence == SequenceCopySender)
+	key := flowKey{from, local, ln.ifname, l.sessionSSID(buf[:n])}
+	fp := l.flows.receive(key, rx.At, sp.Seq, l.cfg.Sequence == SequenceCopySender)
 	clk := est.replyClock(rx.At, l.replyPTPv2(sp.ErrorEstimate.PTP()))
 	// Reflect cannot fail: n ≥ 14 was checked and buf holds any reply header.
-	m, _ := buildReply(buf, n, seq, clk, rx, replyFormat{dscpecn: l.cfg.DSCPECNMonitoring, stamp: l.cfg.STAMP})
+	m, _ := buildReply(buf, n, fp.seq, clk, rx, replyFormat{dscpecn: l.cfg.DSCPECNMonitoring, stamp: l.cfg.STAMP})
+	tos := l.replyTOS(rx)
+	if l.cfg.STAMP {
+		tos = l.answerTLVs(buf[wire.STAMPBaseSize:m], key, fp, clk, rx, tos)
+	}
 	if in != nil {
 		var ok bool
 		if m, ok = l.hook.Reply(in, buf[:m]); !ok || m < wire.SenderHeaderSize || m > len(buf) {
@@ -341,14 +346,15 @@ func (l *Light) handle(ln *listener, est *estimator, buf []byte, n int, from net
 			return
 		}
 	}
-	if err := sendReply(ln.conn, buf[:m], from, replyFrom, l.replyTOS(rx), clk, nil); err != nil {
+	t3, err := sendReply(ln.conn, buf[:m], from, replyFrom, tos, clk, nil)
+	if err != nil {
 		ln.counters.sendErrors.Add(1)
 		l.log.Debug("light reflector: send failed", "listener", ln.addr, "to", from, "err", err)
 		return
 	}
 	ln.counters.reflected.Add(1)
-	if stateful {
-		l.flows.reflected(flowKey{from, local, ln.ifname})
+	if fp.stateful {
+		l.flows.reflected(key, sentReply{fp.seq, t3})
 	}
 }
 

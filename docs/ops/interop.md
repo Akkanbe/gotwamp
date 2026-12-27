@@ -35,12 +35,12 @@ A row joins the runs with one peer that had the same direction, profile and outc
 | nokia twampy controller 1.3.2 | `commit 885b986d277bfcd7dac2954f96fc9f4d18779b11` | Server and Session-Reflector | TWAMP Full | unauthenticated | – | IPv4 | padding-none, zero-addresses, other-address, alternate-port-ignored | **Fail** | independent software | 2026-12-26 | twampy-controller-other-address, twampy-controller-alternate-port |
 | nokia twampy controlclient with sender 1.3.2 | `commit 885b986d277bfcd7dac2954f96fc9f4d18779b11` | Server and Session-Reflector | TWAMP Full | unauthenticated | – | IPv4 | padding-none, zero-addresses, family-mismatch | Pass | independent software | 2026-12-26 | twampy-controlclient, twampy-controlclient-family |
 | Nokia SR Linux 26.7.2-519 | `ghcr.io/nokia/srlinux`, digest not recorded | Control-Client and Session-Sender | TWAMP Full | unauthenticated | – | IPv4 | – | **Not tested**: attempted, no usable peer | virtual network OS | 2026-12-26 | srlinux-start |
-| stamp-suite reflector 1.1.0 | `commit b609e5b2853cdc4b11d4f92bb942fd19d0d15a24` | Session-Sender | TWAMP Light | unauthenticated | – | IPv4 | stamp, stamp-ssid, stamp-extra-padding, stamp-extra-padding-empty, stamp-stateful, stamp-stateless, timestamps-ptpv2, dscp-46, packets-dropped-both-ways, light-sender-to-stamp, padding, padding-none, routed-path | Pass | independent software | 2026-12-26 | stampsuite-sender, stampsuite-sender-loss, stampsuite-sender-light, stampsuite-sender-routed |
-| stamp-suite sender 1.1.0 | `commit b609e5b2853cdc4b11d4f92bb942fd19d0d15a24` | Session-Reflector | TWAMP Light | unauthenticated | – | IPv4 | stamp, stamp-ssid, stamp-extra-padding, stamp-other-tlvs, timestamps-ptpv2, light-copy-sender, stamp-tlv-malformed, stamp-sender-to-light, routed-path, light-same-port | Pass | independent software | 2026-12-26 | stampsuite-reflector, stampsuite-reflector-tlv-malformed, stampsuite-reflector-light, stampsuite-reflector-routed |
+| stamp-suite reflector 1.1.0 | `commit b609e5b2853cdc4b11d4f92bb942fd19d0d15a24` | Session-Sender | TWAMP Light | unauthenticated | – | IPv4 | stamp, stamp-ssid, stamp-extra-padding, stamp-extra-padding-empty, stamp-stateful, stamp-stateless, timestamps-ptpv2, dscp-46, stamp-tlvs, packets-dropped-both-ways, light-sender-to-stamp, padding, padding-none, routed-path | Pass | independent software | 2026-12-26 | stampsuite-sender, stampsuite-sender-tlvs, stampsuite-sender-loss, stampsuite-sender-light, stampsuite-sender-routed |
+| stamp-suite sender 1.1.0 | `commit b609e5b2853cdc4b11d4f92bb942fd19d0d15a24` | Session-Reflector | TWAMP Light | unauthenticated | – | IPv4 | stamp, stamp-ssid, stamp-extra-padding, timestamps-ptpv2, light-copy-sender, stamp-tlvs, dscp-46, light-same-port, stamp-tlv-malformed, stamp-sender-to-light, routed-path | Pass | independent software | 2026-12-26 | stampsuite-reflector, stampsuite-reflector-tlvs, stampsuite-reflector-ssids, stampsuite-reflector-tlv-malformed, stampsuite-reflector-light, stampsuite-reflector-routed |
 | stamp-suite sender 1.1.0 | `commit b609e5b2853cdc4b11d4f92bb942fd19d0d15a24` | Session-Reflector | TWAMP Light | authenticated | – | IPv4 | stamp-authenticated | **Fail** | independent software | 2026-12-26 | stampsuite-reflector-authenticated |
-| teaparty reflector 0.1.0 | `commit 7fb2bdea48d42875e3237b97718f3c2149995b40` | Session-Sender | TWAMP Light | unauthenticated | – | IPv4 | stamp, stamp-ssid, stamp-extra-padding, stamp-stateful, stamp-stateless, timestamps-ptpv2, dscp-46, packets-dropped-both-ways, light-sender-to-stamp, padding, routed-path | Pass | independent software | 2026-12-26 | teaparty-sender, teaparty-sender-loss, teaparty-sender-light, teaparty-sender-routed |
+| teaparty reflector 0.1.0 | `commit 7fb2bdea48d42875e3237b97718f3c2149995b40` | Session-Sender | TWAMP Light | unauthenticated | – | IPv4 | stamp, stamp-ssid, stamp-extra-padding, stamp-stateful, stamp-stateless, timestamps-ptpv2, dscp-46, stamp-tlvs, packets-dropped-both-ways, light-sender-to-stamp, padding, routed-path | Pass | independent software | 2026-12-26 | teaparty-sender, teaparty-sender-tlvs, teaparty-sender-loss, teaparty-sender-light, teaparty-sender-routed |
 | teaparty reflector 0.1.0 | `commit 7fb2bdea48d42875e3237b97718f3c2149995b40` | Session-Sender | TWAMP Light | unauthenticated | – | IPv4 | light-sender-to-stamp, stamp-extra-padding-empty, padding, padding-none | **Fail** | independent software | 2026-12-26 | teaparty-sender-refused |
-| teaparty sender 0.1.0 | `commit 7fb2bdea48d42875e3237b97718f3c2149995b40` | Session-Reflector | TWAMP Light | unauthenticated | – | IPv4 | stamp, stamp-ssid, stamp-extra-padding, stamp-other-tlvs, light-copy-sender, dscp-46, stamp-sender-to-light, routed-path | Pass | independent software | 2026-12-26 | teaparty-reflector, teaparty-reflector-light, teaparty-reflector-routed |
+| teaparty sender 0.1.0 | `commit 7fb2bdea48d42875e3237b97718f3c2149995b40` | Session-Reflector | TWAMP Light | unauthenticated | – | IPv4 | stamp, stamp-ssid, stamp-extra-padding, light-copy-sender, dscp-46, stamp-tlvs, stamp-other-tlvs, stamp-sender-to-light, routed-path | Pass | independent software | 2026-12-26 | teaparty-reflector, teaparty-reflector-tlvs, teaparty-reflector-light, teaparty-reflector-routed |
 | teaparty sender 0.1.0 | `commit 7fb2bdea48d42875e3237b97718f3c2149995b40` | Session-Reflector | TWAMP Light | unauthenticated, authenticated | – | IPv4 | stamp-sender-to-light, stamp-ssid, stamp, stamp-tlv-malformed, stamp-authenticated | **Fail** | independent software | 2026-12-26 | teaparty-reflector-light-ssid, teaparty-reflector-tlv-no-u-flag, teaparty-reflector-authenticated |
 | gotwamp | commit `5d15731` | both ends | TWAMP Full | unauthenticated, authenticated, encrypted, mixed | individual-session-control, reflect-octets, symmetrical-size, dscp-ecn-monitoring | IPv4 | padding, padding-none, dscp-46 | Pass | gotwamp against itself | 2026-12-26 | loopback-extensions, loopback-dscp-ecn-reflect-octets, loopback-security |
 | gotwamp | commit `5d15731` | both ends | TWAMP Light | unauthenticated | – | IPv4 | padding | Pass | gotwamp against itself | 2026-12-26 | loopback-light |
@@ -80,6 +80,7 @@ Tested with:
 - `stamp-stateful`: The peer's reflector counts its replies itself.
 - `stamp-stateless`: The peer's reflector copies the Sequence Number of the request.
 - `stamp-tlv-malformed`: A TLV that breaks RFC 8972 Section 4: its Length runs past the packet, or the U flag is clear.
+- `stamp-tlvs`: STAMP packets with the TLVs of RFC 8972 Section 4 that gotwamp implements besides Extra Padding: Location, Timestamp Information, Class of Service, Direct Measurement or Follow-Up Telemetry.
 - `timestamps-ptpv2`: The sender writes its timestamps in the PTPv2 format.
 - `tos-at-octet-41`: dscp_ecn_monitoring on gotwamp's side, and a peer that has the received TOS at octet 41 as an extension of its own. The octet is where RFC 7750 puts S-DSCP-ECN, but the peer does not implement that RFC.
 - `verify-sender-none`: control.verify_sender none: the Full reflector takes the first source that sends to the session.
@@ -100,7 +101,7 @@ Tested with:
 | stampsuite-reflector-authenticated | stamp-suite sender 1.1.0 | **Fail** | gotwamp has no authenticated mode of STAMP. gotwampd took the packets of 112 octets for unauthenticated ones and answered them, with light.stamp and without it. The peer discarded every reply because the HMAC failed, and reported 100% loss. |
 | teaparty-sender-refused | teaparty reflector 0.1.0 | **Fail** | A defect of the peer: it answers none of these packets, and gotwamp reports 100% loss. An Extra Padding TLV of Length 0 (gotwamp's padding 4), which RFC 8972 Section 4 would have it return with the M flag if it takes it for malformed. Without --stamp: paddings 0 and 27, shorter than the base packet, which RFC 8762 Section 4.6 has the reflector answer; 30 random octets, where RFC 8762 Section 4.2.1 has it ignore what is in the MBZ field; and 100 zeros. |
 | teaparty-reflector-light-ssid | teaparty sender 0.1.0 | **Fail** | gotwampd without light.stamp, packets with an SSID: the peer refused every reply. In the format of TWAMP Light the octets after the header, at 41 to 43, are the first of the request after its Error Estimate, so the SSID is among them. The peer requires zeros there, although RFC 8762 has it ignore an MBZ field. light.stamp avoids it. |
-| teaparty-reflector-tlv-no-u-flag | teaparty sender 0.1.0 | **Fail** | A TLV sent without the U flag (--malformed bad-flags), which RFC 8972 Section 4 forbids: gotwampd returned it without the flag, as if it had understood the TLV, where the RFC has the reflector set it. gotwampd takes octets for TLVs only when the first one has the flags of a sender (SPEC 6.7). The peer accepted the reply. |
+| teaparty-reflector-tlv-no-u-flag | teaparty sender 0.1.0 | **Fail** | A TLV sent without the U flag (--malformed bad-flags), which RFC 8972 Section 4 forbids: gotwampd returned it without the flag, as if it had understood the TLV, where the RFC has the reflector set it. gotwampd takes octets for TLVs only when the first one has the flags of a sender, a deviation that SPEC 6.7 records. The peer accepted the reply. |
 | teaparty-reflector-authenticated | teaparty sender 0.1.0 | **Fail** | gotwamp has no authenticated mode of STAMP. gotwampd took the packet of 112 octets for an unauthenticated one and answered it, with light.stamp and without it. The peer could not read the reply. |
 
 ### Evidence for each RFC
@@ -121,7 +122,7 @@ How many of the requirements that apply to gotwamp a run with other software has
 | 8545, Well-Known Port Assignments for the One-Way Active Measurement Protocol (OWAMP) and the Two-Way Active Measurement Protocol (TWAMP) | – | – | **None**. Sections 4 to 7 were read for the errata of RFC 5357. The use of UDP port 862 is implemented; its requirements are not extracted. |
 | 8762, Simple Two-Way Active Measurement Protocol | – | – | **None**. STAMP. The unauthenticated base packet is implemented as a switch of TWAMP Light. |
 | 8913, Two-Way Active Measurement Protocol (TWAMP) YANG Data Model | – | – | **None**. Not implemented. |
-| 8972, Simple Two-Way Active Measurement Protocol Optional Extensions | – | – | **None**. STAMP. The SSID and the Extra Padding TLV are implemented. |
+| 8972, Simple Two-Way Active Measurement Protocol Optional Extensions | – | – | **None**. STAMP. The SSID, sessions by SSID and the TLVs of Sections 4.1 to 4.5 and 4.7 are implemented (SPEC section 6.7, ADR 0024); the Access Report and HMAC TLVs are not. Its requirements are not extracted. |
 | 9503, Simple Two-Way Active Measurement Protocol (STAMP) Extensions for Segment Routing Networks | – | – | **None**. Not implemented. |
 | 9533, One-Way and Two-Way Active Measurement Protocol Extensions for Performance Measurement on a Link Aggregation Group | – | – | **None**. Not implemented. |
 | 9534, Simple Two-Way Active Measurement Protocol Extensions for Performance Measurement on a Link Aggregation Group | – | – | **None**. Not implemented. |
@@ -460,25 +461,25 @@ gotwamp supports STAMP in unauthenticated mode only, implemented as a switch on 
 
 | Direction | gotwamp side | Expected behavior |
 |------|-----------|--------------|
-| SR Linux STAMP sender (OAM-PM IP, 24.7+) → gotwampd | Put the Light reflector in STAMP mode (`reflector.light.stamp: true`) | Replies in STAMP format to the 44-octet base packet. The SSID at offset 14–15 is returned unchanged, and 41–43 are set to MBZ. Anything beyond the base is returned unchanged. This includes padding and TLVs added by SR Linux `pad-size` (default 0, 3–9502) |
-| gotwamp STAMP sender (test parameters `stamp: true`, `ssid`; CLI: `gotwamp ping --light --stamp [--ssid N]`) → SR Linux STAMP reflector | 44-octet base + SSID. Padding is sent as one Extra Padding TLV (with the U flag) | The SR Linux reflector listens on port 862 (default) or 64364–64373. A reply whose SSID is neither our own SSID nor 0 (SSID not supported) is counted as `foreign`, i.e. a reply for another session |
+| SR Linux STAMP sender (OAM-PM IP, 24.7+) → gotwampd | Put the Light reflector in STAMP mode (`reflector.light.stamp: true`) | Replies in STAMP format to the 44-octet base packet. The SSID at offset 14–15 is returned unchanged, and 41–43 are set to MBZ. TLVs are answered as below. Any other octets beyond the base are returned unchanged. The padding of SR Linux `pad-size` (default 0, 3–9502) is either |
+| gotwamp STAMP sender (test parameters `stamp: true`, `ssid`, `stamp_tlvs`; CLI: `gotwamp ping --light --stamp [--ssid N] [--stamp-tlv NAME]`) → SR Linux STAMP reflector | 44-octet base + SSID, and the TLVs asked for. Padding is sent as one Extra Padding TLV (with the U flag) | The SR Linux reflector listens on port 862 (default) or 64364–64373. A reply whose SSID is neither our own SSID nor 0 (SSID not supported) is counted as `foreign`, i.e. a reply for another session |
 | TWAMP Light sender (including other vendors' devices) → gotwampd (STAMP mode) | Accepted as is | The reply places the same fields at the same positions as TWAMP, so a TWAMP sender can read it. However, the reply length is max(received length, 44), which is longer than TWAMP's 41 |
 
-- **TLV handling (RFC 8972 §4)**: TLVs are only parsed; none are implemented. Each TLV is returned with the U (Unrecognized) flag set. A TLV whose length exceeds the packet gets the M (Malformed) flag, and processing stops there.
+- **TLV handling (RFC 8972 §4)**: gotwampd answers Extra Padding, Location, Timestamp Information, Class of Service, Direct Measurement and Follow-Up Telemetry, and gotwamp's sender asks with them. [SPEC §6.7](../SPEC.md#67-stamp-rfc-8762--rfc-8972) says what each field holds. A TLV that gotwampd does not process (Access Report, HMAC, unknown types) is returned with the U (Unrecognized) flag set. A TLV whose length exceeds the packet or is wrong for its type gets the M (Malformed) flag, and processing stops there.
+- **Sessions by SSID (RFC 8972 §3)**: gotwampd counts and numbers the packets of each SSID apart, also from one address and port. `gotwamp reflector sessions` shows the SSID.
 - **Distinguishing TLVs from TWAMP padding**: the data is treated as TLVs only when the octet right after the base is `100xxxxx` (only the U flag set by the sender); otherwise it is treated as TWAMP Light padding and returned unchanged. The SR Linux reflector uses the same rule. gotwamp's Light sender (when not in STAMP mode) uses zero padding by default, so it is not mistaken for a TLV.
 - **Not supported**:
-  - STAMP authenticated mode (HMAC-SHA-256, the TLV I flag).
-  - Processing of TLVs such as Class of Service.
-  - Session identification by SSID on the reflector side (gotwampd separates flows by 4-tuple).
+  - STAMP authenticated mode (HMAC-SHA-256) and the HMAC TLV. gotwamp's sender obeys the I flag of a reply, but gotwampd never sets it.
+  - The Access Report TLV.
 - **Tests**:
-  - wire golden files (`stamp-sender.hex` / `stamp-reflector.hex`).
+  - wire golden files (`stamp-sender.hex` / `stamp-reflector.hex`, `stamp-tlvs-sender.hex` / `stamp-tlvs-reflector.hex`).
   - Reflector STAMP round trip (`TestLightSTAMP`), fuzz (`FuzzLightSTAMPReply`).
   - Sender and reflector loopback (`TestSTAMPLoopback`).
   - `make interop-stamp`, against stamp-suite and teaparty.
 
 ## STAMP interoperability tests (stamp-suite and teaparty)
 
-Two STAMP implementations in Rust, each a sender and a reflector in one program (PLAN §8.3, cases I-12 and I-13). gotwamp has the base packet, the SSID and the Extra Padding TLV only; where a peer sends more, the tests record what gotwamp does with it.
+Two STAMP implementations in Rust, each a sender and a reflector in one program (PLAN §8.3, cases I-12 and I-13). Where a peer sends more than gotwamp implements, the tests record what gotwamp does with it.
 
 | Peer | Pinned as | License |
 |------|-----------|---------|
@@ -518,6 +519,8 @@ gotwamp's sender with `--stamp`, 50 packets each, against each reflector in its 
 | `stamp/I-13` | `--timestamp-format ptpv2` | 50 of 50, RTT obtained. The replies are in NTP | The same |
 | `stamp/I-13` | `-s 4`: an Extra Padding TLV without a value | Answered | **No reply (defect of the peer)** |
 | `stamp/I-13` | A continuous session, 2 packets lost on the way there and 1 reply on the way back | Stateful: 2 lost forward, 1 reverse. Stateless: 3 lost, no split | The same |
+| `stamp/I-13` | `--stamp-tlv` with each TLV, and with all of them and padding, 20 packets each | Every TLV answered in all replies | The same, except Direct Measurement: **not understood** (U flag), and the measurement goes on |
+| `stamp/I-13` | `-D ef --stamp-tlv class_of_service --stamp-reply-dscp af11` | The reflector read EF, and the replies arrived with AF11 | The same |
 | — | Without `--stamp`: paddings 0 and 27 | Replies of 44 octets | **No reply (defect of the peer)** |
 | — | Without `--stamp`: padding 30, zeros | 44 octets, which is a STAMP base packet | The same |
 | — | Without `--stamp`: padding 30, random; padding 100, zeros | Answered | **No reply (defect of the peer)** |
@@ -527,12 +530,14 @@ The peers' senders against gotwampd's Light reflector:
 | Case | Settings | stamp-suite, 50 packets each | teaparty, 3 runs of one packet each |
 |------|----------|------------------------------|--------------------------------------|
 | `stamp/I-12` | `light.stamp: true`: base packet; with an SSID | 50 of 50, **RTT obtained**, TTL 255, SSID returned | Reply accepted, SSID and Sender TTL as sent. The peer computes no RTT |
-| `stamp/I-12` | `light.stamp: true`: Extra Padding | 68 and 1428 octets: 50 of 50, as long as the request. The TLV comes back with the U flag set | 68 octets: the same |
+| `stamp/I-12` | `light.stamp: true`: Extra Padding | 68 and 1428 octets: 50 of 50, as long as the request. The TLV comes back with its padding and the U flag cleared | 68 octets: the same |
 | `stamp/I-12` | `light.stamp: true`: PTPv2 timestamps (`-K PTP`) | 50 of 50, answered in PTPv2 (`light.timestamp_format: match_sender`), and the peer read them so | Not possible: the peer sends NTP only |
 | `stamp/I-12` | `light.stamp: true`, `light.sequence: copy_sender` | The Sequence Number of the request comes back | The same |
 | `stamp/I-12` | `light.stamp: false`: base packet | 50 of 50, RTT obtained | Reply accepted |
 | `stamp/I-12` | `light.stamp: false`: with an SSID | 50 of 50, RTT obtained. The peer warns that the SSID came back as zero | **Reply refused** (see [below](#what-the-peers-do-differently)). Use `light.stamp: true` |
-| — | `light.stamp: true`: Location, Timestamp Information, Class of Service, Direct Measurement, Follow-Up Telemetry | Every TLV comes back with the U flag; the peer counts them as unrecognized and measures on | Class of Service: the same |
+| — | `light.stamp: true`: Location, Timestamp Information, Class of Service, Direct Measurement, Follow-Up Telemetry | Every TLV is answered, and the peer counts none as unrecognized | The same. It cannot send Direct Measurement |
+| `stamp/I-12` | `light.stamp: true`: Access Report, HMAC, type 255 | Not tested | Returned unchanged with the U flag |
+| `stamp/I-12` | `light.stamp: true`: two runs from one port, SSIDs 1 and 2 | Two sessions, both numbered from 0 | — |
 | — | `light.stamp: true`: `--malformed bad-length` | The U and M flags set | — |
 | — | `light.stamp: true`: `--malformed bad-flags`, a TLV without the U flag | — | **The TLV comes back without the U flag**: see [below](#what-gotwamp-does-not-do) |
 | — | Authenticated mode | **100% loss**: the HMAC fails | **Reply refused** |
@@ -567,6 +572,7 @@ stamp-suite:
 - The reflector copies the Sequence Number unless started with `--stateful-reflector`. Tell gotwamp with `--reflector-sequence copy_sender`.
 - It answers in NTP timestamps, whatever the format of the request; the format of its own is set with `-K`. Its replies carry DSCP 0.
 - `--dscp` works only with `--cos`, which adds a Class of Service TLV.
+- The transmit counter of its Direct Measurement does not include the reply that carries it, as gotwampd's does. RFC 8972 §4.5 leaves this open.
 
 teaparty:
 
@@ -575,12 +581,16 @@ teaparty:
 - It drops packets shorter than 44 octets, which RFC 8762 §4.6 has it answer. A TWAMP Light sender needs a padding of exactly 30 zeros.
 - It requires zeros in the MBZ fields of requests and replies. RFC 8762 §4.2.1 and §4.3.1 have the receiver ignore them. This is why it refuses gotwampd's replies to packets with an SSID when `light.stamp` is off: in the format of TWAMP Light, octets 41 to 43 are the first ones of the request's padding, and the SSID is part of that.
 - It takes a TLV of Length 0 for malformed, and drops the packet. RFC 8972 §4 has the reflector return it with the M flag.
+- It answers the Location TLV with the source address only: the ports and the destination address are zero, as RFC 8972 §4.2.2 allows. It does not have the Direct Measurement TLV.
 - The sender sends one packet for each process, always with Sequence Number 34, and waits for the reply without a time limit. It prints the fields of the reply but no RTT, and exits with status 0 after an error too.
 - On SIGTERM the reflector stops its REST server, but the process was still there 10 seconds later. The tests end it with SIGKILL.
 
 ### What gotwamp does not do
 
-- **A TLV without the U flag.** RFC 8972 §4 has the reflector set the U flag on every TLV it has not understood. gotwampd takes the octets after the base packet for TLVs only when the first one is `100xxxxx`, the flags every sender must set (SPEC §6.7). A sender that breaks this rule gets its TLV back without the U flag, as if gotwampd had understood it.
+- **A TLV without the U flag.** RFC 8972 §4 has the reflector set the U flag on every TLV it has not understood. gotwampd takes the octets after the base packet for TLVs only when the first one is `100xxxxx`, the flags every sender must set (SPEC §6.7). A sender that breaks this rule gets its TLV back without the U flag, as if gotwampd had understood it. The maintainer confirmed this deviation on 2026-12-26: only a sender that breaks its own MUST is affected, and TWAMP Light senders with padding keep working on the same port (ADR 0024).
+- **A list of provisioned sessions.** RFC 8972 §3 has a reflector discard packets of sessions it was not provisioned with. gotwampd answers every session that its ACL admits.
+- **Stopping at a zeroed SSID.** RFC 8972 §3 requires that one can control whether the sender stops when the reflector returns 0 for its SSID. gotwamp goes on, and counts these replies in `ssid_not_returned`.
+- **The source MAC address** in the Location TLV is always zero: gotwampd's UDP socket does not see it.
 - **Authenticated mode.** gotwampd does not recognize an authenticated packet. It answers it as an unauthenticated one, and the sender discards the reply.
 
 ## Known behavioral differences and caveats

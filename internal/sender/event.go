@@ -30,6 +30,9 @@ type PacketResult struct {
 	// kernel transmit timestamp T1' instead of the user-space T1 written in
 	// the packet (SPEC §8.2).
 	T1FromKernel bool
+	// STAMP is what the reply says about the TLVs of Config.STAMPTLVs; nil
+	// without them.
+	STAMP *STAMPReply
 }
 
 // LostPacket is a packet that got no reply within the timeout.
@@ -83,6 +86,10 @@ type Summary struct {
 	Timestamping tstamp.Mode
 	// Timestamps are the timestamp formats on the wire.
 	Timestamps Timestamps
+	// STAMP is what the replies said about the SSID and the TLVs; nil without
+	// Config.STAMP, or when it is not known: a summary stored before it was
+	// recorded.
+	STAMP *STAMPSummary
 	// TxTimestamps reports that kernel transmit timestamps (T1') were in
 	// use.
 	TxTimestamps bool

@@ -52,7 +52,14 @@ var sessionPageStrings = map[protoreflect.Name]string{
 	"run_id":         strings.Repeat("R", 26),
 	"sid":            strings.Repeat("S", 16),
 	"message":        strings.Repeat("m", 640),
+	"thresholds":     strings.Repeat("t", 256),
+	"condition":      strings.Repeat("c", 256/sessionPageThresholds),
+	"metric":         "jitter.pdv_rtt_p999",
+	"source_mac":     strings.Repeat("M", 8),
 }
+
+// sessionPageThresholds is the most conditions a session can have.
+const sessionPageThresholds = 16
 
 // fillSession sets every field of m to the value that takes the most octets,
 // those of fields added later included.
@@ -75,6 +82,20 @@ func fillSession(t *testing.T, m protoreflect.Message) {
 			for k := range 8 {
 				key := protoreflect.ValueOfString(fmt.Sprintf("label_%057d", k)).MapKey()
 				labels.Set(key, protoreflect.ValueOfString(strings.Repeat("v", 256)))
+			}
+		case f.IsList() && f.Message() != nil:
+			// The outcomes of the thresholds, or the STAMP TLVs of the
+			// summary: one for each value of the enum.
+			n := sessionPageThresholds
+			if f.Message() == (&gotwampv1.StampSummary_Tlv{}).ProtoReflect().Descriptor() {
+				n = gotwampv1.StampTlv(0).Descriptor().Values().Len() - 1
+			}
+			for range n {
+				fillSession(t, m.Mutable(f).List().AppendMutable().Message())
+			}
+		case f.IsList() && f.Name() == "reasons": // those of an unusable one-way delay
+			for range 5 {
+				m.Mutable(f).List().Append(protoreflect.ValueOfEnum(f.Enum().Values().Get(1).Number()))
 			}
 		case f.IsList(): // the extensions, each at most once
 			list := m.Mutable(f).List()
@@ -122,7 +143,7 @@ func sessionPageValue(t *testing.T, f protoreflect.FieldDescriptor) protoreflect
 
 // TestSessionPageSize: with as many sessions as daemon.limits.max_sessions
 // allows by default, each with the longest definition and a full last result,
-// every response is a full page but the last and stays well below what gRPC clients accept,
+// every response but the last is full, by its sessions or its octets, and stays well below what gRPC clients accept,
 // and the pages hold each session once, in order.
 func TestSessionPageSize(t *testing.T) {
 	longest := &gotwampv1.Session{}
@@ -153,7 +174,10 @@ func TestSessionPageSize(t *testing.T) {
 		if n := proto.Size(resp); n > maxPageOctets {
 			t.Errorf("the page after %d sessions takes %d octets, want at most %d", listed, n, maxPageOctets)
 		}
-		if n, want := len(resp.GetSessions()), min(maxPageSessions, total-listed); n != want || resp.GetSessionsTotal() != uint32(total) {
+		// A page ends early only when the next session might not fit.
+		n, want := len(resp.GetSessions()), min(maxPageSessions, total-listed)
+		full := proto.Size(resp)+proto.Size(longest)+pageFraming+n*sessionFraming > maxPageOctets
+		if n > want || n < want && !full || resp.GetSessionsTotal() != uint32(total) {
 			t.Fatalf("the page after %d sessions holds %d of %d, want %d of %d", listed, n, resp.GetSessionsTotal(), want, total)
 		}
 		for _, s := range resp.GetSessions() {

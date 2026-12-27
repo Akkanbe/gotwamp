@@ -188,6 +188,8 @@ func TestOTLPStatusRefused(t *testing.T) {
 
 // promValue returns the value of the series that begins with prefix in a
 // /metrics page, 0 without one.
+//
+//declscope:shared // the test of the thresholds of a session needs it
 func promValue(t *testing.T, page, prefix string) float64 {
 	t.Helper()
 	_, rest, ok := strings.Cut(page, "\n"+prefix)

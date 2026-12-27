@@ -227,6 +227,12 @@ func TestSTAMPConfig(t *testing.T) {
 		{"dscp ecn", func(c *Config) { c.STAMP, c.DSCPECNMonitoring = true, true }, false, "exclude each other"},
 		{"padding 3", func(c *Config) { c.STAMP, c.Padding = true, 3 }, false, "Extra Padding TLV header"},
 		{"ssid without stamp", func(c *Config) { c.SSID = 1 }, false, "SSID needs stamp"},
+		{"tlv without stamp", func(c *Config) { c.STAMPTLVs.Types = wire.RequestTLVs }, false, "tlvs need stamp"},
+		{"hmac tlv", func(c *Config) { c.STAMP, c.STAMPTLVs.Types = true, []wire.TLVType{wire.TLVHMAC} }, false, "no request with the stamp tlv hmac"},
+		{"tlv twice", func(c *Config) {
+			c.STAMP, c.STAMPTLVs.Types = true, []wire.TLVType{wire.TLVLocation, wire.TLVLocation}
+		}, false, "location is listed twice"},
+		{"reply dscp", func(c *Config) { c.STAMP, c.STAMPTLVs.ReplyDSCP = true, 64 }, false, "stamp reply dscp 64"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			cfg := DefaultConfig(netip.MustParseAddrPort("192.0.2.1:862"))

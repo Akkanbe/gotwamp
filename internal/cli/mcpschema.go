@@ -152,8 +152,13 @@ var mcpTestFields = mcpFields{
 	"padding_to_reflect":    {doc: "Octets of padding the reflector returns unchanged (RFC 6038).", max: math.MaxUint16},
 	"stamp":                 {doc: "Send STAMP packets (RFC 8762; light mode only)."},
 	"ssid":                  {doc: "STAMP session identifier (RFC 8972; light mode with stamp only); 0 sends none.", max: math.MaxUint16},
+	"stamp_tlvs":            {doc: "STAMP TLVs to ask the reflector with (RFC 8972; light mode with stamp only): the addresses it sees (STAMP_TLV_LOCATION), how it takes its timestamps, the DSCP and ECN it received, its packet counters, when it sent the reply before. padding asks for the Extra Padding TLV."},
+	"stamp_reply_dscp":      {doc: "DSCP the replies should have, with STAMP_TLV_CLASS_OF_SERVICE in stamp_tlvs. Left out, that of the test packets.", max: 63},
 	"require_extensions":    {doc: "TWAMP extensions the test fails without (full mode only)."},
 	"timestamp_format":      {doc: "Format of the timestamps in the packets. TIMESTAMP_FORMAT_MIXED occurs in results only."},
+	"thresholds":            {doc: "Conditions METRIC>LIMIT or METRIC>=LIMIT that the results must not meet, separated by commas, such as loss>1%,rtt.p95>20ms."},
+	"min_samples":           {doc: "Fewest samples a metric is usable with; 1 by default. A threshold on a metric with fewer is not evaluated.", max: 1000000},
+	"accuracy_budget":       {doc: "Largest error of both clocks together the one-way delays are usable with; 0s sets no limit."},
 
 	"compat.zero_addresses":           {doc: "Send zero addresses in the session request, for a NAT on the way."},
 	"compat.start_time":               {doc: "What the Start Time of the session request holds."},

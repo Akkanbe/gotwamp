@@ -1,0 +1,50 @@
+# The TLVs of a STAMP Session-Sender test packet, as they follow the 44-octet base packet: RFC 8972 §4.2 Figure 8,
+# §4.2.1, §4.3 Figure 11, §4.4 Figure 12, §4.5 Figure 13, §4.6 Figure 14, §4.7 Figure 15 and §4.1 Figure 7.
+# Offsets count from the first TLV. The sender sets U = 1, M = 0, I = 0 (§4) and zeroes what the reflector fills.
+
+#  0  Location: Flags U, Type 2, Length 56
+80 02 00 38
+#  4  Destination Port, Source Port: "MUST NOT fill any information fields"
+00 00 00 00
+#  8  Source MAC Address sub-TLV: Flags U, Type 1, Length 8, 8 octets MBZ
+80 01 00 08
+00 00 00 00 00 00 00 00
+# 20  Destination IP Address sub-TLV: Flags U, Type 4, Length 16, 16 octets MBZ
+80 04 00 10
+00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+# 40  Source IP Address sub-TLV: Flags U, Type 7, Length 16, 16 octets MBZ
+80 07 00 10
+00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+
+# 60  Timestamp Information: Flags U, Type 3, Length 4
+80 03 00 04
+# 64  Sync Src In, Timestamp In, Sync Src Out, Timestamp Out
+00 00 00 00
+
+# 68  Class of Service: Flags U, Type 4, Length 4
+80 04 00 04
+# 72  DSCP1 = 46 (101110), DSCP2 = 0, ECN = 0, RP = 0; Reserved
+b8 00 00 00
+
+# 76  Direct Measurement: Flags U, Type 5, Length 12
+80 05 00 0c
+# 80  S_TxC = 0x01020304, R_RxC, R_TxC
+01 02 03 04
+00 00 00 00
+00 00 00 00
+
+# 92  Follow-Up Telemetry: Flags U, Type 7, Length 16
+80 07 00 10
+# 96  Sequence Number, Follow-Up Timestamp, Timestamp M, Reserved
+00 00 00 00
+00 00 00 00 00 00 00 00
+00 00 00 00
+
+# 112 Access Report: Flags U, Type 6, Length 4
+80 06 00 04
+# 116 ID = 1 (3GPP), Resv; Return Code = 2 (network not available); Reserved
+10 02 00 00
+
+# 120 Extra Padding: Flags U, Type 1, Length 5
+80 01 00 05
+de ad be ef 55

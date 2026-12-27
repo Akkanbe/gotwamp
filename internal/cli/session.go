@@ -182,7 +182,7 @@ func newSessionEditCommand(g *globals, verb string, aliases []string) *cobra.Com
 			default:
 				return exitf(ExitUsage, "give -f FILE.yaml, or NAME and --target")
 			}
-			if err := g.checkProfile(cmd.Context(), spec.GetSpec()); err != nil {
+			if err := g.checkKnown(cmd.Context(), spec.GetSpec()); err != nil {
 				return err
 			}
 			return g.call(cmd, func(ctx context.Context, c gotwampv1.SenderServiceClient) error {
@@ -266,6 +266,9 @@ func (g *globals) printSession(w io.Writer, s *gotwampv1.Session) error {
 	row("schedule", "%s", scheduleText(spec.GetSchedule()))
 	row("test", "%d packets, %s, timeout %v, padding %d, dscp %d, ttl %d",
 		t.GetCount(), intervalText(t), t.GetTimeout().AsDuration(), t.GetPadding(), t.GetDscp(), t.GetTtl())
+	if demands := demandsText(t); demands != "" {
+		row("thresholds", "%s", demands)
+	}
 	row("state", "%s (%s)%s", stateName(s.GetState()), sourceName(s.GetSource()), map[bool]string{true: ", run in progress"}[s.GetRunning()])
 	row("runs", "%d ok, %d failed, %d skipped", s.GetRunsOk(), s.GetRunsFailed(), s.GetRunsSkipped())
 	if labels := spec.GetLabels(); len(labels) > 0 {

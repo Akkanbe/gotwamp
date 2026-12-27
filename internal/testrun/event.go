@@ -64,6 +64,7 @@ func PacketEvent(r sender.PacketResult) *gotwampv1.TestEvent {
 		dscp, ecn := uint32(rec.DSCPECN>>2), uint32(rec.DSCPECN&3)
 		pr.DscpReflected, pr.EcnReflected = &dscp, &ecn
 	}
+	pr.Stamp = stampReplyProto(r.STAMP)
 	return &gotwampv1.TestEvent{Event: &gotwampv1.TestEvent_Packet{Packet: pr}}
 }
 
@@ -96,6 +97,7 @@ func SummaryProto(s sender.Summary, session, runID string, spec *gotwampv1.TestS
 	if d := s.DSCPReflected; d.Count > 0 {
 		dscp = &gotwampv1.DscpReflected{Count: d.Count, Mode: uint32(d.Mode), Remarked: d.Remarked, Ce: d.CE}
 	}
+	quality, thresholds := verdictProto(s, spec)
 	return &gotwampv1.RunSummary{
 		Session:          session,
 		RunId:            runID,
@@ -160,10 +162,13 @@ func SummaryProto(s sender.Summary, session, runID string, spec *gotwampv1.TestS
 		TxTimestampMissing:         s.TxMissing,
 		TxTimestampInvalid:         s.TxInvalid,
 		DscpReflected:              dscp,
+		Stamp:                      stampSummaryProto(s.STAMP),
 		UnsupportedTimestampFormat: s.Unsupported,
 		ReflectedMismatch:          s.ReflectedMismatch,
 		Negotiation:                negotiationProto(s.Negotiation),
 		Timestamps:                 timestampInfoProto(s.Timestamps),
+		Quality:                    quality,
+		Thresholds:                 thresholds,
 	}
 }
 
@@ -191,6 +196,7 @@ func optDuration(n uint64, d time.Duration) *durationpb.Duration {
 	return durationpb.New(d)
 }
 
+//declscope:shared // the quality reports sample counts too
 func clamp32(v uint64) uint32 { return uint32(min(v, math.MaxUint32)) }
 
 // LostEvent converts a lost packet into a TestEvent.

@@ -4,9 +4,11 @@ package reflector_test
 
 import (
 	"bytes"
+	"reflect"
 	"strings"
 	"testing"
 	"testing/synctest"
+	"time"
 
 	"github.com/Akkanbe/gotwamp/internal/reflector"
 	"github.com/Akkanbe/gotwamp/internal/tstamp"
@@ -24,8 +26,8 @@ func stampPacket(seq uint32, ssid uint16, tlvs []byte) []byte {
 }
 
 // TestLightSTAMP reflects STAMP packets in the STAMP format (RFC 8762
-// §4.3.1): the SSID comes back, offsets 41–43 are MBZ, the TLVs come back
-// with the U flag, and the reply is as long as the request.
+// §4.3.1): the SSID comes back, offsets 41–43 are MBZ, an unknown TLV comes
+// back with the U flag, and the reply is as long as the request.
 func TestLightSTAMP(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		h := start(t, reflector.Config{STAMP: true}, reflector.Deps{})
@@ -39,7 +41,7 @@ func TestLightSTAMP(t *testing.T) {
 			t.Errorf("reply fields %+v", p)
 		}
 		want := bytes.Clone(tlvs)
-		want[8] |= wire.TLVUnrecognized
+		want[0], want[8] = 0, wire.TLVUnrecognized
 		if !bytes.Equal(tx.b[wire.STAMPBaseSize:], want) {
 			t.Errorf("tlvs %x, want %x", tx.b[wire.STAMPBaseSize:], want)
 		}
@@ -71,6 +73,225 @@ func TestLightSTAMPStateless(t *testing.T) {
 		p, _ := h.reflect(0, stampPacket(77, 3, nil), senderA, tstamp.RxMeta{TTL: 64, TOS: 0})
 		if p.Seq != 77 {
 			t.Errorf("reflector sequence %d, want the sender's 77", p.Seq)
+		}
+	})
+}
+
+// everyTLV asks for every TLV gotwamp sends, with DSCP 46 for the reply.
+func everyTLV() []byte {
+	r := wire.TLVRequest{Types: wire.RequestTLVs, ReplyDSCP: 46}
+	b := make([]byte, r.Size())
+	_ = r.Put(b)
+	return b
+}
+
+// readTLVs returns the TLVs a reply answered, by type.
+func readTLVs(sent []byte, tx txPacket) map[wire.TLVType]wire.TLV {
+	out := map[wire.TLVType]wire.TLV{}
+	wire.ReadTLVs(sent, tx.b[wire.STAMPBaseSize:], func(typ wire.TLVType, _ wire.TLVStatus, v wire.TLV) {
+		if v != nil {
+			out[typ] = v
+		}
+	})
+	return out
+}
+
+// TestLightSTAMPTLVs answers every TLV with what the reflector knows about
+// the packet, the session and its last reply (SPEC §6.7).
+func TestLightSTAMPTLVs(t *testing.T) {
+	for _, z := range []struct {
+		name  string
+		ptpv2 bool
+	}{{"ntp", false}, {"ptpv2", true}} {
+		t.Run(z.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				h := start(t, reflector.Config{STAMP: true}, reflector.Deps{
+					Clock:     func() (bool, time.Duration) { return false, time.Millisecond },
+					TAIOffset: func() (time.Duration, bool) { return 37 * time.Second, true },
+				})
+				sent := everyTLV()
+				var t3 time.Time
+				for i := range uint32(3) {
+					in := stampPacket(100+i, 9, sent)
+					if z.ptpv2 {
+						in[12] |= 0x40 // the Z bit of the Error Estimate
+					}
+					p, tx := h.reflect(0, in, senderA, tstamp.RxMeta{TTL: 64, TOS: 10<<2 | 1, Kernel: true, Hardware: i == 1})
+					if tx.tos != 46<<2 {
+						t.Errorf("reply TOS %d, want DSCP 46", tx.tos)
+					}
+					got := readTLVs(sent, tx)
+					if len(got) != 5 {
+						t.Fatalf("answered %d TLVs: %x", len(got), tx.b)
+					}
+					if l := got[wire.TLVLocation].Location(); l.SourcePort != senderA.Port() || l.DestinationPort != listenerA.Port() ||
+						l.Source != senderA.Addr() || l.Destination != listenerA.Addr() || l.SourceMAC != nil {
+						t.Errorf("location %+v", l)
+					}
+					method := wire.TimestampSWLocal
+					if i == 1 {
+						method = wire.TimestampHWAssist
+					}
+					if ti := got[wire.TLVTimestampInformation].TimestampInfo(); ti != (wire.TimestampInfo{SyncIn: wire.SyncFreeRunning, MethodIn: method, SyncOut: wire.SyncFreeRunning, MethodOut: wire.TimestampSWLocal}) {
+						t.Errorf("timestamp information %+v", ti)
+					}
+					if c := got[wire.TLVClassOfService].ClassOfService(); c != (wire.ClassOfService{DSCP1: 46, DSCP2: 10, ECN: 1}) {
+						t.Errorf("class of service %+v", c)
+					}
+					if d := got[wire.TLVDirectMeasurement].DirectMeasurement(); d != (wire.DirectMeasurement{ReflectorRx: i + 1, ReflectorTx: i + 1}) {
+						t.Errorf("direct measurement %+v", d)
+					}
+					want := wire.FollowUp{}
+					if i > 0 {
+						f := wire.TimeFormat{PTPv2: z.ptpv2, TAIOffset: 37 * time.Second}
+						want = wire.FollowUp{Seq: p.Seq - 1, Timestamp: f.Encode(t3), Method: wire.TimestampSWLocal}
+					}
+					if f := got[wire.TLVFollowUpTelemetry].FollowUp(); f != want {
+						t.Errorf("follow-up %+v, want %+v", f, want)
+					}
+					t3 = tx.at
+					time.Sleep(time.Second)
+				}
+			})
+		})
+	}
+}
+
+// TestLightSTAMPTLVPolicies: what the configuration and the state of the
+// reflector change in the answers.
+func TestLightSTAMPTLVPolicies(t *testing.T) {
+	type answers = map[wire.TLVType]wire.TLV
+	for _, c := range []struct {
+		name  string
+		cfg   reflector.Config
+		tos   int
+		check func(t *testing.T, got answers, tx txPacket)
+	}{
+		{"location kept back", reflector.Config{STAMPHideLocation: true}, 0, func(t *testing.T, got answers, _ txPacket) {
+			if l := got[wire.TLVLocation].Location(); !reflect.DeepEqual(l, wire.Location{}) {
+				t.Errorf("location %+v", l)
+			}
+		}},
+		{"fixed dscp", reflector.Config{DSCPPolicy: reflector.DSCPFixed, DSCPFixed: 10}, 46 << 2, func(t *testing.T, got answers, tx txPacket) {
+			if cos := got[wire.TLVClassOfService].ClassOfService(); cos.RP != 1 || cos.DSCP2 != 46 || tx.tos != -1 {
+				t.Errorf("class of service %+v, reply TOS %d", cos, tx.tos)
+			}
+		}},
+		{"fixed dscp, the one asked for", reflector.Config{DSCPPolicy: reflector.DSCPFixed, DSCPFixed: 46}, 0, func(t *testing.T, got answers, tx txPacket) {
+			if cos := got[wire.TLVClassOfService].ClassOfService(); cos.RP != 0 || tx.tos != -1 {
+				t.Errorf("class of service %+v, reply TOS %d", cos, tx.tos)
+			}
+		}},
+		{"tos not known", reflector.Config{}, -1, func(t *testing.T, got answers, tx txPacket) {
+			if got[wire.TLVClassOfService] != nil || len(got) != 4 || tx.tos != 0 {
+				t.Errorf("answered %d, reply TOS %d", len(got), tx.tos)
+			}
+		}},
+		{"stateless", reflector.Config{Sequence: reflector.SequenceCopySender}, 0, func(t *testing.T, got answers, _ txPacket) {
+			if f := got[wire.TLVFollowUpTelemetry].FollowUp(); f != (wire.FollowUp{}) {
+				t.Errorf("follow-up %+v", f)
+			}
+			if d := got[wire.TLVDirectMeasurement].DirectMeasurement(); d.ReflectorRx != 2 || d.ReflectorTx != 2 {
+				t.Errorf("direct measurement %+v", d)
+			}
+		}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				c.cfg.STAMP = true
+				h := start(t, c.cfg, reflector.Deps{})
+				sent := everyTLV()
+				h.reflect(0, stampPacket(5, 0, sent), senderA, tstamp.RxMeta{TTL: 64, TOS: c.tos})
+				_, tx := h.reflect(0, stampPacket(6, 0, sent), senderA, tstamp.RxMeta{TTL: 64, TOS: c.tos})
+				got := readTLVs(sent, tx)
+				c.check(t, got, tx)
+				// Without a clock, what it is synchronized to is not known.
+				if ti := got[wire.TLVTimestampInformation].TimestampInfo(); ti.SyncIn != wire.SyncUnknown || ti.SyncOut != wire.SyncUnknown {
+					t.Errorf("timestamp information %+v", ti)
+				}
+			})
+		})
+	}
+}
+
+// TestLightSTAMPNoFlowState: with the flow table full there are no counters
+// to report, so Direct Measurement is not processed.
+func TestLightSTAMPNoFlowState(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		h := start(t, reflector.Config{STAMP: true, MaxFlows: 1}, reflector.Deps{})
+		h.reflect(0, stampPacket(1, 1, nil), senderA, tstamp.RxMeta{TTL: 64})
+		sent := everyTLV()
+		for range 2 {
+			p, tx := h.reflect(0, stampPacket(9, 2, sent), senderA, tstamp.RxMeta{TTL: 64})
+			got := readTLVs(sent, tx)
+			if len(got) != 4 || got[wire.TLVDirectMeasurement] != nil || got[wire.TLVFollowUpTelemetry].FollowUp() != (wire.FollowUp{}) || p.Seq != 9 {
+				t.Errorf("answered %d TLVs, sequence %d", len(got), p.Seq)
+			}
+		}
+	})
+}
+
+// TestLightSTAMPSessions: two senders behind one address and port are told
+// apart by their SSIDs (RFC 8972 §3), each with a sequence and counters of
+// its own.
+func TestLightSTAMPSessions(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		h := start(t, reflector.Config{STAMP: true}, reflector.Deps{})
+		for i := range uint32(3) {
+			for _, ssid := range []uint16{7, 8, 0} {
+				p, tx := h.reflect(0, stampPacket(i, ssid, nil), senderA, tstamp.RxMeta{TTL: 64})
+				if p.Seq != i || wire.STAMPSSID(tx.b) != ssid {
+					t.Errorf("ssid %d: sequence %d ssid %d, want %d", ssid, p.Seq, wire.STAMPSSID(tx.b), i)
+				}
+			}
+		}
+		h.reflect(0, stampPacket(3, 8, nil), senderA, tstamp.RxMeta{TTL: 64})
+		got := map[uint16]uint64{}
+		for _, f := range h.light.Flows() {
+			if f.Source != senderA || f.Received != f.Reflected {
+				t.Errorf("flow %+v", f)
+			}
+			got[f.SSID] = f.Received
+		}
+		if !reflect.DeepEqual(got, map[uint16]uint64{0: 3, 7: 3, 8: 4}) {
+			t.Errorf("packets by ssid %v", got)
+		}
+	})
+}
+
+// TestLightSTAMPKeepsTWAMPFlows: a TWAMP Light sender whose padding differs
+// in every packet has octets that look like an SSID in STAMP mode. It stays
+// one flow, and its padding comes back unchanged.
+func TestLightSTAMPKeepsTWAMPFlows(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		h := start(t, reflector.Config{STAMP: true}, reflector.Deps{})
+		for i := range uint32(200) {
+			in := senderPacket(i, 14+int(i%100))
+			for j := 14; j < len(in); j++ {
+				in[j] = byte(i*31+uint32(j)*7) &^ 0x80 // never the flags of a TLV
+			}
+			p, tx := h.reflect(0, in, senderA, tstamp.RxMeta{TTL: 64})
+			if p.Seq != i {
+				t.Fatalf("packet %d of %d octets has sequence %d", i, len(in), p.Seq)
+			}
+			if len(in) > wire.STAMPBaseSize && !bytes.Equal(tx.b[wire.STAMPBaseSize:], in[wire.STAMPBaseSize:]) {
+				t.Fatalf("padding changed: %x", tx.b)
+			}
+		}
+		if f := h.light.Flows(); len(f) != 1 || f[0].SSID != 0 {
+			t.Errorf("flows %+v", f)
+		}
+	})
+	// Without STAMP mode the octets are never an SSID.
+	synctest.Test(t, func(t *testing.T) {
+		h := start(t, reflector.Config{}, reflector.Deps{})
+		for i := range uint32(3) {
+			if p, _ := h.reflect(0, stampPacket(i, uint16(i+1), nil), senderA, tstamp.RxMeta{TTL: 64}); p.Seq != i {
+				t.Errorf("sequence %d, want %d", p.Seq, i)
+			}
+		}
+		if f := h.light.Flows(); len(f) != 1 || f[0].SSID != 0 {
+			t.Errorf("flows %+v", f)
 		}
 	})
 }

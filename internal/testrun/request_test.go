@@ -99,6 +99,15 @@ func TestExtensionRequests(t *testing.T) {
 			Target: "x", Mode: gotwampv1.Mode_MODE_FULL, Extensions: []gotwampv1.Extension{gotwampv1.Extension_EXTENSION_DSCP_ECN_MONITORING},
 		},
 		"ssid without stamp": {Target: "x", Mode: gotwampv1.Mode_MODE_LIGHT, Ssid: proto.Uint32(3)},
+		"stamp tlv without stamp": {
+			Target: "x", Mode: gotwampv1.Mode_MODE_LIGHT, StampTlvs: []gotwampv1.StampTlv{gotwampv1.StampTlv_STAMP_TLV_LOCATION},
+		},
+		"unknown stamp tlv": {Target: "x", Mode: gotwampv1.Mode_MODE_LIGHT, Stamp: proto.Bool(true), StampTlvs: []gotwampv1.StampTlv{0}},
+		"stamp tlv twice": {
+			Target: "x", Mode: gotwampv1.Mode_MODE_LIGHT, Stamp: proto.Bool(true),
+			StampTlvs: []gotwampv1.StampTlv{gotwampv1.StampTlv_STAMP_TLV_LOCATION, gotwampv1.StampTlv_STAMP_TLV_LOCATION},
+		},
+		"reply dscp without its tlv": {Target: "x", Mode: gotwampv1.Mode_MODE_LIGHT, Stamp: proto.Bool(true), StampReplyDscp: proto.Uint32(10)},
 	} {
 		if _, _, err := checkRequest(cfg, nil, spec); err == nil {
 			t.Errorf("%s: accepted", name)

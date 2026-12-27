@@ -58,6 +58,8 @@ The following files, transcribed by hand from the RFC figures, are checked by `i
   padding RFC 6038 §4.2 allows, and the reply with DSCP and ECN Monitoring, 3 octets longer so that no octet to be
   reflected is lost
 - `stamp-sender.hex` / `stamp-reflector.hex`: the STAMP base packets of RFC 8762 §4.2.1 / §4.3.1 and the SSID / TLV of RFC 8972
+- `stamp-tlvs-sender.hex` / `stamp-tlvs-reflector.hex`: the STAMP TLVs of RFC 8972 §4.1–§4.7 (Figures 7–15) as a
+  Session-Sender asks with them, and the answer of a stateful Session-Reflector
 
 ## PTPv2 timestamps (RFC 8186)
 

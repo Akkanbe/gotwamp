@@ -2,9 +2,9 @@
 
 | Item | Value |
 |------|------|
-| Version | 0.12 (draft) |
+| Version | 0.13 (draft) |
 | Created | 2026-10-03 |
-| Updated | 2026-12-26 (0.12) |
+| Updated | 2026-12-26 (0.13) |
 | Subject | gotwamp (a TWAMP Sender / Reflector implementation in Go) |
 | Related documents | [docs/PLAN.md](PLAN.md) implementation plan, [docs/research/](research/) research notes |
 
@@ -34,6 +34,7 @@ Version history:
 | 0.10 | 2026-12-26 | (Fifth update of the day.) `ListSessions` answers in pages and `daemon.limits.max_sessions` defaults to 10,000; `daemon.api.tcp.read_only_names` gives client certificates a read-only level, and a reload re-reads the certificate files of `daemon.api.tcp`; OTLP error texts are searched for header values in their first 8KiB only; corrections to §9.4 after a review of the result store. The changes are listed under "Changes in 0.10" |
 | 0.11 | 2026-12-26 | (Sixth update of the day.) Reflects the first items of the value phase of the plan (P3): runs report what was negotiated (`Negotiation`), extensions can be required (`require_extensions`, `--require-extension`), run errors have a reason code (`RunErrorReason`); `gotwamp config schema` prints a JSON Schema of the configuration file; the gRPC API offers server reflection, classified as read-only; compatibility notes for getCUJO/twamp-light (§11); the corrections that followed the RFC inventory (§5, §6); discarded replies in summaries, `gotwamp selftest` and `gotwamp doctor`; the exponential send schedule and twping's output formats; `gotwamp capabilities`, `config resolve` and `ping --dry-run`; binding to an interface or VRF; PTPv2 timestamps (RFC 8186). The changes are listed under "Changes in 0.11" |
 | 0.12 | 2026-12-26 | (Seventh update of the day.) Reflects the decisions on PLAN §11 #34–#38 and further items of the value phase: a packet-rate limit for each Full session (off by default), a configurable maximum Count, the stability rule of the JSON output (ADR 0022); `gotwamp mcp`, a read-only MCP server (new §10.8, ADR 0020); peer profiles (new §11.4, ADR 0021); nokia/twampy, stamp-suite and teaparty as peers in §11, with the knobs verified against them. Corrections: the sections of RFC 8972 cited in §6.7, and what offsets 41–43 hold for a STAMP sender with an SSID |
+| 0.13 | 2026-12-26 | (Eighth update of the day.) Reflects the decisions on PLAN §11 #25, #28 and #30: quality per metric in every summary and thresholds on the results (`--fail-on`, `thresholds`, exit statuses 5 and 6), the per-packet records of the store follow the latest summary, and STAMP TLVs and sessions by SSID (RFC 8972, without the authenticated mode). See the table of changes below |
 
 Changes in 0.2:
 
@@ -177,6 +178,14 @@ Changes in 0.11 (2026-12-26, the sixth update of the day. Reflects the first ite
 | §5.4 / §6.4 / §6.6 / §7.6 / §8.3 / §8.4 / §8.7 (new) / §9 / §10 / §11.2 / §13 / Appendix A | PTPv2 timestamps (RFC 8186): Modes bit 9, `timestamp_format`, reply in kind (CMP-24), the TAI offset (`daemon.clock.tai_offset`), the format reported for each end | PLAN P4 |
 | §11.2 / §11.3 | Each compatibility knob names the peers it was verified against, or "from documentation". The perfSONAR items of §11.3 are closed, and the RFC 5938 / 6038 / 7750 / STAMP, IPv4-mapped and SR Linux items are narrowed | PLAN P2, docs/conformance |
 
+
+Changes in 0.13 (2026-12-26, the eighth update of the day. Reflects the decisions on docs/PLAN.md §11 #25, #28 and #30. What is implemented is taken as authoritative):
+
+| Section | Summary of changes | Source |
+|----|----------|------|
+| §7.7 (new) / §9.2 / §9.5–§9.8 / §10.2–§10.4 / Appendix A | Quality per metric in every summary, and thresholds (`--fail-on`, `thresholds`, `min_samples`, `accuracy_budget`) with the exit statuses 5 (breached) and 6 (not evaluated). Without thresholds nothing changes | ADR 0023, PLAN §11 #30 |
+| §9.4 | The per-packet records of a session are those of the run or window of its latest summary, in both stores. Lost packets have records too; a run or window under way is collected apart until its summary; a run that fails without a summary leaves summary and records of the run before together. The memory estimate counts the runs or windows under way | PLAN §11 #25 |
+| §6.6 / §6.7 / §9.2 / §9.5 / §9.7 / §10.2 / §10.3 / §11.1–§11.3 / §13 / Appendices A and B | STAMP: the TLVs of RFC 8972 (except Access Report and HMAC) in the reflector and the sender (`stamp_tlvs`, `stamp_reply_dscp`, `reflector.light.stamp_location`), sessions by SSID, CMP-27 and CMP-28. The authenticated mode stays out. The maintainer confirmed the deviation for TLVs without the U flag | ADR 0024, PLAN P4, §11 #28 |
 
 Changes in 0.12 (2026-12-26, the seventh update of the day. Reflects the decisions on docs/PLAN.md §11 #34–#38 and further items of §6 P2 and P3. What is implemented is taken as authoritative):
 
@@ -891,7 +900,7 @@ Light has no control protocol, so the following are given by configuration.
 
 Reflector flow management:
 
-- Flow key = (source address, source port, destination address, destination port), and the interface of a listener that is bound to one (§6.1.1)
+- Flow key = (source address, source port, destination address, destination port), and the interface of a listener that is bound to one (§6.1.1). In STAMP mode also the SSID (§6.7)
 - `sequence: per_flow` (default): the Reflector Sequence Number counts from 0 per flow. A flow is discarded after `flow_timeout` (default 900s = REFWAIT) of inactivity. When `max_flows` (default 65536) is exceeded, new flows are treated as stateless (copying the Sender's value) and `flows_overflow_total` is incremented
 - `sequence: copy_sender`: always copy the Sender Sequence Number (the stateless behavior of RFC 5357 Appendix I; the same as STAMP stateless)
 - Per-flow statistics (received count, reflected count, last receive time) are available via `ReflectorService.ListReflectorSessions`
@@ -913,25 +922,52 @@ Notes for the Light Sender:
 
 ### 6.7 STAMP (RFC 8762 / RFC 8972)
 
-M7 implements STAMP base packet compatibility as a switch on TWAMP Light (ADR 0012). Unauthenticated only.
+STAMP is a switch on TWAMP Light (ADR 0012), with the TLVs of RFC 8972 and its sessions by SSID (ADR 0024). Unauthenticated only.
 
 **STAMP mode of the Light reflector** (`reflector.light.stamp: true`, default false):
 
 - Replies use the format of RFC 8762 §4.3.1: field positions are the same as TWAMP, with offsets 41–43 being MBZ (0). The SSID of RFC 8972 §3 (offset 14–15) is copied from the received packet (MUST)
-- The reply length is `max(received length, 44)`. For requests shorter than 44 octets, a zero-filled base (44) is returned; anything after the base is copied as is
-- TLVs: the octets right after the base are treated as TLVs only when they match the sender TLV flag pattern `100xxxxx` (U=1, M=0, I=0) (the same rule as SR Linux). TLV contents are not processed; the U flag is set on TLVs that are not understood, and the M flag is set on a TLV with an invalid length, after which nothing further is processed (RFC 8972 §4). Any other pattern is left untouched as TWAMP padding
+- The reply length is `max(received length, 44)`. For requests shorter than 44 octets, a zero-filled base (44) is returned; anything after the base is copied as is, except for TLVs
 - The Sequence Number follows `light.sequence` (per_flow = stateful, copy_sender = stateless)
 - Cannot be combined with `light.dscp_ecn_monitoring` (STAMP makes offset 41 MBZ; configuration error)
 
-**STAMP sending by the Light sender** (test parameters `stamp: true` / `ssid`, CLI `gotwamp ping --light --stamp [--ssid N]`):
+**Sessions by SSID.** A session of the reflector is the flow key of §6.6 together with the SSID (RFC 8972 §3): two senders behind one address and port with different SSIDs have a Sequence Number, counters and an entry in `gotwamp reflector sessions` each.
 
-- Sends a 44-octet base carrying the SSID (`ssid`, 0–65535; 0 means none). `padding` must be 0 or at least 4 and is sent as a single Extra Padding TLV (including the 4-octet TLV header; RFC 8972 §4.1, with the U flag). The packet length is 44 + padding
+- The SSID counts only when the packet has at least 44 octets and the octets 16–43 are zero, as every STAMP Session-Sender must send them (RFC 8762 §4.2.1). Otherwise the session has the SSID 0. A TWAMP Light sender has padding at the offset of the SSID; without this rule random padding would start a flow with each packet. Zero padding gives SSID 0, the same session as before
+- RFC 8972 §3 has the sessions provisioned on the reflector, and packets of others discarded. gotwampd has no list of sessions: what the ACL admits is a session, as for TWAMP Light (§6.6). `max_flows` bounds the flows that a sender can open with different SSIDs, and beyond it the replies are stateless
+
+**TLVs in the reflector.** The octets after the base packet are taken for TLVs only when the first one is `100xxxxx` (U=1, M=0, I=0), the flags every Session-Sender must set (the same rule as SR Linux). Anything else is TWAMP padding and comes back unchanged. So a TLV that a sender sends without the U flag comes back unchanged too, although RFC 8972 §4 has the reflector set the U flag on what it has not understood. The maintainer confirmed this deviation on 2026-12-26: it affects only a sender that breaks its own MUST, and TWAMP Light senders with padding keep working on the same port.
+
+The TLVs are processed in their order. One that is processed comes back with its answer and the U flag cleared, one that is not with the U flag set and its value unchanged. On a malformed one (its Length runs past the packet, or is wrong for the type) the M flag is set as well, on a malformed sub-TLV too, and what follows it comes back as received.
+
+| Type | TLV | Answer of the reflector |
+|------|-----|------|
+| 1 | Extra Padding (§4.1) | Its octets, unchanged |
+| 2 | Location (§4.2) | Destination Port, Source Port and, in the sub-TLVs asked for, the destination and source IP address the packet arrived with. A destination address the socket cannot tell is zero. The source MAC address is always a zero EUI-64: a UDP socket does not see it. `light.stamp_location: false` answers with zeros (the local policy of §4.2.2) |
+| 3 | Timestamp Information (§4.3) | Timestamp In: `HW Assist` when T2 comes from the network card, else `SW Local`, kernel timestamps included. Timestamp Out: always `SW Local`, since T3 is taken in user space (§8.1). Synchronization Source: `Local free-running` when the clock is not synchronized (§8.3), else 0: the kernel tells that it is synchronized, not with what |
+| 4 | Class of Service (§4.4) | DSCP2 and ECN as received, and the reply is sent with DSCP1 when `light.dscp_policy` is `copy`: a sender whose DSCP is copied chooses that of the reply anyway. With `fixed` only `dscp_fixed` is permitted: another DSCP1 is refused with RP=1. Not processed when the socket did not deliver the TOS octet |
+| 5 | Direct Measurement (§4.5) | R_RxC and R_TxC count the test packets of this session received and the replies sent, both with the present one, modulo 2^32. The RFC leaves the definition of "in-profile" open. S_TxC stays. Not processed in a packet without a flow entry (`max_flows` exceeded) |
+| 7 | Follow-Up Telemetry (§4.7) | Sequence Number and T3 of the previous reply of the session, with the mode `SW Local`: gotwampd keeps the T3 it wrote and does not ask the kernel for the transmit time. Zeros in the first reply, and with `light.sequence: copy_sender` or without a flow entry (stateless, §4.7) |
+| 6, 8, others | Access Report (§4.6), HMAC (§4.8), unknown | Not processed: U |
+
+- Of several Class of Service TLVs the first decides the DSCP, and one that wants another gets RP=1
+- An HMAC TLV anywhere in the packet leaves all its TLVs unprocessed: RFC 8972 §4.8 has the HMAC verified "before using any data in the included STAMP TLVs", and gotwampd has no key
+- With `dscp_policy: fixed`, a refused Class of Service TLV gets the fixed DSCP on its reply, where RFC 8972 §4.4 asks for the DSCP received: the configured policy comes first
+- The reply is never longer than the request, so TLVs add nothing to the amplification of §6.6
+
+**STAMP sending by the Light sender** (test parameters `stamp: true` / `ssid` / `stamp_tlvs` / `stamp_reply_dscp`, CLI `gotwamp ping --light --stamp [--ssid N] [--stamp-tlv NAME]`):
+
+- Sends a 44-octet base carrying the SSID (`ssid`, 0–65535; 0 means none), then the TLVs of `stamp_tlvs` in their order, then the padding. `padding` must be 0 or at least 4 and is sent as a single Extra Padding TLV (including the 4-octet TLV header; RFC 8972 §4.1). Every TLV has the U flag. The packet length is 44 + TLVs + padding
+- `stamp_tlvs` asks with these. `location` (60 octets) has the sub-TLVs Source MAC Address, Destination IP Address and Source IP Address, `timestamp_information` (8), `class_of_service` (8) wants the DSCP `stamp_reply_dscp` on the reply, by default the `dscp` of the test packets, `direct_measurement` (16) carries the number of test packets the run has sent, the present one included, and `follow_up_telemetry` (20)
 - Replies are read as TWAMP replies (the same format on the wire). A reply whose SSID is neither 0 nor our own SSID is dropped as a reply for another session (handled the same as a reply from a different source)
-- `ssid` requires `stamp`. `stamp` cannot be used in Full and cannot be combined with `dscp_ecn_monitoring`
+- TLVs of a reply (RFC 8972 §4): with the I flag on any of them, all are discarded; on the M flag, that TLV and the rest are not read; a TLV with the U flag is skipped. A TLV that is not where the request had it, with the same type and length, counts as missing. None of this changes whether the reply counts: RTT and loss come from the base packet
+- The results tell per TLV how many accepted replies were `answered`, `not_understood`, `malformed`, `not_verified` or `missing`, and the content of the last answer (§9.5, `StampSummary`). The counters and follow-ups are reported as received; the loss estimate of §7.2 and the delays do not use them. DSCP2 and ECN of the Class of Service TLV go where those of RFC 7750 go (`dscp_reflected`)
+- `ssid_not_returned` counts the replies with SSID 0 to packets with another, from a reflector without RFC 8972. RFC 8972 §3 lets a Session-Sender stop the session then, and requires that this can be controlled: gotwamp always goes on, and has no setting for it yet
+- `ssid` and `stamp_tlvs` require `stamp`, `stamp_reply_dscp` requires `class_of_service`. `stamp` cannot be used in Full and cannot be combined with `dscp_ecn_monitoring`
 
-**The Light reflector in TWAMP mode** (default) also does not refuse by received length, so it can reflect a STAMP sender's base packets (the "on the wire compatibility" of RFC 8972 §3, CMP-15). In that case a 44-octet request is treated as "14 octets + 30 octets of padding", and the reply is 44 octets with offsets 41–43 holding the first 3 octets of the request's padding, which are the SSID and one MBZ octet of a STAMP sender: 0 without an SSID, as the MBZ field of STAMP wants. With an SSID, a sender that checks those octets refuses the reply (teaparty does, stamp-suite warns): use `light.stamp: true` for it. The SSID is not copied.
+**The Light reflector in TWAMP mode** (default) also does not refuse by received length, so it can reflect a STAMP sender's base packets (the "on the wire compatibility" of RFC 8972 §3, CMP-15). In that case a 44-octet request is treated as "14 octets + 30 octets of padding", and the reply is 44 octets with offsets 41–43 holding the first 3 octets of the request's padding, which are the SSID and one MBZ octet of a STAMP sender: 0 without an SSID, as the MBZ field of STAMP wants. With an SSID, a sender that checks those octets refuses the reply (teaparty does, stamp-suite warns): use `light.stamp: true` for it. The SSID is not copied, and TLVs are padding.
 
-Still out of scope: STAMP authenticated mode (HMAC-SHA-256), actual TLV processing (generating and interpreting TLVs other than Extra Padding), reflector-side session identification by SSID, and combination with Full (TWAMP-Control). Interop with real SR Linux hardware is unverified.
+Still out of scope: STAMP authenticated mode (the HMAC-SHA-256 base packet) and the HMAC TLV, which get an ADR of their own; the Access Report TLV; and combination with Full (TWAMP-Control). Interop with real SR Linux hardware is unverified.
 
 ---
 
@@ -1020,6 +1056,59 @@ Values are output even when `valid=false`, but the CLI displays them with `(unsy
 - Each Error Estimate governs its own timestamps: the Z bit of the Error Estimate selects the format of T2 and T3, that of the Sender Error Estimate the format of the echoed T1. The Sender always reads each timestamp by its Z bit, whatever was configured or negotiated (RFC 8186 §2.2: an implementation of the extension must be able to interpret both). A reply in another format than expected is measured as usual, and the summary reports the format seen (`timestamps.reflector`, §9.5)
 - **Inconsistent format indicators**: a reply whose timestamps cannot be converted is accepted (it counts for loss, duplication and reordering), counted in `unsupported_timestamp_format`, and left out of the delays. This is so when Z = 1 and the nanoseconds of T1, T2 or T3 are 10^9 or more, which no truncated PTPv2 timestamp has, and when the Z bit of the Sender Error Estimate differs from the one sent, as nothing then tells in which format T1 came back. An indicator that is wrong but leads to a possible value (PTPv2 timestamps with Z = 0) cannot be told from a clock that is far off: the RTT stays plausible, one of the one-way delays is negative by decades, and `owd_valid` is false (`negative_owd`)
 - When the Sender does not know its TAI offset (§8.7) and T2 / T3 are PTPv2, the one-way delays of that packet are not valid, whatever the S bits say. The RTT is
+
+### 7.7 Result Quality and Thresholds
+
+Every run and window summary says per metric whether it can be used (**quality**), and a test can name conditions that its results must not meet (**thresholds**). Both are computed from the summary alone, in the same way by gotwampd and by `ping --direct` (ADR 0023).
+
+**Quality**. Each entry is `usable`, or not with the `reasons`, and has the number of `samples` behind the metric.
+
+| Entry | Metrics | Samples |
+|------|------|------|
+| `loss` | `lost`, `loss_ratio` | sent − pending |
+| `loss_split` | `lost_forward_est`, `lost_reverse_est` | sent − pending |
+| `dup` / `reordered` | `dup_forward` + `dup_reverse` / `reordered` | received |
+| `rtt`, `fwd_delay`, `rev_delay`, `reflector_delay` | The delays (§7.1) | Replies with usable timestamps |
+| `ipdv_rtt`, `ipdv_fwd`, `ipdv_rev` | The delay differences (§7.3) | Pairs of consecutive replies |
+| `rtt_variation` | The other metrics of §7.3, `rtt.stddev` | As `rtt` |
+
+A metric needs `min_samples` samples (default 1). The delay differences need one less, as n replies in a row give n − 1 of them, and at least 1. `rtt_variation` needs at least 2: a single sample has no variation.
+
+| Reason | Meaning |
+|------|------|
+| `no_packets` | No packet was received or lost yet |
+| `no_replies` | No reply arrived |
+| `unusable_timestamps` | Replies arrived, but none whose timestamps give a delay (§7.6) |
+| `too_few_samples` | Fewer samples than needed |
+| `sender_not_synchronized` / `reflector_not_synchronized` | A packet or reply without the S bit (§7.4) |
+| `error_bound_unknown` | An end did not tell the error of its clock (§7.6) |
+| `negative_delay` | A one-way delay was negative (§7.4) |
+| `time_scale_unknown` | PTPv2 timestamps without a known TAI offset (§8.7) |
+| `accuracy_budget_exceeded` | The error of the clocks is larger than `accuracy_budget` |
+| `reflector_sequence_unusable` | `loss_split_valid` is false (§7.2) |
+| `aborted_run` | The run was stopped before its end. For thresholds only: the metrics hold for the packets sent until then |
+| `invalid_run` | The results of the run are invalid (§5.6). No metric is usable |
+
+- The reasons about the clocks apply to `fwd_delay` and `rev_delay` only. RTT stays usable when they are not, and so do the delay differences
+- `one_way` tells what is known of the accuracy of the one-way delays: `sender_synced`, `reflector_synced`, `error_bound` (the largest sum of the errors both ends told, unset when an end did not tell it) and, with an `accuracy_budget`, `budget` and `within_budget`. The one-way delays are not usable when the bound exceeds the budget. A bound that is not known is within no budget
+- `owd_valid` and `loss_split_valid` keep their meaning. `owd_valid` does not look at the number of samples or at the budget
+
+**Thresholds** are conditions `METRIC>LIMIT` or `METRIC>=LIMIT`, separated by commas, such as `loss>1%,rtt.p95>=20ms`. White space around a condition and its operator is ignored. At most 16 conditions and 256 octets. The metrics have the names of the summary:
+
+| Metric | Limit | Quality |
+|------|------|------|
+| `loss` (`loss_ratio`) | A percentage (`1%`) or a ratio (`0.01`), at most 100% | `loss` |
+| `lost` | A number of packets | `loss` |
+| `lost_forward_est`, `lost_reverse_est` | A number of packets | `loss_split` |
+| `dup` (`dup_forward` + `dup_reverse`), `reordered` | A number of packets | `dup`, `reordered` |
+| `rtt.*`, `fwd_delay.*`, `rev_delay.*`, `reflector_delay.*`, with `min`, `mean`, `median`, `max`, `p95`, `p99`, `stddev` | A time with its unit (`20ms`) | That of the delay. `stddev` needs at least 2 samples |
+| `jitter.ipdv_rtt_*`, `jitter.ipdv_fwd_*`, `jitter.ipdv_rev_*`, with `mean`, `max`, `p95` | A time | `ipdv_rtt`, `ipdv_fwd`, `ipdv_rev` |
+| `jitter.pdv_rtt_p95`, `jitter.pdv_rtt_p99`, `jitter.pdv_rtt_p999`, `jitter.jitter_rfc3550`, `jitter.jitter_p95_p50` | A time | `rtt_variation` |
+
+- A condition is **breached** when it is met, **not evaluated** when the quality of its metric says that it is not usable or the run was aborted, and **passed** otherwise. What was not evaluated has no value, only the reasons. The comparison is exact: a value on the limit is breached by `>=` and not by `>`
+- The outcome of the test is breached if any condition is, else not evaluated if any was not, else passed
+- `reordered_reverse` and the two directions of `dup` are not metrics: a reflector that does not number its replies on its own (`copy_sender`) makes them 0 or misleading, and the summary cannot tell
+- Without thresholds a summary has no outcome, and nothing else changes
 
 ---
 
@@ -1205,7 +1294,12 @@ sender:
     padding_to_reflect: 0                # Full only. RFC 6038 Length of padding to reflect (0-65535)
     stamp: false                         # Light only. Send as STAMP (§6.7)
     ssid: 0                              # Light only. STAMP SSID (0-65535, 0 = not set). Requires stamp
+    stamp_tlvs: []                       # Light only. location | timestamp_information | class_of_service | direct_measurement | follow_up_telemetry (§6.7). Requires stamp
+    stamp_reply_dscp: ""                 # Light only. DSCP that class_of_service asks for on the replies. Empty = dscp
     timestamp_format: ntp                # ntp | ptpv2 (RFC 8186, §8.7). Full: requested from the server (§5.4)
+    thresholds: ""                       # Conditions the results must not meet, such as "loss>1%,rtt.p95>20ms" (§7.7). Not for ad hoc tests
+    min_samples: 1                       # Fewest samples a metric is usable with (§7.7)
+    accuracy_budget: 0s                  # Largest clock error the one-way delays are usable with (§7.7). 0 = no limit
   sessions:
     - name: tokyo-osaka
       target: 192.0.2.10                 # Host names allowed. ipv: auto | 4 | 6
@@ -1271,6 +1365,7 @@ reflector:
     dscp_fixed: 0
     dscp_ecn_monitoring: false           # Write the received DSCP/ECN into the reply's S-DSCP-ECN (RFC 7750)
     stamp: false                         # Reply in STAMP format (§6.7). Cannot be combined with dscp_ecn_monitoring
+    stamp_location: true                 # Answer the STAMP Location TLV with addresses and ports. false: with zeros (§6.7)
     timestamp_format: match_sender       # match_sender (by the Z bit of each packet) | ntp | ptpv2 (§6.6, CMP-24)
   ttl: 255
   max_packet_size: 9000
@@ -1325,11 +1420,12 @@ Validation rules (excerpt):
 - `dscp` is 0–63 or a name. `ttl` 1–255. `interval ≥ 1ms`. `count` 1–1,000,000 (periodic)
 - `labels` keys match `[a-zA-Z_][a-zA-Z0-9_]*`. The metric label names `session` / `target` / `mode` / `direction` / `stat` / `kind` / `result` / `stage` / `reason` / `le` are reserved
 - `dscp_ecn_monitoring` applies to both modes: in Full it is requested from the server and used if offered (§5.4), in Light the reflector must be configured for it
-- Items that apply to only one mode (Full only: `security`, `extensions`, `require_extensions`, `octets_to_reflect`, `padding_to_reflect`. Light only: `stamp`, `ssid`) produce a `does not apply to … mode` error when written on the session itself, and are ignored when inherited from `sender.defaults` (TWAMP Light is unauthenticated only). An ignored value is not reported either: the resolved parameters of the test (`config resolve`, `ResolveTest`, the `spec` of a run or a session) hold the value the test runs with, so a Light test under `sender.defaults.security: encrypted` shows `security: unauthenticated` and no `key_id`
+- Items that apply to only one mode (Full only: `security`, `extensions`, `require_extensions`, `octets_to_reflect`, `padding_to_reflect`. Light only: `stamp`, `ssid`, `stamp_tlvs`, `stamp_reply_dscp`) produce a `does not apply to … mode` error when written on the session itself, and are ignored when inherited from `sender.defaults` (TWAMP Light is unauthenticated only). An ignored value is not reported either: the resolved parameters of the test (`config resolve`, `ResolveTest`, the `spec` of a run or a session) hold the value the test runs with, so a Light test under `sender.defaults.security: encrypted` shows `security: unauthenticated` and no `key_id`
 - `profile` is empty or the name of a peer profile (§11.4), in `sender.defaults` and in a session. The values a session sets itself come before those of its profile, and these before `sender.defaults`. `profile: ""` in a session drops the profile it would inherit. A value that the profile excludes is an error, inherited or not. A key of `sender.defaults` that the profile next to it sets as well has no effect, which is a warning
 - `extensions` accepts only `individual_session_control` / `reflect_octets` / `symmetrical_size`, and `reflector.control.extensions` and `require_extensions` also `dscp_ecn_monitoring` and `ptpv2_timestamp`. Requiring an extension requests it: a resolved Full test has it in `extensions` as well, or `dscp_ecn_monitoring: true` or `timestamp_format: ptpv2`, also where the session says otherwise. `octets_to_reflect` / `padding_to_reflect` / `ssid` are 0–65535
-- `stamp` cannot be combined with `dscp_ecn_monitoring` (for both the sender and `reflector.light`). With `stamp`, `padding` is 0 or at least 4. `ssid` requires `stamp`
+- `stamp` cannot be combined with `dscp_ecn_monitoring` (for both the sender and `reflector.light`). With `stamp`, `padding` is 0 or at least 4. `ssid` and `stamp_tlvs` require `stamp`, and `stamp_reply_dscp` requires `class_of_service` in `stamp_tlvs`; one inherited from `sender.defaults` is dropped when the session's own `stamp_tlvs` lack it. A test that turns `stamp` off drops the `stamp_tlvs` it inherits from `sender.defaults`, and their `stamp_reply_dscp`: a request through the API cannot name an empty list. `stamp_tlvs` has no duplicates, and its octets count towards the packet size
 - `timestamp_format` applies to both modes, like `dscp_ecn_monitoring`, and combines with everything, `stamp` included. `daemon.clock.tai_offset` is `auto` or a duration of whole seconds in 0s–100s
+- `thresholds` has the syntax of §7.7. `min_samples` is 1–1,000,000 and `accuracy_budget` 0–1h. A test with thresholds whose `min_samples` exceeds its packets (`count`, or `window / interval`) is an error, as none could be evaluated. `sender.defaults` are not checked for that, since a session can have a `count` of its own. `thresholds: ""` in a session drops those of `sender.defaults`
 - `reflector.control.max_padding` is at least 1, and `pbkdf2_count` is a power of 2 in 1024–32768. `rate_limit_pps`, of `reflector.control` and of `reflector.light`, is 0–100,000,000
 - `max_pbkdf2_count` is 1024–4,194,304. TWAMP Light, which has no Server Greeting, ignores it
 - `reflector.control.dscp` (the DSCP of control connections) is a reserved key and is not accepted in v0.x (§5.1)
@@ -1372,10 +1468,11 @@ Validation rules (excerpt):
 
 ### 9.4 Result Store
 
-- Per session, run / window summaries and run_errors are kept in a single ring buffer (`result_history` entries). GetSessionStats returns the summaries only; a run_error newer than the last summary is shown as `last_error` of the session. In addition, the latest `max_samples_per_run` per-packet records of the most recent run, or of the newest window of a continuous run, are kept in memory. Replies that arrive for an older window are passed to subscribers but not kept
-- Per-packet records use a 64-octet compact format holding seq, Reflector Sequence Number, window, T4, TTL, received DSCP/ECN, the 4 delays, and kind and flags. T1–T3, Error Estimate, clock_offset_hint, and hop counts are not kept (WatchResults per-packet events carry all fields)
+- Per session, run / window summaries and run_errors are kept in a single ring buffer (`result_history` entries). GetSessionStats returns the summaries only; a run_error newer than the last summary is shown as `last_error` of the session. In addition, per-packet records are kept in memory, at most the latest `max_samples_per_run` of a run or window
+- **The per-packet records of a session are always those of the run or window of its latest summary in the ring buffer** (the one published last). There is one for each reply (duplicates, late and stray replies included) and one for each lost packet, so a run that loses every packet has a record of each. A packet that could not be sent, or that was still undecided when the run was aborted, has none. The records of a run or window under way are collected apart and take the place of the kept ones when its summary is published, aborted and invalid summaries included; the summary of a run that sent nothing leaves no records. A run that ends without a summary changes nothing: one that fails before it sends anything (connect, greeting, setup, request, start) has a run_error only, so the summary and the records of the run before stay together. Likewise, a window of a continuous run that was just opened does not touch the records of the window before; aborting the run gives each open window a summary (`aborted`), and the last of them brings its records. If run_errors push the last summary out of the ring buffer, its records go with it. A summary read back from the database after a restart has no records, since they are not stored; the next summary brings its own
+- Per-packet records use a 64-octet compact format holding seq, Reflector Sequence Number, window, T4, TTL, received DSCP/ECN, the 4 delays, and kind and flags. The record of a lost packet holds seq, window, T1 (in place of T4) and a kind of its own. T1–T3, Error Estimate, clock_offset_hint, and hop counts are not kept (WatchResults per-packet events carry all fields)
 - Subscriptions (`WatchResults`) deliver summaries and, if requested, per-packet events. Slow subscribers drop events and are notified with `dropped`
-- Memory estimate: summaries about 1KiB × 1440 × number of sessions + per-packet 64B × 100,000 (most recent run or window only), per session
+- Memory estimate: summaries about 1KiB × 1440 × number of sessions + per-packet 64B × 100,000 for the run or window of the latest summary and as much again for each one under way (one run, or the windows still open: the one being sent and those waiting for replies), per session. These are upper bounds: a run or window has as many records as it has replies and lost packets
 
 `store.backend` selects where results are kept (default `memory`. Changes require a restart).
 
@@ -1471,8 +1568,13 @@ message TestSpec {
   optional uint32 padding_to_reflect = 22; // Full only. RFC 6038 Length of padding to reflect
   optional bool stamp = 23;                // Light only. Send as STAMP (§6.7)
   optional uint32 ssid = 24;               // Light only. STAMP SSID
+  repeated StampTlv stamp_tlvs = 38;       // Light only. TLVs to ask with (§6.7). EXTRA_PADDING is InvalidArgument: padding asks for it. Empty: sender.defaults
+  optional uint32 stamp_reply_dscp = 39;   // Light only. DSCP that CLASS_OF_SERVICE asks for. Unset: sender.defaults, else dscp
   repeated Extension require_extensions = 25;  // Full only. Requested too; the run fails if the server lacks one (§5.4). Empty: sender.defaults
   TimestampFormat timestamp_format = 26;       // NTP | PTPV2 (Full: where the server offers it, §8.7). Unset: sender.defaults. MIXED is InvalidArgument
+  optional string thresholds = 35;             // §7.7. Unset: none in RunTest and ResolveTest, sender.defaults in a monitoring session
+  optional uint32 min_samples = 36;            // §7.7
+  google.protobuf.Duration accuracy_budget = 37;  // §7.7. Zero: no limit
 }
 
 enum Extension {                     // Unknown values are InvalidArgument
@@ -1525,8 +1627,9 @@ message PacketResult {
   ErrorEstimate reflector_errest = 20;
   bool t1_from_kernel = 21;
   google.protobuf.Duration clock_offset_hint = 22;
-  optional uint32 dscp_reflected = 23;  // RFC 7750: DSCP received by the reflector
+  optional uint32 dscp_reflected = 23;  // RFC 7750, or the STAMP Class of Service TLV: DSCP received by the reflector
   optional uint32 ecn_reflected = 24;   // Likewise for ECN
+  StampReply stamp = 34;             // Status and content of each TLV of stamp_tlvs (§6.7). Unset without them
 }
 
 message RunSummary {
@@ -1551,17 +1654,51 @@ message RunSummary {
   SummaryKind kind = 30;             // RUN | WINDOW
   uint64 negative_owd = 31;  uint64 invalid_rtt = 32;
   uint64 tx_timestamp_missing = 33;  uint64 tx_timestamp_invalid = 34;
-  DscpReflected dscp_reflected = 35; // RFC 7750 aggregate (only when there is data)
+  DscpReflected dscp_reflected = 35; // RFC 7750 and Class of Service TLV aggregate (only when there is data)
+  StampSummary stamp = 53;           // What the replies said about STAMP (§6.7). Unset: no stamp, or not known
   uint64 unsupported_timestamp_format = 36;
   uint64 reflected_mismatch = 37;    // RFC 6038: replies that did not return the padding requested for reflection (§7.2)
   Negotiation negotiation = 38;
   TimestampInfo timestamps = 43;     // Unset: not known (stored before gotwamp recorded it)
+  ResultQuality quality = 44;        // §7.7. Unset: not known (an older gotwampd)
+  ThresholdVerdict thresholds = 45;  // §7.7. Unset: the test has none
 }
 
 message TimestampInfo {              // Apart from clock: neither the synchronization nor the timestamp source (§8.7)
   TimestampFormat sender = 1;        // Format of T1 as sent
   TimestampFormat reflector = 2;     // Format of T2 and T3 in the replies. Unspecified: no reply
   google.protobuf.Duration tai_offset = 3;  // The Sender's TAI offset. Unset: unknown, or no PTPv2 timestamp was seen
+}
+
+message ResultQuality {              // §7.7
+  MetricQuality loss = 1;  MetricQuality loss_split = 2;  MetricQuality dup = 3;  MetricQuality reordered = 4;
+  MetricQuality rtt = 5;  MetricQuality fwd_delay = 6;  MetricQuality rev_delay = 7;  MetricQuality reflector_delay = 8;
+  MetricQuality ipdv_rtt = 9;  MetricQuality ipdv_fwd = 10;  MetricQuality ipdv_rev = 11;  MetricQuality rtt_variation = 12;
+  OneWayAccuracy one_way = 13;
+}
+
+message MetricQuality {
+  bool usable = 1;
+  repeated QualityReason reasons = 2;  // QUALITY_REASON_*, the reasons of §7.7 in upper case. Empty when usable
+  uint32 samples = 3;
+}
+
+message OneWayAccuracy {
+  bool sender_synced = 1;  bool reflector_synced = 2;
+  google.protobuf.Duration error_bound = 3;  // Unset: not known
+  google.protobuf.Duration budget = 4;  optional bool within_budget = 5;  // Unset without a budget
+}
+
+message ThresholdVerdict {
+  ThresholdOutcome outcome = 1;      // PASSED | BREACHED | NOT_EVALUATED
+  repeated ThresholdResult conditions = 2;
+}
+
+message ThresholdResult {
+  string condition = 1;  string metric = 2;  ThresholdOutcome outcome = 3;
+  optional double value = 4;         // Unset when not evaluated
+  double limit = 5;  ThresholdUnit unit = 6;  // RATIO | PACKETS | SECONDS, for value and limit
+  repeated QualityReason reasons = 7;  // Why it was not evaluated
 }
 
 message RepliesDiscarded {           // By the reasons of §6.5; the packets they would have answered are lost
@@ -1573,6 +1710,22 @@ message DscpReflected {
   uint32 mode = 2;                   // Most frequent DSCP
   uint64 remarked = 3;               // Number that reached the reflector with a DSCP different from the sent DSCP
   uint64 ce = 4;                     // Number with ECN = CE (11)
+}
+
+message StampSummary {               // Of the accepted replies (§6.7)
+  message Tlv {                      // One for each of stamp_tlvs, by StampTlvStatus
+    StampTlv tlv = 1;
+    uint64 answered = 2;  uint64 not_understood = 3;  uint64 malformed = 4;  uint64 not_verified = 5;  uint64 missing = 6;
+  }
+  repeated Tlv tlvs = 1;
+  uint64 ssid_not_returned = 2;      // Replies with SSID 0 to packets with another
+  StampLocation location = 3;        // Those without a number are of the last reply that had them. destination, source, source_mac
+  uint64 location_changes = 4;       // How often the location differed from the one before
+  StampTimestampInformation timestamp_information = 5;  // sync_source_in, timestamp_in, sync_source_out, timestamp_out
+  uint64 reply_dscp_refused = 6;     // RP other than 0
+  uint64 reply_dscp_remarked = 7;    // Granted, but the reply arrived with another DSCP
+  StampDirectMeasurement direct_measurement = 8;        // sender_tx, reflector_rx, reflector_tx
+  StampFollowUp follow_up_telemetry = 9;                // reflector_seq, sent_at, method
 }
 
 message TestEvent {
@@ -1587,19 +1740,20 @@ message TestEvent {
 ```
 
 - If `count` in `RunTest` is unspecified (0), `sender.defaults.count` is used. If the resolved value is not 1–100,000, InvalidArgument (continuous is not allowed. ADR 0005). Cancelling the RPC aborts the run and sends Stop-Sessions. Concurrency is limited to `max_concurrent_tests`, and WatchResults to `max_watchers`
-- A `TestSpec` without a `mode`, in `RunTest`, `ResolveTest`, `CreateSession` and `UpdateSession`, takes that of the peer profile that applies (its own, else the one of `sender.defaults`), else `sender.defaults.mode`, which is Full unless configured. If the request then asks for something that this mode does not have, the answer is InvalidArgument with the names of the fields and where the mode comes from: the client may not have known the mode, and the value would have no effect. In Light these are `control_port`, `security` other than unauthenticated, `key_id`, `max_pbkdf2_count`, `extensions`, `require_extensions`, `octets_to_reflect` and `padding_to_reflect`, in Full `stamp` and `ssid`. Values that ask for nothing (0, false, empty) are accepted. This is not checked in a request that sets `mode`, which can be a resolved `TestSpec` with the parameters of both modes: the rules of §9.2 for a session that sets its mode apply to it
+- A `TestSpec` without a `mode`, in `RunTest`, `ResolveTest`, `CreateSession` and `UpdateSession`, takes that of the peer profile that applies (its own, else the one of `sender.defaults`), else `sender.defaults.mode`, which is Full unless configured. If the request then asks for something that this mode does not have, the answer is InvalidArgument with the names of the fields and where the mode comes from: the client may not have known the mode, and the value would have no effect. In Light these are `control_port`, `security` other than unauthenticated, `key_id`, `max_pbkdf2_count`, `extensions`, `require_extensions`, `octets_to_reflect` and `padding_to_reflect`, in Full `stamp`, `ssid`, `stamp_tlvs` and `stamp_reply_dscp`. Values that ask for nothing (0, false, empty) are accepted. This is not checked in a request that sets `mode`, which can be a resolved `TestSpec` with the parameters of both modes: the rules of §9.2 for a session that sets its mode apply to it
+- **Thresholds**: `RunTest` and `ResolveTest` do not take `thresholds` from `sender.defaults`, an exception to ADR 0005: they would change the exit code of a `gotwamp ping` that asks for none (ADR 0023). Monitoring sessions do, and `min_samples` and `accuracy_budget` are inherited by both. The resolved `spec` always has the three fields: a gotwampd that leaves them out does not know them, and would ignore them
 - `ResolveTest` takes the `TestSpec` of a `RunTest` and refuses what `RunTest` refuses before it starts, with the same codes. `spec` in the response is the one that `RunStarted` would carry: `sender.defaults` and the built-in defaults filled in. `sources` lists every parameter that has not simply its built-in default, as `ParameterSource{parameter, origin}`. `parameter` is the field name (`compat.end_delay` for one in `compat`); `origin` is `REQUEST`, `DERIVED` (it follows from another parameter, as the padding from the security mode), `PROFILE` (the peer profile that `spec.profile` names, §11.4) or `SENDER_DEFAULTS`. The resolved `spec` always has `profile`, empty when none applies: a gotwampd that leaves it out does not know profiles, and would ignore one. It opens no socket, sends nothing and does not look the target up, so it does not count towards `max_concurrent_tests` and a read-only client may call it. It is an RPC of its own and not a field of `RunTestRequest`, because an older gotwampd would ignore the field and send the packets; it answers Unimplemented instead
 - `GetCapabilities` returns `Capabilities`: version, commit, Go version, platform (`os/arch`), API version (`gotwamp.v1`), and the lists below. They come from the tables that the code itself works with, and asking sends nothing
   - `roles`: `TwampRole` (`CONTROL_CLIENT`, `SERVER`, `SESSION_SENDER`, `SESSION_REFLECTOR`), its modes (Full, Light), and `enabled` by the configuration
   - `security_modes` and `extensions`: the name of the configuration, the Modes bit and its RFC (§5.4), and `offered`: whether the Server of this gotwampd offers it
-  - `stamp`: base packets, SSID, authenticated mode, TLVs (§6.7)
+  - `stamp`: base packets, SSID, authenticated mode, TLVs (§6.7), with the lists `sender_tlvs = 14` (those the sender can ask with, Extra Padding by `padding`) and `reflector_tlvs = 15` (those the reflector answers)
   - `timestamping`: for each `TimestampingMode`, `AVAILABLE`, `UNAVAILABLE` or `UNKNOWN`, with the reason in `detail`. Userspace and kernel timestamps are tried on a loopback socket. Hardware timestamps are `AVAILABLE` when in use and otherwise `UNKNOWN`: trying could change the settings of the network card (§8.1)
   - `stores` and `exporters`: those compiled in, and whether they are enabled
   - `run_error_reasons`: the values of `RunErrorReason`
   - What a peer supports is not part of it. That is not known until a run negotiates it (`Negotiation`)
 - `CreateSession` fails with ResourceExhausted once `max_sessions` monitoring sessions exist, configured and API-created together (§9.3). `UpdateSession` does not change the number and is not limited
 - `ListReflectorSessions` answers in pages, so that the response stays below the 4 MiB that gRPC clients accept by default even with a full Light flow table. `limit = 2` in the request is the number of entries, Full sessions and Light flows together; 0 and values above 10,000 mean 10,000 (at most about 3 MB). `next_page_token = 5` in the response is empty on the last page; otherwise the client sends it back as `page_token = 3`, with the same `kind`. An unknown token is InvalidArgument. `full_sessions_total = 3` and `light_flows_total = 4` count everything of the requested `kind`, on the page or not. The order is Full sessions by `accepted_at` and `sid`, then Light flows by `first_received_at`, source and destination: flows that existed before a flood of spoofed sources come before it. The pages are not one snapshot: an entry that exists all along is listed once, one that starts or ends in between may be missing. A client that knows neither field gets the first 10,000 entries
-- `ListSessions` answers in pages in the same way, ordered by name. `limit = 1` in the request is the number of sessions; 0 and values above 400 mean 400. `page_token = 2` takes the `next_page_token = 3` of the previous response, and an unknown token is InvalidArgument. `sessions_total = 2` counts every session, on the page or not. A session with a result usually takes about 640 octets, and one with the longest name, target, label values and result about 6.4 KB, so that 400 stay below 3 MiB. Label names, address zones and error messages have no limit of their own: a page also ends before it exceeds 3 MiB, holding fewer sessions than `limit` but at least one. Only an empty `next_page_token` marks the last page. A session that exists all along is listed once; one created or deleted in between may be missing. A client that knows neither field gets the first 400 sessions
+- `ListSessions` answers in pages in the same way, ordered by name. `limit = 1` in the request is the number of sessions; 0 and values above 400 mean 400. `page_token = 2` takes the `next_page_token = 3` of the previous response, and an unknown token is InvalidArgument. `sessions_total = 2` counts every session, on the page or not. A session with a result usually takes about 720 octets, and one with the longest name, target, label values, thresholds and result about 8.5 KB, so that 400 usually stay far below 3 MiB. Label names, address zones and error messages have no limit of their own, and 400 of the longest sessions exceed 3 MiB: a page also ends before it exceeds 3 MiB, holding fewer sessions than `limit` but at least one. Only an empty `next_page_token` marks the last page. A session that exists all along is listed once; one created or deleted in between may be missing. A client that knows neither field gets the first 400 sessions
 - **Requested, in use, observed**: three things a client must not take for one another. `spec` is the resolved request and never changes with the peer's answer. `negotiation`, in `RunStarted` and in every run and window summary, tells what the run uses. What the replies showed is in fields of its own, such as `dscp_reflected.count`, the number of replies that carried S-DSCP-ECN, and `timestamps.reflector`, the timestamp format they had. In TWAMP Light nothing is negotiated: `state` is `CONFIGURED`, and `assumed` lists what the configuration says of the reflector, which nobody confirmed. A result without `negotiation` (stored before gotwamp recorded it, or from an older gotwampd) is not known, which is not the same as "nothing negotiated"
 - **Discarded replies**: `replies_discarded`, in every run and window summary, counts what reached the test socket and was not measured, with the reasons of §6.5. A summary without it comes from an older gotwampd and is not known; a stored result has it whatever its age, but one from before `auth` was told apart (0.6) counts HMAC mismatches in `malformed`
 - **Reasons of a run error**: `RunError.reason` classifies the failure for programs, beside the stage, the Accept value and the message for people. The names and numbers are stable; new ones may be added. The text output and JSON Lines use the lower-case names below
@@ -1621,11 +1775,12 @@ message TestEvent {
 | `INTERNAL` (12) | A failure inside gotwamp (stage `internal`) |
 
 - Failures inside the daemon (recovered panics, etc.) are returned as a RunError with stage `internal`, and the daemon does not stop
-- Specifying an item that applies to only one mode (§9.2) in a request for the other mode is InvalidArgument (Light `security` and extensions, Full `stamp` and `ssid`, etc.)
+- Specifying an item that applies to only one mode (§9.2) in a request for the other mode is InvalidArgument (Light `security` and extensions, Full `stamp`, `ssid` and `stamp_tlvs`, etc.)
 - Other additions (0.4): `TIMESTAMPING_MODE_HARDWARE = 3` in `TimestampingMode`. `GetStatusResponse.store = 12` (`StoreStatus{backend, path, results_written, results_dropped, results_failed}`, §9.4). `FullReflectorSession.security = 13` (the SECURITY column of `gotwamp reflector sessions`)
 - Other additions (0.6): `DROP_REASON_AUTH = 7` in `DropReason` (§9.6, ADR 0016). `GetStatusResponse.hardware_timestamps_rejected = 13` (§8.1)
 - Other additions (0.7), the exporters in the status: `GetStatusResponse.otlp = 14` (`OTLPStatus{endpoint, protocol, results_sent, results_dropped, results_failed, points_rejected, queue_length, last_error, last_error_at}`, §9.11) and `GetStatusResponse.jsonl = 15` (`JSONLStatus{path, records_written, records_dropped, last_error}`, §9.7). An exporter that is off leaves its message unset. Header values are not part of either
-- Binding to an interface (§6.1.1): `ReflectorListener.interface = 5` and `LightFlow.interface = 8`, empty without one. The order of the Light flows ends with the interface, after the destination
+- Binding to an interface (§6.1.1): `ReflectorListener.interface = 5` and `LightFlow.interface = 8`, empty without one. The order of the Light flows ends with the interface, after the destination, and then the SSID
+- STAMP (§6.7): `LightFlow.ssid = 18`, 0 for none. The enums `StampTlv`, `StampSyncSource` and `StampTimestampMethod` have the values of the wire (RFC 8972 Tables 2, 7 and 9)
 - The same RPCs are available over the TCP + mTLS API. Keys for authenticated modes exist only in gotwampd's keys files; requests carry only `key_id` (keys never travel over the API)
 - Session CRUD takes the same schema as an element of `sessions[]` in the configuration (`SessionSpec = TestSpec + schedule + labels + name`)
 - API backward compatibility: fields in `gotwamp.v1` are reserved rather than deleted. `buf breaking` runs in CI
@@ -1651,9 +1806,11 @@ Labels: `session`, `target`, `mode` (+ user-defined labels). Ad hoc measurements
 | `gotwamp_sender_last_run_timestamp_seconds` | gauge | End time of the most recent run |
 | `gotwamp_sender_last_run_success` | gauge | 1 = control and send/receive completed, 0 = failed |
 | `gotwamp_sender_last_run_owd_valid` | gauge | Validity of one-way delay |
+| `gotwamp_sender_last_run_thresholds{result="passed\|breached\|not_evaluated"}` | gauge | Number of thresholds of the most recent run/window by outcome (§7.7). Only for sessions with thresholds |
 | `gotwamp_sender_path_hops{direction="forward\|reverse"}` | gauge | Mode of the most recent run |
 | `gotwamp_sender_runs_total{result="success\|error\|skipped"}` | counter | Number of runs |
 | `gotwamp_sender_run_errors_total{stage}` | counter | By failure stage (stage is connect / greeting / setup / request / start / test / stop / internal) |
+| `gotwamp_sender_threshold_results_total{result="passed\|breached\|not_evaluated"}` | counter | Runs and windows by the outcome of their thresholds (§7.7), without aborted and invalid ones. Only for sessions with thresholds |
 | `gotwamp_sender_control_setup_seconds` | histogram | From connect to Start-Ack (Full) |
 | `gotwamp_sender_replies_discarded_total{reason="malformed\|auth\|late\|stray\|foreign_source"}` | counter | Datagrams received but not used for measurement (§6.5, ADR 0016). Every reason is always exported. The summaries have the same counts in `replies_discarded` (§9.5, §9.7) |
 | `gotwamp_sender_negative_owd_total` / `gotwamp_sender_invalid_rtt_total` | counter | Negative one-way delay (§7.4) / negative rtt |
@@ -1697,7 +1854,9 @@ One record per line. Common fields: `type`, `time` (RFC 3339 with nanoseconds), 
 - `replies_discarded` in a summary has the fields of the API message (§9.5), all of them always. The older fields `late` and `stray` of the summary repeat two of them
 - In addition to the example above, summaries include `pending`, `late`, `stray`, `lost_forward_est` / `lost_reverse_est` / `loss_split_valid`, `negative_owd`, `invalid_rtt`, `tx_timestamp_missing` / `tx_timestamp_invalid`, `unsupported_timestamp_format`, `reflected_mismatch`, `aborted` / `invalid`, `clock.max_clock_error_unknown` / `clock.tx_timestamps`, and `dscp_reflected: {count, mode, remarked, ce}` (null if absent). Packet records include `dscp_reflected` / `ecn_reflected` (null if absent)
 - `negotiation` in a summary has the fields of the API message (§9.5) with configuration names: `state` is `negotiated` (Full, the fields of the example) or `configured` (Light, only `assumed`: `dscp_ecn_monitoring`, `stamp`), and the whole is null when it is not known. `reason` in a run_error is a lower-case reason of §9.5, left out when the failure is not classified
+- `stamp` in a summary has the fields of `StampSummary` (§9.5), null without `stamp`, and in a packet record those of `StampReply`, null without `stamp_tlvs`. Names are those of the configuration (`class_of_service`, `sw_local`), and what no reply had is null
 - `timestamps` in a summary is `{sender, reflector, tai_offset}` (§9.5): the formats are `ntp`, `ptpv2` or `mixed`, `reflector` is null without a reply, `tai_offset` is in seconds and null when unknown or not used, and the whole is null when it is not known. Packet records have `sender_timestamp_format` and `reflector_timestamp_format`, by the Z bits of the reply
+- `quality` and `thresholds` in a summary have the fields of the API messages (§9.5), with the reasons, outcomes and units of §7.7 in lower case. `reasons` is always a list. `thresholds` is null without thresholds, `value` when a condition was not evaluated, `one_way.error_bound` when it is not known, and `one_way.budget` / `within_budget` without a budget
 - On shutdown, remaining records are written out. Once the deadline passes, the rest are dropped and counted in `jsonl_dropped_total`, the file is closed, and the call returns (a blocking destination does not prevent shutdown)
 - Rotation is by size (`max_size`) and number of generations (`max_files`). With `export.jsonl.rotate.daily: true` (default false), it additionally switches to a new file on the first record of each day (daily rotation)
 - Writing is asynchronous; on buffer overflow, records are dropped and `jsonl_dropped_total` is incremented
@@ -1709,6 +1868,7 @@ One record per line. Common fields: `type`, `time` (RFC 3339 with nanoseconds), 
 
 - `log/slog`. JSON (default) or text. Levels debug/info/warn/error
 - Run start, end, and failure, control connection accept/reject (with reason), configuration reload differences, and clock synchronization state changes are logged at info. Per-packet events are at debug
+- A run or window of a monitoring session that breaches its thresholds, or on which they could not be evaluated, is logged at warn (`thresholds breached`, `thresholds not evaluated`), with the values in `breached` and the reasons in `not_evaluated`, by condition. Aborted and invalid runs are not: they have records of their own
 - Peer address, port, and SID are output as structured fields. Packet content dumps are debug only
 - Monitoring session logs carry session, run_id, and target (plus SID for Full); ad hoc measurement logs carry run_id, target, and mode. The startup log includes the actual timestamping mode
 - Time values are output as strings of the form `43.5ms` in both JSON and text (not as nanosecond integers)
@@ -1785,7 +1945,7 @@ With `export.otlp.enabled`, the results of the monitoring sessions are sent as O
 | `gotwamp session list` | List monitoring sessions (name, target, mode, schedule, state, last result), all of them, by name. The CLI follows the pages of `ListSessions` (§9.5); JSON output is one document |
 | `gotwamp session show NAME` | Details (spec and the most recent summary) |
 | `gotwamp session add -f FILE.yaml` / `gotwamp session add NAME --target ... [same flags as ping] --frequency 60s` | Add (API-originated) |
-| `gotwamp session update NAME -f FILE.yaml` | Update (recreate). FILE.yaml accepts the same keys as `sender.sessions[]` (including `profile`, `reflector_sequence`, `dscp_ecn_monitoring`, `security`, `key_id`, `extensions`, `require_extensions`, `octets_to_reflect`, `padding_to_reflect`, `stamp`, `ssid`, `timestamp_format`). `tx_timestamp_wait` cannot be specified for API sessions (taken from sender.defaults) |
+| `gotwamp session update NAME -f FILE.yaml` | Update (recreate). FILE.yaml accepts the same keys as `sender.sessions[]` (including `profile`, `reflector_sequence`, `dscp_ecn_monitoring`, `security`, `key_id`, `extensions`, `require_extensions`, `octets_to_reflect`, `padding_to_reflect`, `stamp`, `ssid`, `stamp_tlvs`, `stamp_reply_dscp`, `timestamp_format`, `thresholds`, `min_samples`, `accuracy_budget`). `tx_timestamp_wait` cannot be specified for API sessions (taken from sender.defaults) |
 | `gotwamp session remove NAME` | Delete |
 | `gotwamp session start NAME` / `stop NAME` | Pause / resume |
 | `gotwamp stats NAME [--last N] [--since DURATION]` | Recent run/window summaries |
@@ -1794,7 +1954,7 @@ With `export.otlp.enabled`, the results of the monitoring sessions are sent as O
 | `gotwamp status` | Daemon status (version, uptime, roles, timestamping, clock sync, max error, number of sessions, store, exporters). The store line is `memory` or `sqlite <path> (N results written, N dropped, N failed)`. Each exporter that is on has a line: `otlp` is `<protocol> <endpoint> (N results sent, N dropped, N failed, N queued[, N points rejected])[, last error at <time>: "..."]`, and `jsonl` is `<path> (N records written, N dropped)[, last error: "..."]` |
 | `gotwamp capabilities` | What this binary supports and, when gotwampd can be reached, what gotwampd supports and has enabled (`GetCapabilities`, §9.5): roles, security modes, extensions, STAMP, timestamp sources, stores, exporters, and the reasons of run errors. Also the commands, the peer profiles (§11.4), the `--output` formats and the exit codes (§10.4) of this binary. Nothing is sent to a peer. Without a gotwampd, or with one that does not know the RPC, its part is reported as not known with the reason, and the exit code is 0. What peers support is always reported as not known |
 | `gotwamp reflector status` | Listeners, number of connections, number of flows, counters. The INTERFACE column shows what a listener is bound to (§6.1.1), `-` for none; `reflector sessions` has it for the Light flows |
-| `gotwamp reflector sessions [--limit N]` | List of Full sessions (the SECURITY column shows the mode) and Light flows, oldest first. Shows 1,000 entries by default, Full sessions first; `--limit 0` shows all. The CLI follows the pages of `ListReflectorSessions` (§9.5). When entries are left out, a last line tells the numbers shown and in total; with JSON output it goes to the standard error, and `next_page_token` is not empty |
+| `gotwamp reflector sessions [--limit N]` | List of Full sessions (the SECURITY column shows the mode) and Light flows, oldest first. Shows 1,000 entries by default, Full sessions first; `--limit 0` shows all. The SSID column of the Light flows is that of a STAMP session (§6.7), `-` for none. The CLI follows the pages of `ListReflectorSessions` (§9.5). When entries are left out, a last line tells the numbers shown and in total; with JSON output it goes to the standard error, and `next_page_token` is not empty |
 | `gotwamp config validate -f FILE` | Validate a configuration file (no daemon required) |
 | `gotwamp config resolve [-f FILE]` | Print the configuration as gotwampd uses it: every default filled in, and every session with the parameters it inherits (no daemon required). A comment `profile NAME` marks the values that a peer profile sets (YAML only). YAML in the schema of the file, or JSON with `--output json` / `jsonl`; both can be loaded again. The values of `export.otlp.headers` read `(redacted)`, and keys files are named, not read out. Warnings go to stderr. An invalid file: the problems on stderr, nothing on stdout, exit code 2. Without `-f` and without a file at the default path: the built-in defaults, with a warning |
 | `gotwamp config schema` | Print the JSON Schema of the configuration file (no daemon required, §9.2). The output is JSON whatever `--output` says; `jsonl` puts it on one line |
@@ -1851,8 +2011,13 @@ Follows twping's short options and adds long names alongside them.
 | `--require-extension NAME` | (none) | Fail if the Server does not offer the extension, which is requested too: `individual_session_control`, `reflect_octets`, `symmetrical_size`, `dscp_ecn_monitoring` or `ptpv2_timestamp`. Repeatable, or separated by commas (Full only, §5.4) |
 | `--stamp` | off | Send as STAMP (§6.7. Light only) |
 | `--ssid N` | 0 | STAMP SSID (0–65535. Requires STAMP: `--stamp`, or `stamp` in the peer profile or in `sender.defaults`) |
+| `--stamp-tlv NAME` | (none) | Ask the STAMP reflector with a TLV (§6.7): `location`, `timestamp_information`, `class_of_service`, `direct_measurement` or `follow_up_telemetry`. Repeatable, or separated by commas. Requires STAMP like `--ssid`. The summary has a `stamp …` line for each |
+| `--stamp-reply-dscp DSCP` | that of `-D` | DSCP the replies should have. Requires `--stamp-tlv class_of_service` |
 | `--dry-run` | off | Check the test and print its parameters with every default resolved, and where each comes from. Nothing is sent |
 | `--timestamp-format ntp\|ptpv2` | ntp | Timestamp format of the test packets (RFC 8186, §8.7). Full: requested from the Server, NTP if it does not offer it. Light: the reflector answers as it is configured |
+| `--fail-on CONDITIONS` | (none) | Thresholds (§7.7), such as `'loss>1%,rtt.p95>20ms'`, quoted because of the shell's `>`. Repeatable, which adds conditions. A breach is exit code 5, a threshold that could not be evaluated 6 (§10.4) |
+| `--min-samples N` | 1 | Fewest samples a metric is usable with (§7.7) |
+| `--accuracy-budget D` | (none) | Largest clock error the one-way delays are usable with (§7.7) |
 | `--direct` | off | Measure in the CLI's own process, without gotwampd (§10.5) |
 | `--keys-file PATH` | (empty; environment variable `GOTWAMP_KEYS_FILE`) | With `--direct` only: keys file for A / E / M (pfs format, §5.4), of mode 0600 or less |
 | `--timestamping auto\|kernel\|userspace` | auto | With `--direct` only: timestamping mode (§8.1). `hardware` is refused |
@@ -1898,11 +2063,20 @@ When one-way delay is invalid, both the forward and reverse lines get `(unsync: 
   ```
 - `dscp/ecn reported by N of M replies` tells what the replies showed (RFC 7750), with the most frequent DSCP and the remarked and CE counts. The line is there when a reply reported them or when they should
 - `format: ptpv2 (sender), ptpv2 (reflector); TAI offset 37 s` tells the timestamp formats on the wire. The line is there when either end used PTPv2; with an unknown TAI offset it ends in `TAI offset unknown: one-way delays not valid`
+- **Thresholds**: the summary ends with a line per condition, and with a line on the clock error before them when there is an accuracy budget. The one-line summaries have `breached: CONDITION, …` and `not evaluated: CONDITION, …`. With JSON output and twping's formats, stderr has one line with the conditions behind the exit code
+
+  ```
+  accuracy of one-way delays: clock error 210µs, within the budget of 1ms
+  threshold loss>1%: passed (0%)
+  threshold rtt.p95>20ms: BREACHED (31.2ms)
+  threshold fwd_delay.p95>10ms: not evaluated (reflector not synchronized)
+  ```
+- A gotwampd that does not know thresholds would leave them out and every result would pass. With `--fail-on`, `--min-samples` or `--accuracy-budget`, `ping`, `session add` and `session update` therefore first ask it with `ResolveTest`, and fail with exit code 4, before anything takes effect, when it does not
 - A run error reads `error in STAGE: MESSAGE [REASON]`, the reason being a lower-case name of §9.5, left out when the failure is not classified
 - **`-i` and twping**: the suffixes are those of twping, in either case. Without one, the distribution is that of `sender.defaults` (fixed unless configured), where twping takes a plain number as the mean of an exponential distribution: `twping -i 0.1` is `gotwamp ping -i 0.1e`. twping's lists of several slots (`0.1e,1f`) are refused with exit code 2
 - **`--dry-run`** resolves the test as the run would: the flags, `sender.defaults` of gotwampd (with `--direct`, the built-in defaults), and the same validation with the same exit codes. It opens no control connection and no test socket, sends no packet and **does not look the target up**, as a DNS query is traffic too; the output says so. Through gotwampd it uses `ResolveTest` (§9.5). A gotwampd that does not know the RPC makes it fail with exit code 4 and runs nothing. JSON output is the `ResolveTestResponse`
 - `--ttl` is 1–255 and `-p` is 1–65535 (0 is not allowed)
-- If a Full-only flag (`--security` other than unauthenticated, `--key-id`, `--max-pbkdf2-count`, `--isc`, `--symmetrical`, `--reflect-octets`, `--padding-to-reflect`, `--require-extension`) is used in Light, or a Light-only flag (`--stamp`, `--ssid`) in Full, the test is refused with exit code 2, and nothing is sent. The same holds for `-p` in Light, which has no control connection. With `--light` or `--full` the CLI refuses the flag itself. Otherwise the CLI does not know the mode: the resolution of the test (§9.5) refuses the parameter, in gotwampd or, with `--direct`, in the CLI, and names where the mode comes from. `--dscp-ecn` and `--timestamp-format` apply to both
+- If a Full-only flag (`--security` other than unauthenticated, `--key-id`, `--max-pbkdf2-count`, `--isc`, `--symmetrical`, `--reflect-octets`, `--padding-to-reflect`, `--require-extension`) is used in Light, or a Light-only flag (`--stamp`, `--ssid`, `--stamp-tlv`, `--stamp-reply-dscp`) in Full, the test is refused with exit code 2, and nothing is sent. The same holds for `-p` in Light, which has no control connection. With `--light` or `--full` the CLI refuses the flag itself. Otherwise the CLI does not know the mode: the resolution of the test (§9.5) refuses the parameter, in gotwampd or, with `--direct`, in the CLI, and names where the mode comes from. `--dscp-ecn` and `--timestamp-format` apply to both
 - If `reflected_mismatch` is non-zero, the summary includes a `reflect octets: N replies did not return …` line
 - The CLI warns on stderr for test packets exceeding 1472 (IPv4) / 1452 (IPv6) octets. For ping, it decides based on the resolved padding received in RunStarted, the header size of the mode (Appendix B) and the peer's address family. `--symmetrical` counts as in use, although the server may not offer it
 
@@ -1948,14 +2122,16 @@ These are the Sender Sequence Number; T1 and T2, each with its synchronized flag
 
 | Code | Meaning |
 |--------|------|
-| 0 | Success (for ping, at least one packet received) |
+| 0 | Success (for ping, at least one packet received and every threshold passed) |
 | 1 | All packets lost in ping, or a general error (including when a daemon that is shutting down rejects an RPC with `Aborted`) |
 | 2 | Invalid arguments or configuration |
 | 3 | Cannot connect to the daemon |
 | 4 | Protocol/control error (Server refusal, timeout, Modes mismatch, a required extension that is not offered) |
+| 5 | ping: a threshold (`--fail-on`, §7.7) was breached, also when all packets were lost |
+| 6 | ping: no threshold was breached, but at least one could not be evaluated |
 | 130 | Interrupted (SIGINT). ping prints the summary up to the point of interruption |
 
-The exit codes are the same with `ping --direct`, where 3 does not occur. Those of `selftest` and `doctor` are in §10.6 and §10.7. `gotwamp capabilities` lists them.
+Codes 5 and 6 occur only with `--fail-on`. A failed or interrupted run keeps its own code whatever the thresholds say (2, 3, 4, 130), and when all packets were lost and no condition is breached, the code is 1. The exit codes are the same with `ping --direct`, where 3 does not occur. Those of `selftest` and `doctor` are in §10.6 and §10.7. `gotwamp capabilities` lists them.
 
 ### 10.5 `gotwamp ping --direct`
 
@@ -2066,8 +2242,8 @@ Requirements derived from the research notes (research/oss-implementations.md, r
 | Huawei NE/CX (no free image) | Full Server+Reflector, Light sender/responder (session defined by 4-tuple, period 10/100/1000/30000ms, default padding 128, timeout 5s) | `client acl`, `tcp port` default 862. The Light responder requires a match down to the sender's IP and port | vendor-others §4 |
 | SONiC (VS image; whether a twamp container is included is unconfirmed) | Light sender/reflector (HLD 2023-06). Ports 862/863/1025–65535, interval 10/100/1000ms, timeout 1–10s, NTP/PTP format | Session defined by 4-tuple | vendor-others §5 |
 | VyOS (rolling is free) | Full server (862) via perfSONAR twampd | Same behavior as perfSONAR | vendor-others §5 |
-| asmie/stamp-suite 1.1.0 (open source, Rust) | STAMP sender and reflector, unauthenticated and authenticated, with the TLVs of RFC 8972 | The reflector is stateless unless started with `--stateful-reflector`, pads requests below 44 octets to the base packet, copies the SSID, clears the U flag of the Extra Padding TLV, answers in NTP whatever the format of the request, and sends with TTL 255 and DSCP 0. The sender accepts a zero SSID in the reply with a warning. Its authenticated packets are answered by gotwampd as unauthenticated ones, and it discards the replies | [ops/interop.md](ops/interop.md), oss-implementations |
-| cerfcast/teaparty, commit `7fb2bde` (open source, Rust, no releases) | STAMP sender and reflector, unauthenticated and authenticated, with TLVs | The reflector is stateful by default and counts from 1, sends its replies with TTL 64 (gotwamp reports about 191 hops too many in reverse), answers in NTP, and drops requests below 44 octets, those with non-zero MBZ octets and those with a TLV of Length 0 (`padding` 4). The sender sends one packet and computes no RTT. It requires zeros at offsets 41–43 of the reply, so it needs `light.stamp: true` when it sends an SSID | [ops/interop.md](ops/interop.md), oss-implementations |
+| asmie/stamp-suite 1.1.0 (open source, Rust) | STAMP sender and reflector, unauthenticated and authenticated, with the TLVs of RFC 8972 | The reflector is stateless unless started with `--stateful-reflector`, pads requests below 44 octets to the base packet, copies the SSID, processes the TLVs that gotwamp asks with (its Direct Measurement counts the replies before the present one), answers in NTP whatever the format of the request, and sends with TTL 255 and DSCP 0. The sender accepts a zero SSID in the reply with a warning. Its authenticated packets are answered by gotwampd as unauthenticated ones, and it discards the replies | [ops/interop.md](ops/interop.md), oss-implementations |
+| cerfcast/teaparty, commit `7fb2bde` (open source, Rust, no releases) | STAMP sender and reflector, unauthenticated and authenticated, with TLVs | The reflector is stateful by default and counts from 1, sends its replies with TTL 64 (gotwamp reports about 191 hops too many in reverse), answers in NTP, and drops requests below 44 octets, those with non-zero MBZ octets and those with a TLV of Length 0 (`padding` 4). It processes the TLVs that gotwamp asks with except Direct Measurement, and reports only the source address in the Location TLV. The sender sends one packet and computes no RTT. It requires zeros at offsets 41–43 of the reply, so it needs `light.stamp: true` when it sends an SSID | [ops/interop.md](ops/interop.md), oss-implementations |
 | getCUJO/twamp-light 1.4.4 (open source, C++) | TWAMP Light client and server. No TWAMP-Control | The server copies the Sender Sequence Number (stateless), cuts every reply to the length of the request even below 41 octets (use a padding of 27 or more), puts the TOS octet it received at offset 41 (present from padding 28; with `dscp_ecn_monitoring` use a padding of 30 or more, as gotwamp requires the 44 octets of RFC 7750), zeroes the reply padding, sends replies with its own `-T` DSCP, always sends Error Estimate 0x8001, ignores payloads above 1472 octets, and defaults to port 443. The client sends at least 42 octets, and in its `raw` / `clockcorrected` formats pairs replies by the Reflector Sequence Number, so it needs `light.sequence: copy_sender` when it reuses a source port within `flow_timeout`. The peer does not claim RFC 7750: the octet at offset 41 is not evidence of interoperability with that RFC | [ops/interop.md](ops/interop.md), oss-implementations |
 | nokia/twampy 1.3.2 (open source, Python) | TWAMP Light responder and sender, TWAMP-Control client (`controller`, `controlclient`). Unauth only, no TWAMP-Control server. Its README names STAMP, but the code has neither its packet formats nor its TLVs | The responder's reply ends after the Sender Error Estimate, at 38 octets, and gotwamp discards it as `malformed`: **start it with `--padding 3` or more**. That is the padding of its replies, whatever the length of the request, so octet 40 is a zero and not a Sender TTL (`fwd_hops` is meaningless). It numbers its replies itself, from 0 again at a Sender Sequence Number of 0 or after 30s, puts one time in both timestamps, and sends TTL 64, S=0 and its own `--tos` (default 0x88). The sender uses source port 20000 by default and expects Reflector Sequence Numbers from 0, so a second run within `flow_timeout` needs `light.sequence: copy_sender` to report the loss of each direction. The control client connects to port 862 only, requests zero addresses with Type-P 0, does not read the Port of Accept-Session (`honor_requested_port` must be on and the port free), ends with a Stop-Sessions for 0 sessions, and as `controller` over IPv6 writes IPVN 4, which gotwampd refuses | [ops/interop.md](ops/interop.md), oss-implementations §3.1 |
 
@@ -2089,7 +2265,7 @@ Requirements derived from the research notes (research/oss-implementations.md, r
 | CMP-12 | (fixed behavior) | — | Accept a reflected packet whose length differs from the sent length as long as it is at least 41 octets | Differences in truncation among vendors. getCUJO/twamp-light answers paddings below 27 with replies under 41 octets, which are discarded | perfSONAR twampd: replies longer than the 14 octets sent (`perfsonar/I-01`, padding 0). getCUJO/twamp-light server: 14 and 40 octets discarded (`twamplight/I-16`). nokia/twampy responder: 38 and 40 octets discarded, 41 and more used, shorter and longer than the request (`twampy/I-14`) |
 | CMP-13 | (fixed behavior) | — | Ignore unknown Modes bits and look only at the security mode (bits 0–3) and the feature bits we support (bits 4–6, 8 and 9). As the Server, also ignore feature bits that were not offered (§5.4) | RFC 4656 §3.1, tcaine #24 | From documentation |
 | CMP-14 | `sender_port` | 0 | Fix the source port (when the peer defines the test session by 4-tuple) | Cisco XE Light, Huawei, SONiC | getCUJO/twamp-light server (`twamplight/I-16`). A peer that defines the session by 4-tuple: from documentation |
-| CMP-15 | (fixed behavior) / reflector `light.stamp` | false | The Light reflector does not refuse based on received length and also reflects 44-octet STAMP packets. With `light.stamp: true` it replies in STAMP format (copying the SSID, MBZ at 41–43, TLV flags) (§6.7) | RFC 8762 §4.6, RFC 8972 | stamp-suite sender, true and false. teaparty sender, true, and false without an SSID: with one it refuses the reply, whose octets 41–43 then hold part of the SSID (`stamp/I-12`). A TLV sent without the U flag comes back without it. The Nokia sender: from documentation |
+| CMP-15 | (fixed behavior) / reflector `light.stamp` | false | The Light reflector does not refuse based on received length and also reflects 44-octet STAMP packets. With `light.stamp: true` it replies in STAMP format (copying the SSID, MBZ at 41–43, TLVs) (§6.7) | RFC 8762 §4.6, RFC 8972 | stamp-suite sender, true and false. teaparty sender, true, and false without an SSID: with one it refuses the reply, whose octets 41–43 then hold part of the SSID (`stamp/I-12`). A TLV sent without the U flag comes back without it. The Nokia sender: from documentation |
 | CMP-16 | `control_dscp` | 0 | DSCP of the control connection | RFC 5357 §3.1, perfSONAR #100 | From documentation |
 | CMP-17 | reflector `control.honor_requested_port` | true | Use the requested port if it is free even when outside the range (perfSONAR only within the range) | perfSONAR | nokia/twampy controller, which works with true only (`twampy/I-14`). `perfsonar/I-02` does not check which port was used |
 | CMP-18 | `end_delay` | 0s | Wait between the last packet and Stop-Sessions (twping uses 1s) | twping `-E` | From documentation |
@@ -2101,12 +2277,14 @@ Requirements derived from the research notes (research/oss-implementations.md, r
 | CMP-24 | reflector `light.timestamp_format` | match_sender | The Light reflector replies in the timestamp format matching the Z bit of the received packet (reply-in-kind). `ntp` / `ptpv2` fix the format (§6.6). Full negotiates it (§5.4). The sender's format is `timestamp_format`, default `ntp` | Nokia SR OS, SONiC (PTP format) | stamp-suite sender with match_sender, in NTP and PTPv2 (`stamp/I-12`). `ntp` and `ptpv2`: gotwamp to gotwamp on loopback only. The sender's `timestamp_format: ptpv2`: stamp-suite and teaparty reflectors, which answer in NTP (`stamp/I-13`). Nokia, SONiC: from documentation |
 | CMP-25 | (fixed behavior) | — | Always compute the IPv6 UDP checksum (Nokia drops 0 by default). Go UDP sockets always compute it | Nokia `allow-ipv6-udp-checksum-zero` | From documentation |
 | CMP-26 | reflector `control.enforce_start_time` | false | Whether the Full reflector drops packets arriving before the Start Time of Request-TW-Session as `not_started`. The default false reflects everything after Start-Sessions, preventing loss of the first packets due to the sender's clock running ahead (twping runs a few ms ahead due to an NTP offset being adjusted) (§6.4). true matches the SR Linux default behavior. | Interoperability testing with perfSONAR twping (2026-10), SR Linux `enforce-test-session-start-time` | perfSONAR twping with false (`perfsonar/I-02`). true: from documentation |
+| CMP-27 | (fixed behavior) | — | In STAMP mode the Light reflector tells sessions of one address and port apart by the SSID, when the MBZ octets behind it are zero (§6.7) | RFC 8972 §3 | stamp-suite sender, two SSIDs from one port (`TestSessionsBySSID`). teaparty sender with one SSID (`stamp/I-12`) |
+| CMP-28 | `stamp_tlvs`, `stamp_reply_dscp` / reflector `light.stamp`, `light.stamp_location` | (none), (empty) / false, true | The TLVs of RFC 8972 that the sender asks with and the reflector answers. A peer that does not know one returns it with the U flag, and the measurement goes on (§6.7) | RFC 8972 §4 | stamp-suite and teaparty, both directions (`stamp/I-12`, `stamp/I-13`): stamp-suite all of them, teaparty all but Direct Measurement, which it has as neither sender nor reflector and returns as not understood. `stamp_location: false`: gotwamp's own tests only. SR Linux: unverified |
 
 ### 11.3 Unverified Items to Confirm by Testing
 
 - Each Cisco OS: Start Time=0 vs. real time, response to Modes=2/4, multiple sessions on the same connection, acceptance of Sender Address=0
 - Junos: how connections from outside client-list are refused, DSCP/TTL of reflected packets, Modes value in the Server Greeting
-- RFC 5938 / RFC 6038 / RFC 7750: no run with another implementation yet. STAMP has run with stamp-suite and teaparty over IPv4 (below), not with a network operating system or a device. perfSONAR, getCUJO/twamp-light and nokia/twampy do not support any of them; the TOS octet the second puts at offset 41 is not RFC 7750. Confirm with SR Linux (mode bits 16/32/64 and STAMP reflector)
+- RFC 5938 / RFC 6038 / RFC 7750: no run with another implementation yet. STAMP has run with stamp-suite and teaparty over IPv4 (below), not with a network operating system or a device. perfSONAR, getCUJO/twamp-light and nokia/twampy do not support any of them; the TOS octet the second puts at offset 41 is not RFC 7750. Confirm with SR Linux (mode bits 16/32/64 and STAMP reflector, and which TLVs it answers)
 - Hardware timestamping: confirmation on a physical NIC (the development environment is virtio)
 - General: consistency of IPVN and Receiver Address when listening on IPv4-mapped IPv6, with a client other than gotwamp's own. gotwamp's client and server agree (`TestIPv4MappedControlConnection`)
 - SR Linux: whether the `twamp` / `stamp` / `oam-pm-ip` feature flags are enabled in the container version on `ixr-x1b` (`info from state system features`): 26.7.2 has no `/oam` on `ixr-d3l` and `ixr-d2l`, and `ixr-x1b` did not start on 2026-12-26 (evidence record `srlinux-start`). Also the threshold for the Full server's `timeout-too-large`, DSCP/TTL reflection by the STAMP reflector
@@ -2117,7 +2295,7 @@ Closed:
 
 - perfSONAR, requested ports outside `testports`: twampd accepts the request with a port of its own, which gotwamp uses, or refuses with `accept_alternate_port: false` (evidence records `perfsonar-open-sender` and `perfsonar-alternate-port-refused`)
 - perfSONAR, the authenticated, encrypted and mixed modes: both directions, IPv4 and IPv6 (evidence records `perfsonar-*-sender` and `perfsonar-*-reflector`)
-- STAMP base packet, SSID and Extra Padding TLV with independent software: both directions with stamp-suite and teaparty, IPv4 (evidence records `stampsuite-*` and `teaparty-*`)
+- STAMP base packet, SSID and the TLVs of §6.7 with independent software: both directions with stamp-suite and teaparty, IPv4 (evidence records `stampsuite-*` and `teaparty-*`)
 
 The evidence records are in `docs/conformance/evidence.yaml`; [ops/interop.md](ops/interop.md#compatibility) has the table made of them.
 
@@ -2203,7 +2381,7 @@ A peer profile holds what §11.1 and §11.2 say of one kind of peer, for the tes
 | RFC 7750 DSCP/ECN monitoring | **Implemented** (`dscp_ecn_monitoring`, §5.4, §6.2–§6.4). S-DSCP-ECN at offset 41, or 81 for A / E. Light takes it from the configuration, Full negotiates Modes bit 8 (`wire.PaddingLayout.DSCPECN`, `server.SessionSpec.DSCPECNMonitoring`) |
 | RFC 8186 PTPv2 timestamps | **Implemented** (`timestamp_format`, `clock.tai_offset`, §8.7). `internal/twamp/ptptime` alongside `ntptime`, `wire.TimeFormat` for the choice between them, Modes bit 9 in Full (`server.SessionSpec.PTPv2Timestamps`), reply-in-kind in Light and STAMP (CMP-24) |
 | RFC 5938 Individual Session Control | **Implemented (M7-2, §5.3, §5.6, §5.7)**. Start-N / Stop-N (`wire.SessionControl`), per-SID start/stop on the server, `StartN` / `StopN` on the client. gotwampd's sender remains one session per run |
-| STAMP (RFC 8762/8972) | **Base packet compatibility implemented (M7-3, §6.7, ADR 0012)**. STAMP mode of the Light reflector and STAMP sending by the Light sender (`internal/twamp/wire/stamp.go`). Authenticated mode, actual TLV processing and session identification by SSID are out of scope. The hook on the Light reply path (`reflector.Deps.Hook`) is kept |
+| STAMP (RFC 8762/8972) | **Implemented, unauthenticated only (§6.7, ADR 0012, ADR 0024)**. STAMP mode of the Light reflector and STAMP sending by the Light sender, sessions by SSID, and the TLVs of RFC 8972 except Access Report and HMAC (`internal/twamp/wire/stamp.go`, `stamptlv.go`). Authenticated mode and the HMAC TLV are reserved: the codec carries an HMAC TLV, `wire.TLVFacts` is where a key would come in, and a reply with the I flag is handled already. The hook on the Light reply path (`reflector.Deps.Hook`) is kept |
 | Hardware timestamping | **Implemented (M7-4, §8.1, §8.4, ADR 0014)**. `tstamp`'s `ModeHardware`, `Options.Interface`, `RxMeta.Hardware` / `HardwareRejected`, `HardwareReporter`. Settings `timestamping: hardware` / `hardware_interface` / `clock.hardware_error`, proto `TIMESTAMPING_MODE_HARDWARE`. Correcting the difference between the PHC and CLOCK_REALTIME (PTP_SYS_OFFSET) is future work |
 | Control connection reuse / multiple sessions | The Control-Client is kept as a state machine that can send multiple Request-TW-Session messages in the IDLE state (§5.6). If ISC (RFC 5938) is negotiated, sessions can also be added while ACTIVE (the client package supports this). gotwampd's sender remains one connection and one session per run (continuous uses a single connection for the whole run) |
 | Remote management (gRPC over TCP + mTLS), OTLP | gRPC over TCP + mTLS is **implemented (M7-5, ADR 0010, §9.5, §9.10)**. OTLP export is **implemented (ADR 0018, §9.11)**. Further exports can be added via the `ResultSink` interface |
@@ -2237,6 +2415,8 @@ A peer profile holds what §11.1 and §11.2 say of one kind of peer, for the tes
 | Sender | read_buffer | 0 (= 1MiB) |
 | Sender | extensions / require_extensions / octets_to_reflect / padding_to_reflect | (none) / (none) / 0 / 0 |
 | Sender | stamp / ssid / timestamp_format | false / 0 / ntp |
+| Sender | stamp_tlvs / stamp_reply_dscp | (none) / (empty = `dscp`) |
+| Sender | thresholds / min_samples / accuracy_budget | (none) / 1 / 0 (no limit) |
 | Sender | padding (A / E) | 64 when not specified (symmetric at 112 octets, §5.9, ADR 0015). Mixed: 27 |
 | Reflector | setup_timeout / servwait / refwait / partial_message_timeout | 30s / 900s / 900s / 60s |
 | Reflector | max_connections / max_connections_per_source / max_sessions_per_connection / max_sessions | 64 / 0 (no limit) / 16 / 1024 |
@@ -2253,7 +2433,7 @@ A peer profile holds what §11.1 and §11.2 say of one kind of peer, for the tes
 | Reflector | Offered security modes (control.modes) / control.keys_file | empty = unauthenticated only if there is no keys_file, all four if there is one / (empty) |
 | Reflector | Offered extensions (control.extensions) | individual_session_control, reflect_octets, symmetrical_size, dscp_ecn_monitoring, ptpv2_timestamp |
 | Reflector | control.enforce_start_time | false (everything after Start-Sessions is reflected) |
-| Reflector | light.stamp / light.timestamp_format | false / match_sender |
+| Reflector | light.stamp / light.stamp_location / light.timestamp_format | false / true / match_sender |
 | Reflector | Client-IV reuse detection | Most recent 4096 |
 | daemon | timestamping / clock.userspace_error / clock.kernel_error / clock.hardware_error | auto / 50µs / 5µs / 1µs |
 | daemon | clock.tai_offset / error added while it is unknown | auto (the kernel's) / 64s (constant) |
@@ -2309,7 +2489,7 @@ RFC 6038 Symmetrical Size and STAMP (padding denoted P):
 | DSCP and ECN Monitoring (Unauth / Mixed / Light) | 14 + P | max(14 + P, 44) | Symmetric from P = 30; the default 27 gives 41 / 44. A / E: as without it |
 | DSCP and ECN Monitoring with Reflect Octets of L (Unauth / Mixed) | 14 + P (P ≥ 27 + L) | max(14 + P, 44 + L) | Symmetric from P = 30 + L; up to 3 octets longer below that (a test packet shorter than negotiated: up to 30, the difference of the headers) |
 | DSCP and ECN Monitoring with Symmetrical Size (Unauth / Mixed) | 42 + P | max(42 + P, 44) | MBZ 28 (RFC 7750 Figure 4) |
-| STAMP (Light, `stamp`) | 44 + P (P is 0 or at least 4, Extra Padding TLV) | 44 + P | A reflector in STAMP mode uses max(received length, 44) |
+| STAMP (Light, `stamp`) | 44 + T + P (P is 0 or at least 4, Extra Padding TLV) | 44 + T + P | T: the octets of `stamp_tlvs`, 60 + 8 + 8 + 16 + 20 = 112 for all. A reflector in STAMP mode uses max(received length, 44) |
 
 ### Appendix C. References
 

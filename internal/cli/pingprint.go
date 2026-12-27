@@ -132,10 +132,11 @@ func localStage(s gotwampv1.RunStage) bool {
 	return s == gotwampv1.RunStage_RUN_STAGE_TEST || s == gotwampv1.RunStage_RUN_STAGE_INTERNAL
 }
 
-// exitStatus is ExitOK when at least one reply arrived (SPEC §10.4).
+// exitStatus is ExitOK when at least one reply arrived and no threshold
+// speaks against the results of spec (SPEC §10.4).
 //
 //declscope:shared // runPing exits with it
-func (p *pingPrinter) exitStatus() error {
+func (p *pingPrinter) exitStatus(spec *gotwampv1.TestSpec) error {
 	if e := p.runErr; e != nil && p.summary == nil {
 		code := ExitProtocol
 		if localStage(e.GetStage()) {
@@ -162,18 +163,22 @@ func (p *pingPrinter) exitStatus() error {
 		}
 		return exitf(ExitProtocol, "%s", msg)
 	}
-	if p.summary.GetReceived() == 0 {
+	verdict := p.summary.GetThresholds()
+	if p.summary.GetReceived() == 0 && verdict.GetOutcome() != gotwampv1.ThresholdOutcome_THRESHOLD_OUTCOME_BREACHED {
 		// The summary already says it; exit quietly.
 		return exitf(ExitFailure, "")
 	}
-	return nil
+	if verdict == nil && spec.GetThresholds() != "" {
+		return errQualityUnknown() // another gotwampd than the one that was asked
+	}
+	return thresholdStatus(verdict, p.output == "table")
 }
 
 // runStatus returns the error a ping with this outcome ends with.
 //
 //declscope:shared // the probes of selftest and doctor exit as a ping does
 func runStatus(s *gotwampv1.RunSummary, e *gotwampv1.RunError) error {
-	return (&pingPrinter{output: "table", summary: s, runErr: e}).exitStatus()
+	return (&pingPrinter{output: "table", summary: s, runErr: e}).exitStatus(nil)
 }
 
 func (p *pingPrinter) printJSON(m proto.Message) error {

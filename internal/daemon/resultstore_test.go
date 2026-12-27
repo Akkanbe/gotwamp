@@ -23,6 +23,7 @@ func TestSQLiteStore(t *testing.T) {
 		Spec: &gotwampv1.TestSpec{
 			Target: "127.0.0.1", Mode: gotwampv1.Mode_MODE_LIGHT, ReceiverPort: proto.Uint32(uint32(r.d.LightAddrs()[0].Port())),
 			Count: proto.Uint32(3), Interval: durationpb.New(10 * time.Millisecond), Timeout: durationpb.New(time.Second),
+			Thresholds: proto.String("rtt.max>=0s"),
 		},
 		Schedule: &gotwampv1.Schedule{Frequency: durationpb.New(time.Hour)},
 	}
@@ -42,6 +43,9 @@ func TestSQLiteStore(t *testing.T) {
 	st, err := gotwampv1.NewSenderServiceClient(r.conn).GetSessionStats(t.Context(), &gotwampv1.GetSessionStatsRequest{Name: "kept"})
 	if err != nil || len(st.GetSummaries()) != 1 || st.GetSummaries()[0].GetReceived() != 3 || st.GetSummaries()[0].GetSpec().GetCount() != 3 {
 		t.Fatalf("after a restart: %v, %v", st, err)
+	}
+	if s := st.GetSummaries()[0]; s.GetThresholds().GetOutcome() != gotwampv1.ThresholdOutcome_THRESHOLD_OUTCOME_BREACHED || !s.GetQuality().GetRtt().GetUsable() {
+		t.Errorf("after a restart: thresholds %v, quality %v", s.GetThresholds(), s.GetQuality())
 	}
 	status, err := gotwampv1.NewDaemonServiceClient(r.conn).GetStatus(t.Context(), &gotwampv1.GetStatusRequest{})
 	if err != nil || status.GetStore().GetBackend() != "sqlite" || status.GetStore().GetPath() != db {

@@ -137,6 +137,7 @@ func (b *metricsBuilder) add(r *result) {
 		}
 		b.sum("gotwamp.sender.runs", "{run}", "Runs and windows, by result.", r, r.tally.runs[i], "result", name)
 	}
+	b.thresholdResults(r)
 	for _, stage := range slices.Sorted(maps.Keys(r.tally.stages)) {
 		b.sum("gotwamp.sender.run_errors", "{run}", "Failed runs, by the stage that failed.", r, r.tally.stages[stage], "stage", stage)
 	}
@@ -147,6 +148,32 @@ func (b *metricsBuilder) add(r *result) {
 	b.gauge("gotwamp.sender.last_run.timestamp", "s", "End time of the run or window, as a Unix time.", r, float64(r.end.UnixNano())/1e9, "", "")
 	if r.good {
 		b.statistics(r)
+		b.lastThresholds(r)
+	}
+}
+
+// thresholdResults adds the counters of a session that has or had
+// thresholds. Like the packet counters they come with the summaries (see add).
+func (b *metricsBuilder) thresholdResults(r *result) {
+	counted := r.tally.thresholds != [len(stats.Outcomes)]uint64{}
+	if r.event.Kind == store.EventRunSkipped || !counted && (b.delta || len(r.event.Session.Criteria.Thresholds) == 0) {
+		return
+	}
+	for i, o := range stats.Outcomes {
+		if v := r.tally.thresholds[i]; v > 0 || !b.delta {
+			b.sum("gotwamp.sender.threshold_results", "{run}", "Runs and windows compared with thresholds, by outcome.", r, v, "result", string(o))
+		}
+	}
+}
+
+// lastThresholds adds the gauges of a completed run or window.
+func (b *metricsBuilder) lastThresholds(r *result) {
+	if r.verdict.Outcome == "" {
+		return
+	}
+	for _, o := range stats.Outcomes {
+		b.gauge("gotwamp.sender.last_run.thresholds", "{condition}", "Thresholds of the run or window, by outcome.", r,
+			float64(len(r.verdict.Conditions(o))), "result", string(o))
 	}
 }
 

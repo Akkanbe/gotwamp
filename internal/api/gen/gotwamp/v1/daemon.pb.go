@@ -1221,8 +1221,14 @@ type StampCapability struct {
 	Ssid bool `protobuf:"varint,2,opt,name=ssid,proto3" json:"ssid,omitempty"`
 	// The authenticated mode (RFC 8762 §4.2.2, §4.3.2).
 	Authenticated bool `protobuf:"varint,3,opt,name=authenticated,proto3" json:"authenticated,omitempty"`
-	// The processing of TLVs (RFC 8972 §4).
-	Tlvs          bool `protobuf:"varint,4,opt,name=tlvs,proto3" json:"tlvs,omitempty"`
+	// The processing of TLVs (RFC 8972 §4): some of them, which the following
+	// lists name.
+	Tlvs bool `protobuf:"varint,4,opt,name=tlvs,proto3" json:"tlvs,omitempty"`
+	// The TLVs that the Session-Sender can ask with.
+	SenderTlvs []StampTlv `protobuf:"varint,14,rep,packed,name=sender_tlvs,json=senderTlvs,proto3,enum=gotwamp.v1.StampTlv" json:"sender_tlvs,omitempty"`
+	// The TLVs that the Session-Reflector answers; it returns the others as not
+	// understood. Empty in local, which has no reflector.
+	ReflectorTlvs []StampTlv `protobuf:"varint,15,rep,packed,name=reflector_tlvs,json=reflectorTlvs,proto3,enum=gotwamp.v1.StampTlv" json:"reflector_tlvs,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1283,6 +1289,20 @@ func (x *StampCapability) GetTlvs() bool {
 		return x.Tlvs
 	}
 	return false
+}
+
+func (x *StampCapability) GetSenderTlvs() []StampTlv {
+	if x != nil {
+		return x.SenderTlvs
+	}
+	return nil
+}
+
+func (x *StampCapability) GetReflectorTlvs() []StampTlv {
+	if x != nil {
+		return x.ReflectorTlvs
+	}
+	return nil
 }
 
 // TimestampingCapability is one source of packet timestamps.
@@ -1619,12 +1639,15 @@ const file_gotwamp_v1_daemon_proto_rawDesc = "" +
 	"\x03rfc\x18\x04 \x01(\rR\x03rfc\x12\x1d\n" +
 	"\aoffered\x18\x05 \x01(\bH\x00R\aoffered\x88\x01\x01B\n" +
 	"\n" +
-	"\b_offered\"s\n" +
+	"\b_offered\"\xe7\x01\n" +
 	"\x0fStampCapability\x12\x12\n" +
 	"\x04base\x18\x01 \x01(\bR\x04base\x12\x12\n" +
 	"\x04ssid\x18\x02 \x01(\bR\x04ssid\x12$\n" +
 	"\rauthenticated\x18\x03 \x01(\bR\rauthenticated\x12\x12\n" +
-	"\x04tlvs\x18\x04 \x01(\bR\x04tlvs\"\xa0\x01\n" +
+	"\x04tlvs\x18\x04 \x01(\bR\x04tlvs\x125\n" +
+	"\vsender_tlvs\x18\x0e \x03(\x0e2\x14.gotwamp.v1.StampTlvR\n" +
+	"senderTlvs\x12;\n" +
+	"\x0ereflector_tlvs\x18\x0f \x03(\x0e2\x14.gotwamp.v1.StampTlvR\rreflectorTlvs\"\xa0\x01\n" +
 	"\x16TimestampingCapability\x120\n" +
 	"\x04mode\x18\x01 \x01(\x0e2\x1c.gotwamp.v1.TimestampingModeR\x04mode\x12<\n" +
 	"\favailability\x18\x02 \x01(\x0e2\x18.gotwamp.v1.AvailabilityR\favailability\x12\x16\n" +
@@ -1704,6 +1727,7 @@ var file_gotwamp_v1_daemon_proto_goTypes = []any{
 	(Mode)(0),                       // 24: gotwamp.v1.Mode
 	(SecurityMode)(0),               // 25: gotwamp.v1.SecurityMode
 	(Extension)(0),                  // 26: gotwamp.v1.Extension
+	(StampTlv)(0),                   // 27: gotwamp.v1.StampTlv
 }
 var file_gotwamp_v1_daemon_proto_depIdxs = []int32{
 	20, // 0: gotwamp.v1.ClockStatus.max_error:type_name -> google.protobuf.Duration
@@ -1729,19 +1753,21 @@ var file_gotwamp_v1_daemon_proto_depIdxs = []int32{
 	24, // 20: gotwamp.v1.RoleCapability.modes:type_name -> gotwamp.v1.Mode
 	25, // 21: gotwamp.v1.SecurityModeCapability.mode:type_name -> gotwamp.v1.SecurityMode
 	26, // 22: gotwamp.v1.ExtensionCapability.extension:type_name -> gotwamp.v1.Extension
-	22, // 23: gotwamp.v1.TimestampingCapability.mode:type_name -> gotwamp.v1.TimestampingMode
-	2,  // 24: gotwamp.v1.TimestampingCapability.availability:type_name -> gotwamp.v1.Availability
-	4,  // 25: gotwamp.v1.DaemonService.GetStatus:input_type -> gotwamp.v1.GetStatusRequest
-	9,  // 26: gotwamp.v1.DaemonService.GetCapabilities:input_type -> gotwamp.v1.GetCapabilitiesRequest
-	18, // 27: gotwamp.v1.DaemonService.ReloadConfig:input_type -> gotwamp.v1.ReloadConfigRequest
-	5,  // 28: gotwamp.v1.DaemonService.GetStatus:output_type -> gotwamp.v1.GetStatusResponse
-	10, // 29: gotwamp.v1.DaemonService.GetCapabilities:output_type -> gotwamp.v1.GetCapabilitiesResponse
-	19, // 30: gotwamp.v1.DaemonService.ReloadConfig:output_type -> gotwamp.v1.ReloadConfigResponse
-	28, // [28:31] is the sub-list for method output_type
-	25, // [25:28] is the sub-list for method input_type
-	25, // [25:25] is the sub-list for extension type_name
-	25, // [25:25] is the sub-list for extension extendee
-	0,  // [0:25] is the sub-list for field type_name
+	27, // 23: gotwamp.v1.StampCapability.sender_tlvs:type_name -> gotwamp.v1.StampTlv
+	27, // 24: gotwamp.v1.StampCapability.reflector_tlvs:type_name -> gotwamp.v1.StampTlv
+	22, // 25: gotwamp.v1.TimestampingCapability.mode:type_name -> gotwamp.v1.TimestampingMode
+	2,  // 26: gotwamp.v1.TimestampingCapability.availability:type_name -> gotwamp.v1.Availability
+	4,  // 27: gotwamp.v1.DaemonService.GetStatus:input_type -> gotwamp.v1.GetStatusRequest
+	9,  // 28: gotwamp.v1.DaemonService.GetCapabilities:input_type -> gotwamp.v1.GetCapabilitiesRequest
+	18, // 29: gotwamp.v1.DaemonService.ReloadConfig:input_type -> gotwamp.v1.ReloadConfigRequest
+	5,  // 30: gotwamp.v1.DaemonService.GetStatus:output_type -> gotwamp.v1.GetStatusResponse
+	10, // 31: gotwamp.v1.DaemonService.GetCapabilities:output_type -> gotwamp.v1.GetCapabilitiesResponse
+	19, // 32: gotwamp.v1.DaemonService.ReloadConfig:output_type -> gotwamp.v1.ReloadConfigResponse
+	30, // [30:33] is the sub-list for method output_type
+	27, // [27:30] is the sub-list for method input_type
+	27, // [27:27] is the sub-list for extension type_name
+	27, // [27:27] is the sub-list for extension extendee
+	0,  // [0:27] is the sub-list for field type_name
 }
 
 func init() { file_gotwamp_v1_daemon_proto_init() }

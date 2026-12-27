@@ -42,7 +42,7 @@ Most documents are messages of the gRPC API in the JSON form of Protocol Buffers
 - Durations are strings of decimal seconds with the suffix `s`, and 0, 3, 6 or 9 digits after the point: `"2s"`, `"0.100s"`, `"0.000024375s"`. They can be negative
 - Times are strings in RFC 3339 format, in UTC
 - Enum values are strings with the name of the value, such as `"MODE_FULL"`. The value that ends in `_UNSPECIFIED` means "not set" or "does not apply"
-- Bytes are in Base64. The only such field is `sid`, which the text output and the logs show in hexadecimal
+- Bytes are in Base64. The only such fields are `sid` and `source_mac`, which the text output shows in hexadecimal
 - Zeros, `false`, empty strings and empty lists are printed. **An absent field is therefore not a zero**: it means that there is no value or that it is not known. [Fields that can be absent](#fields-that-can-be-absent) lists them
 - White space, and the order of the fields, mean nothing. The white space differs between builds on purpose
 
@@ -54,11 +54,13 @@ When `gotwamp` and gotwampd have different versions, a field that `gotwamp` does
 
 | Exit status | Meaning | stdout with `--json` |
 |------|------|------|
-| 0 | Success. For `ping`: at least one reply arrived | The document |
+| 0 | Success. For `ping`: at least one reply arrived, and every threshold (`--fail-on`) passed | The document |
 | 1 | `ping`: no reply arrived, or the test failed on the sending host. Otherwise an error without a status of its own | `ping`: the document, with a `summary` or an `error` event. Otherwise empty |
 | 2 | Wrong arguments, or an invalid configuration | Empty, but for `config validate` |
 | 3 | gotwampd cannot be reached. Not with `--direct` | Empty |
 | 4 | The control connection or the peer failed: refused, timed out, no common security mode, a required extension not offered. Also a call that an older gotwampd does not know | `ping`: the document, with an `error` event. Otherwise empty |
+| 5 | `ping`: a threshold (`--fail-on`) was breached, also when no reply arrived | The document |
+| 6 | `ping`: no threshold was breached, but at least one could not be evaluated: it did not pass either | The document |
 | 130 | Interrupted (SIGINT) | `ping`: the document, with the summary up to then and `"aborted": true` |
 
 - Except for a `ping` that lost every packet, a command that fails writes one line to stderr that starts with `gotwamp: `. The text is for people and can change. Decide by the exit status and, for a failed run, by `reason`
@@ -139,7 +141,7 @@ The `packet` event of the second reply is left out.
           "ipv": "ADDRESS_FAMILY_AUTO",
           "source_address": "",
           "interface": "",
-          "control_port": 36793,
+          "control_port": 33755,
           "receiver_port": 0,
           "sender_port": 0,
           "count": 2,
@@ -173,21 +175,25 @@ The `packet` event of the second reply is left out.
           "padding_to_reflect": 0,
           "stamp": false,
           "ssid": 0,
+          "stamp_tlvs": [],
           "require_extensions": [],
-          "timestamp_format": "TIMESTAMP_FORMAT_NTP"
+          "timestamp_format": "TIMESTAMP_FORMAT_NTP",
+          "thresholds": "",
+          "min_samples": 1,
+          "accuracy_budget": "0s"
         },
         "local": {
           "address": "127.0.0.1",
-          "port": 53457,
+          "port": 53758,
           "control_port": 0
         },
         "remote": {
           "address": "127.0.0.1",
-          "port": 27397,
+          "port": 22940,
           "control_port": 0
         },
-        "sid": "fwAAAe7aZxKOs5PSNSBlbA==",
-        "started_at": "2026-12-26T16:17:22.557620407Z",
+        "sid": "fwAAAe7axAWEuqZADzMfpw==",
+        "started_at": "2026-12-26T22:53:57.518622106Z",
         "negotiation": {
           "state": "NEGOTIATION_STATE_NEGOTIATED",
           "offered_modes": 895,
@@ -211,21 +217,21 @@ The `packet` event of the second reply is left out.
         }
       },
       "session": "",
-      "run_id": "01MASJ8Z3VADAC3E6A35EXBSYY"
+      "run_id": "01MAT8Z4CEFMC0Y9K781RJ3A6Q"
     },
     {
       "packet": {
         "seq": 0,
         "reflector_seq": 0,
-        "t1": "2026-12-26T16:17:22.557872261Z",
-        "t2": "2026-12-26T16:17:22.557875289Z",
-        "t3": "2026-12-26T16:17:22.557920169Z",
-        "t4": "2026-12-26T16:17:22.557923411Z",
-        "rtt": "0.000006270s",
-        "rtt_raw": "0.000051150s",
-        "fwd_delay": "0.000003028s",
-        "rev_delay": "0.000003242s",
-        "reflector_delay": "0.000044880s",
+        "t1": "2026-12-26T22:53:57.518811774Z",
+        "t2": "2026-12-26T22:53:57.518823534Z",
+        "t3": "2026-12-26T22:53:57.518872586Z",
+        "t4": "2026-12-26T22:53:57.518892337Z",
+        "rtt": "0.000031511s",
+        "rtt_raw": "0.000080563s",
+        "fwd_delay": "0.000011760s",
+        "rev_delay": "0.000019751s",
+        "reflector_delay": "0.000049052s",
         "owd_valid": true,
         "sender_ttl_at_reflector": 255,
         "reflector_ttl_received": 255,
@@ -248,15 +254,15 @@ The `packet` event of the second reply is left out.
           "error": "0.000150681s"
         },
         "t1_from_kernel": true,
-        "clock_offset_hint": "-0.000000107s"
+        "clock_offset_hint": "-0.000003995s"
       },
       "session": "",
-      "run_id": "01MASJ8Z3VADAC3E6A35EXBSYY"
+      "run_id": "01MAT8Z4CEFMC0Y9K781RJ3A6Q"
     },
     {
       "summary": {
         "session": "",
-        "run_id": "01MASJ8Z3VADAC3E6A35EXBSYY",
+        "run_id": "01MAT8Z4CEFMC0Y9K781RJ3A6Q",
         "spec": {
           "target": "127.0.0.1",
           "mode": "MODE_FULL",
@@ -264,7 +270,7 @@ The `packet` event of the second reply is left out.
           "ipv": "ADDRESS_FAMILY_AUTO",
           "source_address": "",
           "interface": "",
-          "control_port": 36793,
+          "control_port": 33755,
           "receiver_port": 0,
           "sender_port": 0,
           "count": 2,
@@ -298,22 +304,26 @@ The `packet` event of the second reply is left out.
           "padding_to_reflect": 0,
           "stamp": false,
           "ssid": 0,
+          "stamp_tlvs": [],
           "require_extensions": [],
-          "timestamp_format": "TIMESTAMP_FORMAT_NTP"
+          "timestamp_format": "TIMESTAMP_FORMAT_NTP",
+          "thresholds": "",
+          "min_samples": 1,
+          "accuracy_budget": "0s"
         },
         "local": {
           "address": "127.0.0.1",
-          "port": 53457,
+          "port": 53758,
           "control_port": 0
         },
         "remote": {
           "address": "127.0.0.1",
-          "port": 27397,
+          "port": 22940,
           "control_port": 0
         },
-        "sid": "fwAAAe7aZxKOs5PSNSBlbA==",
-        "started_at": "2026-12-26T16:17:22.557781509Z",
-        "ended_at": "2026-12-26T16:17:22.567990785Z",
+        "sid": "fwAAAe7axAWEuqZADzMfpw==",
+        "started_at": "2026-12-26T22:53:57.518727065Z",
+        "ended_at": "2026-12-26T22:53:57.528817071Z",
         "sent": 2,
         "received": 2,
         "lost": 0,
@@ -333,62 +343,62 @@ The `packet` event of the second reply is left out.
         "lost_reverse_est": "0",
         "loss_split_valid": true,
         "rtt": {
-          "min": "0.000006270s",
-          "mean": "0.000012057s",
-          "median": "0.000012057s",
-          "max": "0.000017843s",
-          "p95": "0.000017264s",
-          "p99": "0.000017727s",
-          "stddev": "0.000008183s",
+          "min": "0.000012191s",
+          "mean": "0.000021851s",
+          "median": "0.000021851s",
+          "max": "0.000031511s",
+          "p95": "0.000030545s",
+          "p99": "0.000031318s",
+          "stddev": "0.000013661s",
           "samples": 2
         },
         "fwd_delay": {
-          "min": "0.000001930s",
-          "mean": "0.000002479s",
-          "median": "0.000002479s",
-          "max": "0.000003028s",
-          "p95": "0.000002973s",
-          "p99": "0.000003017s",
-          "stddev": "0.000000776s",
+          "min": "0.000004045s",
+          "mean": "0.000007903s",
+          "median": "0.000007903s",
+          "max": "0.000011760s",
+          "p95": "0.000011374s",
+          "p99": "0.000011683s",
+          "stddev": "0.000005455s",
           "samples": 2
         },
         "rev_delay": {
-          "min": "0.000003242s",
-          "mean": "0.000009578s",
-          "median": "0.000009578s",
-          "max": "0.000015913s",
-          "p95": "0.000015279s",
-          "p99": "0.000015786s",
-          "stddev": "0.000008960s",
+          "min": "0.000008146s",
+          "mean": "0.000013949s",
+          "median": "0.000013949s",
+          "max": "0.000019751s",
+          "p95": "0.000019171s",
+          "p99": "0.000019635s",
+          "stddev": "0.000008206s",
           "samples": 2
         },
         "reflector_delay": {
-          "min": "0.000033206s",
-          "mean": "0.000039043s",
-          "median": "0.000039043s",
-          "max": "0.000044880s",
-          "p95": "0.000044296s",
-          "p99": "0.000044763s",
-          "stddev": "0.000008255s",
+          "min": "0.000039460s",
+          "mean": "0.000044256s",
+          "median": "0.000044256s",
+          "max": "0.000049052s",
+          "p95": "0.000048572s",
+          "p99": "0.000048956s",
+          "stddev": "0.000006783s",
           "samples": 2
         },
         "owd_valid": true,
         "jitter": {
-          "ipdv_rtt_mean": "0.000011573s",
-          "ipdv_rtt_max": "0.000011573s",
-          "ipdv_rtt_p95": "0.000011573s",
-          "ipdv_fwd_mean": "0.000001098s",
-          "ipdv_rev_mean": "0.000012671s",
-          "pdv_rtt_p95": "0.000010994s",
-          "pdv_rtt_p99": "0.000011457s",
-          "pdv_rtt_p999": "0.000011561s",
-          "jitter_rfc3550": "0.000000723s",
-          "rtt_stddev": "0.000008183s",
-          "jitter_p95_p50": "0.000005207s",
-          "ipdv_fwd_max": "0.000001098s",
-          "ipdv_fwd_p95": "0.000001098s",
-          "ipdv_rev_max": "0.000012671s",
-          "ipdv_rev_p95": "0.000012671s"
+          "ipdv_rtt_mean": "0.000019320s",
+          "ipdv_rtt_max": "0.000019320s",
+          "ipdv_rtt_p95": "0.000019320s",
+          "ipdv_fwd_mean": "0.000007715s",
+          "ipdv_rev_mean": "0.000011605s",
+          "pdv_rtt_p95": "0.000018354s",
+          "pdv_rtt_p99": "0.000019127s",
+          "pdv_rtt_p999": "0.000019301s",
+          "jitter_rfc3550": "0.000001208s",
+          "rtt_stddev": "0.000013661s",
+          "jitter_p95_p50": "0.000008694s",
+          "ipdv_fwd_max": "0.000007715s",
+          "ipdv_fwd_p95": "0.000007715s",
+          "ipdv_rev_max": "0.000011605s",
+          "ipdv_rev_p95": "0.000011605s"
         },
         "hops": {
           "fwd_min": 0,
@@ -439,10 +449,77 @@ The `packet` event of the second reply is left out.
         "timestamps": {
           "sender": "TIMESTAMP_FORMAT_NTP",
           "reflector": "TIMESTAMP_FORMAT_NTP"
+        },
+        "quality": {
+          "loss": {
+            "usable": true,
+            "reasons": [],
+            "samples": 2
+          },
+          "loss_split": {
+            "usable": true,
+            "reasons": [],
+            "samples": 2
+          },
+          "dup": {
+            "usable": true,
+            "reasons": [],
+            "samples": 2
+          },
+          "reordered": {
+            "usable": true,
+            "reasons": [],
+            "samples": 2
+          },
+          "rtt": {
+            "usable": true,
+            "reasons": [],
+            "samples": 2
+          },
+          "fwd_delay": {
+            "usable": true,
+            "reasons": [],
+            "samples": 2
+          },
+          "rev_delay": {
+            "usable": true,
+            "reasons": [],
+            "samples": 2
+          },
+          "reflector_delay": {
+            "usable": true,
+            "reasons": [],
+            "samples": 2
+          },
+          "ipdv_rtt": {
+            "usable": true,
+            "reasons": [],
+            "samples": 1
+          },
+          "ipdv_fwd": {
+            "usable": true,
+            "reasons": [],
+            "samples": 1
+          },
+          "ipdv_rev": {
+            "usable": true,
+            "reasons": [],
+            "samples": 1
+          },
+          "rtt_variation": {
+            "usable": true,
+            "reasons": [],
+            "samples": 2
+          },
+          "one_way": {
+            "sender_synced": true,
+            "reflector_synced": true,
+            "error_bound": "0.000256063s"
+          }
         }
       },
       "session": "",
-      "run_id": "01MASJ8Z3VADAC3E6A35EXBSYY"
+      "run_id": "01MAT8Z4CEFMC0Y9K781RJ3A6Q"
     }
   ]
 }
@@ -451,6 +528,55 @@ The `packet` event of the second reply is left out.
 - `rtt` is without the processing time of the reflector, `rtt_raw` with it
 - `fwd_delay` and `rev_delay` mean something only when `owd_valid` is true, which needs synchronized clocks on both sides. `clock.max_clock_error` is their error bound
 - `spec` is what was asked for. `negotiation` is what the peer agreed to
+- `quality` says of each metric whether it is `usable`, with the `reasons` when it is not ([SPEC §7.7](../SPEC.md#77-result-quality-and-thresholds)). A metric with fewer samples than `--min-samples` is not usable, and neither are one-way delays without synchronized clocks. `one_way` has the clock error that both ends told (`error_bound`)
+
+### Thresholds
+
+With `--fail-on`, the summary has `thresholds`: the `outcome` of the test, and that of each condition. The statuses 5 and 6 of a `ping` say the same.
+
+<!-- example: ping-thresholds -->
+`gotwamp ping --json -c 2 -i 10ms --fail-on 'loss>1%,rtt.max>1ns,fwd_delay.p95>5ms' --accuracy-budget 1ns 192.0.2.10` has exit status 5. The `thresholds` of its summary:
+
+```json
+{
+  "outcome": "THRESHOLD_OUTCOME_BREACHED",
+  "conditions": [
+    {
+      "condition": "loss\u003e1%",
+      "metric": "loss",
+      "outcome": "THRESHOLD_OUTCOME_PASSED",
+      "value": 0,
+      "limit": 0.01,
+      "unit": "THRESHOLD_UNIT_RATIO",
+      "reasons": []
+    },
+    {
+      "condition": "rtt.max\u003e1ns",
+      "metric": "rtt.max",
+      "outcome": "THRESHOLD_OUTCOME_BREACHED",
+      "value": 0.000027536,
+      "limit": 1e-9,
+      "unit": "THRESHOLD_UNIT_SECONDS",
+      "reasons": []
+    },
+    {
+      "condition": "fwd_delay.p95\u003e5ms",
+      "metric": "fwd_delay.p95",
+      "outcome": "THRESHOLD_OUTCOME_NOT_EVALUATED",
+      "limit": 0.005,
+      "unit": "THRESHOLD_UNIT_SECONDS",
+      "reasons": [
+        "QUALITY_REASON_ACCURACY_BUDGET_EXCEEDED"
+      ]
+    }
+  ]
+}
+```
+
+- `outcome` is `THRESHOLD_OUTCOME_BREACHED` if any condition is met, else `THRESHOLD_OUTCOME_NOT_EVALUATED` if any could not be evaluated, else `THRESHOLD_OUTCOME_PASSED`
+- `\u003e` is how `--json` writes `>`: a JSON reader turns it back
+- `value` and `limit` are in the `unit`: a loss of 1% is `0.01`, 5ms are `0.005`. `value` is absent when the condition was not evaluated, and `reasons` then says why
+- The summaries of the monitoring sessions have the same fields (`thresholds` of [the configuration](config.md#thresholds)); their commands do not change their exit status for them
 
 ### Lost packets
 
@@ -548,6 +674,93 @@ In TWAMP Light nothing is negotiated. `assumed` lists what the options say of th
 }
 ```
 
+### A STAMP test with TLVs
+
+`stamp` of the `summary` tells what the replies said about STAMP. `tlvs` counts the replies by what became of each TLV that the test asked with (`--stamp-tlv`). The other fields are what the last reply with that TLV held. The `packet` events have a `stamp` object too when the test asks with TLVs. The DSCP and ECN of the Class of Service TLV are in `dscp_reflected`, as with `--dscp-ecn`. [SPEC §6.7](../SPEC.md#67-stamp-rfc-8762--rfc-8972) describes the TLVs.
+
+<!-- example: ping-stamp -->
+`gotwamp ping --json -q --light --stamp --ssid 7 --stamp-tlv location,timestamp_information,class_of_service,direct_measurement,follow_up_telemetry 192.0.2.10` has exit status 0. The `stamp` of the `summary`:
+
+```json
+{
+  "tlvs": [
+    {
+      "tlv": "STAMP_TLV_LOCATION",
+      "answered": "2",
+      "not_understood": "0",
+      "malformed": "0",
+      "not_verified": "0",
+      "missing": "0"
+    },
+    {
+      "tlv": "STAMP_TLV_TIMESTAMP_INFORMATION",
+      "answered": "2",
+      "not_understood": "0",
+      "malformed": "0",
+      "not_verified": "0",
+      "missing": "0"
+    },
+    {
+      "tlv": "STAMP_TLV_CLASS_OF_SERVICE",
+      "answered": "2",
+      "not_understood": "0",
+      "malformed": "0",
+      "not_verified": "0",
+      "missing": "0"
+    },
+    {
+      "tlv": "STAMP_TLV_DIRECT_MEASUREMENT",
+      "answered": "2",
+      "not_understood": "0",
+      "malformed": "0",
+      "not_verified": "0",
+      "missing": "0"
+    },
+    {
+      "tlv": "STAMP_TLV_FOLLOW_UP_TELEMETRY",
+      "answered": "2",
+      "not_understood": "0",
+      "malformed": "0",
+      "not_verified": "0",
+      "missing": "0"
+    }
+  ],
+  "ssid_not_returned": "0",
+  "location": {
+    "destination": {
+      "address": "127.0.0.1",
+      "port": 37764,
+      "control_port": 0
+    },
+    "source": {
+      "address": "127.0.0.1",
+      "port": 53168,
+      "control_port": 0
+    },
+    "source_mac": ""
+  },
+  "location_changes": "0",
+  "timestamp_information": {
+    "sync_source_in": "STAMP_SYNC_SOURCE_UNSPECIFIED",
+    "timestamp_in": "STAMP_TIMESTAMP_METHOD_SW_LOCAL",
+    "sync_source_out": "STAMP_SYNC_SOURCE_UNSPECIFIED",
+    "timestamp_out": "STAMP_TIMESTAMP_METHOD_SW_LOCAL"
+  },
+  "reply_dscp_refused": "0",
+  "reply_dscp_remarked": "0",
+  "direct_measurement": {
+    "sender_tx": 2,
+    "reflector_rx": 2,
+    "reflector_tx": 2
+  },
+  "follow_up_telemetry": {
+    "reflector_seq": 0,
+    "sent_at": "2026-12-26T23:00:33.592965633Z",
+    "method": "STAMP_TIMESTAMP_METHOD_SW_LOCAL"
+  }
+}
+```
+
 ### A refused connection
 
 <!-- example: ping-refused -->
@@ -628,7 +841,7 @@ What the peer supports cannot be known without asking it, so there is no `negoti
       "ipv": "ADDRESS_FAMILY_AUTO",
       "source_address": "",
       "interface": "",
-      "control_port": 35073,
+      "control_port": 33181,
       "receiver_port": 0,
       "sender_port": 0,
       "count": 2,
@@ -662,8 +875,12 @@ What the peer supports cannot be known without asking it, so there is no `negoti
       "padding_to_reflect": 0,
       "stamp": false,
       "ssid": 0,
+      "stamp_tlvs": [],
       "require_extensions": [],
-      "timestamp_format": "TIMESTAMP_FORMAT_NTP"
+      "timestamp_format": "TIMESTAMP_FORMAT_NTP",
+      "thresholds": "",
+      "min_samples": 1,
+      "accuracy_budget": "0s"
     },
     "schedule": {
       "type": "SCHEDULE_TYPE_PERIODIC",
@@ -676,7 +893,7 @@ What the peer supports cannot be known without asking it, so there is no `negoti
   "source": "SESSION_SOURCE_API",
   "last_error": {
     "stage": "RUN_STAGE_CONNECT",
-    "message": "connect: dial tcp 127.0.0.1:35073: connect: connection refused",
+    "message": "connect: dial tcp 127.0.0.1:33181: connect: connection refused",
     "accept": 0,
     "reason": "RUN_ERROR_REASON_CONNECT_FAILED"
   },
@@ -684,7 +901,7 @@ What the peer supports cannot be known without asking it, so there is no `negoti
   "runs_ok": "0",
   "runs_failed": "1",
   "runs_skipped": "0",
-  "last_run_at": "2026-12-26T16:17:23.745591274Z"
+  "last_run_at": "2026-12-26T22:53:58.720122510Z"
 }
 ```
 
@@ -852,30 +1069,30 @@ The lists in the next two examples are shortened to one entry each.
 {
   "full_sessions": [
     {
-      "sid": "fwAAAe7aZxXAcvvt8Z1urg==",
+      "sid": "fwAAAe7axZOdpaeAiBs5zg==",
       "control_peer": {
         "address": "127.0.0.1",
-        "port": 44236,
+        "port": 47510,
         "control_port": 0
       },
       "sender": {
         "address": "127.0.0.1",
-        "port": 50032,
+        "port": 55285,
         "control_port": 0
       },
       "reflector": {
         "address": "127.0.0.1",
-        "port": 20586,
+        "port": 23744,
         "control_port": 0
       },
       "state": "FULL_SESSION_STATE_ACTIVE",
       "padding": 27,
       "dscp": 0,
       "timeout": "0.100s",
-      "accepted_at": "2026-12-26T16:17:25.751754518Z",
+      "accepted_at": "2026-12-26T23:00:35.615808934Z",
       "packets_received": "1",
       "packets_reflected": "1",
-      "last_received_at": "2026-12-26T16:17:25.751932859Z",
+      "last_received_at": "2026-12-26T23:00:35.616141352Z",
       "security": "SECURITY_MODE_UNAUTHENTICATED"
     }
   ],
@@ -883,20 +1100,21 @@ The lists in the next two examples are shortened to one entry each.
     {
       "source": {
         "address": "127.0.0.1",
-        "port": 43077,
+        "port": 53201,
         "control_port": 0
       },
       "destination": {
         "address": "127.0.0.1",
-        "port": 43796,
+        "port": 43238,
         "control_port": 0
       },
       "next_seq": 1,
       "packets_received": "1",
       "packets_reflected": "1",
-      "first_received_at": "2026-12-26T16:17:22.571071329Z",
-      "last_received_at": "2026-12-26T16:17:22.571071329Z",
-      "interface": ""
+      "first_received_at": "2026-12-26T23:00:32.426640450Z",
+      "last_received_at": "2026-12-26T23:00:32.426640450Z",
+      "interface": "",
+      "ssid": 0
     }
   ],
   "full_sessions_total": 1,
@@ -1014,7 +1232,12 @@ The lists in the next two examples are shortened to one entry each.
   "padding_to_reflect": 0,
   "stamp": false,
   "ssid": 0,
-  "timestamp_format": "ntp"
+  "stamp_tlvs": [],
+  "stamp_reply_dscp": "",
+  "timestamp_format": "ntp",
+  "thresholds": "",
+  "min_samples": 1,
+  "accuracy_budget": "0s"
 }
 ```
 
@@ -1182,7 +1405,11 @@ Every list is shortened to one entry in the examples.
       "base": true,
       "ssid": true,
       "authenticated": false,
-      "tlvs": false
+      "tlvs": true,
+      "sender_tlvs": [
+        "STAMP_TLV_EXTRA_PADDING"
+      ],
+      "reflector_tlvs": []
     },
     "timestamping": [
       {
@@ -1255,7 +1482,13 @@ Every list is shortened to one entry in the examples.
         "base": true,
         "ssid": true,
         "authenticated": false,
-        "tlvs": false
+        "tlvs": true,
+        "sender_tlvs": [
+          "STAMP_TLV_EXTRA_PADDING"
+        ],
+        "reflector_tlvs": [
+          "STAMP_TLV_EXTRA_PADDING"
+        ]
       },
       "timestamping": [
         {
@@ -1305,15 +1538,26 @@ In the messages of the API that the commands print. Fields that are not in the t
 | Message | Fields | Absent when |
 |------|------|------|
 | `PacketResult` | `rtt`, `rtt_raw`, `fwd_delay`, `rev_delay`, `reflector_delay`, `clock_offset_hint` | The timestamps are in a format that gotwamp cannot convert |
-| `PacketResult` | `dscp_reflected`, `ecn_reflected` | The reply did not carry them (RFC 7750) |
+| `PacketResult` | `dscp_reflected`, `ecn_reflected` | The reply did not carry them (RFC 7750, or the STAMP Class of Service TLV) |
+| `PacketResult` | `stamp` | The test asked with no STAMP TLV |
+| `StampReply` | `location`, `timestamp_information`, `reply_dscp_refused`, `direct_measurement`, `follow_up_telemetry` | The reflector did not answer the TLV (`tlvs` has the status), or had nothing to report in the Follow-Up Telemetry TLV |
+| `StampLocation` | `destination`, `source` | The reflector did not report that end |
+| `StampFollowUp` | `sent_at` | gotwamp cannot convert the timestamp |
 | `ErrorEstimate` | `error` | The Multiplier is 0, so the error is unknown |
 | `DelayStats` | `min`, `mean`, `median`, `max`, `p95`, `p99`, `stddev` | There are no samples |
 | `JitterStats` | `pdv_rtt_p95`, `pdv_rtt_p99`, `pdv_rtt_p999`, `jitter_rfc3550`, `rtt_stddev`, `jitter_p95_p50` | No reply could be used |
 | `JitterStats` | `ipdv_rtt_mean`, `ipdv_rtt_max`, `ipdv_rtt_p95`, `ipdv_fwd_mean`, `ipdv_fwd_max`, `ipdv_fwd_p95`, `ipdv_rev_mean`, `ipdv_rev_max`, `ipdv_rev_p95` | No two packets in a row were answered |
-| `RunSummary` | `dscp_reflected` | No reply carried DSCP and ECN (RFC 7750) |
+| `RunSummary` | `dscp_reflected` | No reply carried DSCP and ECN (RFC 7750, or the STAMP Class of Service TLV) |
+| `RunSummary` | `stamp` | The test sent no STAMP packets, or not known: the result was stored by a version that did not record it, or comes from an older gotwampd |
+| `StampSummary` | `location`, `timestamp_information`, `direct_measurement`, `follow_up_telemetry` | No reply had it |
 | `RunSummary` | `replies_discarded` | Not known: it comes from an older gotwampd |
 | `RunSummary` | `timestamps` | Not known: the result was stored by a version that did not record the timestamp formats, or comes from an older gotwampd |
 | `TimestampInfo` | `tai_offset` | No PTPv2 timestamp was written or read, or the TAI offset was not known (the one-way delays are then not valid) |
+| `RunSummary` | `quality` | Not known: it comes from an older gotwampd |
+| `RunSummary` | `thresholds` | The test has no thresholds, or it comes from an older gotwampd |
+| `ThresholdResult` | `value` | The condition was not evaluated |
+| `OneWayAccuracy` | `error_bound` | Not known: no reply arrived, or an end did not tell its error |
+| `OneWayAccuracy` | `budget`, `within_budget` | The test has no accuracy budget |
 | `RunSummary` | `negotiation` | Not known: the result was stored by a version that did not record it, or comes from an older gotwampd |
 | `RunStarted` | `negotiation` | Not known: it comes from an older gotwampd |
 | `Negotiation` | `offered_modes` | TWAMP Light, which has no Server Greeting |
@@ -1327,3 +1571,5 @@ In the messages of the API that the commands print. Fields that are not in the t
 | `FullReflectorSession` | `last_received_at` | No test packet has arrived yet |
 | `SecurityModeCapability` | `offered` | In `local` of `capabilities` |
 | `ExtensionCapability` | `offered` | In `local` of `capabilities` |
+
+A `spec` has every parameter but `stamp_reply_dscp`, which is absent unless `stamp_tlvs` has `STAMP_TLV_CLASS_OF_SERVICE`.

@@ -1,6 +1,6 @@
 // Package store keeps the results of the monitoring sessions (SPEC §9.4):
 // a ring buffer of run and window summaries per session, the per-packet
-// records of the latest run, and subscriptions to new results.
+// records of the latest of them, and subscriptions to new results.
 //
 // Results travel as [Event] values through [ResultSink] implementations.
 // The scheduler publishes every event to one sink, usually a [Fanout] of
@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/Akkanbe/gotwamp/internal/sender"
+	"github.com/Akkanbe/gotwamp/internal/stats"
 )
 
 // EventKind identifies what an Event carries.
@@ -76,6 +77,10 @@ type SessionInfo struct {
 	DSCP int
 	// ControlPort is the TWAMP-Control port of a Full session.
 	ControlPort uint16
+	// Criteria are the thresholds of the session and what its results need to
+	// be usable (SPEC §7.7). A store need not keep them: they follow from the
+	// Definition.
+	Criteria stats.Criteria
 	// Definition is the session's full definition as its owner keeps it,
 	// opaque to the store and the exporters. A redefined session gets a new
 	// SessionInfo, so the results of each run keep the definition they were

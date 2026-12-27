@@ -88,7 +88,7 @@ echo '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"get_status
 
 - The results have the shapes of [output.md](output.md). The client gets them as structured content and as text
 - When a page is not the last one, `next_page_token` is not empty and a second text says how to go on
-- The defaults keep a result short, since a model reads all of it: a session with its latest result takes about 5 KB. The model can ask for more, up to the limits of [SPEC §10.8](../SPEC.md#108-gotwamp-mcp)
+- The defaults keep a result short, since a model reads all of it: a session with its latest result takes about 6 KB, and more with thresholds. The model can ask for more, up to the limits of [SPEC §10.8](../SPEC.md#108-gotwamp-mcp)
 - `watch_results` can take up to `max_seconds`. Clients have time limits of their own for a call: raise the client's, or ask for a shorter watch
 
 ## What to Know Before You Connect an Agent

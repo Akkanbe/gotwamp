@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"encoding/binary"
 	"net/netip"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -187,15 +188,15 @@ func TestStampSuiteToGotwampd(t *testing.T) {
 						if c.tlv == "" || !l.cfg.STAMP {
 							continue
 						}
-						// gotwampd implements no TLV, not even Extra Padding:
-						// it returns it with the U flag still set.
-						if !bytes.Equal(p[1].data[wire.STAMPBaseSize:], p[0].data[wire.STAMPBaseSize:]) || p[1].data[wire.STAMPBaseSize] != wire.TLVUnrecognized {
+						// gotwampd understands Extra Padding: it clears the U
+						// flag and returns the rest.
+						if !bytes.Equal(p[1].data[wire.STAMPBaseSize+1:], p[0].data[wire.STAMPBaseSize+1:]) || p[1].data[wire.STAMPBaseSize] != 0 {
 							t.Fatalf("TLV % x came back as % x", p[0].data[wire.STAMPBaseSize:], p[1].data[wire.STAMPBaseSize:])
 						}
 					}
 					if l.cfg.STAMP && c.tlv != "" {
 						seen := sum.Measurements.TLVs.ByType[c.tlv]
-						if seen.Observed != count || seen.Flags.Unrecognized != count || seen.Flags.Malformed != 0 {
+						if seen.Observed != count || seen.Flags.Unrecognized != 0 || seen.Flags.Malformed != 0 {
 							t.Errorf("the peer read %+v", sum.Measurements.TLVs)
 						}
 					}
@@ -216,40 +217,135 @@ func TestStampSuiteToGotwampd(t *testing.T) {
 	})
 }
 
-// gotwampd implements none of the TLVs of RFC 8972. It returns those of
-// stamp-suite as they are, with the U flag, and with the M flag where the
-// Length is wrong; the measurement goes on.
+// repliedTLVs returns the TLVs after the base packet of a reply.
+func repliedTLVs(rep datagram) []wire.TLV {
+	var tlvs []wire.TLV
+	for t, rest := wire.NextTLV(rep.data[wire.STAMPBaseSize:]); t != nil; t, rest = wire.NextTLV(rest) {
+		tlvs = append(tlvs, t)
+	}
+	return tlvs
+}
+
+// checkTLV checks one TLV of gotwampd's reply number i, from its reflector at
+// addr, to a request that arrived with the TOS octet tos. prev is the reply
+// before, if any.
+func checkTLV(t *testing.T, typ wire.TLVType, tlv wire.TLV, i int, addr netip.AddrPort, tos int, prev *datagram) {
+	t.Helper()
+	if tlv.Type() != typ || tlv.Flags() != 0 {
+		t.Fatalf("reply %d: TLV %v with flags %#02x, want %v processed", i, tlv.Type(), tlv.Flags(), typ)
+	}
+	switch typ {
+	case wire.TLVLocation:
+		l := tlv.Location()
+		if l.Destination != addr.Addr() || l.DestinationPort != addr.Port() || l.Source != addr.Addr() || l.SourcePort != peerSenderPort || l.SourceMAC != nil {
+			t.Errorf("reply %d: location %+v", i, l)
+		}
+	case wire.TLVTimestampInformation:
+		if info := tlv.TimestampInfo(); info.MethodIn != wire.TimestampSWLocal || info.MethodOut != wire.TimestampSWLocal || info.SyncIn != info.SyncOut {
+			t.Errorf("reply %d: timestamp information %+v", i, info)
+		}
+	case wire.TLVClassOfService:
+		if c := tlv.ClassOfService(); int(c.DSCP2)<<2|int(c.ECN) != tos || c.RP != 0 {
+			t.Errorf("reply %d: class of service %+v, want TOS %d", i, c, tos)
+		}
+	case wire.TLVDirectMeasurement:
+		if d := tlv.DirectMeasurement(); d.ReflectorRx != uint32(i+1) || d.ReflectorTx != uint32(i+1) {
+			t.Errorf("reply %d: counters %+v", i, d)
+		}
+	case wire.TLVFollowUpTelemetry:
+		u := tlv.FollowUp()
+		if prev == nil {
+			if u != (wire.FollowUp{}) {
+				t.Errorf("follow-up %+v in the first reply", u)
+			}
+			return
+		}
+		// What it reports is the Timestamp of the reply before.
+		if u.Seq != binary.BigEndian.Uint32(prev.data) || uint64(u.Timestamp) != binary.BigEndian.Uint64(prev.data[4:]) || u.Method != wire.TimestampSWLocal {
+			t.Errorf("reply %d: follow-up %+v after % x", i, u, prev.data[:12])
+		}
+	}
+}
+
+// gotwampd processes the TLVs of stamp-suite, and marks one whose Length is
+// wrong; the measurement goes on.
 func TestStampSuiteTLVs(t *testing.T) {
 	const count = 10
 	cases := []struct {
 		name      string
 		args      []string
-		types     []string
-		malformed int
+		types     []wire.TLVType
+		malformed bool
 	}{
-		{"timestamp information, direct measurement", []string{"--timestamp-info", "--direct-measurement"}, []string{"3", "5"}, 0},
-		{"class of service", []string{"--cos", "--dscp", "46"}, []string{"4"}, 0},
-		{"location, follow-up telemetry", []string{"--location", "--follow-up-telemetry"}, []string{"2", "7"}, 0},
-		{"bad length", []string{"--malformed", "bad-length"}, []string{"1"}, count},
+		{"timestamp information, direct measurement", []string{"--timestamp-info", "--direct-measurement"}, []wire.TLVType{wire.TLVTimestampInformation, wire.TLVDirectMeasurement}, false},
+		{"class of service", []string{"--cos", "--dscp", "46"}, []wire.TLVType{wire.TLVClassOfService}, false},
+		{"location, follow-up telemetry", []string{"--location", "--follow-up-telemetry"}, []wire.TLVType{wire.TLVLocation, wire.TLVFollowUpTelemetry}, false},
+		{"bad length", []string{"--malformed", "bad-length"}, []wire.TLVType{wire.TLVExtraPadding}, true},
 	}
 	eachFamily(t, func(t *testing.T, loopback netip.Addr) {
 		for _, c := range cases {
 			t.Run(c.name, func(t *testing.T) {
 				light, conn := startGotwampd(t, loopback, reflector.Config{STAMP: true})
-				sum, _ := runStampSuite(t, light.Addrs()[0], count, c.args...)
+				sum, log := runStampSuite(t, light.Addrs()[0], count, c.args...)
 				checkReflected(t, light, count)
 				checkStampSuite(t, sum, count)
 				if n := len(sum.Measurements.TLVs.ByType); n != len(c.types) {
 					t.Errorf("the peer read %d types of TLV, want %v", n, c.types)
 				}
+				flagged := 0
+				if c.malformed {
+					flagged = count
+				}
 				for _, typ := range c.types {
-					seen := sum.Measurements.TLVs.ByType[typ]
-					if seen.Observed != count || seen.Flags.Unrecognized != count || seen.Flags.Malformed != c.malformed {
-						t.Errorf("TLV type %s: the peer read %+v", typ, seen)
+					seen := sum.Measurements.TLVs.ByType[strconv.Itoa(int(typ))]
+					if seen.Observed != count || seen.Flags.Unrecognized != flagged || seen.Flags.Malformed != flagged {
+						t.Errorf("TLV %v: the peer read %+v\n%s", typ, seen, log)
+					}
+				}
+				replies, requests := conn.capture()
+				for i, rep := range replies {
+					tlvs := repliedTLVs(rep)
+					if len(tlvs) != len(c.types) {
+						t.Fatalf("reply %d has %d TLVs, want %v", i, len(tlvs), c.types)
+					}
+					if c.malformed {
+						if f := tlvs[0].Flags(); f != wire.TLVUnrecognized|wire.TLVMalformed {
+							t.Errorf("reply %d: flags %#02x", i, f)
+						}
+						continue
+					}
+					var prev *datagram
+					if i > 0 {
+						prev = &replies[i-1]
+					}
+					for j, typ := range c.types {
+						checkTLV(t, typ, tlvs[j], i, light.Addrs()[0], requests[i].tos, prev)
 					}
 				}
 				conn.save(t, stampSuite)
 			})
+		}
+	})
+}
+
+// RFC 8972 §3: the SSID tells the sessions of one address and port apart. Two
+// runs of stamp-suite from the same port are two sessions of gotwampd, each
+// with Sequence Numbers and counters from the start.
+func TestSessionsBySSID(t *testing.T) {
+	const count = 10
+	eachFamily(t, func(t *testing.T, loopback netip.Addr) {
+		light, _ := startGotwampd(t, loopback, reflector.Config{STAMP: true})
+		for _, ssid := range []string{"1", "2"} {
+			sum, _ := runStampSuite(t, light.Addrs()[0], count, "--ssid", ssid, "--direct-measurement")
+			checkStampSuite(t, sum, count)
+			if last := sum.Measurements.LastReflectorSequence; last == nil || *last != count-1 {
+				t.Errorf("SSID %s: last Sequence Number of the reflector %v, want %d", ssid, last, count-1)
+			}
+		}
+		checkReflected(t, light, 2*count)
+		flows := light.Flows()
+		if len(flows) != 2 || flows[0].SSID+flows[1].SSID != 3 || flows[0].Received != count || flows[1].Received != count || flows[0].Source != flows[1].Source {
+			t.Errorf("flows %+v, want two from the same address and port", flows)
 		}
 	})
 }
@@ -287,13 +383,21 @@ func TestTeapartyToGotwampd(t *testing.T) {
 		ssid          uint16
 		length        int
 		ttl, tos      int
-		flags         string // what it prints for a TLV
+		flags         string         // what it prints for a TLV
+		types         []wire.TLVType // of the TLVs gotwampd processes
 	}{
 		{name: "base", length: 44, ttl: 64},
 		{name: "ssid", options: []string{"--ssid", "0x1234"}, ssid: 0x1234, length: 44, ttl: 64},
 		{name: "dscp ef, ttl 255", options: []string{"--dscp", "ef", "--ttl", "255"}, length: 44, ttl: 255, tos: 46 << 2},
-		{name: "extra padding 64", options: []string{"--ssid", "0x1234"}, tlvs: []string{"tlvs", "padding", "-s", "64"}, ssid: 0x1234, length: 112, ttl: 64, flags: "Unrecognized: true, Integrity: true, Malformed: false, length: 64, type: Padding"},
-		{name: "class of service", tlvs: []string{"tlvs", "class-of-service"}, length: 52, ttl: 64, flags: "Unrecognized: true, Integrity: true, Malformed: false, length: 4, type: Class of Service"},
+		{name: "extra padding 64", options: []string{"--ssid", "0x1234"}, tlvs: []string{"tlvs", "padding", "-s", "64"}, ssid: 0x1234, length: 112, ttl: 64, flags: "Unrecognized: false, Integrity: true, Malformed: false, length: 64, type: Padding"},
+		{name: "class of service", tlvs: []string{"tlvs", "class-of-service"}, length: 52, ttl: 64, flags: "Unrecognized: false, Integrity: true, Malformed: false, length: 4, type: Class of Service", types: []wire.TLVType{wire.TLVClassOfService}},
+		{name: "timestamp information", tlvs: []string{"tlvs", "time"}, length: 52, ttl: 64, flags: "Unrecognized: false, Integrity: true, Malformed: false, length: 4, type: Timestamp", types: []wire.TLVType{wire.TLVTimestampInformation}},
+		{name: "location", tlvs: []string{"tlvs", "location"}, length: 84, ttl: 64, flags: "Unrecognized: false, Integrity: true, Malformed: false, length: 36, type: Location"},
+		{name: "follow-up telemetry", tlvs: []string{"tlvs", "followup"}, length: 64, ttl: 64, flags: "Unrecognized: false, Integrity: true, Malformed: false, length: 16, type: Followup", types: []wire.TLVType{wire.TLVFollowUpTelemetry}},
+		// Those that gotwampd does not understand.
+		{name: "access report", tlvs: []string{"tlvs", "access-report"}, length: 52, ttl: 64, flags: "Unrecognized: true, Integrity: true, Malformed: false, length: 4, type: Access Report"},
+		{name: "hmac", tlvs: []string{"tlvs", "hmac"}, length: 64, ttl: 64, flags: "Unrecognized: true, Integrity: true, Malformed: false, length: 16, type: HMAC"},
+		{name: "unassigned type", tlvs: []string{"tlvs", "unrecognized"}, length: 80, ttl: 64, flags: "Unrecognized: true, Integrity: true, Malformed: false, length: 32, type: Unrecognized"},
 	}
 	eachFamily(t, func(t *testing.T, loopback netip.Addr) {
 		for _, l := range lightCases() {
@@ -332,6 +436,16 @@ func TestTeapartyToGotwampd(t *testing.T) {
 							t.Errorf("request %d: Sequence Number %d, SSID %#x, TOS %d", i, q.senderSeq(0), wire.STAMPSSID(q.data), q.tos)
 						}
 						checkAnswer(t, l, i, q, replies[i], c.ttl)
+						if !l.cfg.STAMP || !l.captured() {
+							continue
+						}
+						for j, typ := range c.types {
+							var prev *datagram
+							if i > 0 {
+								prev = &replies[i-1]
+							}
+							checkTLV(t, typ, repliedTLVs(replies[i])[j], i, light.Addrs()[0], q.tos, prev)
+						}
 					}
 					if l.captured() {
 						conn.save(t, teaparty)

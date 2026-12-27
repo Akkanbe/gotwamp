@@ -13,8 +13,9 @@ import (
 const (
 	// maxPageSessions caps the sessions of one ListSessions response. A
 	// session with the longest name, target and label values and a full last
-	// result takes about 6.4 KB, so that a page of them stays below
-	// maxPageOctets; a usual one takes about 640 octets.
+	// result takes about 6.9 KB, so that a page of them stays below
+	// maxPageOctets, and up to 8.5 KB with the most thresholds, so that a page
+	// ends earlier; a usual one takes about 720 octets.
 	maxPageSessions = 400
 	// sessionFraming is the most that the field tag and the length of a
 	// session add to its size in the response.

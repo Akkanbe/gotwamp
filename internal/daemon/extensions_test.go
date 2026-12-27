@@ -82,6 +82,7 @@ func TestRunTestSTAMP(t *testing.T) {
 	defer r.stop(t)
 	spec := lightSpec(r.d.LightAddrs()[0], 3)
 	spec.Stamp, spec.Ssid = proto.Bool(true), proto.Uint32(7)
+	spec.StampTlvs, spec.StampReplyDscp = []gotwampv1.StampTlv{gotwampv1.StampTlv_STAMP_TLV_CLASS_OF_SERVICE, gotwampv1.StampTlv_STAMP_TLV_LOCATION}, proto.Uint32(10)
 	stream, err := gotwampv1.NewSenderServiceClient(r.conn).RunTest(t.Context(), &gotwampv1.RunTestRequest{Spec: spec})
 	if err != nil {
 		t.Fatal(err)
@@ -89,6 +90,20 @@ func TestRunTestSTAMP(t *testing.T) {
 	evs := collect(t, stream)
 	if sum := evs[len(evs)-1].GetSummary(); sum.GetReceived() != 3 || !sum.GetSpec().GetStamp() || sum.GetSpec().GetSsid() != 7 {
 		t.Fatalf("summary = %v", sum)
+	}
+	// The packets follow the "started" event.
+	local, reply := evs[0].GetStarted().GetLocal(), evs[1].GetPacket()
+	if s := reply.GetStamp(); len(s.GetTlvs()) != 2 || s.GetTlvs()[0].GetStatus() != gotwampv1.StampTlvStatus_STAMP_TLV_STATUS_ANSWERED ||
+		s.GetLocation().GetSource().GetPort() != local.GetPort() || s.ReplyDscpRefused == nil || s.GetReplyDscpRefused() ||
+		reply.GetDscpReceived() != 10 || reply.DscpReflected == nil {
+		t.Errorf("reply = %v", reply)
+	}
+	if s := evs[len(evs)-1].GetSummary().GetStamp(); len(s.GetTlvs()) != 2 || s.GetTlvs()[1].GetAnswered() != 3 || s.GetReplyDscpRemarked() != 0 {
+		t.Errorf("stamp in the summary = %v", s)
+	}
+	flows, err := gotwampv1.NewReflectorServiceClient(r.conn).ListReflectorSessions(t.Context(), &gotwampv1.ListReflectorSessionsRequest{})
+	if err != nil || len(flows.GetLightFlows()) != 1 || flows.GetLightFlows()[0].GetSsid() != 7 {
+		t.Errorf("flows = %v, %v", flows, err)
 	}
 }
 

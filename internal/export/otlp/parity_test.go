@@ -41,7 +41,9 @@ func TestPrometheusParity(t *testing.T) {
 	s.ForwardHops, s.ReverseHops = stats.Hops{Count: 97, Mode: 4}, stats.Hops{Count: 97, Mode: 5}
 	d := stats.Distribution{Count: 90, Mean: ms(0.1), Max: ms(0.9), P95: ms(0.5), P99: ms(0.7)}
 	s.Jitter.IPDVRTT, s.Jitter.PDV = d, d
+	judged := &store.SessionInfo{Name: "judged", Target: "192.0.2.12", Mode: "light", Labels: alpha.Labels, Criteria: criteria(t, "loss>1%,rtt.max>1s,lost>9", 0)}
 	events := []store.Event{
+		summaryEvent(store.EventWindowSummary, judged, t0.Add(time.Minute)),
 		full, full,
 		{Kind: store.EventRunSkipped, Time: t0, Session: alpha},
 		errorEvent(alpha, t0.Add(2*time.Minute), "connect"),

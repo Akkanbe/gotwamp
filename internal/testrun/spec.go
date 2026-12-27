@@ -2,6 +2,7 @@ package testrun
 
 import (
 	"fmt"
+	"strconv"
 
 	"google.golang.org/protobuf/types/known/durationpb"
 
@@ -116,12 +117,35 @@ func overlay(p *config.TestParams, s *gotwampv1.TestSpec) error {
 	if s.Ssid != nil {
 		p.SSID = int(s.GetSsid())
 	}
+	tlvs, err := stampTLVNames(s.GetStampTlvs())
+	if err != nil {
+		return err
+	}
+	if len(tlvs) > 0 {
+		p.STAMPTLVs = tlvs
+	}
+	if s.StampReplyDscp != nil {
+		d, err := dscp(s.GetStampReplyDscp())
+		if err != nil {
+			return fmt.Errorf("stamp reply %w", err)
+		}
+		p.STAMPReplyDSCP = strconv.Itoa(int(d))
+	}
 	format, err := timestampFormatName(s.GetTimestampFormat())
 	if err != nil {
 		return err
 	}
 	if format != "" {
 		p.TimestampFormat = format
+	}
+	if s.Thresholds != nil {
+		p.Thresholds = s.GetThresholds()
+	}
+	if s.MinSamples != nil {
+		p.MinSamples = int(s.GetMinSamples())
+	}
+	if s.AccuracyBudget != nil {
+		p.AccuracyBudget = s.GetAccuracyBudget().AsDuration()
 	}
 	return overlayCompat(p, s.GetCompat())
 }
@@ -251,7 +275,12 @@ func SpecProto(target, ipv, source string, p config.TestParams) *gotwampv1.TestS
 		PaddingToReflect:  ptr(u32(p.PaddingToReflect)),
 		Stamp:             ptr(p.STAMP),
 		Ssid:              ptr(u32(p.SSID)),
+		StampTlvs:         STAMPTLVsProto(config.STAMPTLVs(p.STAMPTLVs)),
+		StampReplyDscp:    stampReplyDSCPProto(&p),
 		TimestampFormat:   timestampFormatProto(p.TimestampFormat),
+		Thresholds:        ptr(p.Thresholds),
+		MinSamples:        ptr(u32(max(p.MinSamples, 1))), // 0 in a session stored before there was one
+		AccuracyBudget:    durationpb.New(p.AccuracyBudget),
 		Compat: &gotwampv1.CompatOptions{
 			ZeroAddresses:          ptr(p.ZeroAddresses),
 			StartTime:              start,
@@ -289,4 +318,7 @@ func protoSecurity(s string) gotwampv1.SecurityMode {
 //declscope:shared // events report counts with it
 func u32(v int) uint32 { return uint32(min(max(v, 0), 1<<32-1)) } //nolint:gosec // G115: clamped
 
+// ptr returns the address of a copy of v.
+//
+//declscope:shared // the outcome of the thresholds has optional values too
 func ptr[T any](v T) *T { return &v }

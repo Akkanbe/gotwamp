@@ -9,9 +9,8 @@ import (
 	"github.com/Akkanbe/gotwamp/internal/twamp/wire"
 )
 
-// Hook takes part in the replies of the Light reflector (SPEC §13). STAMP
-// (RFC 8762) goes here: reflecting the SSID of RFC 8972 at offsets 14–15,
-// and answering the TLVs that follow the 44-octet base packet.
+// Hook takes part in the replies of the Light reflector (SPEC §13), after the
+// STAMP TLVs (SPEC §6.7) have been answered.
 type Hook interface {
 	// Reply is called for every packet that passed the ACL, the rate limit
 	// and the length check, after the reply has been built in place and

@@ -3,6 +3,7 @@ package wire_test
 import (
 	"bytes"
 	"reflect"
+	"slices"
 	"testing"
 
 	"github.com/Akkanbe/gotwamp/internal/twamp/wire"
@@ -215,9 +216,88 @@ func FuzzReflectSTAMP(f *testing.F) {
 		if n > wire.STAMPBaseSize && !bytes.Equal(buf[wire.STAMPBaseSize:n], orig[wire.STAMPBaseSize:n]) {
 			t.Fatal("octets after the base changed")
 		}
-		wire.MarkSTAMPTLVs(p.Padding)
+		request := bytes.Clone(p.Padding)
+		facts := wire.TLVFacts{TOS: 0xb9, OnlyDSCP: -1, Counted: true, Received: 7, ReportLocation: true}
+		facts.ReflectTLVs(p.Padding)
+		checkReflectedTLVs(t, request, p.Padding)
 		if !bytes.Equal(buf[bufLen:bufLen+8], canary) {
 			t.Fatal("wrote past the buffer")
+		}
+	})
+}
+
+// checkReflectedTLVs checks what holds for any answer of a reflector: the
+// TLVs keep their types and lengths, padding stays as it is, and the reader
+// accepts every TLV that the reflector processed.
+func checkReflectedTLVs(t *testing.T, request, reply []byte) {
+	t.Helper()
+	if !wire.HasTLVs(request) {
+		if !bytes.Equal(request, reply) {
+			t.Fatal("changed octets that are no TLVs")
+		}
+		return
+	}
+	for q, r := request, reply; ; {
+		var a, b wire.TLV
+		a, q = wire.NextTLV(q)
+		b, r = wire.NextTLV(r)
+		if (a == nil) != (b == nil) || a != nil && (a.Type() != b.Type() || len(a) != len(b)) {
+			t.Fatalf("tlv %x became %x", a, b)
+		}
+		if a == nil {
+			break
+		}
+		if f := b.Flags(); f&0x20 != 0 /* the I flag */ || f&wire.TLVUnrecognized == 0 && b.Malformed() {
+			t.Fatalf("flags %#x on %x", f, b)
+		}
+		if b.Flags()&wire.TLVMalformed != 0 {
+			if !bytes.Equal(q, r) {
+				t.Fatal("changed octets after a malformed tlv")
+			}
+			break
+		}
+	}
+	wire.ReadTLVs(request, reply, func(typ wire.TLVType, status wire.TLVStatus, v wire.TLV) {
+		if (status == wire.TLVAnswered) != (v != nil) || status == wire.TLVMissing {
+			t.Fatalf("type %d: status %d, %x", typ, status, v)
+		}
+	})
+}
+
+// FuzzReadTLVs reads arbitrary octets as the answer to a request with every
+// TLV: no value is read past the end, and each TLV is reported once.
+func FuzzReadTLVs(f *testing.F) {
+	req := wire.TLVRequest{Types: wire.RequestTLVs}
+	sent := make([]byte, req.Size())
+	_ = req.Put(sent)
+	facts := wire.TLVFacts{OnlyDSCP: -1, Counted: true, ReportLocation: true}
+	answer := bytes.Clone(sent)
+	facts.ReflectTLVs(answer)
+	f.Add(answer)
+	f.Add(sent)
+	f.Add(answer[:50])
+	f.Fuzz(func(t *testing.T, got []byte) {
+		var types []wire.TLVType
+		wire.ReadTLVs(sent, got, func(typ wire.TLVType, status wire.TLVStatus, v wire.TLV) {
+			types = append(types, typ)
+			if status != wire.TLVAnswered {
+				return
+			}
+			switch typ {
+			case wire.TLVLocation:
+				v.Location()
+			case wire.TLVTimestampInformation:
+				v.TimestampInfo()
+			case wire.TLVClassOfService:
+				v.ClassOfService()
+			case wire.TLVDirectMeasurement:
+				v.DirectMeasurement()
+			case wire.TLVFollowUpTelemetry:
+				v.FollowUp()
+			}
+		})
+		if !slices.Equal(types, req.Types) {
+			t.Fatalf("reported %v", types)
 		}
 	})
 }

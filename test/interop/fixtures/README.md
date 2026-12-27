@@ -7,7 +7,7 @@ about it. The run itself is described in [docs/ops/interop.md](../../../docs/ops
 
 | Directory | Peer | Date | Captured in |
 |-----------|------|------|-------------|
-| `stamp-suite/` | asmie/stamp-suite 1.1.0, commit `b609e5b2853cdc4b11d4f92bb942fd19d0d15a24` | 2026-12-26 | `test/interop/stamp`, IPv4 loopback, the peer built natively. gotwamp at commit `eb52f48` with uncommitted changes |
+| `stamp-suite/` | asmie/stamp-suite 1.1.0, commit `b609e5b2853cdc4b11d4f92bb942fd19d0d15a24` | 2026-12-26 | `test/interop/stamp`, IPv4 loopback, the peer built natively. gotwamp at commit `eb52f48` with uncommitted changes; the cases with TLVs at commit `468c355` with those that added the TLVs |
 | `teaparty/` | cerfcast/teaparty, commit `7fb2bdea48d42875e3237b97718f3c2149995b40` | 2026-12-26 | As `stamp-suite/` |
 | `twamplight/` | getCUJO/twamp-light 1.4.4, commit `fcda9cb58eb9d63a229b62f2e81df54e1bc4a116` | 2026-12-26 | `test/interop/twamplight`, IPv4 loopback, the peer built natively. gotwamp at commit `5d15731` with uncommitted changes |
 | `twampy/` | nokia/twampy 1.3.2, commit `885b986d277bfcd7dac2954f96fc9f4d18779b11` | 2026-12-26 | `test/interop/twampy`, IPv4 loopback, the peer run from its source with Python 3.13. gotwamp at commit `eb52f48` with uncommitted changes |

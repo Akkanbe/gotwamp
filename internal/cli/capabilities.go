@@ -226,6 +226,12 @@ func capabilityRows(b *strings.Builder, c *gotwampv1.Capabilities) {
 	s := c.GetStamp()
 	capabilityRow(b, "stamp", fmt.Sprintf("base packets %s, SSID %s, authenticated mode %s, TLVs %s",
 		yesNo(s.GetBase()), yesNo(s.GetSsid()), yesNo(s.GetAuthenticated()), yesNo(s.GetTlvs())))
+	if tlvs := s.GetSenderTlvs(); len(tlvs) > 0 {
+		capabilityRow(b, "", "sender TLVs: "+enumList(tlvs, "STAMP_TLV_"))
+	}
+	if tlvs := s.GetReflectorTlvs(); len(tlvs) > 0 {
+		capabilityRow(b, "", "reflector TLVs: "+enumList(tlvs, "STAMP_TLV_"))
+	}
 	for _, t := range c.GetTimestamping() {
 		text := strings.ToLower(strings.TrimPrefix(t.GetMode().String(), "TIMESTAMPING_MODE_")) + " " +
 			strings.ToLower(strings.TrimPrefix(t.GetAvailability().String(), "AVAILABILITY_"))

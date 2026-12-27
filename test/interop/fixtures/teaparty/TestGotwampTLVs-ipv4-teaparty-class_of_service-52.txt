@@ -1,0 +1,45 @@
+# Peer: teaparty, commit 7fb2bdea48d42875e3237b97718f3c2149995b40
+# Case: TestGotwampTLVs/ipv4/teaparty/class_of_service
+# Date: 2026-12-26
+
+# datagram 1, 52 octets
+O
+0000  00 00 00 00 ee da c6 85 d4 0b d2 f2 3f ff 12 34
+0010  00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+0020  00 00 00 00 00 00 00 00 00 00 00 00 80 04 00 04
+0030  28 00 00 00
+
+# datagram 2, 52 octets
+I ttl=64 tos=40
+0000  00 00 00 01 ee da c6 85 d4 1d a9 eb 00 01 12 34
+0010  ee da c6 85 d4 16 e3 7e 00 00 00 00 ee da c6 85
+0020  d4 0b d2 f2 3f ff 00 00 ff 00 00 00 00 04 00 04
+0030  2a e0 10 00
+
+# datagram 3, 52 octets
+O
+0000  00 00 00 01 ee da c6 85 d6 d3 e4 66 3f ff 12 34
+0010  00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+0020  00 00 00 00 00 00 00 00 00 00 00 00 80 04 00 04
+0030  28 00 00 00
+
+# datagram 4, 52 octets
+I ttl=64 tos=40
+0000  00 00 00 02 ee da c6 85 d6 e9 f9 b2 00 01 12 34
+0010  ee da c6 85 d6 dd 65 72 00 00 00 01 ee da c6 85
+0020  d6 d3 e4 66 3f ff 00 00 ff 00 00 00 00 04 00 04
+0030  2a e0 10 00
+
+# datagram 39, 52 octets
+O
+0000  00 00 00 13 ee da c6 86 04 ac bc 6e 3f ff 12 34
+0010  00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+0020  00 00 00 00 00 00 00 00 00 00 00 00 80 04 00 04
+0030  28 00 00 00
+
+# datagram 40, 52 octets
+I ttl=64 tos=40
+0000  00 00 00 14 ee da c6 86 04 c7 ab ee 00 01 12 34
+0010  ee da c6 86 04 b9 d9 66 00 00 00 13 ee da c6 86
+0020  04 ac bc 6e 3f ff 00 00 ff 00 00 00 00 04 00 04
+0030  2a e0 10 00

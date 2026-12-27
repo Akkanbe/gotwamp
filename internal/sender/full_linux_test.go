@@ -783,7 +783,7 @@ func TestRunFullNegotiation(t *testing.T) {
 }
 
 // TestSTAMPLoopback runs a STAMP session against the Light reflector in
-// STAMP mode over loopback: the SSID and the Extra Padding TLV come back.
+// STAMP mode over loopback: the SSID comes back and every TLV is answered.
 func TestSTAMPLoopback(t *testing.T) {
 	light, err := reflector.ListenLight(reflector.Config{Listeners: []netip.AddrPort{netip.MustParseAddrPort("127.0.0.1:0")}, STAMP: true}, reflector.Deps{})
 	if err != nil {
@@ -796,7 +796,8 @@ func TestSTAMPLoopback(t *testing.T) {
 
 	cfg := fullConfig(10)
 	cfg.Target = light.Addrs()[0]
-	cfg.STAMP, cfg.SSID, cfg.Padding = true, 0x5a5a, 20
+	cfg.STAMP, cfg.SSID, cfg.Padding, cfg.DSCP = true, 0x5a5a, 20, 46
+	cfg.STAMPTLVs = wire.TLVRequest{Types: wire.RequestTLVs, ReplyDSCP: 10}
 	var replies []sender.PacketResult
 	s, err := sender.New(cfg, sender.WithHooks(sender.Hooks{Packet: func(r sender.PacketResult) { replies = append(replies, r) }}))
 	if err != nil {
@@ -815,6 +816,27 @@ func TestSTAMPLoopback(t *testing.T) {
 	}
 	if len(replies) != 10 {
 		t.Errorf("%d replies", len(replies))
+	}
+	st := sum.STAMP
+	for _, c := range st.TLVs {
+		if c.Answered != 10 {
+			t.Errorf("tlv %+v", c)
+		}
+	}
+	if l := st.Location; l.Source != sum.Local.Addr() || l.SourcePort != sum.Local.Port() || l.Destination != cfg.Target.Addr() || l.DestinationPort != cfg.Target.Port() {
+		t.Errorf("location %+v", l)
+	}
+	if d := st.DirectMeasurement; *d != (wire.DirectMeasurement{SenderTx: 10, ReflectorRx: 10, ReflectorTx: 10}) {
+		t.Errorf("direct measurement %+v", d)
+	}
+	if st.SSIDNotReturned != 0 || st.LocationChanges != 0 || st.ReplyDSCPRefused != 0 || st.ReplyDSCPRemarked != 0 || sum.DSCPReflected.Mode != 46 || sum.DSCPReflected.Remarked != 0 {
+		t.Errorf("stamp %+v, dscp at the reflector %+v", st, sum.DSCPReflected)
+	}
+	// The follow-up of each reply is T3 of the one before.
+	for i, r := range replies[1:] {
+		if u := r.STAMP.FollowUp; u == nil || u.ReflectorSeq != replies[i].Record.ReflectorSeq || u.SentAt.Sub(replies[i].Record.T3).Abs() > time.Microsecond {
+			t.Errorf("reply %d: follow-up %+v, T3 before %v", i+1, u, replies[i].Record.T3)
+		}
 	}
 	// The reflector counts a reply after sendmsg returns, which may be just
 	// after the sender has read it.

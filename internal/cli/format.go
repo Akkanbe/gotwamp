@@ -97,7 +97,8 @@ func summaryText(target string, s *gotwampv1.RunSummary) string {
 			none = "no reply could be used"
 		}
 		fmt.Fprintf(&b, "rtt      %s\n", none)
-		b.WriteString(featuresText(s))
+		b.WriteString(featuresText(s) + stampText(s))
+		b.WriteString(thresholdsText(s))
 		return b.String()
 	}
 	fmt.Fprintf(&b, "rtt      min/median/mean/max = %s/%s/%s/%s ms, p95 %s ms, stddev %s ms\n",
@@ -122,13 +123,14 @@ func summaryText(target string, s *gotwampv1.RunSummary) string {
 	fmt.Fprintf(&b, "jitter   ipdv mean %s ms, max %s ms; pdv p95 %s ms; rfc3550 %s ms\n",
 		msN(j.GetIpdvRttMean()), msN(j.GetIpdvRttMax()), msN(j.GetPdvRttP95()), msN(j.GetJitterRfc3550()))
 	fmt.Fprintf(&b, "hops     forward %d, reverse %d\n", s.GetHops().GetFwd(), s.GetHops().GetRev())
-	b.WriteString(featuresText(s))
+	b.WriteString(featuresText(s) + stampText(s))
 	if n := s.GetReflectedMismatch(); n > 0 {
 		fmt.Fprintf(&b, "reflect octets: %d replies did not return the padding asked to be reflected\n", n)
 	}
 	ts := strings.ToLower(strings.TrimPrefix(clk.GetTimestampingMode().String(), "TIMESTAMPING_MODE_"))
 	fmt.Fprintf(&b, "timestamps: %s (sender), reflector synced: %s\n", ts, yesNo(clk.GetReflectorSynced()))
 	b.WriteString(timestampFormatText(s.GetTimestamps()))
+	b.WriteString(thresholdsText(s))
 	return b.String()
 }
 
@@ -211,7 +213,7 @@ func summaryNotes(s *gotwampv1.RunSummary) []string {
 	if skipped := s.GetNegotiation().GetSkipped(); len(skipped) > 0 {
 		notes = append(notes, "not offered: "+extensionList(skipped))
 	}
-	return notes
+	return append(notes, thresholdNotes(s.GetThresholds())...)
 }
 
 // table writes aligned columns.
