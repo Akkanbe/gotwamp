@@ -221,7 +221,7 @@ test-kernels: ## Run the socket tests on older and newer kernels in QEMU (test/k
 	test/kernels/run.sh $(KERNELS)
 
 .PHONY: lint
-lint: lint-fmt lint-vet lint-golangci lint-declscope lint-proto lint-actions ## Run every linter
+lint: lint-fmt lint-vet lint-golangci lint-declscope lint-proto lint-actions lint-licenses ## Run every linter
 
 .PHONY: lint-fmt
 lint-fmt: ## Check gofumpt formatting
@@ -253,6 +253,16 @@ lint-proto: ## Run buf lint and check buf formatting
 lint-actions: ## Check that the workflows pin every action by the SHA of a commit and keep no token after a checkout
 	.github/scripts/actions-pinned.sh
 	.github/scripts/checkout-credentials.sh
+
+.PHONY: lint-licenses
+lint-licenses: ## Check that THIRD_PARTY_LICENSES has the licenses of what is linked (make licenses writes it)
+	@GO="$(GO)" .github/scripts/third-party-licenses.sh | diff -q THIRD_PARTY_LICENSES - >/dev/null || \
+		{ echo "THIRD_PARTY_LICENSES is not up to date: run make licenses"; exit 1; }
+
+.PHONY: licenses
+licenses: ## Write the licenses of the linked modules to THIRD_PARTY_LICENSES
+	GO="$(GO)" .github/scripts/third-party-licenses.sh >THIRD_PARTY_LICENSES.new
+	mv THIRD_PARTY_LICENSES.new THIRD_PARTY_LICENSES
 
 .PHONY: test-scripts
 test-scripts: ## Test the scripts that guard CI and the release (.github/scripts/test.sh; needs jq)

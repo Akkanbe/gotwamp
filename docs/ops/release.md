@@ -16,18 +16,20 @@ Pushing a `v*` tag runs `.github/workflows/release.yml`:
 
 For the tag `v0.9.0-rc.1`:
 
-- `gotwamp_0.9.0-rc.1_linux_{amd64,arm64}.tar.gz`: both binaries, LICENSE, README, CHANGELOG, the systemd unit and the example configuration
+- `gotwamp_0.9.0-rc.1_linux_{amd64,arm64}.tar.gz`: both binaries, LICENSE, THIRD_PARTY_LICENSES, README, CHANGELOG, the systemd unit and the example configuration
 - `gotwamp_0.9.0-rc.1_{amd64,arm64}.deb`, `gotwamp-0.9.0-rc.1-1.{x86_64,aarch64}.rpm`
 - `checksums.txt` (SHA-256), and its signature `checksums.txt.sigstore.json`
 - `ghcr.io/akkanbe/gotwamp:0.9.0-rc.1`, signed in the registry
 
 A tag with a pre-release part (`-rc.1`) becomes a GitHub pre-release and does not move the image tag `latest`. Any other tag does.
 
+The notes of the release are its section of `CHANGELOG.md`; a release candidate takes the entries under "Unreleased" while that section does not exist (`.github/scripts/release-notes.sh`).
+
 ## Cutting a release
 
 Start with a release candidate, then tag the release itself.
 
-1. For a release (not for a release candidate), move the "Unreleased" entries of `CHANGELOG.md` to `[0.9.0]` with the date, and merge that first.
+1. For a release (not for a release candidate), move the "Unreleased" entries of `CHANGELOG.md` to a section `[0.9.0]` with the date, and merge that first. Without the section the workflow stops before it builds.
 2. Wait until `ci.yml` has passed on the commit of `main` to release. Its `package` job installs the deb under systemd, so it covers the packages too. The release workflow does not run the tests; it [refuses a commit](#when-ci-has-not-passed) on which CI has not passed.
 3. Tag and push:
 
@@ -93,7 +95,12 @@ journalctl -u gotwampd                                  # no "cannot read the cl
 
 ## Settings of the repository
 
-The workflows cannot make these two settings; an owner of the repository does, once, before the first tag.
+The workflows cannot make these three settings; an owner of the repository does, once, before the first tag.
+
+**Private vulnerability reporting.** [SECURITY.md](../../SECURITY.md) and the issue forms send a reporter to it, and it is
+off in a new repository: *Settings → Advanced Security → Private vulnerability reporting → Enable*, or
+`gh api -X PUT repos/Akkanbe/gotwamp/private-vulnerability-reporting`. Check with
+`gh api repos/Akkanbe/gotwamp/private-vulnerability-reporting`, which has to answer `{"enabled":true}`.
 
 **Who may create a release tag.** A `v*` tag starts the release, so a ruleset restricts the tags to the owners:
 *Settings → Rules → Rulesets → New ruleset → New tag ruleset*, enforcement *Active*, target `v*`

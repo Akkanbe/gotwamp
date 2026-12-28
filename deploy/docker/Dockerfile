@@ -45,6 +45,7 @@ COPY --from=build /out/usr/bin/ /usr/bin/
 COPY --from=build --chown=65532:65532 /out/run/gotwamp /run/gotwamp
 COPY --from=build --chown=65532:65532 /out/var/lib/gotwamp /var/lib/gotwamp
 COPY deploy/docker/gotwampd.yaml /etc/gotwamp/gotwampd.yaml
+COPY LICENSE THIRD_PARTY_LICENSES /usr/share/doc/gotwamp/
 ENV GOTWAMP_SOCKET=/run/gotwamp/gotwampd.sock
 USER nonroot:nonroot
 EXPOSE 862/tcp 862/udp 9862/tcp

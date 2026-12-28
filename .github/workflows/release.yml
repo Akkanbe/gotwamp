@@ -53,11 +53,19 @@ jobs:
           # Every workflow on main can write the cache that a tag reads, also
           # after it ran the code of others (interop.yml): build without it.
           cache: false
+      # Links of the notes to files of the repository are relative there.
+      - name: The notes, from CHANGELOG.md
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          .github/scripts/release-notes.sh "$TAG" |
+            sed -E "s#\]\((docs/|README|SECURITY|CONTRIBUTING)#](https://github.com/$GITHUB_REPOSITORY/blob/$TAG/\1#g" >"$RUNNER_TEMP/notes.md"
+          cat "$RUNNER_TEMP/notes.md"
       - name: Build the artifacts and draft the release
         uses: goreleaser/goreleaser-action@a4f02ab5355a589de60d917a659ce617ed19b3de # v7.3.0
         with:
           version: v2.20.7
-          args: release --clean
+          args: release --clean --release-notes=${{ runner.temp }}/notes.md
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           # A release candidate and the release may tag the same commit:
