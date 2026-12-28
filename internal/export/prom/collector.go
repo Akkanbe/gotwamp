@@ -23,6 +23,7 @@ import (
 	"github.com/prometheus/client_golang/prometheus"
 	"github.com/prometheus/client_golang/prometheus/collectors"
 	"github.com/prometheus/client_golang/prometheus/promhttp"
+	dto "github.com/prometheus/client_model/go"
 
 	"github.com/Akkanbe/gotwamp/internal/sender"
 	"github.com/Akkanbe/gotwamp/internal/stats"
@@ -137,7 +138,7 @@ func (d *discards) add(s *sender.Summary) {
 }
 
 // collect exports every reason, those at zero too.
-func (d *discards) collect(e emitter, desc *prometheus.Desc, lv []string) {
+func (d *discards) collect(e emitter, desc *prometheus.Desc) {
 	for _, x := range []struct {
 		reason string
 		n      uint64
@@ -148,7 +149,7 @@ func (d *discards) collect(e emitter, desc *prometheus.Desc, lv []string) {
 		{"stray", d.stray},
 		{"foreign_source", d.foreignSource},
 	} {
-		e.value(desc, prometheus.CounterValue, float64(x.n), with(lv, x.reason)...)
+		e.value(desc, prometheus.CounterValue, float64(x.n), x.reason)
 	}
 }
 
@@ -209,7 +210,7 @@ func (h *histogram) observe(bounds []float64, v float64) {
 	h.sum += v
 }
 
-func (h *histogram) metric(desc *prometheus.Desc, bounds []float64, labels []string) prometheus.Metric {
+func (h *histogram) metric(desc *prometheus.Desc, bounds []float64) prometheus.Metric {
 	cum := make(map[float64]uint64, len(bounds))
 	var n uint64
 	for i, ub := range bounds {
@@ -218,7 +219,7 @@ func (h *histogram) metric(desc *prometheus.Desc, bounds []float64, labels []str
 		}
 		cum[ub] = n
 	}
-	return prometheus.MustNewConstHistogram(desc, h.count, h.sum, cum, labels...)
+	return prometheus.MustNewConstHistogram(desc, h.count, h.sum, cum)
 }
 
 // New returns a Collector with no sessions.
@@ -346,18 +347,51 @@ var reserved = map[string]bool{
 	"kind": true, "result": true, "stage": true, "reason": true, "le": true,
 }
 
-// emitter builds the metrics of one scrape.
+// desc describes a metric by the labels it has besides those of the session.
+func desc(name, help string, labels ...string) *prometheus.Desc {
+	return prometheus.NewDesc(name, help, labels, nil)
+}
+
+// emitter sends the metrics of one session, or those of the daemon.
 type emitter struct {
-	ch   chan<- prometheus.Metric
-	base []string
+	ch chan<- prometheus.Metric
+	// session are the label pairs of the session, sorted by name; nil for the
+	// metrics of the daemon.
+	session []*dto.LabelPair
 }
 
-func (e emitter) desc(name, help string, extra ...string) *prometheus.Desc {
-	return prometheus.NewDesc(name, help, append(slices.Clone(e.base), extra...), nil)
-}
-
+// value sends one value; labels are the values of the labels of d.
 func (e emitter) value(d *prometheus.Desc, t prometheus.ValueType, v float64, labels ...string) {
-	e.ch <- prometheus.MustNewConstMetric(d, t, v, labels...)
+	e.send(prometheus.MustNewConstMetric(d, t, v, labels...))
+}
+
+func (e emitter) send(m prometheus.Metric) {
+	if e.session != nil {
+		m = sessionSeries{m, e.session}
+	}
+	e.ch <- m
+}
+
+// sessionSeries is a metric with the labels of its session added. The series of
+// a session, 60 or so, share the pairs: a copy for each, which client_golang
+// would make, is most of what a scrape allocates.
+type sessionSeries struct {
+	prometheus.Metric
+	session []*dto.LabelPair
+}
+
+// Write implements prometheus.Metric.
+func (s sessionSeries) Write(out *dto.Metric) error {
+	if err := s.Metric.Write(out); err != nil {
+		return err
+	}
+	if len(out.Label) == 0 {
+		out.Label = s.session
+		return nil
+	}
+	out.Label = slices.Concat(s.session, out.Label)
+	slices.SortFunc(out.Label, func(a, b *dto.LabelPair) int { return strings.Compare(a.GetName(), b.GetName()) })
+	return nil
 }
 
 // Collect implements prometheus.Collector. It holds the lock only to copy
@@ -378,17 +412,18 @@ func (c *Collector) Collect(ch chan<- prometheus.Metric) {
 		}
 	}
 	keys := sortedKeys(keySet)
-	e := emitter{ch: ch, base: append([]string{"session", "target", "mode"}, keys...)}
-	d := newDescs(e)
+	// No metric: it only gives MakeLabelPairs the names.
+	names := prometheus.NewDesc("session", "", append([]string{"session", "target", "mode"}, keys...), nil)
+	d := newDescs()
 
 	for _, m := range sessions {
 		lv := []string{m.info.Name, m.info.Target, m.info.Mode}
 		for _, k := range keys {
 			lv = append(lv, m.info.Labels[k])
 		}
-		c.collectSession(e, d, m, lv)
+		c.collectSession(emitter{ch, prometheus.MakeLabelPairs(names, lv)}, d, m)
 	}
-	c.collectDaemon(e)
+	c.collectDaemon(emitter{ch: ch})
 }
 
 // descs are the per-session metric descriptors of one scrape.
@@ -406,47 +441,43 @@ type descs struct {
 	lastThresholds, thresholdResults       *prometheus.Desc
 }
 
-func newDescs(e emitter) descs {
+func newDescs() descs {
 	return descs{
-		sent:              e.desc("gotwamp_sender_packets_sent_total", "Test packets sent."),
-		received:          e.desc("gotwamp_sender_packets_received_total", "Distinct test packets reflected back."),
-		lost:              e.desc("gotwamp_sender_packets_lost_total", "Test packets with no reply within the timeout."),
-		notSentTooLarge:   e.desc("gotwamp_sender_packets_not_sent_too_large_total", "Test packets that the host refused to send for their size, with dont_fragment. They are among the sent and the lost ones."),
-		dup:               e.desc("gotwamp_sender_packets_duplicate_total", "Duplicate replies, by the path that duplicated them.", "direction"),
-		reordered:         e.desc("gotwamp_sender_packets_reordered_total", "Replies reordered (RFC 4737)."),
-		invalidRTT:        e.desc("gotwamp_sender_invalid_rtt_total", "Replies with a negative RTT, left out of the statistics (a clock step)."),
-		negativeOWD:       e.desc("gotwamp_sender_negative_owd_total", "Replies with a negative one-way delay, a sign of unsynchronized clocks."),
-		txMissing:         e.desc("gotwamp_sender_tx_timestamp_missing_total", "Replies whose kernel transmit timestamp did not arrive in time."),
-		txInvalid:         e.desc("gotwamp_sender_tx_timestamp_invalid_total", "Replies whose kernel transmit timestamp was rejected as inconsistent, so that the user-space T1 was used."),
-		dscpRemarked:      e.desc("gotwamp_sender_dscp_remarked_total", "Test packets whose DSCP the forward path changed (RFC 7750)."),
-		ecnCE:             e.desc("gotwamp_sender_ecn_ce_total", "Test packets marked Congestion Experienced on the forward path (RFC 7750)."),
-		lastDSCP:          e.desc("gotwamp_sender_last_run_dscp_reflected", "Most frequent DSCP the reflector saw in the latest run or window (RFC 7750)."),
-		discarded:         e.desc("gotwamp_sender_replies_discarded_total", "Datagrams received but not used for measurement, by reason.", "reason"),
-		reflectedMismatch: e.desc("gotwamp_sender_reflected_mismatch_total", "Replies that did not return the padding asked to be reflected (RFC 6038 Reflect Octets)."),
-		unsupported:       e.desc("gotwamp_sender_unsupported_timestamp_format_total", "Replies with timestamps that could not be converted, their format indicator being inconsistent, left out of the delays."),
-		rtt:               e.desc("gotwamp_sender_rtt_seconds", "Round-trip time excluding the reflector's processing time."),
-		forward:           e.desc("gotwamp_sender_forward_delay_seconds", "Forward one-way delay, of packets with valid one-way delays."),
-		reverse:           e.desc("gotwamp_sender_reverse_delay_seconds", "Reverse one-way delay, of packets with valid one-way delays."),
-		refl:              e.desc("gotwamp_sender_reflector_delay_seconds", "Reflector processing time, T3 - T2."),
-		setup:             e.desc("gotwamp_sender_control_setup_seconds", "TWAMP-Control setup time, from connect to Start-Ack."),
-		lastRTT:           e.desc("gotwamp_sender_last_run_rtt_seconds", "RTT statistics of the latest run or window.", "stat"),
-		lastForward:       e.desc("gotwamp_sender_last_run_forward_delay_seconds", "Forward delay statistics of the latest run or window, when valid.", "stat"),
-		lastReverse:       e.desc("gotwamp_sender_last_run_reverse_delay_seconds", "Reverse delay statistics of the latest run or window, when valid.", "stat"),
-		lastJitter:        e.desc("gotwamp_sender_last_run_jitter_seconds", "Delay variation of the latest run or window.", "kind"),
-		lastLoss:          e.desc("gotwamp_sender_last_run_loss_ratio", "Loss ratio of the latest run or window."),
-		lastTime:          e.desc("gotwamp_sender_last_run_timestamp_seconds", "End time of the latest run or window, as a Unix time."),
-		lastOK:            e.desc("gotwamp_sender_last_run_success", "1 when the latest run completed, 0 when it failed."),
-		lastOWDValid:      e.desc("gotwamp_sender_last_run_owd_valid", "1 when the one-way delays of the latest run are valid."),
-		hops:              e.desc("gotwamp_sender_path_hops", "Most frequent hop count of the latest run.", "direction"),
-		runs:              e.desc("gotwamp_sender_runs_total", "Runs and windows, by result.", "result"),
-		runErrors:         e.desc("gotwamp_sender_run_errors_total", "Failed runs, by the stage that failed.", "stage"),
-		lastThresholds:    e.desc("gotwamp_sender_last_run_thresholds", "Thresholds of the latest run or window, by outcome.", "result"),
-		thresholdResults:  e.desc("gotwamp_sender_threshold_results_total", "Runs and windows compared with thresholds, by outcome.", "result"),
+		sent:              desc("gotwamp_sender_packets_sent_total", "Test packets sent."),
+		received:          desc("gotwamp_sender_packets_received_total", "Distinct test packets reflected back."),
+		lost:              desc("gotwamp_sender_packets_lost_total", "Test packets with no reply within the timeout."),
+		notSentTooLarge:   desc("gotwamp_sender_packets_not_sent_too_large_total", "Test packets that the host refused to send for their size, with dont_fragment. They are among the sent and the lost ones."),
+		dup:               desc("gotwamp_sender_packets_duplicate_total", "Duplicate replies, by the path that duplicated them.", "direction"),
+		reordered:         desc("gotwamp_sender_packets_reordered_total", "Replies reordered (RFC 4737)."),
+		invalidRTT:        desc("gotwamp_sender_invalid_rtt_total", "Replies with a negative RTT, left out of the statistics (a clock step)."),
+		negativeOWD:       desc("gotwamp_sender_negative_owd_total", "Replies with a negative one-way delay, a sign of unsynchronized clocks."),
+		txMissing:         desc("gotwamp_sender_tx_timestamp_missing_total", "Replies whose kernel transmit timestamp did not arrive in time."),
+		txInvalid:         desc("gotwamp_sender_tx_timestamp_invalid_total", "Replies whose kernel transmit timestamp was rejected as inconsistent, so that the user-space T1 was used."),
+		dscpRemarked:      desc("gotwamp_sender_dscp_remarked_total", "Test packets whose DSCP the forward path changed (RFC 7750)."),
+		ecnCE:             desc("gotwamp_sender_ecn_ce_total", "Test packets marked Congestion Experienced on the forward path (RFC 7750)."),
+		lastDSCP:          desc("gotwamp_sender_last_run_dscp_reflected", "Most frequent DSCP the reflector saw in the latest run or window (RFC 7750)."),
+		discarded:         desc("gotwamp_sender_replies_discarded_total", "Datagrams received but not used for measurement, by reason.", "reason"),
+		reflectedMismatch: desc("gotwamp_sender_reflected_mismatch_total", "Replies that did not return the padding asked to be reflected (RFC 6038 Reflect Octets)."),
+		unsupported:       desc("gotwamp_sender_unsupported_timestamp_format_total", "Replies with timestamps that could not be converted, their format indicator being inconsistent, left out of the delays."),
+		rtt:               desc("gotwamp_sender_rtt_seconds", "Round-trip time excluding the reflector's processing time."),
+		forward:           desc("gotwamp_sender_forward_delay_seconds", "Forward one-way delay, of packets with valid one-way delays."),
+		reverse:           desc("gotwamp_sender_reverse_delay_seconds", "Reverse one-way delay, of packets with valid one-way delays."),
+		refl:              desc("gotwamp_sender_reflector_delay_seconds", "Reflector processing time, T3 - T2."),
+		setup:             desc("gotwamp_sender_control_setup_seconds", "TWAMP-Control setup time, from connect to Start-Ack."),
+		lastRTT:           desc("gotwamp_sender_last_run_rtt_seconds", "RTT statistics of the latest run or window.", "stat"),
+		lastForward:       desc("gotwamp_sender_last_run_forward_delay_seconds", "Forward delay statistics of the latest run or window, when valid.", "stat"),
+		lastReverse:       desc("gotwamp_sender_last_run_reverse_delay_seconds", "Reverse delay statistics of the latest run or window, when valid.", "stat"),
+		lastJitter:        desc("gotwamp_sender_last_run_jitter_seconds", "Delay variation of the latest run or window.", "kind"),
+		lastLoss:          desc("gotwamp_sender_last_run_loss_ratio", "Loss ratio of the latest run or window."),
+		lastTime:          desc("gotwamp_sender_last_run_timestamp_seconds", "End time of the latest run or window, as a Unix time."),
+		lastOK:            desc("gotwamp_sender_last_run_success", "1 when the latest run completed, 0 when it failed."),
+		lastOWDValid:      desc("gotwamp_sender_last_run_owd_valid", "1 when the one-way delays of the latest run are valid."),
+		hops:              desc("gotwamp_sender_path_hops", "Most frequent hop count of the latest run.", "direction"),
+		runs:              desc("gotwamp_sender_runs_total", "Runs and windows, by result.", "result"),
+		runErrors:         desc("gotwamp_sender_run_errors_total", "Failed runs, by the stage that failed.", "stage"),
+		lastThresholds:    desc("gotwamp_sender_last_run_thresholds", "Thresholds of the latest run or window, by outcome.", "result"),
+		thresholdResults:  desc("gotwamp_sender_threshold_results_total", "Runs and windows compared with thresholds, by outcome.", "result"),
 	}
-}
-
-func with(lv []string, extra string) []string {
-	return append(slices.Clone(lv), extra)
 }
 
 func boolValue(b bool) float64 {
@@ -456,58 +487,58 @@ func boolValue(b bool) float64 {
 	return 0
 }
 
-func (c *Collector) collectSession(e emitter, d descs, m *sessionMetrics, lv []string) {
+func (c *Collector) collectSession(e emitter, d descs, m *sessionMetrics) {
 	counter, gauge := prometheus.CounterValue, prometheus.GaugeValue
-	e.value(d.sent, counter, float64(m.sent), lv...)
-	e.value(d.received, counter, float64(m.received), lv...)
-	e.value(d.lost, counter, float64(m.lost), lv...)
-	e.value(d.notSentTooLarge, counter, float64(m.notSentTooLarge), lv...)
-	e.value(d.dup, counter, float64(m.dupForward), with(lv, "forward")...)
-	e.value(d.dup, counter, float64(m.dupReverse), with(lv, "reverse")...)
-	e.value(d.reordered, counter, float64(m.reordered), lv...)
-	e.value(d.invalidRTT, counter, float64(m.invalidRTT), lv...)
-	e.value(d.negativeOWD, counter, float64(m.negativeOWD), lv...)
-	e.value(d.txMissing, counter, float64(m.txMissing), lv...)
-	e.value(d.txInvalid, counter, float64(m.txInvalid), lv...)
-	e.value(d.unsupported, counter, float64(m.unsupported), lv...)
-	m.discarded.collect(e, d.discarded, lv)
-	e.value(d.reflectedMismatch, counter, float64(m.reflectedMismatch), lv...)
-	e.value(d.dscpRemarked, counter, float64(m.dscpRemarked), lv...)
-	e.value(d.ecnCE, counter, float64(m.ecnCE), lv...)
-	e.ch <- m.rtt.metric(d.rtt, c.buckets, lv)
-	e.ch <- m.forward.metric(d.forward, c.buckets, lv)
-	e.ch <- m.reverse.metric(d.reverse, c.buckets, lv)
-	e.ch <- m.refl.metric(d.refl, c.buckets, lv)
+	e.value(d.sent, counter, float64(m.sent))
+	e.value(d.received, counter, float64(m.received))
+	e.value(d.lost, counter, float64(m.lost))
+	e.value(d.notSentTooLarge, counter, float64(m.notSentTooLarge))
+	e.value(d.dup, counter, float64(m.dupForward), "forward")
+	e.value(d.dup, counter, float64(m.dupReverse), "reverse")
+	e.value(d.reordered, counter, float64(m.reordered))
+	e.value(d.invalidRTT, counter, float64(m.invalidRTT))
+	e.value(d.negativeOWD, counter, float64(m.negativeOWD))
+	e.value(d.txMissing, counter, float64(m.txMissing))
+	e.value(d.txInvalid, counter, float64(m.txInvalid))
+	e.value(d.unsupported, counter, float64(m.unsupported))
+	m.discarded.collect(e, d.discarded)
+	e.value(d.reflectedMismatch, counter, float64(m.reflectedMismatch))
+	e.value(d.dscpRemarked, counter, float64(m.dscpRemarked))
+	e.value(d.ecnCE, counter, float64(m.ecnCE))
+	e.send(m.rtt.metric(d.rtt, c.buckets))
+	e.send(m.forward.metric(d.forward, c.buckets))
+	e.send(m.reverse.metric(d.reverse, c.buckets))
+	e.send(m.refl.metric(d.refl, c.buckets))
 	if m.info.Mode == "full" {
-		e.ch <- m.controlSetup.metric(d.setup, c.buckets, lv)
+		e.send(m.controlSetup.metric(d.setup, c.buckets))
 	}
-	e.value(d.runs, counter, float64(m.runsOK), with(lv, "success")...)
-	e.value(d.runs, counter, float64(m.runsFailed), with(lv, "error")...)
-	e.value(d.runs, counter, float64(m.runsSkip), with(lv, "skipped")...)
+	e.value(d.runs, counter, float64(m.runsOK), "success")
+	e.value(d.runs, counter, float64(m.runsFailed), "error")
+	e.value(d.runs, counter, float64(m.runsSkip), "skipped")
 	stages := make([]string, 0, len(m.runErrors))
 	for s := range m.runErrors {
 		stages = append(stages, s)
 	}
 	slices.Sort(stages)
 	for _, s := range stages {
-		e.value(d.runErrors, counter, float64(m.runErrors[s]), with(lv, s)...)
+		e.value(d.runErrors, counter, float64(m.runErrors[s]), s)
 	}
-	m.collectThresholds(e, d, lv)
+	m.collectThresholds(e, d)
 	if m.lastSuccessSet {
-		e.value(d.lastOK, gauge, boolValue(m.lastSuccess), lv...)
-		e.value(d.lastTime, gauge, float64(m.lastTime.UnixNano())/1e9, lv...)
+		e.value(d.lastOK, gauge, boolValue(m.lastSuccess))
+		e.value(d.lastTime, gauge, float64(m.lastTime.UnixNano())/1e9)
 	}
 
 	s := m.last
 	if s == nil {
 		return
 	}
-	e.value(d.lastLoss, gauge, s.LossRatio, lv...)
-	e.value(d.lastOWDValid, gauge, boolValue(s.OWDValid), lv...)
-	stat(e, d.lastRTT, s.RTT, lv)
+	e.value(d.lastLoss, gauge, s.LossRatio)
+	e.value(d.lastOWDValid, gauge, boolValue(s.OWDValid))
+	stat(e, d.lastRTT, s.RTT)
 	if s.OWDValid {
-		stat(e, d.lastForward, s.Forward, lv)
-		stat(e, d.lastReverse, s.Reverse, lv)
+		stat(e, d.lastForward, s.Forward)
+		stat(e, d.lastReverse, s.Reverse)
 	}
 	j := s.Jitter
 	jitter := []struct {
@@ -524,38 +555,38 @@ func (c *Collector) collectSession(e emitter, d descs, m *sessionMetrics, lv []s
 	}
 	for _, x := range jitter {
 		if x.defined {
-			e.value(d.lastJitter, gauge, x.v.Seconds(), with(lv, x.kind)...)
+			e.value(d.lastJitter, gauge, x.v.Seconds(), x.kind)
 		}
 	}
 	if s.DSCPReflected.Count > 0 {
-		e.value(d.lastDSCP, gauge, float64(s.DSCPReflected.Mode), lv...)
+		e.value(d.lastDSCP, gauge, float64(s.DSCPReflected.Mode))
 	}
 	if s.ForwardHops.Count > 0 {
-		e.value(d.hops, gauge, float64(s.ForwardHops.Mode), with(lv, "forward")...)
+		e.value(d.hops, gauge, float64(s.ForwardHops.Mode), "forward")
 	}
 	if s.ReverseHops.Count > 0 {
-		e.value(d.hops, gauge, float64(s.ReverseHops.Mode), with(lv, "reverse")...)
+		e.value(d.hops, gauge, float64(s.ReverseHops.Mode), "reverse")
 	}
 }
 
 // collectThresholds exports the outcomes of the thresholds. A session that
 // never had any has no such metrics.
-func (m *sessionMetrics) collectThresholds(e emitter, d descs, lv []string) {
+func (m *sessionMetrics) collectThresholds(e emitter, d descs) {
 	if len(m.info.Criteria.Thresholds) > 0 || m.thresholdResults != [len(stats.Outcomes)]uint64{} {
 		for i, o := range stats.Outcomes {
-			e.value(d.thresholdResults, prometheus.CounterValue, float64(m.thresholdResults[i]), with(lv, string(o))...)
+			e.value(d.thresholdResults, prometheus.CounterValue, float64(m.thresholdResults[i]), string(o))
 		}
 	}
 	if m.lastVerdict.Outcome != "" {
 		for _, o := range stats.Outcomes {
-			e.value(d.lastThresholds, prometheus.GaugeValue, float64(len(m.lastVerdict.Conditions(o))), with(lv, string(o))...)
+			e.value(d.lastThresholds, prometheus.GaugeValue, float64(len(m.lastVerdict.Conditions(o))), string(o))
 		}
 	}
 }
 
 // stat exports the statistics of one distribution; an empty one has none
 // (SPEC §7.5).
-func stat(e emitter, d *prometheus.Desc, dist stats.Distribution, lv []string) {
+func stat(e emitter, d *prometheus.Desc, dist stats.Distribution) {
 	if dist.Count == 0 {
 		return
 	}
@@ -571,69 +602,68 @@ func stat(e emitter, d *prometheus.Desc, dist stats.Distribution, lv []string) {
 		{"p99", dist.P99},
 		{"stddev", dist.StdDev},
 	} {
-		e.value(d, prometheus.GaugeValue, s.v.Seconds(), with(lv, s.name)...)
+		e.value(d, prometheus.GaugeValue, s.v.Seconds(), s.name)
 	}
 }
 
 // collectDaemon exports the reflector, clock and build metrics, which carry
 // no session labels.
-func (c *Collector) collectDaemon(sess emitter) {
-	e := emitter{ch: sess.ch}
+func (c *Collector) collectDaemon(e emitter) {
 	counter, gauge := prometheus.CounterValue, prometheus.GaugeValue
 	if src := c.cfg.Reflector; src != nil {
 		snap := src.ReflectorSnapshot()
-		recv := e.desc("gotwamp_reflector_packets_received_total", "Test packets received by the reflector.", "kind", "listener")
-		refl := e.desc("gotwamp_reflector_packets_reflected_total", "Test packets reflected.", "kind", "listener")
+		recv := desc("gotwamp_reflector_packets_received_total", "Test packets received by the reflector.", "kind", "listener")
+		refl := desc("gotwamp_reflector_packets_reflected_total", "Test packets reflected.", "kind", "listener")
 		for _, l := range snap.Listeners {
 			e.value(recv, counter, float64(l.Received), l.Kind, l.Listener)
 			e.value(refl, counter, float64(l.Reflected), l.Kind, l.Listener)
 		}
-		drop := e.desc("gotwamp_reflector_packets_dropped_total", "Test packets dropped by the reflector, by reason.", "kind", "reason")
+		drop := desc("gotwamp_reflector_packets_dropped_total", "Test packets dropped by the reflector, by reason.", "kind", "reason")
 		for _, x := range snap.Dropped {
 			e.value(drop, counter, float64(x.Count), x.Kind, x.Reason)
 		}
-		e.value(e.desc("gotwamp_reflector_control_connections_active", "Open TWAMP-Control connections."),
+		e.value(desc("gotwamp_reflector_control_connections_active", "Open TWAMP-Control connections."),
 			gauge, float64(snap.ControlConnectionsActive))
-		conns := e.desc("gotwamp_reflector_control_connections_total", "TWAMP-Control connections, by result.", "result")
+		conns := desc("gotwamp_reflector_control_connections_total", "TWAMP-Control connections, by result.", "result")
 		for _, k := range sortedKeys(snap.ControlConnections) {
 			e.value(conns, counter, float64(snap.ControlConnections[k]), k)
 		}
-		active := e.desc("gotwamp_reflector_sessions_active", "Full sessions and Light flows with state.", "kind")
+		active := desc("gotwamp_reflector_sessions_active", "Full sessions and Light flows with state.", "kind")
 		for _, k := range sortedKeys(snap.SessionsActive) {
 			e.value(active, gauge, float64(snap.SessionsActive[k]), k)
 		}
-		e.value(e.desc("gotwamp_reflector_light_flows_overflow_total", "Packets of new Light flows handled statelessly because the flow table, or the share of their source, was full."),
+		e.value(desc("gotwamp_reflector_light_flows_overflow_total", "Packets of new Light flows handled statelessly because the flow table, or the share of their source, was full."),
 			counter, float64(snap.LightFlowsOverflow))
 	}
 	if src := c.cfg.Clock; src != nil {
 		synced, maxErr := src.Status()
-		e.value(e.desc("gotwamp_clock_synchronized", "1 when the local clock is synchronized."), gauge, boolValue(synced))
-		e.value(e.desc("gotwamp_clock_max_error_seconds", "Maximum error of the local clock."), gauge, maxErr.Seconds())
+		e.value(desc("gotwamp_clock_synchronized", "1 when the local clock is synchronized."), gauge, boolValue(synced))
+		e.value(desc("gotwamp_clock_max_error_seconds", "Maximum error of the local clock."), gauge, maxErr.Seconds())
 	}
 	if c.cfg.Timestamping != "" {
-		e.value(e.desc("gotwamp_timestamping_mode", "The timestamping mode in effect.", "mode"), gauge, 1, c.cfg.Timestamping)
+		e.value(desc("gotwamp_timestamping_mode", "The timestamping mode in effect.", "mode"), gauge, 1, c.cfg.Timestamping)
 	}
 	if c.cfg.HardwareRejected != nil {
-		e.value(e.desc("gotwamp_timestamping_hardware_rejected_total", "Hardware receive timestamps not used because they disagreed with the kernel's by more than a millisecond."),
+		e.value(desc("gotwamp_timestamping_hardware_rejected_total", "Hardware receive timestamps not used because they disagreed with the kernel's by more than a millisecond."),
 			counter, float64(c.cfg.HardwareRejected()))
 	}
 	if c.cfg.Delegation != nil {
 		s := c.cfg.Delegation()
-		tests := e.desc("gotwamp_delegated_tests_total", "Ad hoc tests of delegated clients, by how they ended.", "result")
+		tests := desc("gotwamp_delegated_tests_total", "Ad hoc tests of delegated clients, by how they ended.", "result")
 		for _, r := range sortedKeys(s.Tests) {
 			e.value(tests, counter, float64(s.Tests[r]), r)
 		}
-		refused := e.desc("gotwamp_delegated_tests_refused_total", "Ad hoc tests of delegated clients refused before anything was sent, by the bound.", "reason")
+		refused := desc("gotwamp_delegated_tests_refused_total", "Ad hoc tests of delegated clients refused before anything was sent, by the bound.", "reason")
 		for _, r := range sortedKeys(s.Refused) {
 			e.value(refused, counter, float64(s.Refused[r]), r)
 		}
-		e.value(e.desc("gotwamp_delegated_tests_running", "Ad hoc tests of delegated clients running now."), gauge, float64(s.Running))
-		e.value(e.desc("gotwamp_delegated_packets_sent_total", "Test packets sent for delegated clients."), counter, float64(s.PacketsSent))
-		e.value(e.desc("gotwamp_delegated_budget_remaining_packets", "Packets that delegated clients can still ask for now."), gauge, float64(s.BudgetRemaining))
-		clientRefused := e.desc("gotwamp_delegated_client_tests_refused_total", "Ad hoc tests of one delegated client refused before anything was sent.", "client")
-		clientRunning := e.desc("gotwamp_delegated_client_tests_running", "Ad hoc tests of one delegated client running now.", "client")
-		clientSent := e.desc("gotwamp_delegated_client_packets_sent_total", "Test packets sent for one delegated client.", "client")
-		clientUsed := e.desc("gotwamp_delegated_client_budget_used_packets", "Packets of the budget of all delegated clients that one client takes now.", "client")
+		e.value(desc("gotwamp_delegated_tests_running", "Ad hoc tests of delegated clients running now."), gauge, float64(s.Running))
+		e.value(desc("gotwamp_delegated_packets_sent_total", "Test packets sent for delegated clients."), counter, float64(s.PacketsSent))
+		e.value(desc("gotwamp_delegated_budget_remaining_packets", "Packets that delegated clients can still ask for now."), gauge, float64(s.BudgetRemaining))
+		clientRefused := desc("gotwamp_delegated_client_tests_refused_total", "Ad hoc tests of one delegated client refused before anything was sent.", "client")
+		clientRunning := desc("gotwamp_delegated_client_tests_running", "Ad hoc tests of one delegated client running now.", "client")
+		clientSent := desc("gotwamp_delegated_client_packets_sent_total", "Test packets sent for one delegated client.", "client")
+		clientUsed := desc("gotwamp_delegated_client_budget_used_packets", "Packets of the budget of all delegated clients that one client takes now.", "client")
 		for _, name := range sortedKeys(s.Clients) {
 			cs := s.Clients[name]
 			e.value(clientRefused, counter, float64(cs.Refused), name)
@@ -643,23 +673,23 @@ func (c *Collector) collectDaemon(sess emitter) {
 		}
 	}
 	if c.cfg.JSONLDropped != nil {
-		e.value(e.desc("gotwamp_jsonl_dropped_total", "JSON Lines records dropped: the writer fell behind, could not write, or was stopped with records waiting."),
+		e.value(desc("gotwamp_jsonl_dropped_total", "JSON Lines records dropped: the writer fell behind, could not write, or was stopped with records waiting."),
 			counter, float64(c.cfg.JSONLDropped()))
 	}
 	if c.cfg.OTLP != nil {
 		s := c.cfg.OTLP()
-		e.value(e.desc("gotwamp_otlp_results_sent_total", "Results the OTLP receiver took."), counter, float64(s.Sent))
-		e.value(e.desc("gotwamp_otlp_results_dropped_total", "Results not exported because the OTLP queue was full or gotwampd stopped."), counter, float64(s.Dropped))
-		e.value(e.desc("gotwamp_otlp_results_failed_total", "Results the OTLP receiver refused or that were retried in vain."), counter, float64(s.Failed))
-		e.value(e.desc("gotwamp_otlp_points_rejected_total", "Data points the OTLP receiver refused out of requests it took."), counter, float64(s.RejectedPoints))
+		e.value(desc("gotwamp_otlp_results_sent_total", "Results the OTLP receiver took."), counter, float64(s.Sent))
+		e.value(desc("gotwamp_otlp_results_dropped_total", "Results not exported because the OTLP queue was full or gotwampd stopped."), counter, float64(s.Dropped))
+		e.value(desc("gotwamp_otlp_results_failed_total", "Results the OTLP receiver refused or that were retried in vain."), counter, float64(s.Failed))
+		e.value(desc("gotwamp_otlp_points_rejected_total", "Data points the OTLP receiver refused out of requests it took."), counter, float64(s.RejectedPoints))
 	}
 	if c.cfg.Store != nil {
 		s := c.cfg.Store()
-		e.value(e.desc("gotwamp_store_results_written_total", "Results committed to the result store's database."), counter, float64(s.Written))
-		e.value(e.desc("gotwamp_store_results_dropped_total", "Results not kept because the database writer was behind."), counter, float64(s.Dropped))
-		e.value(e.desc("gotwamp_store_results_failed_total", "Results the result store's database refused."), counter, float64(s.Failed))
+		e.value(desc("gotwamp_store_results_written_total", "Results committed to the result store's database."), counter, float64(s.Written))
+		e.value(desc("gotwamp_store_results_dropped_total", "Results not kept because the database writer was behind."), counter, float64(s.Dropped))
+		e.value(desc("gotwamp_store_results_failed_total", "Results the result store's database refused."), counter, float64(s.Failed))
 	}
-	e.value(e.desc("gotwamp_build_info", "Build information.", "version", "commit", "go_version"),
+	e.value(desc("gotwamp_build_info", "Build information.", "version", "commit", "go_version"),
 		gauge, 1, c.cfg.Version, c.cfg.Commit, runtime.Version())
 }
 

@@ -1,0 +1,383 @@
+# HELP gotwamp_build_info Build information.
+# TYPE gotwamp_build_info gauge
+gotwamp_build_info{commit="abc1234",go_version="GOVERSION",version="v0.1.0"} 1
+# HELP gotwamp_clock_max_error_seconds Maximum error of the local clock.
+# TYPE gotwamp_clock_max_error_seconds gauge
+gotwamp_clock_max_error_seconds 0.00025
+# HELP gotwamp_clock_synchronized 1 when the local clock is synchronized.
+# TYPE gotwamp_clock_synchronized gauge
+gotwamp_clock_synchronized 1
+# HELP gotwamp_delegated_budget_remaining_packets Packets that delegated clients can still ask for now.
+# TYPE gotwamp_delegated_budget_remaining_packets gauge
+gotwamp_delegated_budget_remaining_packets 70
+# HELP gotwamp_delegated_client_budget_used_packets Packets of the budget of all delegated clients that one client takes now.
+# TYPE gotwamp_delegated_client_budget_used_packets gauge
+gotwamp_delegated_client_budget_used_packets{client="(other)"} 5
+gotwamp_delegated_client_budget_used_packets{client="agent"} 25
+# HELP gotwamp_delegated_client_packets_sent_total Test packets sent for one delegated client.
+# TYPE gotwamp_delegated_client_packets_sent_total counter
+gotwamp_delegated_client_packets_sent_total{client="(other)"} 0
+gotwamp_delegated_client_packets_sent_total{client="agent"} 30
+# HELP gotwamp_delegated_client_tests_refused_total Ad hoc tests of one delegated client refused before anything was sent.
+# TYPE gotwamp_delegated_client_tests_refused_total counter
+gotwamp_delegated_client_tests_refused_total{client="(other)"} 0
+gotwamp_delegated_client_tests_refused_total{client="agent"} 2
+# HELP gotwamp_delegated_client_tests_running Ad hoc tests of one delegated client running now.
+# TYPE gotwamp_delegated_client_tests_running gauge
+gotwamp_delegated_client_tests_running{client="(other)"} 0
+gotwamp_delegated_client_tests_running{client="agent"} 1
+# HELP gotwamp_delegated_packets_sent_total Test packets sent for delegated clients.
+# TYPE gotwamp_delegated_packets_sent_total counter
+gotwamp_delegated_packets_sent_total 30
+# HELP gotwamp_delegated_tests_refused_total Ad hoc tests of delegated clients refused before anything was sent, by the bound.
+# TYPE gotwamp_delegated_tests_refused_total counter
+gotwamp_delegated_tests_refused_total{reason="budget"} 2
+gotwamp_delegated_tests_refused_total{reason="path"} 1
+# HELP gotwamp_delegated_tests_running Ad hoc tests of delegated clients running now.
+# TYPE gotwamp_delegated_tests_running gauge
+gotwamp_delegated_tests_running 1
+# HELP gotwamp_delegated_tests_total Ad hoc tests of delegated clients, by how they ended.
+# TYPE gotwamp_delegated_tests_total counter
+gotwamp_delegated_tests_total{result="completed"} 3
+gotwamp_delegated_tests_total{result="failed"} 0
+# HELP gotwamp_jsonl_dropped_total JSON Lines records dropped: the writer fell behind, could not write, or was stopped with records waiting.
+# TYPE gotwamp_jsonl_dropped_total counter
+gotwamp_jsonl_dropped_total 3
+# HELP gotwamp_otlp_points_rejected_total Data points the OTLP receiver refused out of requests it took.
+# TYPE gotwamp_otlp_points_rejected_total counter
+gotwamp_otlp_points_rejected_total 7
+# HELP gotwamp_otlp_results_dropped_total Results not exported because the OTLP queue was full or gotwampd stopped.
+# TYPE gotwamp_otlp_results_dropped_total counter
+gotwamp_otlp_results_dropped_total 1
+# HELP gotwamp_otlp_results_failed_total Results the OTLP receiver refused or that were retried in vain.
+# TYPE gotwamp_otlp_results_failed_total counter
+gotwamp_otlp_results_failed_total 2
+# HELP gotwamp_otlp_results_sent_total Results the OTLP receiver took.
+# TYPE gotwamp_otlp_results_sent_total counter
+gotwamp_otlp_results_sent_total 5
+# HELP gotwamp_reflector_control_connections_active Open TWAMP-Control connections.
+# TYPE gotwamp_reflector_control_connections_active gauge
+gotwamp_reflector_control_connections_active 2
+# HELP gotwamp_reflector_control_connections_total TWAMP-Control connections, by result.
+# TYPE gotwamp_reflector_control_connections_total counter
+gotwamp_reflector_control_connections_total{result="accepted"} 5
+gotwamp_reflector_control_connections_total{result="rejected"} 1
+# HELP gotwamp_reflector_light_flows_overflow_total Packets of new Light flows handled statelessly because the flow table, or the share of their source, was full.
+# TYPE gotwamp_reflector_light_flows_overflow_total counter
+gotwamp_reflector_light_flows_overflow_total 7
+# HELP gotwamp_reflector_packets_dropped_total Test packets dropped by the reflector, by reason.
+# TYPE gotwamp_reflector_packets_dropped_total counter
+gotwamp_reflector_packets_dropped_total{kind="light",reason="acl"} 1
+# HELP gotwamp_reflector_packets_received_total Test packets received by the reflector.
+# TYPE gotwamp_reflector_packets_received_total counter
+gotwamp_reflector_packets_received_total{kind="full",listener="[::]:20000"} 4
+gotwamp_reflector_packets_received_total{kind="light",listener="0.0.0.0:862"} 10
+# HELP gotwamp_reflector_packets_reflected_total Test packets reflected.
+# TYPE gotwamp_reflector_packets_reflected_total counter
+gotwamp_reflector_packets_reflected_total{kind="full",listener="[::]:20000"} 4
+gotwamp_reflector_packets_reflected_total{kind="light",listener="0.0.0.0:862"} 9
+# HELP gotwamp_reflector_sessions_active Full sessions and Light flows with state.
+# TYPE gotwamp_reflector_sessions_active gauge
+gotwamp_reflector_sessions_active{kind="full"} 1
+gotwamp_reflector_sessions_active{kind="light"} 3
+# HELP gotwamp_sender_control_setup_seconds TWAMP-Control setup time, from connect to Start-Ack.
+# TYPE gotwamp_sender_control_setup_seconds histogram
+gotwamp_sender_control_setup_seconds_bucket{Zone="",a="",kinds="",link="primary",mode="full",resul="",session="beta",site="",target="192.0.2.11",zone="",le="0.001"} 0
+gotwamp_sender_control_setup_seconds_bucket{Zone="",a="",kinds="",link="primary",mode="full",resul="",session="beta",site="",target="192.0.2.11",zone="",le="0.01"} 1
+gotwamp_sender_control_setup_seconds_bucket{Zone="",a="",kinds="",link="primary",mode="full",resul="",session="beta",site="",target="192.0.2.11",zone="",le="+Inf"} 1
+gotwamp_sender_control_setup_seconds_sum{Zone="",a="",kinds="",link="primary",mode="full",resul="",session="beta",site="",target="192.0.2.11",zone=""} 0.005
+gotwamp_sender_control_setup_seconds_count{Zone="",a="",kinds="",link="primary",mode="full",resul="",session="beta",site="",target="192.0.2.11",zone=""} 1
+gotwamp_sender_control_setup_seconds_bucket{Zone="z",a="quo\"te \\ and\nline",kinds="東京",link="",mode="full",resul="r",session="gamma",site="",target="2001:db8::1",zone="",le="0.001"} 0
+gotwamp_sender_control_setup_seconds_bucket{Zone="z",a="quo\"te \\ and\nline",kinds="東京",link="",mode="full",resul="r",session="gamma",site="",target="2001:db8::1",zone="",le="0.01"} 0
+gotwamp_sender_control_setup_seconds_bucket{Zone="z",a="quo\"te \\ and\nline",kinds="東京",link="",mode="full",resul="r",session="gamma",site="",target="2001:db8::1",zone="",le="+Inf"} 0
+gotwamp_sender_control_setup_seconds_sum{Zone="z",a="quo\"te \\ and\nline",kinds="東京",link="",mode="full",resul="r",session="gamma",site="",target="2001:db8::1",zone=""} 0
+gotwamp_sender_control_setup_seconds_count{Zone="z",a="quo\"te \\ and\nline",kinds="東京",link="",mode="full",resul="r",session="gamma",site="",target="2001:db8::1",zone=""} 0
+# HELP gotwamp_sender_dscp_remarked_total Test packets whose DSCP the forward path changed (RFC 7750).
+# TYPE gotwamp_sender_dscp_remarked_total counter
+gotwamp_sender_dscp_remarked_total{Zone="",a="",kinds="",link="",mode="light",resul="",session="alpha",site="tokyo",target="192.0.2.10",zone=""} 0
+gotwamp_sender_dscp_remarked_total{Zone="",a="",kinds="",link="primary",mode="full",resul="",session="beta",site="",target="192.0.2.11",zone=""} 0
+gotwamp_sender_dscp_remarked_total{Zone="z",a="quo\"te \\ and\nline",kinds="東京",link="",mode="full",resul="r",session="gamma",site="",target="2001:db8::1",zone=""} 11
+# HELP gotwamp_sender_ecn_ce_total Test packets marked Congestion Experienced on the forward path (RFC 7750).
+# TYPE gotwamp_sender_ecn_ce_total counter
+gotwamp_sender_ecn_ce_total{Zone="",a="",kinds="",link="",mode="light",resul="",session="alpha",site="tokyo",target="192.0.2.10",zone=""} 0
+gotwamp_sender_ecn_ce_total{Zone="",a="",kinds="",link="primary",mode="full",resul="",session="beta",site="",target="192.0.2.11",zone=""} 0
+gotwamp_sender_ecn_ce_total{Zone="z",a="quo\"te \\ and\nline",kinds="東京",link="",mode="full",resul="r",session="gamma",site="",target="2001:db8::1",zone=""} 12
+# HELP gotwamp_sender_forward_delay_seconds Forward one-way delay, of packets with valid one-way delays.
+# TYPE gotwamp_sender_forward_delay_seconds histogram
+gotwamp_sender_forward_delay_seconds_bucket{Zone="",a="",kinds="",link="",mode="light",resul="",session="alpha",site="tokyo",target="192.0.2.10",zone="",le="0.001"} 0
+gotwamp_sender_forward_delay_seconds_bucket{Zone="",a="",kinds="",link="",mode="light",resul="",session="alpha",site="tokyo",target="192.0.2.10",zone="",le="0.01"} 1
+gotwamp_sender_forward_delay_seconds_bucket{Zone="",a="",kinds="",link="",mode="light",resul="",session="alpha",site="tokyo",target="192.0.2.10",zone="",le="+Inf"} 1
+gotwamp_sender_forward_delay_seconds_sum{Zone="",a="",kinds="",link="",mode="light",resul="",session="alpha",site="tokyo",target="192.0.2.10",zone=""} 0.002
+gotwamp_sender_forward_delay_seconds_count{Zone="",a="",kinds="",link="",mode="light",resul="",session="alpha",site="tokyo",target="192.0.2.10",zone=""} 1
+gotwamp_sender_forward_delay_seconds_bucket{Zone="",a="",kinds="",link="primary",mode="full",resul="",session="beta",site="",target="192.0.2.11",zone="",le="0.001"} 0
+gotwamp_sender_forward_delay_seconds_bucket{Zone="",a="",kinds="",link="primary",mode="full",resul="",session="beta",site="",target="192.0.2.11",zone="",le="0.01"} 0
+gotwamp_sender_forward_delay_seconds_bucket{Zone="",a="",kinds="",link="primary",mode="full",resul="",session="beta",site="",target="192.0.2.11",zone="",le="+Inf"} 0
+gotwamp_sender_forward_delay_seconds_sum{Zone="",a="",kinds="",link="primary",mode="full",resul="",session="beta",site="",target="192.0.2.11",zone=""} 0
+gotwamp_sender_forward_delay_seconds_count{Zone="",a="",kinds="",link="primary",mode="full",resul="",session="beta",site="",target="192.0.2.11",zone=""} 0
+gotwamp_sender_forward_delay_seconds_bucket{Zone="z",a="quo\"te \\ and\nline",kinds="東京",link="",mode="full",resul="r",session="gamma",site="",target="2001:db8::1",zone="",le="0.001"} 0
+gotwamp_sender_forward_delay_seconds_bucket{Zone="z",a="quo\"te \\ and\nline",kinds="東京",link="",mode="full",resul="r",session="gamma",site="",target="2001:db8::1",zone="",le="0.01"} 0
+gotwamp_sender_forward_delay_seconds_bucket{Zone="z",a="quo\"te \\ and\nline",kinds="東京",link="",mode="full",resul="r",session="gamma",site="",target="2001:db8::1",zone="",le="+Inf"} 0
+gotwamp_sender_forward_delay_seconds_sum{Zone="z",a="quo\"te \\ and\nline",kinds="東京",link="",mode="full",resul="r",session="gamma",site="",target="2001:db8::1",zone=""} 0
+gotwamp_sender_forward_delay_seconds_count{Zone="z",a="quo\"te \\ and\nline",kinds="東京",link="",mode="full",resul="r",session="gamma",site="",target="2001:db8::1",zone=""} 0
+# HELP gotwamp_sender_invalid_rtt_total Replies with a negative RTT, left out of the statistics (a clock step).
+# TYPE gotwamp_sender_invalid_rtt_total counter
+gotwamp_sender_invalid_rtt_total{Zone="",a="",kinds="",link="",mode="light",resul="",session="alpha",site="tokyo",target="192.0.2.10",zone=""} 0
+gotwamp_sender_invalid_rtt_total{Zone="",a="",kinds="",link="primary",mode="full",resul="",session="beta",site="",target="192.0.2.11",zone=""} 0
+gotwamp_sender_invalid_rtt_total{Zone="z",a="quo\"te \\ and\nline",kinds="東京",link="",mode="full",resul="r",session="gamma",site="",target="2001:db8::1",zone=""} 5
+# HELP gotwamp_sender_last_run_dscp_reflected Most frequent DSCP the reflector saw in the latest run or window (RFC 7750).
+# TYPE gotwamp_sender_last_run_dscp_reflected gauge
+gotwamp_sender_last_run_dscp_reflected{Zone="z",a="quo\"te \\ and\nline",kinds="東京",link="",mode="full",resul="r",session="gamma",site="",target="2001:db8::1",zone=""} 46
+# HELP gotwamp_sender_last_run_forward_delay_seconds Forward delay statistics of the latest run or window, when valid.
+# TYPE gotwamp_sender_last_run_forward_delay_seconds gauge
+gotwamp_sender_last_run_forward_delay_seconds{Zone="",a="",kinds="",link="primary",mode="full",resul="",session="beta",site="",stat="max",target="192.0.2.11",zone=""} 0.004
+gotwamp_sender_last_run_forward_delay_seconds{Zone="",a="",kinds="",link="primary",mode="full",resul="",session="beta",site="",stat="mean",target="192.0.2.11",zone=""} 0.004
+gotwamp_sender_last_run_forward_delay_seconds{Zone="",a="",kinds="",link="primary",mode="full",resul="",session="beta",site="",stat="median",target="192.0.2.11",zone=""} 0.004
+gotwamp_sender_last_run_forward_delay_seconds{Zone="",a="",kinds="",link="primary",mode="full",resul="",session="beta",site="",stat="min",target="192.0.2.11",zone=""} 0.004
+gotwamp_sender_last_run_forward_delay_seconds{Zone="",a="",kinds="",link="primary",mode="full",resul="",session="beta",site="",stat="p95",target="192.0.2.11",zone=""} 0.004
+gotwamp_sender_last_run_forward_delay_seconds{Zone="",a="",kinds="",link="primary",mode="full",resul="",session="beta",site="",stat="p99",target="192.0.2.11",zone=""} 0.004
+gotwamp_sender_last_run_forward_delay_seconds{Zone="",a="",kinds="",link="primary",mode="full",resul="",session="beta",site="",stat="stddev",target="192.0.2.11",zone=""} 0
+gotwamp_sender_last_run_forward_delay_seconds{Zone="z",a="quo\"te \\ and\nline",kinds="東京",link="",mode="full",resul="r",session="gamma",site="",stat="max",target="2001:db8::1",zone=""} 0.003
+gotwamp_sender_last_run_forward_delay_seconds{Zone="z",a="quo\"te \\ and\nline",kinds="東京",link="",mode="full",resul="r",session="gamma",site="",stat="mean",target="2001:db8::1",zone=""} 0.002
+gotwamp_sender_last_run_forward_delay_seconds{Zone="z",a="quo\"te \\ and\nline",kinds="東京",link="",mode="full",resul="r",session="gamma",site="",stat="median",target="2001:db8::1",zone=""} 0.002
+gotwamp_sender_last_run_forward_delay_seconds{Zone="z",a="quo\"te \\ and\nline",kinds="東京",link="",mode="full",resul="r",session="gamma",site="",stat="min",target="2001:db8::1",zone=""} 0.001
+gotwamp_sender_last_run_forward_delay_seconds{Zone="z",a="quo\"te \\ and\nline",kinds="東京",link="",mode="full",resul="r",session="gamma",site="",stat="p95",target="2001:db8::1",zone=""} 0.0025
+gotwamp_sender_last_run_forward_delay_seconds{Zone="z",a="quo\"te \\ and\nline",kinds="東京",link="",mode="full",resul="r",session="gamma",site="",stat="p99",target="2001:db8::1",zone=""} 0.00275
+gotwamp_sender_last_run_forward_delay_seconds{Zone="z",a="quo\"te \\ and\nline",kinds="東京",link="",mode="full",resul="r",session="gamma",site="",stat="stddev",target="2001:db8::1",zone=""} 0.0005
+# HELP gotwamp_sender_last_run_jitter_seconds Delay variation of the latest run or window.
+# TYPE gotwamp_sender_last_run_jitter_seconds gauge
+gotwamp_sender_last_run_jitter_seconds{Zone="",a="",kind="ipdv_max",kinds="",link="",mode="light",resul="",session="alpha",site="tokyo",target="192.0.2.10",zone=""} 0.015
+gotwamp_sender_last_run_jitter_seconds{Zone="",a="",kind="ipdv_mean",kinds="",link="",mode="light",resul="",session="alpha",site="tokyo",target="192.0.2.10",zone=""} 0.015
+gotwamp_sender_last_run_jitter_seconds{Zone="",a="",kind="p95_p50",kinds="",link="",mode="light",resul="",session="alpha",site="tokyo",target="192.0.2.10",zone=""} 0.00675
+gotwamp_sender_last_run_jitter_seconds{Zone="",a="",kind="pdv_p95",kinds="",link="",mode="light",resul="",session="alpha",site="tokyo",target="192.0.2.10",zone=""} 0.01425
+gotwamp_sender_last_run_jitter_seconds{Zone="",a="",kind="pdv_p99",kinds="",link="",mode="light",resul="",session="alpha",site="tokyo",target="192.0.2.10",zone=""} 0.01485
+gotwamp_sender_last_run_jitter_seconds{Zone="",a="",kind="rfc3550",kinds="",link="",mode="light",resul="",session="alpha",site="tokyo",target="192.0.2.10",zone=""} 0.001
+gotwamp_sender_last_run_jitter_seconds{Zone="z",a="quo\"te \\ and\nline",kind="ipdv_max",kinds="東京",link="",mode="full",resul="r",session="gamma",site="",target="2001:db8::1",zone=""} 0.003
+gotwamp_sender_last_run_jitter_seconds{Zone="z",a="quo\"te \\ and\nline",kind="ipdv_mean",kinds="東京",link="",mode="full",resul="r",session="gamma",site="",target="2001:db8::1",zone=""} 0.002
+gotwamp_sender_last_run_jitter_seconds{Zone="z",a="quo\"te \\ and\nline",kind="p95_p50",kinds="東京",link="",mode="full",resul="r",session="gamma",site="",target="2001:db8::1",zone=""} 0.0005
+gotwamp_sender_last_run_jitter_seconds{Zone="z",a="quo\"te \\ and\nline",kind="pdv_p95",kinds="東京",link="",mode="full",resul="r",session="gamma",site="",target="2001:db8::1",zone=""} 0.0025
+gotwamp_sender_last_run_jitter_seconds{Zone="z",a="quo\"te \\ and\nline",kind="pdv_p99",kinds="東京",link="",mode="full",resul="r",session="gamma",site="",target="2001:db8::1",zone=""} 0.00275
+gotwamp_sender_last_run_jitter_seconds{Zone="z",a="quo\"te \\ and\nline",kind="rfc3550",kinds="東京",link="",mode="full",resul="r",session="gamma",site="",target="2001:db8::1",zone=""} 0.001
+# HELP gotwamp_sender_last_run_loss_ratio Loss ratio of the latest run or window.
+# TYPE gotwamp_sender_last_run_loss_ratio gauge
+gotwamp_sender_last_run_loss_ratio{Zone="",a="",kinds="",link="",mode="light",resul="",session="alpha",site="tokyo",target="192.0.2.10",zone=""} 0.2
+gotwamp_sender_last_run_loss_ratio{Zone="",a="",kinds="",link="primary",mode="full",resul="",session="beta",site="",target="192.0.2.11",zone=""} 0
+gotwamp_sender_last_run_loss_ratio{Zone="z",a="quo\"te \\ and\nline",kinds="東京",link="",mode="full",resul="r",session="gamma",site="",target="2001:db8::1",zone=""} 0.03
+# HELP gotwamp_sender_last_run_owd_valid 1 when the one-way delays of the latest run are valid.
+# TYPE gotwamp_sender_last_run_owd_valid gauge
+gotwamp_sender_last_run_owd_valid{Zone="",a="",kinds="",link="",mode="light",resul="",session="alpha",site="tokyo",target="192.0.2.10",zone=""} 0
+gotwamp_sender_last_run_owd_valid{Zone="",a="",kinds="",link="primary",mode="full",resul="",session="beta",site="",target="192.0.2.11",zone=""} 1
+gotwamp_sender_last_run_owd_valid{Zone="z",a="quo\"te \\ and\nline",kinds="東京",link="",mode="full",resul="r",session="gamma",site="",target="2001:db8::1",zone=""} 1
+# HELP gotwamp_sender_last_run_reverse_delay_seconds Reverse delay statistics of the latest run or window, when valid.
+# TYPE gotwamp_sender_last_run_reverse_delay_seconds gauge
+gotwamp_sender_last_run_reverse_delay_seconds{Zone="",a="",kinds="",link="primary",mode="full",resul="",session="beta",site="",stat="max",target="192.0.2.11",zone=""} 0.004
+gotwamp_sender_last_run_reverse_delay_seconds{Zone="",a="",kinds="",link="primary",mode="full",resul="",session="beta",site="",stat="mean",target="192.0.2.11",zone=""} 0.004
+gotwamp_sender_last_run_reverse_delay_seconds{Zone="",a="",kinds="",link="primary",mode="full",resul="",session="beta",site="",stat="median",target="192.0.2.11",zone=""} 0.004
+gotwamp_sender_last_run_reverse_delay_seconds{Zone="",a="",kinds="",link="primary",mode="full",resul="",session="beta",site="",stat="min",target="192.0.2.11",zone=""} 0.004
+gotwamp_sender_last_run_reverse_delay_seconds{Zone="",a="",kinds="",link="primary",mode="full",resul="",session="beta",site="",stat="p95",target="192.0.2.11",zone=""} 0.004
+gotwamp_sender_last_run_reverse_delay_seconds{Zone="",a="",kinds="",link="primary",mode="full",resul="",session="beta",site="",stat="p99",target="192.0.2.11",zone=""} 0.004
+gotwamp_sender_last_run_reverse_delay_seconds{Zone="",a="",kinds="",link="primary",mode="full",resul="",session="beta",site="",stat="stddev",target="192.0.2.11",zone=""} 0
+gotwamp_sender_last_run_reverse_delay_seconds{Zone="z",a="quo\"te \\ and\nline",kinds="東京",link="",mode="full",resul="r",session="gamma",site="",stat="max",target="2001:db8::1",zone=""} 0.003
+gotwamp_sender_last_run_reverse_delay_seconds{Zone="z",a="quo\"te \\ and\nline",kinds="東京",link="",mode="full",resul="r",session="gamma",site="",stat="mean",target="2001:db8::1",zone=""} 0.002
+gotwamp_sender_last_run_reverse_delay_seconds{Zone="z",a="quo\"te \\ and\nline",kinds="東京",link="",mode="full",resul="r",session="gamma",site="",stat="median",target="2001:db8::1",zone=""} 0.002
+gotwamp_sender_last_run_reverse_delay_seconds{Zone="z",a="quo\"te \\ and\nline",kinds="東京",link="",mode="full",resul="r",session="gamma",site="",stat="min",target="2001:db8::1",zone=""} 0.001
+gotwamp_sender_last_run_reverse_delay_seconds{Zone="z",a="quo\"te \\ and\nline",kinds="東京",link="",mode="full",resul="r",session="gamma",site="",stat="p95",target="2001:db8::1",zone=""} 0.0025
+gotwamp_sender_last_run_reverse_delay_seconds{Zone="z",a="quo\"te \\ and\nline",kinds="東京",link="",mode="full",resul="r",session="gamma",site="",stat="p99",target="2001:db8::1",zone=""} 0.00275
+gotwamp_sender_last_run_reverse_delay_seconds{Zone="z",a="quo\"te \\ and\nline",kinds="東京",link="",mode="full",resul="r",session="gamma",site="",stat="stddev",target="2001:db8::1",zone=""} 0.0005
+# HELP gotwamp_sender_last_run_rtt_seconds RTT statistics of the latest run or window.
+# TYPE gotwamp_sender_last_run_rtt_seconds gauge
+gotwamp_sender_last_run_rtt_seconds{Zone="",a="",kinds="",link="",mode="light",resul="",session="alpha",site="tokyo",stat="max",target="192.0.2.10",zone=""} 0.02
+gotwamp_sender_last_run_rtt_seconds{Zone="",a="",kinds="",link="",mode="light",resul="",session="alpha",site="tokyo",stat="mean",target="192.0.2.10",zone=""} 0.0125
+gotwamp_sender_last_run_rtt_seconds{Zone="",a="",kinds="",link="",mode="light",resul="",session="alpha",site="tokyo",stat="median",target="192.0.2.10",zone=""} 0.0125
+gotwamp_sender_last_run_rtt_seconds{Zone="",a="",kinds="",link="",mode="light",resul="",session="alpha",site="tokyo",stat="min",target="192.0.2.10",zone=""} 0.005
+gotwamp_sender_last_run_rtt_seconds{Zone="",a="",kinds="",link="",mode="light",resul="",session="alpha",site="tokyo",stat="p95",target="192.0.2.10",zone=""} 0.01925
+gotwamp_sender_last_run_rtt_seconds{Zone="",a="",kinds="",link="",mode="light",resul="",session="alpha",site="tokyo",stat="p99",target="192.0.2.10",zone=""} 0.01985
+gotwamp_sender_last_run_rtt_seconds{Zone="",a="",kinds="",link="",mode="light",resul="",session="alpha",site="tokyo",stat="stddev",target="192.0.2.10",zone=""} 0.01
+gotwamp_sender_last_run_rtt_seconds{Zone="z",a="quo\"te \\ and\nline",kinds="東京",link="",mode="full",resul="r",session="gamma",site="",stat="max",target="2001:db8::1",zone=""} 0.003
+gotwamp_sender_last_run_rtt_seconds{Zone="z",a="quo\"te \\ and\nline",kinds="東京",link="",mode="full",resul="r",session="gamma",site="",stat="mean",target="2001:db8::1",zone=""} 0.002
+gotwamp_sender_last_run_rtt_seconds{Zone="z",a="quo\"te \\ and\nline",kinds="東京",link="",mode="full",resul="r",session="gamma",site="",stat="median",target="2001:db8::1",zone=""} 0.002
+gotwamp_sender_last_run_rtt_seconds{Zone="z",a="quo\"te \\ and\nline",kinds="東京",link="",mode="full",resul="r",session="gamma",site="",stat="min",target="2001:db8::1",zone=""} 0.001
+gotwamp_sender_last_run_rtt_seconds{Zone="z",a="quo\"te \\ and\nline",kinds="東京",link="",mode="full",resul="r",session="gamma",site="",stat="p95",target="2001:db8::1",zone=""} 0.0025
+gotwamp_sender_last_run_rtt_seconds{Zone="z",a="quo\"te \\ and\nline",kinds="東京",link="",mode="full",resul="r",session="gamma",site="",stat="p99",target="2001:db8::1",zone=""} 0.00275
+gotwamp_sender_last_run_rtt_seconds{Zone="z",a="quo\"te \\ and\nline",kinds="東京",link="",mode="full",resul="r",session="gamma",site="",stat="stddev",target="2001:db8::1",zone=""} 0.0005
+# HELP gotwamp_sender_last_run_success 1 when the latest run completed, 0 when it failed.
+# TYPE gotwamp_sender_last_run_success gauge
+gotwamp_sender_last_run_success{Zone="",a="",kinds="",link="",mode="light",resul="",session="alpha",site="tokyo",target="192.0.2.10",zone=""} 0
+gotwamp_sender_last_run_success{Zone="",a="",kinds="",link="primary",mode="full",resul="",session="beta",site="",target="192.0.2.11",zone=""} 1
+gotwamp_sender_last_run_success{Zone="z",a="quo\"te \\ and\nline",kinds="東京",link="",mode="full",resul="r",session="gamma",site="",target="2001:db8::1",zone=""} 0
+# HELP gotwamp_sender_last_run_thresholds Thresholds of the latest run or window, by outcome.
+# TYPE gotwamp_sender_last_run_thresholds gauge
+gotwamp_sender_last_run_thresholds{Zone="z",a="quo\"te \\ and\nline",kinds="東京",link="",mode="full",resul="r",result="breached",session="gamma",site="",target="2001:db8::1",zone=""} 1
+gotwamp_sender_last_run_thresholds{Zone="z",a="quo\"te \\ and\nline",kinds="東京",link="",mode="full",resul="r",result="not_evaluated",session="gamma",site="",target="2001:db8::1",zone=""} 0
+gotwamp_sender_last_run_thresholds{Zone="z",a="quo\"te \\ and\nline",kinds="東京",link="",mode="full",resul="r",result="passed",session="gamma",site="",target="2001:db8::1",zone=""} 2
+# HELP gotwamp_sender_last_run_timestamp_seconds End time of the latest run or window, as a Unix time.
+# TYPE gotwamp_sender_last_run_timestamp_seconds gauge
+gotwamp_sender_last_run_timestamp_seconds{Zone="",a="",kinds="",link="",mode="light",resul="",session="alpha",site="tokyo",target="192.0.2.10",zone=""} 1.79107206e+09
+gotwamp_sender_last_run_timestamp_seconds{Zone="",a="",kinds="",link="primary",mode="full",resul="",session="beta",site="",target="192.0.2.11",zone=""} 1.791072e+09
+gotwamp_sender_last_run_timestamp_seconds{Zone="z",a="quo\"te \\ and\nline",kinds="東京",link="",mode="full",resul="r",session="gamma",site="",target="2001:db8::1",zone=""} 1.791072e+09
+# HELP gotwamp_sender_negative_owd_total Replies with a negative one-way delay, a sign of unsynchronized clocks.
+# TYPE gotwamp_sender_negative_owd_total counter
+gotwamp_sender_negative_owd_total{Zone="",a="",kinds="",link="",mode="light",resul="",session="alpha",site="tokyo",target="192.0.2.10",zone=""} 0
+gotwamp_sender_negative_owd_total{Zone="",a="",kinds="",link="primary",mode="full",resul="",session="beta",site="",target="192.0.2.11",zone=""} 0
+gotwamp_sender_negative_owd_total{Zone="z",a="quo\"te \\ and\nline",kinds="東京",link="",mode="full",resul="r",session="gamma",site="",target="2001:db8::1",zone=""} 6
+# HELP gotwamp_sender_packets_duplicate_total Duplicate replies, by the path that duplicated them.
+# TYPE gotwamp_sender_packets_duplicate_total counter
+gotwamp_sender_packets_duplicate_total{Zone="",a="",direction="forward",kinds="",link="",mode="light",resul="",session="alpha",site="tokyo",target="192.0.2.10",zone=""} 0
+gotwamp_sender_packets_duplicate_total{Zone="",a="",direction="forward",kinds="",link="primary",mode="full",resul="",session="beta",site="",target="192.0.2.11",zone=""} 0
+gotwamp_sender_packets_duplicate_total{Zone="",a="",direction="reverse",kinds="",link="",mode="light",resul="",session="alpha",site="tokyo",target="192.0.2.10",zone=""} 1
+gotwamp_sender_packets_duplicate_total{Zone="",a="",direction="reverse",kinds="",link="primary",mode="full",resul="",session="beta",site="",target="192.0.2.11",zone=""} 0
+gotwamp_sender_packets_duplicate_total{Zone="z",a="quo\"te \\ and\nline",direction="forward",kinds="東京",link="",mode="full",resul="r",session="gamma",site="",target="2001:db8::1",zone=""} 1
+gotwamp_sender_packets_duplicate_total{Zone="z",a="quo\"te \\ and\nline",direction="reverse",kinds="東京",link="",mode="full",resul="r",session="gamma",site="",target="2001:db8::1",zone=""} 2
+# HELP gotwamp_sender_packets_lost_total Test packets with no reply within the timeout.
+# TYPE gotwamp_sender_packets_lost_total counter
+gotwamp_sender_packets_lost_total{Zone="",a="",kinds="",link="",mode="light",resul="",session="alpha",site="tokyo",target="192.0.2.10",zone=""} 2
+gotwamp_sender_packets_lost_total{Zone="",a="",kinds="",link="primary",mode="full",resul="",session="beta",site="",target="192.0.2.11",zone=""} 0
+gotwamp_sender_packets_lost_total{Zone="z",a="quo\"te \\ and\nline",kinds="東京",link="",mode="full",resul="r",session="gamma",site="",target="2001:db8::1",zone=""} 3
+# HELP gotwamp_sender_packets_not_sent_too_large_total Test packets that the host refused to send for their size, with dont_fragment. They are among the sent and the lost ones.
+# TYPE gotwamp_sender_packets_not_sent_too_large_total counter
+gotwamp_sender_packets_not_sent_too_large_total{Zone="",a="",kinds="",link="",mode="light",resul="",session="alpha",site="tokyo",target="192.0.2.10",zone=""} 0
+gotwamp_sender_packets_not_sent_too_large_total{Zone="",a="",kinds="",link="primary",mode="full",resul="",session="beta",site="",target="192.0.2.11",zone=""} 0
+gotwamp_sender_packets_not_sent_too_large_total{Zone="z",a="quo\"te \\ and\nline",kinds="東京",link="",mode="full",resul="r",session="gamma",site="",target="2001:db8::1",zone=""} 18
+# HELP gotwamp_sender_packets_received_total Distinct test packets reflected back.
+# TYPE gotwamp_sender_packets_received_total counter
+gotwamp_sender_packets_received_total{Zone="",a="",kinds="",link="",mode="light",resul="",session="alpha",site="tokyo",target="192.0.2.10",zone=""} 8
+gotwamp_sender_packets_received_total{Zone="",a="",kinds="",link="primary",mode="full",resul="",session="beta",site="",target="192.0.2.11",zone=""} 5
+gotwamp_sender_packets_received_total{Zone="z",a="quo\"te \\ and\nline",kinds="東京",link="",mode="full",resul="r",session="gamma",site="",target="2001:db8::1",zone=""} 97
+# HELP gotwamp_sender_packets_reordered_total Replies reordered (RFC 4737).
+# TYPE gotwamp_sender_packets_reordered_total counter
+gotwamp_sender_packets_reordered_total{Zone="",a="",kinds="",link="",mode="light",resul="",session="alpha",site="tokyo",target="192.0.2.10",zone=""} 1
+gotwamp_sender_packets_reordered_total{Zone="",a="",kinds="",link="primary",mode="full",resul="",session="beta",site="",target="192.0.2.11",zone=""} 0
+gotwamp_sender_packets_reordered_total{Zone="z",a="quo\"te \\ and\nline",kinds="東京",link="",mode="full",resul="r",session="gamma",site="",target="2001:db8::1",zone=""} 4
+# HELP gotwamp_sender_packets_sent_total Test packets sent.
+# TYPE gotwamp_sender_packets_sent_total counter
+gotwamp_sender_packets_sent_total{Zone="",a="",kinds="",link="",mode="light",resul="",session="alpha",site="tokyo",target="192.0.2.10",zone=""} 13
+gotwamp_sender_packets_sent_total{Zone="",a="",kinds="",link="primary",mode="full",resul="",session="beta",site="",target="192.0.2.11",zone=""} 5
+gotwamp_sender_packets_sent_total{Zone="z",a="quo\"te \\ and\nline",kinds="東京",link="",mode="full",resul="r",session="gamma",site="",target="2001:db8::1",zone=""} 100
+# HELP gotwamp_sender_path_hops Most frequent hop count of the latest run.
+# TYPE gotwamp_sender_path_hops gauge
+gotwamp_sender_path_hops{Zone="",a="",direction="forward",kinds="",link="",mode="light",resul="",session="alpha",site="tokyo",target="192.0.2.10",zone=""} 4
+gotwamp_sender_path_hops{Zone="z",a="quo\"te \\ and\nline",direction="forward",kinds="東京",link="",mode="full",resul="r",session="gamma",site="",target="2001:db8::1",zone=""} 4
+gotwamp_sender_path_hops{Zone="z",a="quo\"te \\ and\nline",direction="reverse",kinds="東京",link="",mode="full",resul="r",session="gamma",site="",target="2001:db8::1",zone=""} 5
+# HELP gotwamp_sender_reflected_mismatch_total Replies that did not return the padding asked to be reflected (RFC 6038 Reflect Octets).
+# TYPE gotwamp_sender_reflected_mismatch_total counter
+gotwamp_sender_reflected_mismatch_total{Zone="",a="",kinds="",link="",mode="light",resul="",session="alpha",site="tokyo",target="192.0.2.10",zone=""} 0
+gotwamp_sender_reflected_mismatch_total{Zone="",a="",kinds="",link="primary",mode="full",resul="",session="beta",site="",target="192.0.2.11",zone=""} 0
+gotwamp_sender_reflected_mismatch_total{Zone="z",a="quo\"te \\ and\nline",kinds="東京",link="",mode="full",resul="r",session="gamma",site="",target="2001:db8::1",zone=""} 17
+# HELP gotwamp_sender_reflector_delay_seconds Reflector processing time, T3 - T2.
+# TYPE gotwamp_sender_reflector_delay_seconds histogram
+gotwamp_sender_reflector_delay_seconds_bucket{Zone="",a="",kinds="",link="",mode="light",resul="",session="alpha",site="tokyo",target="192.0.2.10",zone="",le="0.001"} 2
+gotwamp_sender_reflector_delay_seconds_bucket{Zone="",a="",kinds="",link="",mode="light",resul="",session="alpha",site="tokyo",target="192.0.2.10",zone="",le="0.01"} 2
+gotwamp_sender_reflector_delay_seconds_bucket{Zone="",a="",kinds="",link="",mode="light",resul="",session="alpha",site="tokyo",target="192.0.2.10",zone="",le="+Inf"} 2
+gotwamp_sender_reflector_delay_seconds_sum{Zone="",a="",kinds="",link="",mode="light",resul="",session="alpha",site="tokyo",target="192.0.2.10",zone=""} 0.001
+gotwamp_sender_reflector_delay_seconds_count{Zone="",a="",kinds="",link="",mode="light",resul="",session="alpha",site="tokyo",target="192.0.2.10",zone=""} 2
+gotwamp_sender_reflector_delay_seconds_bucket{Zone="",a="",kinds="",link="primary",mode="full",resul="",session="beta",site="",target="192.0.2.11",zone="",le="0.001"} 0
+gotwamp_sender_reflector_delay_seconds_bucket{Zone="",a="",kinds="",link="primary",mode="full",resul="",session="beta",site="",target="192.0.2.11",zone="",le="0.01"} 0
+gotwamp_sender_reflector_delay_seconds_bucket{Zone="",a="",kinds="",link="primary",mode="full",resul="",session="beta",site="",target="192.0.2.11",zone="",le="+Inf"} 0
+gotwamp_sender_reflector_delay_seconds_sum{Zone="",a="",kinds="",link="primary",mode="full",resul="",session="beta",site="",target="192.0.2.11",zone=""} 0
+gotwamp_sender_reflector_delay_seconds_count{Zone="",a="",kinds="",link="primary",mode="full",resul="",session="beta",site="",target="192.0.2.11",zone=""} 0
+gotwamp_sender_reflector_delay_seconds_bucket{Zone="z",a="quo\"te \\ and\nline",kinds="東京",link="",mode="full",resul="r",session="gamma",site="",target="2001:db8::1",zone="",le="0.001"} 0
+gotwamp_sender_reflector_delay_seconds_bucket{Zone="z",a="quo\"te \\ and\nline",kinds="東京",link="",mode="full",resul="r",session="gamma",site="",target="2001:db8::1",zone="",le="0.01"} 0
+gotwamp_sender_reflector_delay_seconds_bucket{Zone="z",a="quo\"te \\ and\nline",kinds="東京",link="",mode="full",resul="r",session="gamma",site="",target="2001:db8::1",zone="",le="+Inf"} 0
+gotwamp_sender_reflector_delay_seconds_sum{Zone="z",a="quo\"te \\ and\nline",kinds="東京",link="",mode="full",resul="r",session="gamma",site="",target="2001:db8::1",zone=""} 0
+gotwamp_sender_reflector_delay_seconds_count{Zone="z",a="quo\"te \\ and\nline",kinds="東京",link="",mode="full",resul="r",session="gamma",site="",target="2001:db8::1",zone=""} 0
+# HELP gotwamp_sender_replies_discarded_total Datagrams received but not used for measurement, by reason.
+# TYPE gotwamp_sender_replies_discarded_total counter
+gotwamp_sender_replies_discarded_total{Zone="",a="",kinds="",link="",mode="light",reason="auth",resul="",session="alpha",site="tokyo",target="192.0.2.10",zone=""} 0
+gotwamp_sender_replies_discarded_total{Zone="",a="",kinds="",link="",mode="light",reason="foreign_source",resul="",session="alpha",site="tokyo",target="192.0.2.10",zone=""} 0
+gotwamp_sender_replies_discarded_total{Zone="",a="",kinds="",link="",mode="light",reason="late",resul="",session="alpha",site="tokyo",target="192.0.2.10",zone=""} 0
+gotwamp_sender_replies_discarded_total{Zone="",a="",kinds="",link="",mode="light",reason="malformed",resul="",session="alpha",site="tokyo",target="192.0.2.10",zone=""} 0
+gotwamp_sender_replies_discarded_total{Zone="",a="",kinds="",link="",mode="light",reason="stray",resul="",session="alpha",site="tokyo",target="192.0.2.10",zone=""} 0
+gotwamp_sender_replies_discarded_total{Zone="",a="",kinds="",link="primary",mode="full",reason="auth",resul="",session="beta",site="",target="192.0.2.11",zone=""} 0
+gotwamp_sender_replies_discarded_total{Zone="",a="",kinds="",link="primary",mode="full",reason="foreign_source",resul="",session="beta",site="",target="192.0.2.11",zone=""} 0
+gotwamp_sender_replies_discarded_total{Zone="",a="",kinds="",link="primary",mode="full",reason="late",resul="",session="beta",site="",target="192.0.2.11",zone=""} 0
+gotwamp_sender_replies_discarded_total{Zone="",a="",kinds="",link="primary",mode="full",reason="malformed",resul="",session="beta",site="",target="192.0.2.11",zone=""} 0
+gotwamp_sender_replies_discarded_total{Zone="",a="",kinds="",link="primary",mode="full",reason="stray",resul="",session="beta",site="",target="192.0.2.11",zone=""} 0
+gotwamp_sender_replies_discarded_total{Zone="z",a="quo\"te \\ and\nline",kinds="東京",link="",mode="full",reason="auth",resul="r",session="gamma",site="",target="2001:db8::1",zone=""} 15
+gotwamp_sender_replies_discarded_total{Zone="z",a="quo\"te \\ and\nline",kinds="東京",link="",mode="full",reason="foreign_source",resul="r",session="gamma",site="",target="2001:db8::1",zone=""} 16
+gotwamp_sender_replies_discarded_total{Zone="z",a="quo\"te \\ and\nline",kinds="東京",link="",mode="full",reason="late",resul="r",session="gamma",site="",target="2001:db8::1",zone=""} 8
+gotwamp_sender_replies_discarded_total{Zone="z",a="quo\"te \\ and\nline",kinds="東京",link="",mode="full",reason="malformed",resul="r",session="gamma",site="",target="2001:db8::1",zone=""} 14
+gotwamp_sender_replies_discarded_total{Zone="z",a="quo\"te \\ and\nline",kinds="東京",link="",mode="full",reason="stray",resul="r",session="gamma",site="",target="2001:db8::1",zone=""} 9
+# HELP gotwamp_sender_reverse_delay_seconds Reverse one-way delay, of packets with valid one-way delays.
+# TYPE gotwamp_sender_reverse_delay_seconds histogram
+gotwamp_sender_reverse_delay_seconds_bucket{Zone="",a="",kinds="",link="",mode="light",resul="",session="alpha",site="tokyo",target="192.0.2.10",zone="",le="0.001"} 0
+gotwamp_sender_reverse_delay_seconds_bucket{Zone="",a="",kinds="",link="",mode="light",resul="",session="alpha",site="tokyo",target="192.0.2.10",zone="",le="0.01"} 1
+gotwamp_sender_reverse_delay_seconds_bucket{Zone="",a="",kinds="",link="",mode="light",resul="",session="alpha",site="tokyo",target="192.0.2.10",zone="",le="+Inf"} 1
+gotwamp_sender_reverse_delay_seconds_sum{Zone="",a="",kinds="",link="",mode="light",resul="",session="alpha",site="tokyo",target="192.0.2.10",zone=""} 0.003
+gotwamp_sender_reverse_delay_seconds_count{Zone="",a="",kinds="",link="",mode="light",resul="",session="alpha",site="tokyo",target="192.0.2.10",zone=""} 1
+gotwamp_sender_reverse_delay_seconds_bucket{Zone="",a="",kinds="",link="primary",mode="full",resul="",session="beta",site="",target="192.0.2.11",zone="",le="0.001"} 0
+gotwamp_sender_reverse_delay_seconds_bucket{Zone="",a="",kinds="",link="primary",mode="full",resul="",session="beta",site="",target="192.0.2.11",zone="",le="0.01"} 0
+gotwamp_sender_reverse_delay_seconds_bucket{Zone="",a="",kinds="",link="primary",mode="full",resul="",session="beta",site="",target="192.0.2.11",zone="",le="+Inf"} 0
+gotwamp_sender_reverse_delay_seconds_sum{Zone="",a="",kinds="",link="primary",mode="full",resul="",session="beta",site="",target="192.0.2.11",zone=""} 0
+gotwamp_sender_reverse_delay_seconds_count{Zone="",a="",kinds="",link="primary",mode="full",resul="",session="beta",site="",target="192.0.2.11",zone=""} 0
+gotwamp_sender_reverse_delay_seconds_bucket{Zone="z",a="quo\"te \\ and\nline",kinds="東京",link="",mode="full",resul="r",session="gamma",site="",target="2001:db8::1",zone="",le="0.001"} 0
+gotwamp_sender_reverse_delay_seconds_bucket{Zone="z",a="quo\"te \\ and\nline",kinds="東京",link="",mode="full",resul="r",session="gamma",site="",target="2001:db8::1",zone="",le="0.01"} 0
+gotwamp_sender_reverse_delay_seconds_bucket{Zone="z",a="quo\"te \\ and\nline",kinds="東京",link="",mode="full",resul="r",session="gamma",site="",target="2001:db8::1",zone="",le="+Inf"} 0
+gotwamp_sender_reverse_delay_seconds_sum{Zone="z",a="quo\"te \\ and\nline",kinds="東京",link="",mode="full",resul="r",session="gamma",site="",target="2001:db8::1",zone=""} 0
+gotwamp_sender_reverse_delay_seconds_count{Zone="z",a="quo\"te \\ and\nline",kinds="東京",link="",mode="full",resul="r",session="gamma",site="",target="2001:db8::1",zone=""} 0
+# HELP gotwamp_sender_rtt_seconds Round-trip time excluding the reflector's processing time.
+# TYPE gotwamp_sender_rtt_seconds histogram
+gotwamp_sender_rtt_seconds_bucket{Zone="",a="",kinds="",link="",mode="light",resul="",session="alpha",site="tokyo",target="192.0.2.10",zone="",le="0.001"} 0
+gotwamp_sender_rtt_seconds_bucket{Zone="",a="",kinds="",link="",mode="light",resul="",session="alpha",site="tokyo",target="192.0.2.10",zone="",le="0.01"} 1
+gotwamp_sender_rtt_seconds_bucket{Zone="",a="",kinds="",link="",mode="light",resul="",session="alpha",site="tokyo",target="192.0.2.10",zone="",le="+Inf"} 2
+gotwamp_sender_rtt_seconds_sum{Zone="",a="",kinds="",link="",mode="light",resul="",session="alpha",site="tokyo",target="192.0.2.10",zone=""} 0.025
+gotwamp_sender_rtt_seconds_count{Zone="",a="",kinds="",link="",mode="light",resul="",session="alpha",site="tokyo",target="192.0.2.10",zone=""} 2
+gotwamp_sender_rtt_seconds_bucket{Zone="",a="",kinds="",link="primary",mode="full",resul="",session="beta",site="",target="192.0.2.11",zone="",le="0.001"} 0
+gotwamp_sender_rtt_seconds_bucket{Zone="",a="",kinds="",link="primary",mode="full",resul="",session="beta",site="",target="192.0.2.11",zone="",le="0.01"} 0
+gotwamp_sender_rtt_seconds_bucket{Zone="",a="",kinds="",link="primary",mode="full",resul="",session="beta",site="",target="192.0.2.11",zone="",le="+Inf"} 0
+gotwamp_sender_rtt_seconds_sum{Zone="",a="",kinds="",link="primary",mode="full",resul="",session="beta",site="",target="192.0.2.11",zone=""} 0
+gotwamp_sender_rtt_seconds_count{Zone="",a="",kinds="",link="primary",mode="full",resul="",session="beta",site="",target="192.0.2.11",zone=""} 0
+gotwamp_sender_rtt_seconds_bucket{Zone="z",a="quo\"te \\ and\nline",kinds="東京",link="",mode="full",resul="r",session="gamma",site="",target="2001:db8::1",zone="",le="0.001"} 0
+gotwamp_sender_rtt_seconds_bucket{Zone="z",a="quo\"te \\ and\nline",kinds="東京",link="",mode="full",resul="r",session="gamma",site="",target="2001:db8::1",zone="",le="0.01"} 0
+gotwamp_sender_rtt_seconds_bucket{Zone="z",a="quo\"te \\ and\nline",kinds="東京",link="",mode="full",resul="r",session="gamma",site="",target="2001:db8::1",zone="",le="+Inf"} 0
+gotwamp_sender_rtt_seconds_sum{Zone="z",a="quo\"te \\ and\nline",kinds="東京",link="",mode="full",resul="r",session="gamma",site="",target="2001:db8::1",zone=""} 0
+gotwamp_sender_rtt_seconds_count{Zone="z",a="quo\"te \\ and\nline",kinds="東京",link="",mode="full",resul="r",session="gamma",site="",target="2001:db8::1",zone=""} 0
+# HELP gotwamp_sender_run_errors_total Failed runs, by the stage that failed.
+# TYPE gotwamp_sender_run_errors_total counter
+gotwamp_sender_run_errors_total{Zone="",a="",kinds="",link="",mode="light",resul="",session="alpha",site="tokyo",stage="connect",target="192.0.2.10",zone=""} 1
+gotwamp_sender_run_errors_total{Zone="z",a="quo\"te \\ and\nline",kinds="東京",link="",mode="full",resul="r",session="gamma",site="",stage="connect",target="2001:db8::1",zone=""} 1
+gotwamp_sender_run_errors_total{Zone="z",a="quo\"te \\ and\nline",kinds="東京",link="",mode="full",resul="r",session="gamma",site="",stage="test",target="2001:db8::1",zone=""} 1
+# HELP gotwamp_sender_runs_total Runs and windows, by result.
+# TYPE gotwamp_sender_runs_total counter
+gotwamp_sender_runs_total{Zone="",a="",kinds="",link="",mode="light",resul="",result="error",session="alpha",site="tokyo",target="192.0.2.10",zone=""} 1
+gotwamp_sender_runs_total{Zone="",a="",kinds="",link="",mode="light",resul="",result="skipped",session="alpha",site="tokyo",target="192.0.2.10",zone=""} 1
+gotwamp_sender_runs_total{Zone="",a="",kinds="",link="",mode="light",resul="",result="success",session="alpha",site="tokyo",target="192.0.2.10",zone=""} 1
+gotwamp_sender_runs_total{Zone="",a="",kinds="",link="primary",mode="full",resul="",result="error",session="beta",site="",target="192.0.2.11",zone=""} 0
+gotwamp_sender_runs_total{Zone="",a="",kinds="",link="primary",mode="full",resul="",result="skipped",session="beta",site="",target="192.0.2.11",zone=""} 0
+gotwamp_sender_runs_total{Zone="",a="",kinds="",link="primary",mode="full",resul="",result="success",session="beta",site="",target="192.0.2.11",zone=""} 1
+gotwamp_sender_runs_total{Zone="z",a="quo\"te \\ and\nline",kinds="東京",link="",mode="full",resul="r",result="error",session="gamma",site="",target="2001:db8::1",zone=""} 2
+gotwamp_sender_runs_total{Zone="z",a="quo\"te \\ and\nline",kinds="東京",link="",mode="full",resul="r",result="skipped",session="gamma",site="",target="2001:db8::1",zone=""} 0
+gotwamp_sender_runs_total{Zone="z",a="quo\"te \\ and\nline",kinds="東京",link="",mode="full",resul="r",result="success",session="gamma",site="",target="2001:db8::1",zone=""} 1
+# HELP gotwamp_sender_threshold_results_total Runs and windows compared with thresholds, by outcome.
+# TYPE gotwamp_sender_threshold_results_total counter
+gotwamp_sender_threshold_results_total{Zone="z",a="quo\"te \\ and\nline",kinds="東京",link="",mode="full",resul="r",result="breached",session="gamma",site="",target="2001:db8::1",zone=""} 1
+gotwamp_sender_threshold_results_total{Zone="z",a="quo\"te \\ and\nline",kinds="東京",link="",mode="full",resul="r",result="not_evaluated",session="gamma",site="",target="2001:db8::1",zone=""} 0
+gotwamp_sender_threshold_results_total{Zone="z",a="quo\"te \\ and\nline",kinds="東京",link="",mode="full",resul="r",result="passed",session="gamma",site="",target="2001:db8::1",zone=""} 0
+# HELP gotwamp_sender_tx_timestamp_invalid_total Replies whose kernel transmit timestamp was rejected as inconsistent, so that the user-space T1 was used.
+# TYPE gotwamp_sender_tx_timestamp_invalid_total counter
+gotwamp_sender_tx_timestamp_invalid_total{Zone="",a="",kinds="",link="",mode="light",resul="",session="alpha",site="tokyo",target="192.0.2.10",zone=""} 0
+gotwamp_sender_tx_timestamp_invalid_total{Zone="",a="",kinds="",link="primary",mode="full",resul="",session="beta",site="",target="192.0.2.11",zone=""} 0
+gotwamp_sender_tx_timestamp_invalid_total{Zone="z",a="quo\"te \\ and\nline",kinds="東京",link="",mode="full",resul="r",session="gamma",site="",target="2001:db8::1",zone=""} 13
+# HELP gotwamp_sender_tx_timestamp_missing_total Replies whose kernel transmit timestamp did not arrive in time.
+# TYPE gotwamp_sender_tx_timestamp_missing_total counter
+gotwamp_sender_tx_timestamp_missing_total{Zone="",a="",kinds="",link="",mode="light",resul="",session="alpha",site="tokyo",target="192.0.2.10",zone=""} 0
+gotwamp_sender_tx_timestamp_missing_total{Zone="",a="",kinds="",link="primary",mode="full",resul="",session="beta",site="",target="192.0.2.11",zone=""} 0
+gotwamp_sender_tx_timestamp_missing_total{Zone="z",a="quo\"te \\ and\nline",kinds="東京",link="",mode="full",resul="r",session="gamma",site="",target="2001:db8::1",zone=""} 10
+# HELP gotwamp_sender_unsupported_timestamp_format_total Replies with timestamps that could not be converted, their format indicator being inconsistent, left out of the delays.
+# TYPE gotwamp_sender_unsupported_timestamp_format_total counter
+gotwamp_sender_unsupported_timestamp_format_total{Zone="",a="",kinds="",link="",mode="light",resul="",session="alpha",site="tokyo",target="192.0.2.10",zone=""} 0
+gotwamp_sender_unsupported_timestamp_format_total{Zone="",a="",kinds="",link="primary",mode="full",resul="",session="beta",site="",target="192.0.2.11",zone=""} 0
+gotwamp_sender_unsupported_timestamp_format_total{Zone="z",a="quo\"te \\ and\nline",kinds="東京",link="",mode="full",resul="r",session="gamma",site="",target="2001:db8::1",zone=""} 7
+# HELP gotwamp_store_results_dropped_total Results not kept because the database writer was behind.
+# TYPE gotwamp_store_results_dropped_total counter
+gotwamp_store_results_dropped_total 1
+# HELP gotwamp_store_results_failed_total Results the result store's database refused.
+# TYPE gotwamp_store_results_failed_total counter
+gotwamp_store_results_failed_total 2
+# HELP gotwamp_store_results_written_total Results committed to the result store's database.
+# TYPE gotwamp_store_results_written_total counter
+gotwamp_store_results_written_total 5
+# HELP gotwamp_timestamping_hardware_rejected_total Hardware receive timestamps not used because they disagreed with the kernel's by more than a millisecond.
+# TYPE gotwamp_timestamping_hardware_rejected_total counter
+gotwamp_timestamping_hardware_rejected_total 37
+# HELP gotwamp_timestamping_mode The timestamping mode in effect.
+# TYPE gotwamp_timestamping_mode gauge
+gotwamp_timestamping_mode{mode="hardware"} 1

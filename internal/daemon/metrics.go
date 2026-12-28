@@ -20,7 +20,7 @@ const (
 	metricsReadTimeout = 10 * time.Second
 	// metricsWriteTimeout bounds an answer, from the end of the request header
 	// to the last octet. A scrape of 10,000 sessions with 8 labels each has
-	// 534 MB and took 7 to 14 s on a busy host of 4 CPUs, so that one of the
+	// 534 MB and took 7 to 13 s on a busy host of 4 CPUs, so that one of the
 	// 100,000 sessions that daemon.limits.max_sessions can allow still fits.
 	metricsWriteTimeout = 5 * time.Minute
 	// metricsIdleTimeout bounds the wait for the next request on a connection.

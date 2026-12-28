@@ -2,6 +2,7 @@ package prom
 
 import (
 	"errors"
+	"flag"
 	"fmt"
 	"io"
 	"maps"
@@ -17,6 +18,7 @@ import (
 	"time"
 
 	"github.com/prometheus/client_golang/prometheus"
+	"github.com/prometheus/client_golang/prometheus/promhttp"
 	"github.com/prometheus/client_golang/prometheus/testutil"
 
 	"github.com/Akkanbe/gotwamp/internal/config"
@@ -388,6 +390,134 @@ gotwamp_timestamping_mode{mode="userspace"} 1
 	if n := testutil.CollectAndCount(New(Config{})); n != 1 {
 		t.Errorf("%d metrics without sources", n)
 	}
+}
+
+// updateExposition writes testdata/exposition.txt again.
+var updateExposition = flag.Bool("update", false, "write testdata/exposition.txt again")
+
+// everything returns a Collector with a series of every metric: three sessions
+// whose labels differ in name and number, and every source of the daemon.
+func everything(t *testing.T) *Collector {
+	t.Helper()
+	c := New(Config{
+		Buckets:          []time.Duration{time.Millisecond, 10 * time.Millisecond},
+		Clock:            clockFunc(func() (bool, time.Duration) { return true, 250 * time.Microsecond }),
+		Reflector:        ReflectorSourceFunc(snapshot),
+		Timestamping:     "hardware",
+		Version:          "v0.1.0",
+		Commit:           "abc1234",
+		HardwareRejected: func() uint64 { return 37 },
+		JSONLDropped:     func() uint64 { return 3 },
+		Store:            func() StoreStats { return StoreStats{Written: 5, Dropped: 1, Failed: 2} },
+		OTLP:             func() OTLPStats { return OTLPStats{Sent: 5, Dropped: 1, Failed: 2, RejectedPoints: 7} },
+		Delegation: func() DelegationStats {
+			return DelegationStats{
+				Tests: map[string]uint64{"completed": 3, "failed": 0}, Refused: map[string]uint64{"budget": 2, "path": 1},
+				Running: 1, PacketsSent: 30, BudgetRemaining: 70,
+				Clients: map[string]DelegationClientStats{"agent": {Refused: 2, Running: 1, PacketsSent: 30, BudgetUsed: 25}, "(other)": {BudgetUsed: 5}},
+			}
+		},
+	})
+	scenario(c)
+	thresholds, err := stats.ParseThresholds("loss>10%,rtt.max>1s,dup>0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Its label names sort before, between and after those of the Collector.
+	gamma := &store.SessionInfo{
+		Name: "gamma", Target: "2001:db8::1", Mode: "full", Criteria: stats.Criteria{Thresholds: thresholds},
+		Labels: map[string]string{"Zone": "z", "a": `quo"te \ and` + "\nline", "kinds": "東京", "resul": "r", "zone": "", "__own": "left out"},
+	}
+	d := dist(1, 2, 2, 3, 2.5, 2.75, 0.5)
+	c.Publish(store.Event{Kind: store.EventRunSummary, Time: end, Session: gamma, Summary: &sender.Summary{
+		Summary: stats.Summary{
+			Sent: 100, Received: 97, Lost: 3, DupForward: 1, DupReverse: 2, Reordered: 4, LossRatio: 0.03,
+			InvalidRTT: 5, NegativeOWD: 6, Unsupported: 7, Late: 8, Stray: 9,
+			OWDValid: true, RTT: d, Forward: d, Reverse: d,
+			Jitter:      stats.Jitter{IPDVRTT: d, PDV: d, RFC3550: ms(1), P95P50: ms(0.5)},
+			ForwardHops: stats.Hops{Count: 97, Mode: 4}, ReverseHops: stats.Hops{Count: 97, Mode: 5},
+			DSCPReflected: stats.DSCPReflected{Count: 97, Mode: 46, Remarked: 11, CE: 12},
+		},
+		TxMissing: 10, TxInvalid: 13, Malformed: 14, AuthFailed: 15, ForeignSource: 16, ReflectedMismatch: 17, NotSentTooLarge: 18, NotSentMTU: 1500,
+		EndedAt: end,
+	}})
+	for _, stage := range []string{"test", "connect"} {
+		c.Publish(store.Event{Kind: store.EventRunError, Time: end, Session: gamma, Error: &store.RunError{Stage: stage}})
+	}
+	return c
+}
+
+// TestExposition: a scrape of every metric has the octets of
+// testdata/exposition.txt: names, help, types, labels, values and their order.
+func TestExposition(t *testing.T) {
+	const path = "testdata/exposition.txt"
+	reg := prometheus.NewRegistry() // without the metrics of the Go runtime, which vary
+	reg.MustRegister(everything(t))
+	rec := httptest.NewRecorder()
+	promhttp.HandlerFor(reg, promhttp.HandlerOpts{}).ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/metrics", nil))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("%d: %s", rec.Code, rec.Body)
+	}
+	got := strings.ReplaceAll(rec.Body.String(), runtime.Version(), "GOVERSION")
+	if *updateExposition {
+		if err := os.WriteFile(path, []byte(got), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	b, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got != string(b) {
+		wantLines := strings.Split(string(b), "\n")
+		for i, line := range strings.Split(got, "\n") {
+			if i >= len(wantLines) || line != wantLines[i] {
+				t.Errorf("line %d is new or differs: %s", i+1, line)
+				break
+			}
+		}
+		t.Errorf("the exposition is not that of %s; if that is intended, run: go test ./internal/export/prom -run TestExposition -update", path)
+	}
+	src, err := os.ReadFile("collector.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, m := range regexp.MustCompile(`desc\("(gotwamp_[a-z0-9_]+)"`).FindAllSubmatch(src, -1) {
+		if !strings.Contains(got, "# TYPE "+string(m[1])+" ") {
+			t.Errorf("the fixture has no series of %s", m[1])
+		}
+	}
+}
+
+// TestLabelsFollowSession: a scrape has the labels, target and mode that the
+// sessions have now, and no label name that none of them has any more.
+func TestLabelsFollowSession(t *testing.T) {
+	c := New(Config{})
+	publish := func(name, target, mode string, labels map[string]string) {
+		c.Publish(store.Event{Kind: store.EventRunSkipped, Session: &store.SessionInfo{Name: name, Target: target, Mode: mode, Labels: labels}})
+	}
+	series := func(want ...string) {
+		t.Helper()
+		body := "# HELP gotwamp_sender_packets_sent_total Test packets sent.\n# TYPE gotwamp_sender_packets_sent_total counter\n"
+		for _, labels := range want {
+			body += "gotwamp_sender_packets_sent_total{" + labels + "} 0\n"
+		}
+		if err := testutil.CollectAndCompare(c, strings.NewReader(body), "gotwamp_sender_packets_sent_total"); err != nil {
+			t.Error(err)
+		}
+	}
+	publish("a", "192.0.2.1", "light", map[string]string{"site": "tokyo"})
+	publish("b", "192.0.2.2", "light", map[string]string{"link": "primary"})
+	series(`link="",mode="light",session="a",site="tokyo",target="192.0.2.1"`, `link="primary",mode="light",session="b",site="",target="192.0.2.2"`)
+	// Changed by an update or a reload.
+	publish("a", "192.0.2.3", "full", map[string]string{"site": "osaka", "rack": "7"})
+	series(`link="",mode="full",rack="7",session="a",site="osaka",target="192.0.2.3"`, `link="primary",mode="light",rack="",session="b",site="",target="192.0.2.2"`)
+	c.Forget("b")
+	series(`mode="full",rack="7",session="a",site="osaka",target="192.0.2.3"`)
+	// Deleted and created again.
+	c.Forget("a")
+	publish("a", "192.0.2.4", "light", nil)
+	series(`mode="light",session="a",target="192.0.2.4"`)
 }
 
 func TestHandler(t *testing.T) {

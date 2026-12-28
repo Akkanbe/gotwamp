@@ -2208,7 +2208,7 @@ HMAC mismatches in authenticated modes are counted with `reason="auth"` on both 
 
 Cardinality controls: per-packet values go only into histograms, and labelled gauges are per run. Up to 8 user labels.
 
-The HTTP server of `/metrics` and `/healthz` closes the connection of a client that is too slow, so that none holds one for ever. The limits are fixed: 5 s for the header of a request, 10 s for the request with its body, 5 minutes for the answer, from the end of the request header to its last octet, and 2 minutes between two requests on one connection. A scrape of 10,000 sessions with 8 labels each has 534 MB (6 MB with gzip) and takes about 10 s; `/healthz` answers within about a second.
+The HTTP server of `/metrics` and `/healthz` closes the connection of a client that is too slow, so that none holds one for ever. The limits are fixed: 5 s for the header of a request, 10 s for the request with its body, 5 minutes for the answer, from the end of the request header to its last octet, and 2 minutes between two requests on one connection. A scrape of 10,000 sessions with 8 labels each has up to 534 MB (14 MB with gzip) and takes about 5 s, or 7 to 13 s on a busy host; `/healthz` answers within about a second.
 
 ### 9.7 JSON Lines
 
