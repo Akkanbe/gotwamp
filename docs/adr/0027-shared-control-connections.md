@@ -86,7 +86,7 @@ of 900 seconds, so that the session usually has not ended when the path comes ba
 - Eight sessions to one reflector need one connection, and periodic sessions save the set-up of every run.
 - Sessions of a group fail together when the connection does. The documentation says so next to the key.
 - The commands of a group wait for each other. A Server that answers slowly delays the starts of the other sessions, not their packets. A run whose
-  command waits longer than `control_timeout` fails, and the connection stays for the others.
+  request or start waits longer than `control_timeout` for its turn fails, and the connection stays for the others.
   A run that ends while the Server takes more than 2 seconds over the command of another session cannot tell in time that it
   was stopped, and its results are marked invalid, which a connection of its own would have spared it. The stop is still sent.
   Waiting longer would hold up the results of the run and the shutdown of gotwampd, which has 5 seconds.

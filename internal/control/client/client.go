@@ -180,7 +180,8 @@ type Session struct {
 // safe for concurrent use, except Lost and Err.
 type Client struct {
 	conn net.Conn
-	cfg  Config
+	//declscope:shared // a Shared bounds the wait for a turn by its Timeout
+	cfg Config
 	//declscope:shared // Shared.LocalAddr tells it
 	local       netip.AddrPort
 	remote      netip.AddrPort
