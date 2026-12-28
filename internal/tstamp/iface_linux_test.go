@@ -84,7 +84,8 @@ func TestInterfaceOfBound(t *testing.T) {
 
 // TestBoundTarget: a link-local target without a zone is on the interface of
 // the socket, and one with a zone has to be: the kernel would send through
-// the zone whatever the socket is bound to. In a VRF there is none. No other
+// the zone whatever the socket is bound to. In a VRF there is none. A zone in
+// digits becomes the name of its interface, which the replies carry. No other
 // target changes.
 func TestBoundTarget(t *testing.T) {
 	lo, err := net.InterfaceByName("lo")
@@ -107,6 +108,8 @@ func TestBoundTarget(t *testing.T) {
 		{"fe80::1", "eth1", ""},
 		{"2001:db8::1", "vrf-a", "2001:db8::1"},
 		{"fe80::1%" + strconv.Itoa(lo.Index), "lo", "fe80::1%lo"},
+		{"fe80::1%" + strconv.Itoa(lo.Index), "", "fe80::1%lo"},
+		{"fe80::1%4000000", "", "fe80::1%4000000"},
 		{"2001:db8::1", "eth0", "2001:db8::1"},
 		{"169.254.0.1", "eth0", "169.254.0.1"},
 	} {
