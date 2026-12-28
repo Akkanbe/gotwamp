@@ -58,6 +58,7 @@ jobs:
         env:
           TAG: ${{ github.ref_name }}
         run: |
+          set -o pipefail
           .github/scripts/release-notes.sh "$TAG" |
             sed -E "s#\]\((docs/|README|SECURITY|CONTRIBUTING)#](https://github.com/$GITHUB_REPOSITORY/blob/$TAG/\1#g" >"$RUNNER_TEMP/notes.md"
           cat "$RUNNER_TEMP/notes.md"
