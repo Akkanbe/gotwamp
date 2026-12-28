@@ -414,9 +414,9 @@ In addition to the test parameters, each session has the following keys. Test pa
 | Key | Default | Validation | Description |
 |------|------|------|------|
 | `name` | (required) | `^[a-z0-9][a-z0-9_-]{0,62}$`, unique | Session name. The `session` label in metrics |
-| `target` | (required) | Not empty | Host name or IP address of the reflector |
+| `target` | (required) | Not empty | Host name or IP address of the reflector. An IPv6 link-local address needs its interface, as a zone (`fe80::1%eth0`) or with `interface` |
 | `ipv` | `auto` | `auto` / `4` / `6` | Address family |
-| `source` | (empty) | IP address | Source address |
+| `source` | (empty) | IP address, without a zone | Source address. An IPv6 link-local one needs `interface` |
 | `control_group` | (empty) | `^(?:[a-z0-9][a-z0-9_-]{0,62})?$`. Full only. The sessions of a group agree on the settings of the connection ([below](#sharing-a-control-connection)) | Sessions with the same name here share one TWAMP-Control connection. Empty: every run has a connection of its own. Not a key of `sender.defaults` |
 | `schedule.type` | `periodic` | `periodic` / `continuous` | Run periodically, or send continuously and aggregate per window |
 | `schedule.frequency` | — | Positive for periodic. At least `count × interval + timeout + 1s`, with `interval_distribution: exponential` at least `(count + 6√count + 18) × interval + timeout + 1s`. At most 24h | Interval between runs |

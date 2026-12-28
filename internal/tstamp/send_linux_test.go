@@ -12,6 +12,7 @@ import (
 	"os/exec"
 	"runtime"
 	"slices"
+	"strings"
 	"syscall"
 	"testing"
 	"time"
@@ -414,27 +415,83 @@ func TestLinkLocal(t *testing.T) {
 }
 
 // TestZoneIndexes: an IPv6 zone is the name of an interface or its index, and
-// what it stood for is asked again after a minute.
+// what it stood for is asked again after a minute, or after a second once an
+// interface was missing.
 func TestZoneIndexes(t *testing.T) {
 	lo, err := net.InterfaceByName("lo")
 	if err != nil {
 		t.Skip(err)
 	}
 	var z zoneIndexes
-	for zone, want := range map[string]uint32{"": 0, "lo": uint32(lo.Index), "4711": 4711, "no-such-if": 0} {
+	for zone, want := range map[string]uint32{"": 0, "lo": uint32(lo.Index), "4711": 4711} {
 		for range 2 {
-			if got := z.index(zone); got != want {
-				t.Errorf("zone %q has the index %d, want %d", zone, got, want)
+			if got, ok := z.index(zone); got != want || !ok {
+				t.Errorf("zone %q has the index %d, %v; want %d", zone, got, ok, want)
 			}
 		}
 	}
 	z.byName["lo"] = 99
-	if got := z.index("lo"); got != 99 {
+	if got, _ := z.index("lo"); got != 99 {
 		t.Errorf("asked again at once: %d", got)
 	}
-	z.since = z.since.Add(-2 * time.Minute)
-	if got := z.index("lo"); got != uint32(lo.Index) {
-		t.Errorf("not asked again after two minutes: %d", got)
+	if left := time.Until(z.until); left < 50*time.Second {
+		t.Errorf("asked again in %v, want a minute", left)
+	}
+	for range 2 {
+		if got, ok := z.index("no-such-if"); got != 0 || ok {
+			t.Errorf("a missing interface has the index %d", got)
+		}
+	}
+	if left := time.Until(z.until); left > time.Second {
+		t.Errorf("asked again in %v after an interface was missing, want a second", left)
+	}
+	z.until = time.Now().Add(-time.Nanosecond)
+	if got, _ := z.index("lo"); got != uint32(lo.Index) {
+		t.Errorf("not asked again: %d", got)
+	}
+}
+
+// TestSendToMissingZone: a packet to a link that is not there does not leave
+// through another one.
+func TestSendToMissingZone(t *testing.T) {
+	to := netip.MustParseAddrPort("[fe80::1%absent0]:9")
+	tx := transmitter{v6: true}
+	if err := tx.address(to); !errors.Is(err, unix.ENODEV) || !strings.Contains(err.Error(), `interface "absent0"`) {
+		t.Errorf("address(%v) = %v, want ENODEV", to, err)
+	}
+	c, err := Listen("udp6", netip.AddrPort{}, Options{})
+	if err != nil {
+		skipWithoutIPv6(t, err)
+	}
+	defer c.Close()
+	if _, err := c.WriteTo([]byte{1}, to, -1); !errors.Is(err, unix.ENODEV) {
+		t.Errorf("WriteTo(%v) = %v, want ENODEV", to, err)
+	}
+	// One that the kernel does not know is asked for again soon.
+	u := c.(*udpConn)
+	if _, err := c.WriteTo([]byte{1}, netip.MustParseAddrPort("[fe80::1%4000000]:9"), -1); err == nil || time.Until(u.tx.zones.until) > time.Second {
+		t.Errorf("WriteTo a zone that the kernel does not know = %v, asked again in %v", err, time.Until(u.tx.zones.until))
+	}
+}
+
+// TestAlternativeName: SO_BINDTODEVICE takes an alternative name of an
+// interface, and the zones of the replies are its own name.
+func TestAlternativeName(t *testing.T) {
+	ownNetwork(t)
+	if out, err := exec.Command("ip", "link", "property", "add", "dev", "v0", "altname", "ens0").CombinedOutput(); err != nil {
+		t.Skipf("no alternative names, which came with Linux 5.5: %v: %s", err, out)
+	}
+	for _, tc := range []struct{ dst, bind string }{{"fe80::1", "ens0"}, {"fe80::1%ens0", ""}, {"fe80::1%ens0", "v0"}} {
+		if got, err := BoundTarget(netip.MustParseAddr(tc.dst), tc.bind); err != nil || got != netip.MustParseAddr("fe80::1%v0") {
+			t.Errorf("BoundTarget(%s, %q) = %v, %v; want the zone v0", tc.dst, tc.bind, got, err)
+		}
+	}
+	want, err := net.InterfaceByName("v0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, ok := new(zoneIndexes).index("ens0"); !ok || got != uint32(want.Index) {
+		t.Errorf("packets to the zone ens0 leave through the interface %d, want %d", got, want.Index)
 	}
 }
 
@@ -479,7 +536,7 @@ func TestZoneNamedInDigits(t *testing.T) {
 	if got, err := interfaceOf(addr, ""); err != nil || got != "50" {
 		t.Errorf("interfaceOf(%s) = %q, %v", addr, got, err)
 	}
-	if got := new(zoneIndexes).index("50"); got != 51 {
+	if got, _ := new(zoneIndexes).index("50"); got != 51 {
 		t.Errorf("packets to the zone 50 leave through the interface %d, want 51", got)
 	}
 }

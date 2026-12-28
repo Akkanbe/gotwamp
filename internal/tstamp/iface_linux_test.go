@@ -6,6 +6,7 @@ import (
 	"net"
 	"net/netip"
 	"strconv"
+	"strings"
 	"syscall"
 	"testing"
 )
@@ -36,7 +37,8 @@ func TestInterfaceOf(t *testing.T) {
 		{"127.0.0.1", "lo", true},
 		{"::ffff:127.0.0.1", "lo", true},
 		{"fe80::1%" + strconv.Itoa(lo.Index), "lo", true},
-		{"fe80::1%eth5", "eth5", true},
+		{"fe80::1%lo", "lo", true},
+		{"fe80::1%absent0", "", false},
 		{"fe80::1%999999", "", false},
 		{"192.0.2.250", "", false},
 	}
@@ -82,41 +84,60 @@ func TestInterfaceOfBound(t *testing.T) {
 	}
 }
 
-// TestBoundTarget: a link-local target without a zone is on the interface of
-// the socket, and one with a zone has to be: the kernel would send through
-// the zone whatever the socket is bound to. In a VRF there is none. A zone in
-// digits becomes the name of its interface, which the replies carry. No other
-// target changes.
+// TestBoundTarget: the target is in the form that the replies carry, and on the
+// link that the test names. A link-local one without a zone is on the interface
+// of the socket, and one with a zone has to be: the kernel would send through
+// the zone whatever the socket is bound to. In a VRF there is none.
 func TestBoundTarget(t *testing.T) {
 	lo, err := net.InterfaceByName("lo")
 	if err != nil {
 		t.Skip(err)
 	}
-	origMaster, origVRF := masterOf, isVRF
+	origMaster, origVRF, origName := masterOf, isVRF, nameOf
 	masterOf = func(ifname string) string { return map[string]string{"eth1": "vrf-a", "eth2": "br0"}[ifname] }
 	isVRF = func(ifname string) bool { return ifname == "vrf-a" }
-	t.Cleanup(func() { masterOf, isVRF = origMaster, origVRF })
-	for _, tc := range []struct{ dst, bind, want string }{
-		{"fe80::1", "eth0", "fe80::1%eth0"},
-		{"fe80::1", "", "fe80::1"},
-		{"fe80::1%eth0", "", "fe80::1%eth0"},
-		{"fe80::1%eth0", "eth0", "fe80::1%eth0"},
-		{"fe80::1", "eth2", "fe80::1%eth2"},
-		{"fe80::1%eth3", "eth0", ""},
-		{"fe80::1", "vrf-a", ""},
-		{"fe80::1%eth1", "vrf-a", ""},
-		{"fe80::1", "eth1", ""},
-		{"2001:db8::1", "vrf-a", "2001:db8::1"},
-		{"fe80::1%" + strconv.Itoa(lo.Index), "lo", "fe80::1%lo"},
-		{"fe80::1%" + strconv.Itoa(lo.Index), "", "fe80::1%lo"},
-		{"fe80::1%4000000", "", "fe80::1%4000000"},
-		{"2001:db8::1", "eth0", "2001:db8::1"},
-		{"169.254.0.1", "eth0", "169.254.0.1"},
+	nameOf = func(name string) (string, error) {
+		switch name {
+		case "eth0", "eth1", "eth2", "eth3", "vrf-a", "lo":
+			return name, nil
+		case "ens0": // an alternative name
+			return "eth0", nil
+		}
+		return "", syscall.ENODEV
+	}
+	t.Cleanup(func() { masterOf, isVRF, nameOf = origMaster, origVRF, origName })
+	for _, tc := range []struct{ dst, bind, want, err string }{
+		{"fe80::1", "eth0", "fe80::1%eth0", ""},
+		{"fe80::1", "ens0", "fe80::1%eth0", ""},
+		{"fe80::1", "", "", "tstamp: link-local address fe80::1 needs the interface it is on: write it as a zone, as in fe80::1%eth0, or name it with interface"},
+		{"fe80::1%eth0", "", "fe80::1%eth0", ""},
+		{"fe80::1%ens0", "", "fe80::1%eth0", ""},
+		{"fe80::1%eth0", "eth0", "fe80::1%eth0", ""},
+		{"fe80::1%eth0", "ens0", "fe80::1%eth0", ""},
+		{"fe80::1%ens0", "eth0", "fe80::1%eth0", ""},
+		{"fe80::1", "eth2", "fe80::1%eth2", ""},
+		{"fe80::1%eth3", "eth0", "", "the zone of fe80::1%eth3 is not the interface eth0"},
+		{"fe80::1%absent0", "", "", "tstamp: link-local address fe80::1%absent0: no such device"},
+		{"fe80::1%absent0", "eth0", "", "no such device"},
+		{"fe80::1", "absent0", "fe80::1%absent0", ""}, // the binding fails
+		{"fe80::1", "vrf-a", "", "in a VRF"},
+		{"fe80::1%eth1", "vrf-a", "", "in a VRF"},
+		{"fe80::1", "eth1", "", "in a VRF"},
+		{"fe80::1%" + strconv.Itoa(lo.Index), "lo", "fe80::1%lo", ""},
+		{"fe80::1%" + strconv.Itoa(lo.Index), "", "fe80::1%lo", ""},
+		{"fe80::1%4000000", "", "", "no such device"},
+		{"2001:db8::1", "vrf-a", "2001:db8::1", ""},
+		{"2001:db8::1", "eth0", "2001:db8::1", ""},
+		{"2001:db8::1%eth0", "", "2001:db8::1", ""},
+		{"fd00::1%absent0", "eth0", "fd00::1", ""},
+		{"ff02::1%eth0", "", "ff02::1%eth0", ""},
+		{"169.254.0.1", "eth0", "169.254.0.1", ""},
+		{"::ffff:169.254.0.1", "", "::ffff:169.254.0.1", ""},
 	} {
 		got, err := BoundTarget(netip.MustParseAddr(tc.dst), tc.bind)
-		if tc.want == "" {
-			if err == nil {
-				t.Errorf("BoundTarget(%s, %q) = %v, want an error", tc.dst, tc.bind, got)
+		if tc.err != "" {
+			if err == nil || !strings.Contains(err.Error(), tc.err) {
+				t.Errorf("BoundTarget(%s, %q) = %v, %v; want the error %q", tc.dst, tc.bind, got, err, tc.err)
 			}
 			continue
 		}

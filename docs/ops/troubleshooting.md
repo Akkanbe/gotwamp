@@ -126,6 +126,8 @@ Even if a client disappears without sending Stop-Sessions, its sessions are rele
   - A listener stops receiving after its interface or VRF was deleted and created again -> restart gotwampd: the socket belongs to the old device.
   - `cannot assign requested address` with `source` -> the address is not in that VRF.
   - `link-local address fe80::1 cannot be measured in a VRF` -> use a global or unique local address of the target. On an interface outside VRFs, link-local addresses work.
+  - `link-local address fe80::1 needs the interface it is on` -> write the target as `fe80::1%eth0`, or set `interface` (`--interface`). `link-local address fe80::1%eth9: interface "eth9": no such device` -> the zone names no interface of this host.
+  - `fe80::1 is a link-local address, which no run can use without its interface` with `source`, or `bind: invalid argument` -> set `interface` too, also when the target has a zone. `source` itself has none.
   - No replies in a VRF although the interface is right -> name the VRF, not a physical port of it that the return path does not use, and look at the routes of the VRF (`ip route show vrf vrf-a`).
 - Symptoms: `bind: permission denied` in the startup log -> do one of the above. `bind: address already in use` -> another process (twampd, for example) is using the same port (`ss -lntup | grep 862`).
 
