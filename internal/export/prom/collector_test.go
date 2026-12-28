@@ -432,7 +432,7 @@ func everything(t *testing.T) *Collector {
 	c.Publish(store.Event{Kind: store.EventRunSummary, Time: end, Session: gamma, Summary: &sender.Summary{
 		Summary: stats.Summary{
 			Sent: 100, Received: 97, Lost: 3, DupForward: 1, DupReverse: 2, Reordered: 4, LossRatio: 0.03,
-			InvalidRTT: 5, NegativeOWD: 6, Unsupported: 7, Late: 8, Stray: 9,
+			InvalidRTT: 5, NegativeOWD: 6, Unsupported: 7, Late: 8, Stray: 9, SendErrors: 19,
 			OWDValid: true, RTT: d, Forward: d, Reverse: d,
 			Jitter:      stats.Jitter{IPDVRTT: d, PDV: d, RFC3550: ms(1), P95P50: ms(0.5)},
 			ForwardHops: stats.Hops{Count: 97, Mode: 4}, ReverseHops: stats.Hops{Count: 97, Mode: 5},
@@ -636,7 +636,7 @@ func TestAnomalyCounters(t *testing.T) {
 	c := New(Config{})
 	info := &store.SessionInfo{Name: "x", Target: "192.0.2.1", Mode: "full"}
 	c.Publish(store.Event{Kind: store.EventRunSummary, Time: end, Session: info, Summary: &sender.Summary{
-		Summary:   stats.Summary{Sent: 5, InvalidRTT: 1, NegativeOWD: 2, Unsupported: 4, Stray: 1, Late: 2},
+		Summary:   stats.Summary{Sent: 5, InvalidRTT: 1, NegativeOWD: 2, Unsupported: 4, Stray: 1, Late: 2, SendErrors: 6},
 		TxMissing: 3, TxInvalid: 7, Invalid: true, EndedAt: end, Malformed: 3, AuthFailed: 4, ForeignSource: 5, ReflectedMismatch: 8, NotSentTooLarge: 9, NotSentMTU: 1500,
 	}})
 	lv := `mode="full",session="x",target="192.0.2.1"`
@@ -669,6 +669,9 @@ gotwamp_sender_reflected_mismatch_total{` + lv + `} 8
 # HELP gotwamp_sender_packets_not_sent_too_large_total Test packets that the host refused to send for their size, with dont_fragment. They are among the sent and the lost ones.
 # TYPE gotwamp_sender_packets_not_sent_too_large_total counter
 gotwamp_sender_packets_not_sent_too_large_total{` + lv + `} 9
+# HELP gotwamp_sender_packets_send_errors_total Test packets that were due and that the host could not send. They are neither among the sent nor among the lost ones.
+# TYPE gotwamp_sender_packets_send_errors_total counter
+gotwamp_sender_packets_send_errors_total{` + lv + `} 6
 # HELP gotwamp_sender_runs_total Runs and windows, by result.
 # TYPE gotwamp_sender_runs_total counter
 gotwamp_sender_runs_total{` + sortedLabels(lv, `result="error"`) + `} 0
@@ -678,7 +681,7 @@ gotwamp_sender_runs_total{` + sortedLabels(lv, `result="success"`) + `} 0
 	names := []string{
 		"gotwamp_sender_invalid_rtt_total", "gotwamp_sender_negative_owd_total", "gotwamp_sender_tx_timestamp_missing_total",
 		"gotwamp_sender_tx_timestamp_invalid_total", "gotwamp_sender_unsupported_timestamp_format_total", "gotwamp_sender_runs_total", "gotwamp_sender_replies_discarded_total",
-		"gotwamp_sender_reflected_mismatch_total", "gotwamp_sender_packets_not_sent_too_large_total",
+		"gotwamp_sender_reflected_mismatch_total", "gotwamp_sender_packets_not_sent_too_large_total", "gotwamp_sender_packets_send_errors_total",
 	}
 	if err := testutil.CollectAndCompare(c, strings.NewReader(want), names...); err != nil {
 		t.Error(err)

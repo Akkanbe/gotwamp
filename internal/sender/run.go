@@ -149,6 +149,8 @@ type window struct {
 	// they are read after that or after the transmitter has ended.
 	notSentTooLarge uint64
 	notSentMTU      int
+	// sendError is Summary.SendError, written and read like them.
+	sendError string
 	// The other counters are used by the receiver only.
 	malformed, foreign   uint64
 	authFailed           uint64
@@ -392,8 +394,11 @@ func (r *run) send(w *window, seq uint32) {
 		r.refused(w, len(b))
 	default:
 		r.mu.Lock()
-		w.acc.Unsent(seq)
+		unsent := w.acc.Unsent(seq)
 		r.mu.Unlock()
+		if unsent && w.sendError == "" {
+			w.sendError = err.Error()
+		}
 	}
 	if r.tx != nil {
 		// Collect T1' every iteration (SPEC §8.2), which also keeps the
@@ -795,6 +800,7 @@ func (r *run) emit(w *window, now time.Time, aborted bool) {
 		Aborted:           aborted,
 		NotSentTooLarge:   w.notSentTooLarge,
 		NotSentMTU:        w.notSentMTU,
+		SendError:         w.sendError,
 		Malformed:         w.malformed,
 		AuthFailed:        w.authFailed,
 		ReflectedMismatch: w.reflectedMismatch,

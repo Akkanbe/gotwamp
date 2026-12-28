@@ -125,3 +125,25 @@ func TestQualityMinSamples(t *testing.T) {
 		}
 	}
 }
+
+// TestQualitySendErrors: the loss of the packets that left the host says
+// nothing of those that it could not send, so that no threshold passes on it.
+// The delays are those of the replies.
+func TestQualitySendErrors(t *testing.T) {
+	s := goodSummary()
+	s.SendErrors = 1
+	want := []Reason{ReasonSendErrors}
+	q, v := judge(t, s, Criteria{}, "loss>1%,lost>5,rtt.p95>1s")
+	for name, m := range metricQualities(q) {
+		if loss := name == "Loss" || name == "LossSplit"; m.Usable() == loss || loss && !slices.Equal(m.Reasons, want) {
+			t.Errorf("%s: %+v", name, m)
+		}
+	}
+	if v.Outcome != OutcomeNotEvaluated || !slices.Equal(v.Results[0].Reasons, want) || !slices.Equal(v.Results[1].Reasons, want) || v.Results[2].Outcome != OutcomePassed {
+		t.Errorf("%+v", v)
+	}
+	want = []Reason{ReasonNoPackets, ReasonSendErrors}
+	if q := (Criteria{}).quality(&Summary{SendErrors: 5}, false); !slices.Equal(q.Loss.Reasons, want) || !slices.Equal(q.LossSplit.Reasons, want) {
+		t.Errorf("nothing sent: %+v, %+v", q.Loss, q.LossSplit)
+	}
+}

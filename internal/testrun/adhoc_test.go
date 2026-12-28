@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net"
 	"net/netip"
+	"syscall"
 	"testing"
 	"time"
 
@@ -16,6 +17,7 @@ import (
 	"github.com/Akkanbe/gotwamp/internal/config"
 	"github.com/Akkanbe/gotwamp/internal/control/client"
 	"github.com/Akkanbe/gotwamp/internal/schedule"
+	"github.com/Akkanbe/gotwamp/internal/tstamp"
 )
 
 // deadEnd is a Light test of count packets to a port that never answers,
@@ -60,6 +62,41 @@ func TestAdHocEvents(t *testing.T) {
 			t.Errorf("run ID %q, want %q", ev.GetRunId(), a.ID)
 		}
 	}
+}
+
+// TestAdHocNothingSent: a test of which no packet can be sent fails with the
+// cause. Its results are not invalid: there are none.
+func TestAdHocNothingSent(t *testing.T) {
+	a := deadEnd(t, 3)
+	r := &Runner{Listen: func(network string, local netip.AddrPort, o tstamp.Options, _ netip.Addr) (tstamp.Conn, error) {
+		c, err := tstamp.Listen(network, local, o)
+		return refusingConn{c}, err
+	}}
+	go func() {
+		_, err := a.Run(t.Context(), r)
+		a.End(err)
+	}()
+	var evs []*gotwampv1.TestEvent
+	if err := a.Deliver(func(ev *gotwampv1.TestEvent) error { evs = append(evs, ev); return nil }, func() { t.Error("stopped") }); err != nil {
+		t.Fatal(err)
+	}
+	if len(evs) != 3 {
+		t.Fatalf("events = %v", evs)
+	}
+	s, e := evs[1].GetSummary(), evs[2].GetError()
+	if s.GetSendErrors() != 3 || s.GetSent() != 0 || s.GetInvalid() || s.GetQuality().GetLoss().GetUsable() {
+		t.Errorf("summary = %v", s)
+	}
+	if e.GetStage() != gotwampv1.RunStage_RUN_STAGE_TEST || e.GetReason() != gotwampv1.RunErrorReason_RUN_ERROR_REASON_LOCAL_FAILURE || e.GetMessage() != "no packet could be sent: operation not permitted" {
+		t.Errorf("error = %v", e)
+	}
+}
+
+// refusingConn is a socket behind a packet filter that lets nothing out.
+type refusingConn struct{ tstamp.Conn }
+
+func (refusingConn) WriteTo([]byte, netip.AddrPort, int) (time.Time, error) {
+	return time.Now(), syscall.EPERM
 }
 
 // TestAdHocReceiverGone: a failed send stops the run, and Deliver still

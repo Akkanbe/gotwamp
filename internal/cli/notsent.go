@@ -18,19 +18,43 @@ func dontFragmentText(spec *gotwampv1.TestSpec) string {
 	return ""
 }
 
-// notSentNote tells in a few words how many packets the sending host refused
-// for their size (SPEC §6.1.2); it is empty when there were none.
+// sendErrorNote tells how many packets the sending host could not send, for
+// another reason than their size; it is empty when there were none.
+//
+//declscope:shared // the summary block has it on its first line
+func sendErrorNote(s *gotwampv1.RunSummary) string {
+	if n := s.GetSendErrors(); n > 0 {
+		return fmt.Sprintf("%d could not be sent", n)
+	}
+	return ""
+}
+
+// nothingSent reports whether packets were due and none could be sent.
+//
+//declscope:shared // the summary block has other words then
+func nothingSent(s *gotwampv1.RunSummary) bool {
+	return s.GetSent() == 0 && s.GetSendErrors() > 0
+}
+
+// notSentNote tells in a few words how many packets the sending host could not
+// send, and how many it refused for their size (SPEC §6.1.2); it is empty when
+// there were none.
 //
 //declscope:shared // the one-line summaries and the rows of a comparison have it
 func notSentNote(s *gotwampv1.RunSummary) string {
+	note := sendErrorNote(s)
 	n := s.GetNotSentTooLarge()
-	switch {
-	case n == 0:
-		return ""
-	case s.GetNotSentMtu() == 0:
-		return fmt.Sprintf("%d not sent, above the MTU", n)
+	if n == 0 {
+		return note
 	}
-	return fmt.Sprintf("%d not sent, above the MTU of %d", n, s.GetNotSentMtu())
+	if note != "" {
+		note += "; "
+	}
+	note += fmt.Sprintf("%d not sent, above the MTU", n)
+	if mtu := s.GetNotSentMtu(); mtu > 0 {
+		note += fmt.Sprintf(" of %d", mtu)
+	}
+	return note
 }
 
 // notSentText renders the line of a summary on these packets, with the sizes to

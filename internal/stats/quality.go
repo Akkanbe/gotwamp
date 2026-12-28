@@ -43,6 +43,9 @@ const (
 	// ReasonBaselineUnusable means that the first row of a comparison has no
 	// usable value to compare with. It applies to thresholds only.
 	ReasonBaselineUnusable Reason = "baseline_unusable"
+	// ReasonSendErrors means that the host could not send some of the packets
+	// (SendErrors): the loss is only that of the others.
+	ReasonSendErrors Reason = "send_errors"
 )
 
 // MetricQuality says whether a metric can be used.
@@ -111,9 +114,9 @@ func (c Criteria) quality(s *Summary, invalid bool) Quality {
 		return q
 	}
 	decided := s.Sent - min(s.Pending, s.Sent)
-	var noPackets, noReplies, noDelays, noSplit []Reason
+	var noLoss, noSplit, noReplies, noDelays []Reason
 	if decided == 0 {
-		noPackets = []Reason{ReasonNoPackets}
+		noLoss = []Reason{ReasonNoPackets}
 	}
 	if s.Received == 0 {
 		noReplies = []Reason{ReasonNoReplies}
@@ -124,16 +127,17 @@ func (c Criteria) quality(s *Summary, invalid bool) Quality {
 	case s.RTT.Count == 0:
 		noDelays = []Reason{ReasonUnusableTimestamps}
 	}
-	switch {
-	case decided == 0:
-		noSplit = noPackets
-	case !s.LossSplitValid:
-		noSplit = []Reason{ReasonReflectorSequenceUnusable}
+	if s.SendErrors > 0 {
+		noLoss = append(noLoss, ReasonSendErrors)
+	}
+	noSplit = noLoss
+	if decided > 0 && !s.LossSplitValid {
+		noSplit = append([]Reason{ReasonReflectorSequenceUnusable}, noLoss...)
 	}
 	// n replies in a row give n - 1 differences.
 	pairs := max(minimum-1, 1)
 	q := Quality{
-		Loss:           metric(decided, minimum, noPackets...),
+		Loss:           metric(decided, minimum, noLoss...),
 		LossSplit:      metric(decided, minimum, noSplit...),
 		Duplicates:     metric(s.Received, minimum, noReplies...),
 		Reordered:      metric(s.Received, minimum, noReplies...),

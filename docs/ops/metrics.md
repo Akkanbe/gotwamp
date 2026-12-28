@@ -53,6 +53,7 @@ The size and the time of a scrape grow with the number of monitoring sessions, a
 | `gotwamp_sender_packets_received_total` | counter | | Reflected packets accepted (unique by Sender Sequence Number) |
 | `gotwamp_sender_packets_lost_total` | counter | | Packets with no response before the timeout |
 | `gotwamp_sender_packets_not_sent_too_large_total` | counter | | With `dont_fragment`: packets that this host refused to send because they exceed the MTU of its interface. They are among the sent and the lost ones |
+| `gotwamp_sender_packets_send_errors_total` | counter | | Packets that were due and that this host could not send, for example for want of a route or because its own packet filter refused them. They are neither among the sent nor among the lost ones, so the loss ratio does not show them. The log has the cause (`packets could not be sent`) |
 | `gotwamp_sender_packets_duplicate_total` | counter | `direction` = `forward` / `reverse` | Duplicate responses. If the Reflector Sequence Number is the same, the duplicate occurred on the reverse path (`reverse`); if it differs, on the forward path (`forward`) |
 | `gotwamp_sender_packets_reordered_total` | counter | | Reordering (RFC 4737) |
 | `gotwamp_sender_replies_discarded_total` | counter | `reason` | Datagrams received on the test socket but not used for measurement. See the table below for `reason` |
@@ -114,7 +115,7 @@ Bucket boundaries are set by `daemon.metrics.rtt_buckets`.
 | `gotwamp_sender_last_run_loss_ratio` | | Loss ratio (0–1) |
 | `gotwamp_sender_last_run_owd_valid` | | 1 if one-way delay is valid (S bit set at both ends and Error Estimate valid) |
 | `gotwamp_sender_last_run_thresholds` | `result` | Number of thresholds of the latest run or window that were `passed`, `breached` or `not_evaluated` ([SPEC §7.7](../SPEC.md#77-result-quality-and-thresholds)). Only for sessions with `thresholds` |
-| `gotwamp_sender_last_run_success` | | 1 if control and send/receive completed, 0 on failure |
+| `gotwamp_sender_last_run_success` | | 1 if control and send/receive completed, 0 on failure. A run or window of which no packet could be sent is a failure |
 | `gotwamp_sender_last_run_timestamp_seconds` | | End time of the latest run or window (Unix time) |
 | `gotwamp_sender_path_hops` | `direction` = `forward` / `reverse` | Most frequent hop count in the latest run. Forward is sent TTL − Sender TTL; reverse is 255 − received TTL |
 
@@ -195,6 +196,7 @@ work.
 |-----------|------|------------------|-----------------|
 | `gotwamp.sender.packets.sent` / `.received` / `.lost` / `.reordered` | `{packet}` | | `gotwamp_sender_packets_sent_total` etc. |
 | `gotwamp.sender.packets.not_sent_too_large` | `{packet}` | | `gotwamp_sender_packets_not_sent_too_large_total` |
+| `gotwamp.sender.packets.send_errors` | `{packet}` | | `gotwamp_sender_packets_send_errors_total` |
 | `gotwamp.sender.packets.duplicate` | `{packet}` | `direction` | `gotwamp_sender_packets_duplicate_total` |
 | `gotwamp.sender.replies.discarded` | `{packet}` | `reason` | `gotwamp_sender_replies_discarded_total` |
 | `gotwamp.sender.invalid_rtt`, `.negative_owd`, `.tx_timestamp_missing`, `.tx_timestamp_invalid`, `.unsupported_timestamp_format`, `.reflected_mismatch`, `.dscp_remarked`, `.ecn_ce` | `{packet}` | | `gotwamp_sender_invalid_rtt_total` etc. |
@@ -262,6 +264,12 @@ groups:
         labels: { severity: warning }
         annotations:
           summary: "{{ $labels.session }}: loss {{ $value | humanizePercentage }}"
+      - alert: TwampSendErrors
+        # Packets that this host could not send are not in the loss ratio
+        expr: increase(gotwamp_sender_packets_send_errors_total[10m]) > 0
+        labels: { severity: warning }
+        annotations:
+          summary: "{{ $labels.session }}: packets could not be sent (see the log of gotwampd)"
       - alert: TwampRunFailing
         expr: gotwamp_sender_last_run_success == 0
         for: 10m

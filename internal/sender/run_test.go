@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/binary"
 	"errors"
+	"fmt"
 	"io"
 	"net"
 	"net/netip"
@@ -772,7 +773,7 @@ func TestSendErrors(t *testing.T) {
 			case seq == 2 && attempt == 0:
 				return &net.OpError{Op: "write", Err: os.NewSyscallError("sendmsg", syscall.ENOBUFS)}
 			case seq == 3:
-				return syscall.ENOBUFS
+				return fmt.Errorf("the first of them: %w", syscall.ENOBUFS)
 			case seq == 5:
 				return syscall.EPERM
 			}
@@ -782,7 +783,7 @@ func TestSendErrors(t *testing.T) {
 		if err != nil {
 			t.Fatalf("Run: %v", err)
 		}
-		if sum.Sent != 6 || sum.SendErrors != 2 || sum.Received != 6 || sum.Lost != 0 {
+		if sum.Sent != 6 || sum.SendErrors != 2 || sum.Received != 6 || sum.Lost != 0 || sum.SendError != "the first of them: no buffer space available" || sum.NothingSent() != nil {
 			t.Errorf("summary = %+v", sum)
 		}
 		l.mu.Lock()
@@ -791,6 +792,41 @@ func TestSendErrors(t *testing.T) {
 		// ENOBUFS is retried once; other errors are not.
 		if attempts[0] != 2 || attempts[1] != 2 || attempts[2] != 1 {
 			t.Errorf("attempts = %v", attempts)
+		}
+	})
+}
+
+// TestSendErrorsWindows: each window tells why its first packet could not be
+// sent, and whether none could.
+func TestSendErrorsWindows(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		l := newLink()
+		l.writeErr = func(seq uint32, _ int) error {
+			if seq >= 5 && seq < 20 {
+				return fmt.Errorf("packet %d: %w", seq, syscall.ENOBUFS)
+			}
+			return nil
+		}
+		cfg := testConfig(0)
+		cfg.Window = time.Second
+		ctx, cancel := context.WithCancel(t.Context())
+		time.AfterFunc(3050*time.Millisecond, cancel)
+		_, rec, _ := startRun(ctx, t, cfg, l)
+		if len(rec.summaries) != 4 {
+			t.Fatalf("%d summaries", len(rec.summaries))
+		}
+		for i, want := range []struct {
+			errors uint64
+			cause  string
+			none   bool
+		}{{5, "packet 5: no buffer space available", false}, {10, "packet 10: no buffer space available", true}, {0, "", false}, {0, "", false}} {
+			s := rec.summaries[i]
+			if s.SendErrors != want.errors || s.SendError != want.cause || (s.NothingSent() != nil) != want.none {
+				t.Errorf("window %d: %d errors, first %q, nothing sent: %v", i, s.SendErrors, s.SendError, s.NothingSent())
+			}
+			if err := s.NothingSent(); err != nil && err.Error() != "no packet could be sent: "+want.cause {
+				t.Errorf("window %d: %v", i, err)
+			}
 		}
 	})
 }

@@ -794,3 +794,65 @@ func TestRunLogLines(t *testing.T) {
 		}
 	})
 }
+
+// TestSendErrors: a run or window whose packets could not all be sent logs the
+// count and the cause once. One in which none could be sent is a failure.
+func TestSendErrors(t *testing.T) {
+	some := sender.Summary{SendError: "a filter refused it"}
+	some.Sent, some.Received, some.SendErrors = 7, 7, 3
+	none := sender.Summary{SendError: "no route"}
+	none.SendErrors = 10
+	for _, tc := range []struct {
+		name string
+		spec SessionSpec
+		do   func(ctx context.Context, spec *SessionSpec, hooks sender.Hooks, n int) (sender.Summary, error)
+		kind store.EventKind
+	}{
+		{"periodic", periodic("a", 10*time.Second), func(_ context.Context, _ *SessionSpec, hooks sender.Hooks, n int) (sender.Summary, error) {
+			s := []sender.Summary{some, none}[n]
+			s.EndedAt = time.Now()
+			hooks.Summary(s)
+			return s, s.NothingSent() // as testrun.Runner does
+		}, store.EventRunSummary},
+		{"continuous", SessionSpec{Name: "a", Schedule: Schedule{Type: Continuous, Window: time.Second}}, func(ctx context.Context, _ *SessionSpec, hooks sender.Hooks, _ int) (sender.Summary, error) {
+			for _, s := range []sender.Summary{some, none} {
+				time.Sleep(time.Second)
+				s.EndedAt = time.Now()
+				hooks.Summary(s)
+			}
+			<-ctx.Done()
+			return sender.Summary{}, ctx.Err()
+		}, store.EventWindowSummary},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				var logs bytes.Buffer
+				sink := &recordSink{}
+				s := New(Config{Runner: newFakeRunner(tc.do), Sink: sink, Logger: slog.New(slog.NewTextHandler(&logs, nil))})
+				if err := s.Add(tc.spec); err != nil {
+					t.Fatal(err)
+				}
+				time.Sleep(15 * time.Second)
+				synctest.Wait()
+				st, _ := s.Get("a")
+				s.Close()
+
+				sums, errs := sink.of(tc.kind), sink.of(store.EventRunError)
+				if len(sums) != 2 || sums[0].Summary.Invalid || !sums[1].Summary.Invalid {
+					t.Errorf("summaries %+v", sums)
+				}
+				const cause = "no packet could be sent: no route"
+				if len(errs) != 1 || errs[0].Error.Stage != "test" || errs[0].Error.Message != cause || errs[0].RunID != sums[1].RunID {
+					t.Errorf("errors %+v", errs)
+				}
+				if st.RunsOK != 1 || st.RunsFailed != 1 || st.LastError != cause {
+					t.Errorf("status %+v", st)
+				}
+				out := logs.String()
+				if strings.Count(out, "level=WARN") != 2 || !strings.Contains(out, `send_errors=3 error="a filter refused it"`) || !strings.Contains(out, `error="`+cause+`"`) {
+					t.Errorf("want one warning for each:\n%s", out)
+				}
+			})
+		})
+	}
+}

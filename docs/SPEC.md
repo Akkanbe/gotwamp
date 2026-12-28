@@ -1023,7 +1023,7 @@ Send goroutine:
 
 1. Fix the run start time `t0`, and set the scheduled send time of the i-th packet to `t0 + i × interval` (an absolute schedule with no accumulated error), or to that of the exponential schedule below
 2. `time.Sleep` until `spin_before` (default 200µs) before the scheduled time, then wait the rest with a spin interleaved with `runtime.Gosched`
-3. Take T1, encode the packet, record it as sent (seq, T1), and `sendmsg`. If sending fails (ENOBUFS, or EAGAIN after waiting for room in a full send buffer, §6.4), retake T1, correct the record, and resend once. If it still fails, record it as `send_error` (distinct from lost). With `dont_fragment`, a packet refused for its size (EMSGSIZE) is not a `send_error`: it is counted in `not_sent_too_large` and becomes lost after `timeout` (§6.1.2)
+3. Take T1, encode the packet, record it as sent (seq, T1), and `sendmsg`. If sending fails (ENOBUFS, or EAGAIN after waiting for room in a full send buffer, §6.4), retake T1, correct the record, and resend once. If it still fails, record it as `send_error` (distinct from lost), and keep the cause of the first one of the run or window. With `dont_fragment`, a packet refused for its size (EMSGSIZE) is not a `send_error`: it is counted in `not_sent_too_large` and becomes lost after `timeout` (§6.1.2)
 4. If kernel TX timestamps are enabled, read the errqueue and record T1' for the matching seq (§8.2)
 5. After sending `count` packets, wait `timeout` and end the run. In continuous mode, aggregation is split per window
 
@@ -1216,6 +1216,7 @@ For T1, the kernel TX timestamp (T1') is used when available; otherwise the user
 | Item | Definition |
 |------|------|
 | `sent` | Number of packets for which sending was attempted (excluding send errors). Includes `not_sent_too_large` |
+| `send_errors` | Number of packets that were due and that the sending host could not send (§6.5). They are in no other count. With any of them, `loss` and `loss_split` are not usable (§7.7). A run of a monitoring session or a window with send errors and `sent` 0 is no success: its summary is `invalid`, and an error of the stage `test` with the reason `local_failure` and the cause of the first one follows. The run of a continuous session goes on. An ad hoc test ends with the same error (exit code 1), and its summary is not `invalid` |
 | `received` | Number of unique Sender Sequence Numbers accepted |
 | `lost` | Number of sent packets not accepted by `T1 + timeout` (round-trip loss per RFC 6673) |
 | `pending` | Number of sent packets that have not yet reached `T1 + timeout` at aggregation time (window summaries, aborted runs). Counted as neither lost nor received |
@@ -1313,6 +1314,7 @@ A metric needs `min_samples` samples (default 1). The delay differences need one
 | `aborted_run` | The run was stopped before its end. For thresholds only: the metrics hold for the packets sent until then |
 | `invalid_run` | The results of the run are invalid (§5.6). No metric is usable |
 | `baseline_unusable` | In a comparison (§7.7.1), the first row has no usable value of the metric. For thresholds only |
+| `send_errors` | The sending host could not send some of the packets (§7.2), so that the loss is only that of the others. For `loss` and `loss_split` |
 
 - The reasons about the clocks apply to `fwd_delay` and `rev_delay` only. RTT stays usable when they are not, and so do the delay differences
 - `one_way` tells what is known of the accuracy of the one-way delays: `sender_synced`, `reflector_synced`, `error_bound` (the largest sum of the errors both ends told, unset when an end did not tell it) and, with an `accuracy_budget`, `budget` and `within_budget`. The one-way delays are not usable when the bound exceeds the budget. A bound that is not known is within no budget
@@ -1990,6 +1992,7 @@ message RunSummary {
   google.protobuf.Timestamp started_at = 7;
   google.protobuf.Timestamp ended_at = 8;
   uint32 sent = 9;  uint32 received = 10;  uint32 lost = 11;  double loss_ratio = 12;
+  uint32 send_errors = 56;           // Due and not sent, because the sending host could not. In no other count (§7.2)
   uint32 not_sent_too_large = 54;    // Of sent: refused by the sending host for their size, with dont_fragment (§6.1.2)
   uint32 not_sent_mtu = 55;          // The MTU that refused them. 0: none refused, or not known
   RepliesDiscarded replies_discarded = 39;  // What arrived and was not measured (§6.5). Unset: not known
@@ -2206,6 +2209,7 @@ Labels: `session`, `target`, `mode` (+ user-defined labels). The results of ad h
 | `gotwamp_sender_packets_received_total` | counter | Packets accepted (unique) |
 | `gotwamp_sender_packets_lost_total` | counter | Packets lost |
 | `gotwamp_sender_packets_not_sent_too_large_total` | counter | With `dont_fragment`: packets the sending host refused for their size (§6.1.2). They are among the sent and the lost ones |
+| `gotwamp_sender_packets_send_errors_total` | counter | Packets that were due and that the sending host could not send (§7.2). They are neither among the sent nor among the lost ones |
 | `gotwamp_sender_packets_duplicate_total{direction="forward\|reverse"}` | counter | Duplicates |
 | `gotwamp_sender_packets_reordered_total` | counter | Reordering |
 | `gotwamp_sender_rtt_seconds` | histogram | rtt (buckets are configurable) |
@@ -2290,7 +2294,7 @@ One record per line. Common fields: `type`, `time` (RFC 3339 with nanoseconds), 
 ### 9.8 Logging
 
 - `log/slog`. JSON (default) or text. Levels debug/info/warn/error
-- Run start and end, control connection accept/reject (with reason), configuration reload differences, and clock synchronization state changes are logged at info; a run of a monitoring session that failed or was skipped at warn, and a configuration that a reload refused at error. Packets are not logged one by one, except a reply that the reflector could not send: at debug, or at warn at most once a minute if it is too large for the MTU (§6.1.2)
+- Run start and end, control connection accept/reject (with reason), configuration reload differences, and clock synchronization state changes are logged at info; a run of a monitoring session that failed or was skipped at warn, a run or window with packets that could not be sent at warn, once, with their number (`send_errors`) and the cause of the first (`error`), and a configuration that a reload refused at error. Packets are not logged one by one, except a reply that the reflector could not send: at debug, or at warn at most once a minute if it is too large for the MTU (§6.1.2)
 - The outcome of the thresholds of a monitoring session (§7.7) is logged when it changes, and with the first run or window that completes after the session starts, is created or is redefined: `thresholds breached` and `thresholds not evaluated` at warn, with the values in `breached` and the reasons in `not_evaluated`, by condition, and `thresholds passed` at info. While a session stays breached or not evaluated, the record is repeated at most once per hour (fixed), with the values of the latest result. `results` is the number of results with that outcome since the record before, this one included. Every result is in the metrics, the events and the JSON Lines records. Aborted and invalid runs do not count: they have records of their own
 - Peer address, port, and SID are output as structured fields. Packet contents are not logged
 - Monitoring session logs carry session, run_id, and target (plus SID for Full); ad hoc measurement logs carry run_id, target, and mode. The startup log includes the actual timestamping mode
@@ -2515,6 +2519,7 @@ When one-way delay is invalid, both the forward and reverse lines get `(unsync: 
   5 sent, 5 lost (100.000%), 0 dup (fwd 0 / rev 0), 0 reordered
   not sent 5 of them: IP packets of 1528 octets exceed the MTU of the sending host's interface, 1500; padding fits up to 1458
   ```
+- **Send errors**: when packets could not be sent (`send_errors`, §7.2), the loss line ends in `, N could not be sent`. The one-line summaries and the NOTE column of a comparison have `N could not be sent`. When none could be sent, the `rtt` line reads `no packet could be sent`, and an error line tells the cause
 - `dscp/ecn reported by N of M replies` tells what the replies showed (RFC 7750), with the most frequent DSCP and the remarked and CE counts. The line is there when a reply reported them or when they should
 - `format: ptpv2 (sender), ptpv2 (reflector); TAI offset 37 s` tells the timestamp formats on the wire. The line is there when either end used PTPv2; with an unknown TAI offset it ends in `TAI offset unknown: one-way delays not valid`
 - **Thresholds**: the summary ends with a line per condition, and with a line on the clock error before them when there is an accuracy budget. The one-line summaries have `breached: CONDITION, …` and `not evaluated: CONDITION, …`. With JSON output and twping's formats, stderr has one line with the conditions behind the exit code
@@ -2592,7 +2597,7 @@ These are the Sender Sequence Number; T1 and T2, each with its synchronized flag
 | Code | Meaning |
 |--------|------|
 | 0 | Success (for ping, at least one packet received and every threshold passed) |
-| 1 | All packets lost in ping, or a general error (including when a daemon that is shutting down rejects an RPC with `Aborted`) |
+| 1 | All packets lost in ping, or none could be sent, or a general error (including when a daemon that is shutting down rejects an RPC with `Aborted`) |
 | 2 | Invalid arguments or configuration |
 | 3 | Cannot connect to the daemon |
 | 4 | Protocol/control error (Server refusal, timeout, Modes mismatch, a required extension that is not offered, no SSID in a reply with `--stamp-zero-ssid stop`, also when replies arrived) |

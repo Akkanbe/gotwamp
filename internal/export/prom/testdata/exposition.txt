@@ -207,8 +207,8 @@ gotwamp_sender_last_run_success{Zone="z",a="quo\"te \\ and\nline",kinds="東京"
 # HELP gotwamp_sender_last_run_thresholds Thresholds of the latest run or window, by outcome.
 # TYPE gotwamp_sender_last_run_thresholds gauge
 gotwamp_sender_last_run_thresholds{Zone="z",a="quo\"te \\ and\nline",kinds="東京",link="",mode="full",resul="r",result="breached",session="gamma",site="",target="2001:db8::1",zone=""} 1
-gotwamp_sender_last_run_thresholds{Zone="z",a="quo\"te \\ and\nline",kinds="東京",link="",mode="full",resul="r",result="not_evaluated",session="gamma",site="",target="2001:db8::1",zone=""} 0
-gotwamp_sender_last_run_thresholds{Zone="z",a="quo\"te \\ and\nline",kinds="東京",link="",mode="full",resul="r",result="passed",session="gamma",site="",target="2001:db8::1",zone=""} 2
+gotwamp_sender_last_run_thresholds{Zone="z",a="quo\"te \\ and\nline",kinds="東京",link="",mode="full",resul="r",result="not_evaluated",session="gamma",site="",target="2001:db8::1",zone=""} 1
+gotwamp_sender_last_run_thresholds{Zone="z",a="quo\"te \\ and\nline",kinds="東京",link="",mode="full",resul="r",result="passed",session="gamma",site="",target="2001:db8::1",zone=""} 1
 # HELP gotwamp_sender_last_run_timestamp_seconds End time of the latest run or window, as a Unix time.
 # TYPE gotwamp_sender_last_run_timestamp_seconds gauge
 gotwamp_sender_last_run_timestamp_seconds{Zone="",a="",kinds="",link="",mode="light",resul="",session="alpha",site="tokyo",target="192.0.2.10",zone=""} 1.79107206e+09
@@ -247,6 +247,11 @@ gotwamp_sender_packets_received_total{Zone="z",a="quo\"te \\ and\nline",kinds="�
 gotwamp_sender_packets_reordered_total{Zone="",a="",kinds="",link="",mode="light",resul="",session="alpha",site="tokyo",target="192.0.2.10",zone=""} 1
 gotwamp_sender_packets_reordered_total{Zone="",a="",kinds="",link="primary",mode="full",resul="",session="beta",site="",target="192.0.2.11",zone=""} 0
 gotwamp_sender_packets_reordered_total{Zone="z",a="quo\"te \\ and\nline",kinds="東京",link="",mode="full",resul="r",session="gamma",site="",target="2001:db8::1",zone=""} 4
+# HELP gotwamp_sender_packets_send_errors_total Test packets that were due and that the host could not send. They are neither among the sent nor among the lost ones.
+# TYPE gotwamp_sender_packets_send_errors_total counter
+gotwamp_sender_packets_send_errors_total{Zone="",a="",kinds="",link="",mode="light",resul="",session="alpha",site="tokyo",target="192.0.2.10",zone=""} 0
+gotwamp_sender_packets_send_errors_total{Zone="",a="",kinds="",link="primary",mode="full",resul="",session="beta",site="",target="192.0.2.11",zone=""} 0
+gotwamp_sender_packets_send_errors_total{Zone="z",a="quo\"te \\ and\nline",kinds="東京",link="",mode="full",resul="r",session="gamma",site="",target="2001:db8::1",zone=""} 19
 # HELP gotwamp_sender_packets_sent_total Test packets sent.
 # TYPE gotwamp_sender_packets_sent_total counter
 gotwamp_sender_packets_sent_total{Zone="",a="",kinds="",link="",mode="light",resul="",session="alpha",site="tokyo",target="192.0.2.10",zone=""} 13

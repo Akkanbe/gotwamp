@@ -335,6 +335,7 @@ The `packet` event of the second reply is left out.
         "started_at": "2026-12-27T06:40:00.507562399Z",
         "ended_at": "2026-12-27T06:40:00.517701589Z",
         "sent": 2,
+        "send_errors": 0,
         "received": 2,
         "lost": 0,
         "loss_ratio": 0,
@@ -540,6 +541,7 @@ The `packet` event of the second reply is left out.
 - `rtt` is without the processing time of the reflector, `rtt_raw` with it
 - `fwd_delay` and `rev_delay` mean something only when `owd_valid` is true, which needs synchronized clocks on both sides. `clock.max_clock_error` is their error bound
 - `spec` is what was asked for. `negotiation` is what the peer agreed to
+- `send_errors` counts the packets that this host could not send, for example for want of a route or because its own packet filter refused them. They are not in `sent` or `lost`. With any of them the loss is not `usable` (`QUALITY_REASON_SEND_ERRORS`), and thresholds on it are not evaluated. When none could be sent, an `error` with the cause follows the summary. An older gotwampd does not count them, and has 0
 - `not_sent_too_large` counts the packets that this host refused to send because they exceed the MTU of its interface, which only happens with `--dont-fragment`, and `not_sent_mtu` is that MTU in octets of the IP packet (0 when nothing was refused, or it is not known). They are in `sent` and in `lost`: `lost` less `not_sent_too_large` were lost on the way. An older gotwampd refuses nothing, and has 0 in both
 - `quality` says of each metric whether it is `usable`, with the `reasons` when it is not ([SPEC §7.7](../SPEC.md#77-result-quality-and-thresholds)). A metric with fewer samples than `--min-samples` is not usable, and neither are one-way delays without synchronized clocks. `one_way` has the clock error that both ends told (`error_bound`)
 

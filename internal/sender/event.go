@@ -1,6 +1,7 @@
 package sender
 
 import (
+	"errors"
 	"net/netip"
 	"time"
 
@@ -68,13 +69,17 @@ type Summary struct {
 	// NotSentMTU is the MTU that refused them, in octets of the IP packet; 0
 	// without any, or when the kernel did not tell it.
 	NotSentMTU int
+	// SendError is why the first of the SendErrors packets could not be sent;
+	// empty without any.
+	SendError string
 	// SID identifies the TWAMP session of a Full run; it is zero for Light.
 	SID wire.SID
 	// Negotiation tells which features the run used.
 	Negotiation Negotiation
 	// Invalid reports that the results may be wrong: the TWAMP-Control
 	// connection of a Full run was lost (SPEC §5.6, RunSummary.invalid), or
-	// the run failed after the summary was made.
+	// the run failed after the summary was made, or no packet of a monitoring
+	// session could be sent (NothingSent).
 	Invalid bool
 	// Malformed counts replies from the reflector that could not be decoded,
 	// and those dropped for an Error Estimate Multiplier of 0 with
@@ -114,4 +119,14 @@ type Summary struct {
 	// octets to be reflected (RFC 6038 Reflect Octets): a reflector that
 	// does not keep the padding. They are measured all the same.
 	ReflectedMismatch uint64
+}
+
+// NothingSent returns an error with the cause when packets were due and the
+// host could send none of them, and nil otherwise. Such a run or window has
+// measured nothing: it is a failure, unless it was aborted.
+func (s *Summary) NothingSent() error {
+	if s.Aborted || s.Sent > 0 || s.SendErrors == 0 {
+		return nil
+	}
+	return errors.New("no packet could be sent: " + s.SendError)
 }

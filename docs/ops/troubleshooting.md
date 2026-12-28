@@ -308,6 +308,14 @@ When `gotwamp ping` exits with code 4 (or `gotwamp_sender_run_errors_total{stage
 - **`ssid_not_returned`**: the reflector returns SSID 0. It is a TWAMP Light or RFC 8762 reflector that knows no SSID. The test goes on, unless `stamp_zero_ssid` is `stop`.
 - **`stamp location` differs from the sender's own address**: there is a NAT on the way. Changes during a run mean that its mapping changed.
 
+### Packets could not be sent
+
+`N could not be sent` in a summary, `packets could not be sent` in the log of gotwampd or a rising `gotwamp_sender_packets_send_errors_total` mean that the kernel of the sending host refused the packets. They never left, and are not in the loss. The log of gotwampd has the cause, and so has the error of a `gotwamp ping` that could send none:
+
+- `operation not permitted`: a packet filter on this host (nftables, iptables, a BPF program) or an IPsec policy blocks them. In that case the transmit timestamps of the kernel end for this run too, and `tx_timestamp_missing` rises
+- `network is unreachable`, `no route to host`: there is no route to the target
+- `no buffer space available`, `resource temporarily unavailable`: the queue of the interface or the send buffer is full. Send less
+
 ### Total loss (control succeeds but no replies come back)
 
 When replies arrive but cannot be used, the summary has a `discarded` line with the reasons. Without that line nothing arrived; `gotwamp doctor TARGET` tries both modes.
@@ -337,6 +345,7 @@ Exit status 5 means that a value is worse than allowed, 6 that none is but one c
 | A class has the loss and delay of `be`, and `DSCP AT` shows another value at the reflector | The path remarks it: look for the first hop that does not trust the marking. Without `--dscp-ecn` (or, with STAMP, `--stamp-tlv class_of_service`) the reflector does not tell, and the column has `-` |
 | Only the DSCP at the sender differs | The way back remarks it, or the reflector does not copy the DSCP of the test packets to its replies |
 | All loss begins at a size, and it is total | MTU. With `--dont-fragment`, that size is the limit of the path: [Finding the path MTU](#finding-the-path-mtu). Without it, fragments are dropped, usually by a firewall or the reflector |
+| `N could not be sent` | This host refused packets for another reason: [Packets could not be sent](#packets-could-not-be-sent). The loss of that value is then `not evaluated` |
 | `N not sent, above the MTU of M` | With `--dont-fragment`: this host's own interface does not take that size, and nothing left the host |
 | Loss grows with the size | A policer counts octets, or the line has bit errors |
 | Delay grows with the size, no loss | Normal on a slow link: a larger packet takes longer to send |
