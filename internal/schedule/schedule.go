@@ -302,6 +302,9 @@ var ErrClosed = errors.New("schedule: scheduler closed")
 // ErrNotFound is returned for an unknown session name.
 var ErrNotFound = errors.New("schedule: no such session")
 
+// ErrExists is returned by Add for a name that is taken.
+var ErrExists = errors.New("schedule: session exists")
+
 // ErrTooMany is returned for a change that would exceed Config.MaxSessions.
 var ErrTooMany = errors.New("schedule: too many sessions")
 
@@ -459,7 +462,7 @@ func (s *Scheduler) Add(spec SessionSpec) error {
 		return ErrClosed
 	}
 	if _, ok := s.sessions[spec.Name]; ok {
-		return fmt.Errorf("schedule: session %q exists", spec.Name)
+		return fmt.Errorf("%w: %q", ErrExists, spec.Name)
 	}
 	if s.max > 0 && len(s.sessions) >= s.max {
 		return fmt.Errorf("%w: the limit is %d", ErrTooMany, s.max)

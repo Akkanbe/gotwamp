@@ -379,6 +379,10 @@ func TestSessionsShuttingDown(t *testing.T) {
 		t.Errorf("GetStatus = %v, %v, want 1 session", st, err)
 	}
 	for name, change := range map[string]func() error{
+		"CreateSession": func() error { // of a name that is taken until the restart
+			_, err := client.CreateSession(t.Context(), &gotwampv1.CreateSessionRequest{Spec: spec})
+			return err
+		},
 		"UpdateSession": func() error {
 			_, err := client.UpdateSession(t.Context(), &gotwampv1.UpdateSessionRequest{Spec: spec})
 			return err
