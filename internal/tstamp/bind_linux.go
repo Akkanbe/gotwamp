@@ -3,10 +3,8 @@
 package tstamp
 
 import (
-	"encoding/binary"
 	"errors"
 	"fmt"
-	"net"
 	"syscall"
 
 	"golang.org/x/sys/unix"
@@ -47,50 +45,6 @@ func IsVRF(ifname string) bool {
 	defer unix.Close(fd)
 	info, err := unix.IoctlGetEthtoolDrvinfo(fd, ifname)
 	return err == nil && unix.ByteSliceToString(info.Driver[:]) == "vrf"
-}
-
-// linkMaster returns the name of the device that the interface ifname is
-// enslaved to, such as its VRF, or "". It asks the kernel over netlink:
-// /sys/class/net may show another network namespace.
-//
-//declscope:shared // the interface lookup goes through it
-func linkMaster(ifname string) string {
-	rib, err := syscall.NetlinkRIB(unix.RTM_GETLINK, unix.AF_UNSPEC)
-	if err != nil {
-		return ""
-	}
-	msgs, err := syscall.ParseNetlinkMessage(rib)
-	if err != nil {
-		return ""
-	}
-	for i := range msgs {
-		if msgs[i].Header.Type != unix.RTM_NEWLINK {
-			continue
-		}
-		attrs, err := syscall.ParseNetlinkRouteAttr(&msgs[i])
-		if err != nil {
-			return ""
-		}
-		name, master := "", 0
-		for _, a := range attrs {
-			switch a.Attr.Type {
-			case unix.IFLA_IFNAME:
-				name = unix.ByteSliceToString(a.Value)
-			case unix.IFLA_MASTER:
-				if len(a.Value) >= 4 {
-					master = int(binary.NativeEndian.Uint32(a.Value))
-				}
-			}
-		}
-		if name != ifname {
-			continue
-		}
-		if ifi, err := net.InterfaceByIndex(master); err == nil {
-			return ifi.Name
-		}
-		return ""
-	}
-	return ""
 }
 
 // interfaceIndex returns the index of the interface that name, its own or an

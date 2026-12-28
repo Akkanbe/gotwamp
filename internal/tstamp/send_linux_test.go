@@ -495,6 +495,32 @@ func TestAlternativeName(t *testing.T) {
 	}
 }
 
+// TestHostAddresses: the addresses of the interfaces with their names, without
+// the other end of a point-to-point link.
+func TestHostAddresses(t *testing.T) {
+	n := ownNetwork(t)
+	n.run("ip", "address", "add", "198.51.100.1", "peer", "198.51.100.2", "dev", "v1")
+	list, err := HostAddresses()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, a := range list {
+		if a.VRF != "" {
+			t.Errorf("%+v is in a VRF", a)
+		}
+		if a.Addr.Is4() { // the kernel gives IPv6 ones of its own, if it has IPv6
+			got = append(got, a.Addr.String()+" "+a.Interface)
+		} else if want := map[bool]string{true: a.Interface}[a.Addr.IsLinkLocalUnicast()]; a.Addr.Zone() != want {
+			t.Errorf("%+v, want the zone %q", a, want)
+		}
+	}
+	slices.Sort(got)
+	if want := []string{"127.0.0.1 lo", "192.0.2.1 v0", "198.51.100.1 v1"}; !slices.Equal(got, want) {
+		t.Errorf("addresses %v, want %v", got, want)
+	}
+}
+
 // BenchmarkWriteTo measures one send on loopback, with and without a TOS of the
 // packet's own, and with transmit timestamps.
 func BenchmarkWriteTo(b *testing.B) {
