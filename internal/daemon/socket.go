@@ -126,6 +126,14 @@ func makeSocketDir(dir string, own func(path string) error) error {
 	case err != nil:
 		return err
 	}
+	// The umask may have taken the access of the group.
+	fi, err := os.Stat(dir)
+	if err != nil {
+		return err
+	}
+	if err := os.Chmod(dir, fi.Mode()|socketDirMode); err != nil {
+		return err
+	}
 	return own(dir)
 }
 

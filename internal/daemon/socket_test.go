@@ -77,6 +77,23 @@ func TestSocketDirGroup(t *testing.T) {
 	}
 }
 
+// TestSocketDirUmask: the umask of the process does not take the group's access
+// to a directory that is created for the socket.
+func TestSocketDirUmask(t *testing.T) {
+	defer syscall.Umask(syscall.Umask(0o077))
+	path := filepath.Join(t.TempDir(), "run", "gotwamp", "d.sock")
+	ln, err := listenUnix(path, 0o660, "", slog.New(slog.DiscardHandler))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+	for _, dir := range []string{filepath.Dir(path), filepath.Dir(filepath.Dir(path))} {
+		if fi, err := os.Stat(dir); err != nil || fi.Mode().Perm() != 0o750 {
+			t.Errorf("%s: %v, %v, want mode 0750", dir, fi.Mode(), err)
+		}
+	}
+}
+
 // TestSocketUmask: sockets that are opened at the same time leave the umask of
 // the process as it was, and a directory created meanwhile stays accessible to
 // its owner.
