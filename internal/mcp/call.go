@@ -65,7 +65,9 @@ func (c *connection) startCall(m message, stateless bool) *wireError {
 	}
 	if len(c.calls) >= maxCalls {
 		cancel()
-		r := textResult("too many calls in progress: wait until one has finished")
+		const refusal = "too many calls in progress: wait until one has finished"
+		c.log.Warn("tool failed", "tool", name, "err", refusal)
+		r := textResult(refusal)
 		r.IsError = true
 		c.answer(m, stateless, r)
 		return nil
