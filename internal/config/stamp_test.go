@@ -52,23 +52,25 @@ sender:
 	}
 }
 
-// TestSTAMPOffDropsProtection: a test that turns STAMP off, and a Full one,
-// do without the protection they inherit.
-func TestSTAMPOffDropsProtection(t *testing.T) {
+// TestSTAMPOffDropsInherited: a test that turns STAMP off, and a Full one, do
+// without what they inherit of it.
+func TestSTAMPOffDropsInherited(t *testing.T) {
 	c, err := Parse([]byte(`
 sender:
   enabled: true
   keys_file: /keys
-  defaults: {mode: light, stamp: true, stamp_authenticated: true, stamp_hmac_tlv: true, stamp_zero_ssid: stop, key_id: alice}
+  defaults: {mode: light, stamp: true, ssid: 7, stamp_tlvs: [class_of_service], stamp_reply_dscp: ef,
+    stamp_authenticated: true, stamp_hmac_tlv: true, stamp_zero_ssid: stop, key_id: alice}
   sessions:
     - {name: twamp, target: x, stamp: false, schedule: {frequency: 1m}}
     - {name: full, target: x, mode: full, schedule: {frequency: 1m}}
+    - {name: full-twamp, target: x, mode: full, stamp: false, schedule: {frequency: 1m}}
 `))
 	if err != nil {
 		t.Fatal(err)
 	}
 	for _, s := range c.Sender.Sessions {
-		if s.STAMP || s.STAMPAuthenticated || s.STAMPHMACTLV || s.STAMPZeroSSID != "continue" || s.STAMPProtected() {
+		if s.STAMP || s.SSID != 0 || s.STAMPTLVs != nil || s.STAMPReplyDSCP != "" || s.STAMPAuthenticated || s.STAMPHMACTLV || s.STAMPZeroSSID != "continue" || s.STAMPProtected() {
 			t.Errorf("%s: %+v", s.Name, s.TestParams)
 		}
 	}

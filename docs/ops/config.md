@@ -363,7 +363,7 @@ With `stamp_authenticated: true`, a packet whose SSID has no key, or whose HMAC 
 | `min_samples` | `1` | 1–1,000,000. With `thresholds`, at most the packets of a run or window | Fewest samples with which a metric counts as usable. A threshold on a metric with fewer is not evaluated, which is no pass | |
 | `accuracy_budget` | `0s` (none) | 0–1h | Largest error of the two clocks together with which the one-way delays count as usable. An error that is not known exceeds every budget. RTT needs none | |
 
-Full-only keys (`security`, `extensions`, `require_extensions`, `octets_to_reflect`, `padding_to_reflect`) and Light-only keys (`stamp`, `ssid`, `stamp_tlvs`, `stamp_reply_dscp`, `stamp_authenticated`, `stamp_hmac_tlv`, `stamp_zero_ssid`) are ignored in the other mode when inherited from `defaults`, and are an error when set on the session itself. A Light session that sets `stamp: false` likewise drops the other STAMP keys it inherits.
+Full-only keys (`security`, `extensions`, `require_extensions`, `octets_to_reflect`, `padding_to_reflect`) and Light-only keys (`stamp`, `ssid`, `stamp_tlvs`, `stamp_reply_dscp`, `stamp_authenticated`, `stamp_hmac_tlv`, `stamp_zero_ssid`) are ignored in the other mode when inherited from `defaults`, and are an error when set on the session itself. A session that sets `stamp: false` likewise drops the other STAMP keys it inherits, the `ssid` included.
 
 #### Thresholds
 

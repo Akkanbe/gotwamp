@@ -468,12 +468,19 @@ func (k *checker) security(path string, p *TestParams, keysFile string) {
 func (k *checker) sender(s *Sender) {
 	k.readBuffer("sender.read_buffer", s.ReadBuffer)
 	k.params("sender.defaults", &s.Defaults, true)
+	// A test starts from the defaults with their profile in them, which can
+	// supply what another key needs, such as stamp.
+	applied := s.Defaults.Profiled()
+	k.combined("sender.defaults", &applied)
+	if applied.Mode == s.Defaults.Mode {
+		// Otherwise the defaults hold keys for the tests of both modes.
+		k.otherMode("sender.defaults", &s.Defaults)
+	}
 	k.security("sender.defaults", &s.Defaults, s.KeysFile)
-	k.stampSessions(s)
-	applied := s.Defaults.WithProfile(s.Defaults.Profile)
+	k.stampSessions(s, &applied)
 	applied.Resolve(applied)
 	k.profile("sender.defaults", &applied)
-	if s.Defaults.Mode == "light" && s.Defaults.Security != "unauthenticated" {
+	if s.Defaults.Mode == "light" && applied.Mode == "light" && s.Defaults.Security != "unauthenticated" {
 		k.errorf("sender.defaults.security", "TWAMP Light is unauthenticated only")
 	}
 	if len(s.Sessions) > 0 && !s.Enabled {
@@ -510,7 +517,7 @@ func (k *checker) session(path string, ss *Session) {
 	k.endpoints(path, ss.Target, ss.IPV, ss.Source)
 	k.problems = append(k.problems, controlGroup(path, ss)...)
 	k.schedule(path, ss)
-	k.params(path, &ss.TestParams, ss.Schedule.Type != "continuous")
+	k.test(path, &ss.TestParams, ss.Schedule.Type != "continuous")
 	k.lightKey(path, &ss.TestParams)
 	k.profile(path, &ss.TestParams)
 	k.labels(path+".labels", ss.Labels)
@@ -549,7 +556,7 @@ func ValidateSession(s *Session) error {
 func ValidateTest(target, ipv, source string, p *TestParams) error {
 	var k checker
 	k.endpoints("test", target, ipv, source)
-	k.params("test", p, true)
+	k.test("test", p, true)
 	k.lightKey("test", p)
 	k.evaluable("test", p, int64(p.Count))
 	k.profile("test", p)
@@ -598,8 +605,15 @@ func (k *checker) schedule(path string, s *Session) {
 	}
 }
 
-// params checks test parameters. checkCount is false for continuous
-// sessions, whose count follows from the window.
+// test checks the parameters of a test: params, and what they are together.
+func (k *checker) test(path string, p *TestParams, checkCount bool) {
+	k.params(path, p, checkCount)
+	k.combined(path, p)
+	k.otherMode(path, p)
+}
+
+// params checks each test parameter by itself. checkCount is false for
+// continuous sessions, whose count follows from the window.
 func (k *checker) params(path string, p *TestParams, checkCount bool) {
 	k.oneOf(path+".mode", p.Mode, "full", "light")
 	k.between(path+".control_port", p.ControlPort, 1, 65535)
@@ -619,21 +633,6 @@ func (k *checker) params(path string, p *TestParams, checkCount bool) {
 	k.atMost(path+".timeout", p.Timeout, maxTestDuration)
 	if p.Padding != paddingUnset {
 		k.between(path+".padding", p.Padding, 0, maxPadding)
-	}
-	// Symmetrical Size is left out: it applies only where the server offers
-	// it.
-	header := p.header()
-	size, sent := header+p.Padding, header+p.Padding
-	// With DSCP and ECN Monitoring the reply holds every octet to reflect
-	// after its 44-octet header, and can be longer than the test packet.
-	if p.Mode == "full" && p.DSCPECNMonitoring && !p.STAMP && header == 14 && !slices.Contains(p.Extensions, "symmetrical_size") {
-		size = max(size, 44+p.PaddingToReflect)
-	}
-	switch {
-	case p.DontFragment && sent > unfragmentedLimit:
-		k.warnf(path+".padding", "%d makes the packet larger than %d octets, which with dont_fragment is lost on a 1500-octet IPv4 path, or not sent", p.Padding, unfragmentedLimit)
-	case size > unfragmentedLimit:
-		k.warnf(path+".padding", "%d makes the packet larger than %d octets, which fragments on a 1500-octet IPv4 path", p.Padding, unfragmentedLimit)
 	}
 	k.oneOf(path+".padding_fill", p.PaddingFill, "auto", "random", "zero")
 	k.between(path+".ttl", p.TTL, 1, 255)
@@ -659,6 +658,30 @@ func (k *checker) params(path string, p *TestParams, checkCount bool) {
 	k.oneOf(path+".timestamp_format", p.TimestampFormat, "ntp", "ptpv2")
 	k.criteria(path, p)
 	k.stamp(path, p)
+}
+
+// combined checks the parameters of a test against each other.
+func (k *checker) combined(path string, p *TestParams) {
+	// Symmetrical Size is left out: it applies only where the server offers
+	// it.
+	header := p.header()
+	size, sent := header+p.Padding, header+p.Padding
+	// With DSCP and ECN Monitoring the reply holds every octet to reflect
+	// after its 44-octet header, and can be longer than the test packet.
+	if p.Mode == "full" && p.DSCPECNMonitoring && !p.STAMP && header == 14 && !slices.Contains(p.Extensions, "symmetrical_size") {
+		size = max(size, 44+p.PaddingToReflect)
+	}
+	switch {
+	case p.DontFragment && sent > unfragmentedLimit:
+		k.warnf(path+".padding", "%d makes the packet larger than %d octets, which with dont_fragment is lost on a 1500-octet IPv4 path, or not sent", p.Padding, unfragmentedLimit)
+	case size > unfragmentedLimit:
+		k.warnf(path+".padding", "%d makes the packet larger than %d octets, which fragments on a 1500-octet IPv4 path", p.Padding, unfragmentedLimit)
+	}
+	k.combinedSTAMP(path, p)
+}
+
+// otherMode refuses the keys that p sets and that apply to the other mode only.
+func (k *checker) otherMode(path string, p *TestParams) {
 	for _, key := range p.otherModeKeys() {
 		k.errorf(path+"."+key, "does not apply to %s mode", p.Mode)
 	}

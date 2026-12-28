@@ -770,7 +770,7 @@ const (
 //
 // It clears the values p inherited that do not apply to its mode: the
 // security mode, the key and the Full extensions of a Light test, and STAMP
-// of a Full one; and the rest of STAMP in a Light test that turns it off. So
+// of a Full one; and the rest of STAMP in a test that turns it off. So
 // a Light session may inherit sender.defaults written for
 // Full tests, and what it reports is what it runs with: unauthenticated. A
 // value the session sets itself stays, and Validate refuses it. It gives a test without a
@@ -794,11 +794,6 @@ func (p *TestParams) Resolve(defaults TestParams) {
 		// test must not report a protection it runs without. A mode that
 		// a profile would have to lower was noted by takeProfileMode.
 		if !p.STAMP {
-			// A test that turns STAMP off does without what it inherits of
-			// it: a request through the API has no way to name no TLV.
-			if slices.Equal(p.STAMPTLVs, defaults.STAMPTLVs) {
-				p.STAMPTLVs = nil
-			}
 			p.clearInheritedSTAMP(&defaults)
 		}
 		// The integrity protection of STAMP needs the key, not the mode.
@@ -830,9 +825,9 @@ func (p *TestParams) Resolve(defaults TestParams) {
 			p.STAMPReplyDSCP = ""
 		}
 	case "full":
-		if p.STAMP == defaults.STAMP && p.SSID == defaults.SSID &&
+		if !p.STAMP || p.STAMP == defaults.STAMP && p.SSID == defaults.SSID &&
 			slices.Equal(p.STAMPTLVs, defaults.STAMPTLVs) && p.STAMPReplyDSCP == defaults.STAMPReplyDSCP {
-			p.STAMP, p.SSID, p.STAMPTLVs, p.STAMPReplyDSCP = false, 0, nil, ""
+			p.STAMP = false
 			p.clearInheritedSTAMP(&defaults)
 		}
 		for _, name := range p.RequireExtensions {

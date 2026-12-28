@@ -79,6 +79,43 @@ func TestSessionSecurityKeys(t *testing.T) {
 	}
 }
 
+// TestDefaultsKey: a key of sender.defaults that gotwampd does not have fails
+// the start and a reload alike, also when a profile there makes it needed.
+func TestDefaultsKey(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "gotwampd.yaml")
+	conf := func(defaults string) string {
+		return "daemon: {api: {socket: " + filepath.Join(t.TempDir(), "d.sock") + ", socket_group: \"\"}, metrics: {listen: \"\"}}\n" +
+			"reflector: {enabled: false}\nsender: {enabled: true, keys_file: " + writePFS(t) + ", defaults: {" + defaults + "}}\n"
+	}
+	good := conf("security: authenticated, key_id: alice")
+	c, err := config.Parse([]byte(good))
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := start(t, c, Options{ConfigPath: path})
+	defer r.stop(t)
+	client := gotwampv1.NewDaemonServiceClient(r.conn)
+	for _, defaults := range []string{"security: authenticated, key_id: bob", "profile: srlinux-stamp, stamp_authenticated: true, key_id: bob"} {
+		body := conf(defaults)
+		next, err := config.Parse([]byte(body))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := loadKeys(next); err == nil || !strings.Contains(err.Error(), `sender.defaults: key_id "bob" is not in sender.keys_file`) {
+			t.Errorf("start with {%s}: %v", defaults, err)
+		}
+		writeFile(t, path, body)
+		_, err = client.ReloadConfig(t.Context(), &gotwampv1.ReloadConfigRequest{})
+		if err == nil || !strings.Contains(err.Error(), `sender.defaults: key_id "bob" is not in sender.keys_file`) || !strings.Contains(err.Error(), "takes a restart") {
+			t.Errorf("reload with {%s}: %v", defaults, err)
+		}
+	}
+	writeFile(t, path, good)
+	if _, err := client.ReloadConfig(t.Context(), &gotwampv1.ReloadConfigRequest{}); err != nil {
+		t.Errorf("reload with a known key: %v", err)
+	}
+}
+
 // TestRunTestSecurity: ad-hoc Full tests in each security mode, from the
 // daemon's sender to its own control server, both reading one keys file.
 func TestRunTestSecurity(t *testing.T) {

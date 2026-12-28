@@ -57,10 +57,17 @@ func loadKeys(cfg *config.Config) (keyStores, error) {
 			return ks, fmt.Errorf("reflector.light.stamp_keys_file: %w", err)
 		}
 	}
-	if err := testrun.CheckSecurity(cfg.Sender.Defaults, ks.sender); err != nil {
-		return ks, fmt.Errorf("sender.defaults: %w", err)
+	return ks, checkDefaultKey(cfg, ks.sender)
+}
+
+// checkDefaultKey checks that keys hold the key of sender.defaults.
+//
+//declscope:shared // a reload checks its new defaults too
+func checkDefaultKey(cfg *config.Config, keys keystore.Store) error {
+	if err := testrun.CheckSecurity(cfg.Sender.Defaults.Profiled(), keys); err != nil {
+		return fmt.Errorf("sender.defaults: %w", err)
 	}
-	return ks, nil
+	return nil
 }
 
 // stampKeys reads the identities of a keys file as those of STAMP sessions:

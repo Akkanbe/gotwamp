@@ -118,6 +118,9 @@ func (r *reloader) apply() (*gotwampv1.ReloadConfigResponse, error) {
 		SessionsUnchanged: count32(len(diff.SessionsUnchanged)),
 	}
 	if r.sched != nil {
+		if err := checkDefaultKey(&eff, r.cfg.keys); err != nil {
+			return nil, fmt.Errorf("%w (sender.keys_file as of the start of gotwampd; a new key takes a restart)", err)
+		}
 		specs, err := configSessions(&eff, r.cfg.keys)
 		if err != nil {
 			return nil, err
