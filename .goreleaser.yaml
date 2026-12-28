@@ -45,6 +45,7 @@ archives:
       - THIRD_PARTY_LICENSES
       - README.md
       - CHANGELOG.md
+      - deploy/demo.sh
       - deploy/systemd/gotwampd.service
       - deploy/config/gotwampd.yaml
 
@@ -77,16 +78,21 @@ nfpms:
           group: gotwamp
       - src: LICENSE
         dst: /usr/share/doc/gotwamp/copyright
+        file_info: &public_doc
+          mode: 0644
         packager: deb
       - src: LICENSE
         dst: /usr/share/licenses/gotwamp/LICENSE
+        file_info: *public_doc
         type: license
         packager: rpm
       - src: THIRD_PARTY_LICENSES
         dst: /usr/share/doc/gotwamp/THIRD_PARTY_LICENSES
+        file_info: *public_doc
         packager: deb
       - src: THIRD_PARTY_LICENSES
         dst: /usr/share/licenses/gotwamp/THIRD_PARTY_LICENSES
+        file_info: *public_doc
         type: license
         packager: rpm
       - dst: /etc/gotwamp

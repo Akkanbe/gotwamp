@@ -47,6 +47,10 @@ build: ## Build all packages and the binaries into bin/
 	@mkdir -p $(BIN_DIR)
 	$(foreach c,$(COMMANDS),CGO_ENABLED=0 $(GO) build -trimpath -ldflags '$(LDFLAGS)' -o $(BIN_DIR)/$(c) ./cmd/$(c) &&) true
 
+.PHONY: demo
+demo: build ## Compare DSCP classes and check for loss on loopback (no root, needs jq)
+	deploy/demo.sh "$(BIN_DIR)"
+
 .PHONY: test
 test: ## Run the tests with the race detector
 	CGO_ENABLED=1 $(GO) test $(RACE) ./...

@@ -36,7 +36,7 @@ The Makefile finds the tools in GOBIN by itself. To call them directly:
 `export PATH="$(go env GOPATH)/bin:$PATH"`.
 
 To see a change work without root, a second host or a configured daemon, run the one-host example of the
-[README](README.md#on-one-host-without-root). Stop the `gotwampd` you started.
+[README](README.md#on-one-host-without-root). `make demo` needs jq and stops its own `gotwampd` on exit.
 
 These do not run everywhere; say so in your report when you had to skip them: `make test-component` and
 `make accuracy` (sudo, network namespaces, netem), `make interop`, `make docker` and `make staging-up` (Docker),

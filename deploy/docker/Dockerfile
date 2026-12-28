@@ -4,10 +4,11 @@
 # Releases publish it as ghcr.io/akkanbe/gotwamp (.github/workflows/release.yml).
 #
 #   docker build -f deploy/docker/Dockerfile -t gotwamp .
-#   docker run -d --name gotwampd -p 862:862/tcp -p 862:862/udp gotwamp
+#   docker run -d --network none --name gotwampd gotwamp
 #   docker exec gotwampd gotwamp status
 #
-# Publishing port 862 alone serves TWAMP Light. TWAMP Full negotiates a UDP
+# Keep the default reflector isolated until you set an ACL.
+# Publishing port 862/udp serves TWAMP Light. TWAMP Full negotiates a UDP
 # port for each session and names an address in its request: see "TWAMP Full
 # behind published ports" in README.md for the settings it needs.
 #
@@ -44,8 +45,10 @@ LABEL org.opencontainers.image.title="gotwamp" \
 COPY --from=build /out/usr/bin/ /usr/bin/
 COPY --from=build --chown=65532:65532 /out/run/gotwamp /run/gotwamp
 COPY --from=build --chown=65532:65532 /out/var/lib/gotwamp /var/lib/gotwamp
-COPY deploy/docker/gotwampd.yaml /etc/gotwamp/gotwampd.yaml
-COPY LICENSE THIRD_PARTY_LICENSES /usr/share/doc/gotwamp/
+# A checkout under umask 077 has owner-only files. The example config
+# contains no secrets and must be readable by the nonroot user.
+COPY --chmod=u=rwX,go=rX deploy/docker/gotwampd.yaml /etc/gotwamp/gotwampd.yaml
+COPY --chmod=u=rwX,go=rX LICENSE THIRD_PARTY_LICENSES /usr/share/doc/gotwamp/
 ENV GOTWAMP_SOCKET=/run/gotwamp/gotwampd.sock
 USER nonroot:nonroot
 EXPOSE 862/tcp 862/udp 9862/tcp

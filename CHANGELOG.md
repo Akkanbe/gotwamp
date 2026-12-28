@@ -12,6 +12,11 @@ the JSON output is announced under "Deprecated" at least one minor version earli
 The first release: a TWAMP (RFC 5357) and STAMP (RFC 8762) sender and reflector for Linux, as the daemon `gotwampd` and
 the CLI `gotwamp`.
 
+[Verify the download](docs/ops/release.md#verifying-a-release), unpack the tar.gz for your CPU and run
+`./gotwamp selftest`. For a live comparison of three traffic classes, run `./deploy/demo.sh` with Bash and jq.
+Both use loopback and need no root privileges.
+The [quick start](README.md#quick-start) shows how to measure between hosts and check loss and latency in CI.
+
 ### Added
 
 - **TWAMP Full** (Control-Client / Session-Sender and Server / Session-Reflector) and **TWAMP Light**, over IPv4 and IPv6. Unauthenticated, authenticated, encrypted and mixed modes with the keys files of perfSONAR (RFC 4656, 5357, 5618).
@@ -311,6 +316,10 @@ From the audit of the whole implementation (2026-12-27, SPEC 0.19). What a user 
 
 ### Fixed
 
+- JSON Lines starts the retry delay when a write fails. A slow warning log could previously delay recovery.
+  Shutdown accounts for the remaining queue in one step when the deadline expires.
+- The container can read its example configuration and licenses even when the checkout used umask 077.
+  The deb and rpm also install the license files with read access for all users.
 - `gotwamp session list`, `reflector sessions` and `stats` stop with an error if the daemon repeats a page token. Previously they could keep requesting pages and accumulating duplicate results indefinitely.
 - A session of a control group could be reported as sharing a control connection for a moment after that connection was lost: the status looked at the connection before the pool had noticed the loss. A run that started in that moment already opened a new connection.
 - A process that opened two API sockets at the same moment, as tests do, could be left with the umask of a socket: a directory it created afterwards had no execute bits. gotwampd opens one socket and was not affected.
