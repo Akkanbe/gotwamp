@@ -217,9 +217,9 @@ func Start(ctx context.Context, cfg *config.Config, opts Options) (_ *Daemon, er
 	}
 	runs := newRunSink(sinks)
 	var controlSetup func(*store.SessionInfo, time.Duration)
-	// drop frees the results and the metrics of a deleted session, whether
+	// removed frees the results and the metrics of a deleted session, whether
 	// the API or a reload deleted it.
-	drop := func(name string) {
+	removed := func(name string) {
 		runs.forget(name)
 		thresholds.forget(name)
 		d.results.Delete(name)
@@ -239,7 +239,7 @@ func Start(ctx context.Context, cfg *config.Config, opts Options) (_ *Daemon, er
 	if cfg.Sender.Enabled {
 		d.sched = schedule.New(schedule.Config{
 			Runner: run, Sink: runs, MaxSessions: cfg.Daemon.Limits.MaxSessions, Logger: d.log.With("component", "schedule"),
-			Ended: d.controls.Leave,
+			Ended: d.controls.Leave, Removed: removed,
 		})
 		specs, err := configSessions(cfg, keys.sender)
 		if err != nil {
@@ -250,12 +250,12 @@ func Start(ctx context.Context, cfg *config.Config, opts Options) (_ *Daemon, er
 		}
 	}
 
-	d.rl = &reloader{path: opts.ConfigPath, cfg: live, sched: d.sched, renewal: renewal, drop: drop, level: opts.LogLevel, log: d.log}
+	d.rl = &reloader{path: opts.ConfigPath, cfg: live, sched: d.sched, renewal: renewal, level: opts.LogLevel, log: d.log}
 	d.grpc = grpc.NewServer(slices.Concat([]grpc.ServerOption{grpc.MaxConcurrentStreams(maxStreams(cfg.Daemon.Limits))}, statusServerOptions(),
 		accessServerOptions(d.log.With("component", "api")), reflectionServerOptions(d.runCtx))...)
 	gotwampv1.RegisterDaemonServiceServer(d.grpc, newDaemonService(live, opts, started, d.clock, d.tsMode, d.sched, d.rl, d.results, open, d.jsonl, d.otlp, dg))
 	gotwampv1.RegisterReflectorServiceServer(d.grpc, reflectorService(d.refl))
-	gotwampv1.RegisterSenderServiceServer(d.grpc, newSenderService(d.runCtx, live, run, d.sched, d.results, drop, thresholds.forget, dg, d.log))
+	gotwampv1.RegisterSenderServiceServer(d.grpc, newSenderService(d.runCtx, live, run, d.sched, d.results, thresholds.forget, dg, d.log))
 	registerReflection(d.grpc)
 
 	d.refl.serve(d.runCtx, &d.wg, d.fail)

@@ -77,9 +77,9 @@ func testService(t *testing.T) (*senderService, *store.Memory) {
 	live.p.Store(c)
 	memory := store.NewMemory(10, 10)
 	run := newRunner(func() (bool, time.Duration) { return true, time.Millisecond }, nil, nil, newRunSink(memory), nil)
-	sched := schedule.New(schedule.Config{Runner: run, Sink: memory, Logger: slog.New(slog.DiscardHandler)})
+	sched := schedule.New(schedule.Config{Runner: run, Sink: memory, Removed: memory.Delete, Logger: slog.New(slog.DiscardHandler)})
 	t.Cleanup(sched.Close)
-	return newSenderService(t.Context(), live, run, sched, memory, memory.Delete, func(string) {}, &delegation{}, slog.New(slog.DiscardHandler)), memory
+	return newSenderService(t.Context(), live, run, sched, memory, func(string) {}, &delegation{}, slog.New(slog.DiscardHandler)), memory
 }
 
 // runID waits for the one ad-hoc run of s and returns its ID.

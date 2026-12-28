@@ -253,7 +253,7 @@ func TestReloadFixedLogLevel(t *testing.T) {
 	for _, fixed := range []bool{true, false} {
 		live := &liveConfig{}
 		live.p.Store(cur)
-		r := &reloader{path: path, cfg: live, drop: func(string) {}, log: slog.New(slog.NewTextHandler(&logs, nil))}
+		r := &reloader{path: path, cfg: live, log: slog.New(slog.NewTextHandler(&logs, nil))}
 		var lv slog.LevelVar
 		lv.Set(slog.LevelDebug)
 		if !fixed {
@@ -287,6 +287,7 @@ func TestReloadReadBufferBeforeSessions(t *testing.T) {
 		got <- opts.ReadBuffer
 		return nil, errors.New("no socket")
 	})
+	opened := 0
 	sched := schedule.New(schedule.Config{
 		Logger: slog.New(slog.DiscardHandler),
 		Runner: schedule.RunnerFunc(func(ctx context.Context, spec *schedule.SessionSpec, _ sender.Hooks) (sender.Summary, error) {
@@ -296,6 +297,14 @@ func TestReloadReadBufferBeforeSessions(t *testing.T) {
 			<-ctx.Done()
 			return sender.Summary{}, ctx.Err()
 		}),
+		// The reload removes "old" after it started "new": holding it here
+		// until the socket opens lets the session win any race.
+		Removed: func(string) {
+			select {
+			case opened = <-got:
+			case <-time.After(10 * time.Second):
+			}
+		},
 	})
 	defer sched.Close()
 	session := func(name string) schedule.SessionSpec {
@@ -312,18 +321,7 @@ func TestReloadReadBufferBeforeSessions(t *testing.T) {
 	write := func(name string) {
 		writeFile(t, path, "sender: {enabled: true, read_buffer: 128KiB, sessions: [{name: "+name+", target: 192.0.2.1, mode: light, schedule: {frequency: 1h, jitter: 0s}}]}\n")
 	}
-	opened := 0
-	r := &reloader{
-		path: path, cfg: live, sched: sched, log: slog.New(slog.DiscardHandler),
-		// The reload drops "old" after it started "new": holding it here
-		// until the socket opens lets the session win any race.
-		drop: func(string) {
-			select {
-			case opened = <-got:
-			case <-time.After(10 * time.Second):
-			}
-		},
-	}
+	r := &reloader{path: path, cfg: live, sched: sched, log: slog.New(slog.DiscardHandler)}
 	write("api") // taken by the session of the API
 	if _, err := r.reload(); err == nil || live.get() != cur {
 		t.Errorf("a refused reload: %v, configuration replaced: %v", err, live.get() != cur)

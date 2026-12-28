@@ -55,8 +55,6 @@ type reloader struct {
 	// returns what puts them in effect, nil when nothing changed; the field
 	// is nil when that API is off.
 	renewal func(next config.APITCP, now time.Time) (func(), error)
-	// drop frees the results and the metrics of a removed session.
-	drop func(name string)
 	// level is the daemon's log level, which a reload sets from
 	// daemon.log.level; nil when it is fixed (gotwampd --log-level).
 	level *slog.LevelVar
@@ -135,11 +133,6 @@ func (r *reloader) apply() (*gotwampv1.ReloadConfigResponse, error) {
 		}
 		if err != nil {
 			return nil, err
-		}
-		// Update has stopped the removed sessions: nothing publishes for them
-		// any more.
-		for _, name := range ch.Removed {
-			r.drop(name)
 		}
 		resp.SessionsAdded, resp.SessionsRemoved, resp.SessionsUpdated = ch.Added, ch.Removed, ch.Changed
 		resp.SessionsUnchanged = count32(len(ch.Unchanged))

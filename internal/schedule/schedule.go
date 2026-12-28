@@ -192,6 +192,10 @@ type Config struct {
 	// the same operation starts. It must not call the Scheduler. Close does
 	// not call it.
 	Ended func(session string)
+	// Removed, when set, is told that a session was removed, once its run has
+	// ended and before the name can be used again: what it frees by name is
+	// not yet that of a new session. It must not call the Scheduler.
+	Removed func(session string)
 	// retryDelay is the pause before a failed continuous run restarts.
 	// Zero means 5 s. Tests set it.
 	retryDelay time.Duration
@@ -200,11 +204,12 @@ type Config struct {
 // Scheduler runs the monitoring sessions. Its methods are safe for
 // concurrent use.
 type Scheduler struct {
-	deps   deps
-	max    int             // Config.MaxSessions
-	ended  func(string)    // Config.Ended
-	ctx    context.Context //nolint:containedctx // the parent of every session, canceled by Close
-	cancel context.CancelFunc
+	deps    deps
+	max     int             // Config.MaxSessions
+	ended   func(string)    // Config.Ended
+	removed func(string)    // Config.Removed
+	ctx     context.Context //nolint:containedctx // the parent of every session, canceled by Close
+	cancel  context.CancelFunc
 
 	// op serializes the operations that start or stop sessions, which wait
 	// for runs to end; mu guards the map and is never held while waiting.
@@ -238,12 +243,15 @@ func New(cfg Config) *Scheduler {
 	if d.retryDelay <= 0 {
 		d.retryDelay = defaultRetryDelay
 	}
-	ended := cfg.Ended
+	ended, removed := cfg.Ended, cfg.Removed
 	if ended == nil {
 		ended = func(string) {}
 	}
+	if removed == nil {
+		removed = func(string) {}
+	}
 	ctx, cancel := context.WithCancel(context.Background())
-	return &Scheduler{deps: d, max: cfg.MaxSessions, ended: ended, ctx: ctx, cancel: cancel, sessions: make(map[string]*entry)}
+	return &Scheduler{deps: d, max: cfg.MaxSessions, ended: ended, removed: removed, ctx: ctx, cancel: cancel, sessions: make(map[string]*entry)}
 }
 
 // ErrClosed is returned by operations on a closed Scheduler.
@@ -372,6 +380,9 @@ func (s *Scheduler) UpdateWith(specs []SessionSpec, commit func()) (Changes, err
 	for _, l := range [][]string{ch.Added, ch.Removed, ch.Changed, ch.Unchanged} {
 		slices.Sort(l)
 	}
+	for _, name := range ch.Removed {
+		s.removed(name)
+	}
 	return ch, nil
 }
 
@@ -455,6 +466,7 @@ func (s *Scheduler) Remove(name string) error {
 	}
 	e.s.stop()
 	s.ended(name)
+	s.removed(name)
 	return nil
 }
 

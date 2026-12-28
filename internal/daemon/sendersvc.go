@@ -29,8 +29,6 @@ type senderService struct {
 	runner *runner
 	sched  *schedule.Scheduler // nil when the sender role is off
 	store  store.Store
-	// drop frees the results and the metrics of a deleted session.
-	drop func(session string)
 	// stopped tells that a session was stopped and has no run any more.
 	// What it starts with after StartSession is a start, not a continuation.
 	stopped func(session string)
@@ -63,10 +61,10 @@ type adHocRun struct {
 // with runCtx.
 //
 //declscope:shared // Start registers it
-func newSenderService(runCtx context.Context, cfg *liveConfig, r *runner, sched *schedule.Scheduler, st store.Store, drop, stopped func(string), dg *delegation, log *slog.Logger) *senderService {
+func newSenderService(runCtx context.Context, cfg *liveConfig, r *runner, sched *schedule.Scheduler, st store.Store, stopped func(string), dg *delegation, log *slog.Logger) *senderService {
 	limits := cfg.get().Daemon.Limits
 	return &senderService{
-		runCtx: runCtx, cfg: cfg, runner: r, sched: sched, store: st, drop: drop, stopped: stopped, delegation: dg, log: log,
+		runCtx: runCtx, cfg: cfg, runner: r, sched: sched, store: st, stopped: stopped, delegation: dg, log: log,
 		maxTests: max(limits.MaxConcurrentTests, 1), maxWatchers: max(limits.MaxWatchers, 1),
 		deliveryWait: finalDeliveryWait,
 		runs:         map[string]adHocRun{},
@@ -450,7 +448,6 @@ func (s *senderService) DeleteSession(_ context.Context, req *gotwampv1.DeleteSe
 	if err := sched.Remove(name); err != nil {
 		return nil, schedError(name, err)
 	}
-	s.drop(name)
 	s.log.Info("session deleted", "session", name)
 	return &gotwampv1.DeleteSessionResponse{}, nil
 }

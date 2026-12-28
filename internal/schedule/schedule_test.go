@@ -657,7 +657,8 @@ func TestUpdateWith(t *testing.T) {
 
 // TestEnded: Config.Ended is told of every session that was stopped, removed
 // or redefined, after its run and before a session of the same operation
-// starts, and of no other.
+// starts, and of no other. Config.Removed is told of those that are gone,
+// while the operation goes on: no other one takes the name before that.
 func TestEnded(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		var mu sync.Mutex
@@ -667,12 +668,19 @@ func TestEnded(t *testing.T) {
 			defer mu.Unlock()
 			steps = append(steps, s)
 		}
-		s := New(Config{Runner: newFakeRunner(func(ctx context.Context, spec *SessionSpec, _ sender.Hooks, _ int) (sender.Summary, error) {
+		var s *Scheduler
+		s = New(Config{Runner: newFakeRunner(func(ctx context.Context, spec *SessionSpec, _ sender.Hooks, _ int) (sender.Summary, error) {
 			step("start " + spec.Name)
 			<-ctx.Done()
 			step("stop " + spec.Name)
 			return sender.Summary{}, ctx.Err()
-		}), Ended: func(name string) { step("ended " + name) }, Logger: slog.New(slog.DiscardHandler)})
+		}), Ended: func(name string) { step("ended " + name) }, Removed: func(name string) {
+			step("removed " + name)
+			if s.op.TryLock() {
+				s.op.Unlock()
+				t.Errorf("another operation can use the name %s before it is freed", name)
+			}
+		}, Logger: slog.New(slog.DiscardHandler)})
 		for _, tc := range []struct {
 			name string
 			do   func() error
@@ -685,8 +693,8 @@ func TestEnded(t *testing.T) {
 			{"replace", func() error { return s.Replace(periodic("a", 2*time.Hour)) }, []string{"stop a", "ended a", "start a"}},
 			{"stop", func() error { return s.Stop("a") }, []string{"stop a", "ended a"}},
 			{"start", func() error { return s.Start("a") }, []string{"start a"}},
-			{"remove", func() error { return s.Remove("a") }, []string{"stop a", "ended a"}},
-			{"reload without b", func() error { _, err := s.Update(nil); return err }, []string{"stop b", "ended b"}},
+			{"remove", func() error { return s.Remove("a") }, []string{"stop a", "ended a", "removed a"}},
+			{"reload without b", func() error { _, err := s.Update(nil); return err }, []string{"stop b", "ended b", "removed b"}},
 		} {
 			mu.Lock()
 			steps = nil
