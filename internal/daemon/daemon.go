@@ -46,6 +46,11 @@ var ErrRuntime = errors.New("failed while running")
 // shutdownBudget bounds the whole shutdown, within the 5 s of NFR-05.
 const shutdownBudget = 4500 * time.Millisecond
 
+// connectTimeout bounds how long a client may take from its connection to the
+// API to the HTTP/2 preface, over TCP after the TLS handshake. gRPC gives it
+// 120 s by default.
+const connectTimeout = 10 * time.Second
+
 // Options are the inputs of the daemon besides its configuration.
 type Options struct {
 	// ConfigPath is the file the configuration came from, re-read by
@@ -93,6 +98,10 @@ type Daemon struct {
 	runCtx context.Context //nolint:containedctx // the daemon's lifetime
 	stop   context.CancelFunc
 	wg     sync.WaitGroup
+	// serving counts the listeners that grpc serves. It is not part of wg,
+	// which has no time limit: a client that connects and sends nothing holds
+	// up even the end of grpc.
+	serving sync.WaitGroup
 	// abort stops the daemon after a failure, as the end of the context
 	// given to Start does. It is set before anything that can fail runs.
 	abort context.CancelFunc
@@ -254,7 +263,7 @@ func Start(ctx context.Context, cfg *config.Config, opts Options) (_ *Daemon, er
 	}
 
 	d.rl = &reloader{path: opts.ConfigPath, cfg: live, sched: d.sched, renewal: renewal, level: opts.LogLevel, log: d.log}
-	d.grpc = grpc.NewServer(slices.Concat([]grpc.ServerOption{grpc.MaxConcurrentStreams(maxStreams(cfg.Daemon.Limits))}, statusServerOptions(),
+	d.grpc = grpc.NewServer(slices.Concat([]grpc.ServerOption{grpc.MaxConcurrentStreams(maxStreams(cfg.Daemon.Limits)), grpc.ConnectionTimeout(connectTimeout)}, statusServerOptions(),
 		accessServerOptions(d.log.With("component", "api")), reflectionServerOptions(d.runCtx))...)
 	gotwampv1.RegisterDaemonServiceServer(d.grpc, newDaemonService(live, opts, started, d.clock, d.tsMode, d.sched, d.rl, d.results, open, d.jsonl, d.otlp, dg))
 	gotwampv1.RegisterReflectorServiceServer(d.grpc, reflectorService(d.refl))
@@ -270,7 +279,7 @@ func Start(ctx context.Context, cfg *config.Config, opts Options) (_ *Daemon, er
 		})
 	}
 	for _, ln := range listeners {
-		d.wg.Go(func() {
+		d.serving.Go(func() {
 			// A shutdown right after Start may stop the server before Serve
 			// begins; that is a normal stop.
 			if err := d.grpc.Serve(ln); err != nil && !errors.Is(err, grpc.ErrServerStopped) {
@@ -386,8 +395,14 @@ func (d *Daemon) shutdown() {
 			d.log.Warn("RPCs did not finish in time; closing them")
 			d.grpc.Stop()
 		}
+		d.serving.Wait()
 	}()
-	defer func() { <-rpcs }()
+	defer func() {
+		// Stop waits for a connection on which the client has sent nothing.
+		if !within(deadline, func() { <-rpcs }) {
+			d.log.Warn("API connections did not close in time; leaving them")
+		}
+	}()
 	if d.metrics != nil {
 		d.metrics.shutdown(time.Until(deadline.Add(-500 * time.Millisecond)))
 	}

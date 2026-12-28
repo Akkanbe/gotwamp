@@ -1503,7 +1503,7 @@ RFC 8186 lets the test packets carry truncated PTPv2 timestamps: 32 bits of seco
 |------|------|
 | Startup | `gotwampd --config /etc/gotwamp/gotwampd.yaml [--log-level debug] [--log-format text]`. The two options go before `daemon.log` of the file. If the configuration file does not exist, only the reflector role is enabled, with default values (the same applies when `--config` is given explicitly: a Warn log is emitted, and a SIGHUP after the file is put in place loads it) |
 | Roles | Enabled independently with `sender.enabled` / `reflector.enabled`. If both are false, startup fails |
-| SIGTERM / SIGINT | Graceful shutdown: stop starting new runs, send Stop-Sessions for in-progress runs, close the reflector's control connections, flush the exporters, and exit within 5 seconds (NFR-05) |
+| SIGTERM / SIGINT | Graceful shutdown: stop starting new runs, send Stop-Sessions for in-progress runs, close the reflector's control connections, flush the exporters, and exit within 5 seconds (NFR-05). A client that connects to the API and sends nothing can take all of that time, but no more; without a shutdown it is disconnected after 10 seconds |
 | SIGHUP | Configuration reload (§9.3). One that comes during the start is a reload once the start is over. Only in the first milliseconds of the process, before the program itself runs, does the signal end it as it does by default. With the systemd unit it cannot come then: gotwampd tells systemd when it has started (`Type=notify`, `NOTIFY_SOCKET`), and `systemctl reload` waits for that |
 | Exit code | 0 normal, 1 configuration error, 2 socket/permission error at startup, 3 a component (reflector, API, metrics, etc.) failed after startup |
 | RPCs during shutdown | RunTest and similar calls made after graceful shutdown has begun are rejected with gRPC `Aborted` (CLI exit code 1, §10.4) |
@@ -2990,6 +2990,7 @@ A peer profile holds what §11.1 and §11.2 say of one kind of peer, for the tes
 | daemon | api.tcp.listen | (empty = disabled) |
 | daemon | api.tcp.allowed_names / delegated_names / read_only_names | (empty = every certificate the CA signed has full access) |
 | daemon | API over TCP: TLS handshake deadline / concurrency | 10s / 64 |
+| daemon | API: from the connection (over TCP the end of the TLS handshake) to the HTTP/2 preface | 10s (constant) |
 | daemon | result_history / max_samples_per_run | 1440 / 100,000 |
 | daemon | max_concurrent_tests / max_watchers / max_sessions | 16 / 32 / 10,000 |
 | daemon | delegation.destinations | (empty = nothing is delegated) |
