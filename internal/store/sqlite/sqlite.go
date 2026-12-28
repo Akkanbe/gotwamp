@@ -86,8 +86,7 @@ type Config struct {
 	ResetCorrupt bool
 	// Logger receives the warnings; nil discards them.
 	Logger *slog.Logger
-	// Now returns the current time, for the retention and the deletions; nil
-	// means time.Now.
+	// Now returns the current time, for the retention; nil means time.Now.
 	Now func() time.Time
 	// Sweep is how often expired results are deleted; zero means an hour.
 	Sweep time.Duration
@@ -225,6 +224,13 @@ func endsTransaction(err error) bool {
 	default:
 		return false
 	}
+}
+
+// lockedOut reports whether err says that another process holds the lock of the
+// database, which SQLite has then waited for.
+func lockedOut(err error) bool {
+	var serr *sqlite.Error
+	return errors.As(err, &serr) && serr.Code()&0xff == sqlitelib.SQLITE_BUSY
 }
 
 func checkIntegrity(db *sql.DB) error {

@@ -95,6 +95,8 @@ func TestDeleteWhileLocked(t *testing.T) {
 	if _, err := s.db.Exec("PRAGMA busy_timeout = 10"); err != nil {
 		t.Fatal(err)
 	}
+	// One of the results is from before the clock was set back.
+	s.Publish(summary(now.Add(time.Hour)))
 	other, err := openDB(path)
 	if err != nil {
 		t.Fatal(err)
@@ -131,6 +133,157 @@ func TestDeleteWhileLocked(t *testing.T) {
 	defer s.Close()
 	if got := s.Sessions(); len(got) != 0 {
 		t.Errorf("sessions after reopening: %v", got)
+	}
+}
+
+// TestDeleteManyWhileLocked: deleting many sessions waits once for the lock of
+// another process, not once for each of them.
+func TestDeleteManyWhileLocked(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "r.db")
+	var log bytes.Buffer
+	s, err := Open(Config{Path: path, Logger: slog.New(slog.NewTextHandler(&log, nil))})
+	if err != nil {
+		t.Fatal(err)
+	}
+	const busy = 300 * time.Millisecond
+	if _, err := s.db.Exec(fmt.Sprintf("PRAGMA busy_timeout = %d", busy.Milliseconds())); err != nil {
+		t.Fatal(err)
+	}
+	names := []string{"a", "b", "c", "d", "e", "f", "g", "h", "i", "j"}
+	publish := func(name string) {
+		e := summary(time.Now())
+		e.Session = &store.SessionInfo{Name: name}
+		s.Publish(e)
+	}
+	for _, name := range names {
+		publish(name)
+	}
+	s.queue(op{})
+	other, err := openDB(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer other.Close()
+	if _, err := other.Exec("BEGIN IMMEDIATE"); err != nil {
+		t.Fatal(err)
+	}
+	begin := time.Now()
+	for _, name := range names {
+		s.Delete(name)
+	}
+	if d := time.Since(begin); d < busy || d > 5*busy {
+		t.Errorf("deleting %d sessions took %v with a lock that is waited for %v", len(names), d, busy)
+	}
+	if _, err := other.Exec("ROLLBACK"); err != nil {
+		t.Fatal(err)
+	}
+	publish("a") // after the deletion
+	if err := s.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(log.String(), `results of a deleted session not deleted; will be tried again" session=a`) {
+		t.Errorf("log: %s", log.String())
+	}
+	if s, err = Open(Config{Path: path}); err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	if got := s.Sessions(); !slices.Equal(got, []string{"a"}) || len(s.Recent("a", 0)) != 1 {
+		t.Errorf("sessions after reopening: %v, want a with the result since the deletion", got)
+	}
+}
+
+// TestDeleteOneRefused: a deletion that the database keeps refusing, but not
+// for a lock, keeps no other session in it.
+func TestDeleteOneRefused(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "r.db")
+	var log bytes.Buffer
+	s, err := Open(Config{Path: path, Logger: slog.New(slog.NewTextHandler(&log, nil))})
+	if err != nil {
+		t.Fatal(err)
+	}
+	early, late := []string{"a", "b", "c", "d", "e"}, []string{"f", "g", "h", "i", "j", "k", "l", "m", "n", "o"}
+	for _, name := range slices.Concat([]string{"bad"}, early, late) {
+		e := summary(time.Now())
+		e.Session = &store.SessionInfo{Name: name}
+		s.Publish(e)
+	}
+	s.queue(op{})
+	for _, q := range []string{
+		`CREATE TRIGGER refuse BEFORE DELETE ON results WHEN old.session = 'bad' BEGIN SELECT RAISE(ABORT, 'refused'); END`,
+		`PRAGMA busy_timeout = 10`,
+	} {
+		if _, err := s.db.Exec(q); err != nil {
+			t.Fatal(err)
+		}
+	}
+	s.Delete("bad")
+	for _, name := range early {
+		s.Delete(name)
+	}
+	if n := strings.Count(log.String(), "will be tried again"); n != 1 || !strings.Contains(log.String(), "session=bad") {
+		t.Errorf("%d deletions refused, want that of bad alone; log: %s", n, log.String())
+	}
+
+	// What a lock has held up is made up for by Close.
+	other, err := openDB(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer other.Close()
+	if _, err := other.Exec("BEGIN IMMEDIATE"); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range late {
+		s.Delete(name)
+	}
+	s.queue(op{})
+	if _, err := other.Exec("ROLLBACK"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if s, err = Open(Config{Path: path}); err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	if got := s.Sessions(); !slices.Equal(got, []string{"bad"}) {
+		t.Errorf("sessions after reopening: %v, want bad alone", got)
+	}
+}
+
+// TestDeletePendingIDs: the results since a deletion that is pending do not get
+// the ids of results it covers, which it would take for old ones.
+func TestDeletePendingIDs(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "r.db")
+	written(t, path, 10, time.Now())
+	s, err := Open(Config{Path: path})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	last := summary(time.Now())
+	last.Session = &store.SessionInfo{Name: "beta"}
+	s.Publish(last)
+	s.queue(op{})
+	for _, q := range []string{
+		`CREATE TRIGGER refuse BEFORE DELETE ON results WHEN old.session = 'alpha' BEGIN SELECT RAISE(ABORT, 'refused'); END`,
+		`DELETE FROM results WHERE session = 'beta'`, // as the retention does
+	} {
+		if _, err := s.db.Exec(q); err != nil {
+			t.Fatal(err)
+		}
+	}
+	s.Delete("alpha")
+	s.Publish(summary(time.Now()))
+	s.queue(op{})
+	if _, err := s.db.Exec("DROP TRIGGER refuse"); err != nil {
+		t.Fatal(err)
+	}
+	s.queue(op{sweep: true})
+	if n := len(s.Page("alpha", store.PageQuery{Since: time.Now().Add(-time.Hour), Limit: 100})); n != 1 {
+		t.Errorf("%d results, want the one since the deletion", n)
 	}
 }
 
@@ -245,7 +398,7 @@ func TestTransactionEnded(t *testing.T) {
 	for len(s.ops) > 0 {
 		time.Sleep(time.Millisecond)
 	}
-	for _, o := range []op{{deleted: "alpha", at: now}, result("before", 1), result("large", 100_000), result("after", 1), result("last", 1)} {
+	for _, o := range []op{{deleted: "alpha"}, result("before", 1), result("large", 100_000), result("after", 1), result("last", 1)} {
 		s.ops <- o
 	}
 	_ = conn.Close()

@@ -46,6 +46,11 @@ var ErrRuntime = errors.New("failed while running")
 // shutdownBudget bounds the whole shutdown, within the 5 s of NFR-05.
 const shutdownBudget = 4500 * time.Millisecond
 
+// connectTimeout bounds how long a client may take from its connection to the
+// API to the HTTP/2 preface, over TCP after the TLS handshake. gRPC gives it
+// 120 s by default.
+const connectTimeout = 10 * time.Second
+
 // Options are the inputs of the daemon besides its configuration.
 type Options struct {
 	// ConfigPath is the file the configuration came from, re-read by
@@ -93,6 +98,10 @@ type Daemon struct {
 	runCtx context.Context //nolint:containedctx // the daemon's lifetime
 	stop   context.CancelFunc
 	wg     sync.WaitGroup
+	// serving counts the listeners that grpc serves. It is not part of wg,
+	// which has no time limit: a client that connects and sends nothing holds
+	// up even the end of grpc.
+	serving sync.WaitGroup
 	// abort stops the daemon after a failure, as the end of the context
 	// given to Start does. It is set before anything that can fail runs.
 	abort context.CancelFunc
@@ -220,12 +229,12 @@ func Start(ctx context.Context, cfg *config.Config, opts Options) (_ *Daemon, er
 	}
 	runs := newRunSink(sinks)
 	var controlSetup func(*store.SessionInfo, time.Duration)
-	// removed frees the results and the metrics of a deleted session, whether
-	// the API or a reload deleted it.
-	removed := func(name string) {
+	// forget frees the metrics of a deleted session, whether the API or a
+	// reload deleted it. Its results, which may take the database long, go
+	// after the metrics of every session deleted with it.
+	forget := func(name string) {
 		runs.forget(name)
 		thresholds.forget(name)
-		d.results.Delete(name)
 		if collector != nil {
 			collector.Forget(name)
 		}
@@ -242,7 +251,7 @@ func Start(ctx context.Context, cfg *config.Config, opts Options) (_ *Daemon, er
 	if cfg.Sender.Enabled {
 		d.sched = schedule.New(schedule.Config{
 			Runner: run, Sink: runs, MaxSessions: cfg.Daemon.Limits.MaxSessions, Logger: d.log.With("component", "schedule"),
-			Ended: d.controls.Leave, Removed: removed,
+			Ended: d.controls.Leave, Forget: forget, Removed: d.results.Delete,
 		})
 		specs, err := configSessions(cfg, keys.sender)
 		if err != nil {
@@ -254,7 +263,7 @@ func Start(ctx context.Context, cfg *config.Config, opts Options) (_ *Daemon, er
 	}
 
 	d.rl = &reloader{path: opts.ConfigPath, cfg: live, sched: d.sched, renewal: renewal, level: opts.LogLevel, log: d.log}
-	d.grpc = grpc.NewServer(slices.Concat([]grpc.ServerOption{grpc.MaxConcurrentStreams(maxStreams(cfg.Daemon.Limits))}, statusServerOptions(),
+	d.grpc = grpc.NewServer(slices.Concat([]grpc.ServerOption{grpc.MaxConcurrentStreams(maxStreams(cfg.Daemon.Limits)), grpc.ConnectionTimeout(connectTimeout)}, statusServerOptions(),
 		accessServerOptions(d.log.With("component", "api")), reflectionServerOptions(d.runCtx))...)
 	gotwampv1.RegisterDaemonServiceServer(d.grpc, newDaemonService(live, opts, started, d.clock, d.tsMode, d.sched, d.rl, d.results, open, d.jsonl, d.otlp, dg))
 	gotwampv1.RegisterReflectorServiceServer(d.grpc, reflectorService(d.refl))
@@ -270,7 +279,7 @@ func Start(ctx context.Context, cfg *config.Config, opts Options) (_ *Daemon, er
 		})
 	}
 	for _, ln := range listeners {
-		d.wg.Go(func() {
+		d.serving.Go(func() {
 			// A shutdown right after Start may stop the server before Serve
 			// begins; that is a normal stop.
 			if err := d.grpc.Serve(ln); err != nil && !errors.Is(err, grpc.ErrServerStopped) {
@@ -386,16 +395,25 @@ func (d *Daemon) shutdown() {
 			d.log.Warn("RPCs did not finish in time; closing them")
 			d.grpc.Stop()
 		}
+		d.serving.Wait()
 	}()
-	defer func() { <-rpcs }()
+	defer func() {
+		// Stop waits for a connection on which the client has sent nothing.
+		// The steps above may have taken all the time while the RPCs ended:
+		// the margin tells that from RPCs that have not.
+		if !within(deadline.Add(100*time.Millisecond), func() { <-rpcs }) {
+			d.log.Warn("API connections did not close in time; leaving them")
+		}
+	}()
 	if d.metrics != nil {
-		d.metrics.shutdown(time.Until(deadline.Add(-500 * time.Millisecond)))
+		d.metrics.shutdown(time.Until(deadline.Add(-time.Second)))
 	}
 	if d.jsonl != nil {
-		// The file gets what is left of the budget; a sink that does not
-		// take the records (a stalled pipe, FIFO or network file system)
-		// loses the rest instead of holding up the exit.
-		ctx, cancel := context.WithDeadline(context.Background(), deadline)
+		// The file gets what is left of the budget but the share of the
+		// store; a sink that does not take the records (a stalled pipe, FIFO
+		// or network file system) loses the rest instead of holding up the
+		// exit or costing the store its last results.
+		ctx, cancel := context.WithDeadline(context.Background(), deadline.Add(-500*time.Millisecond))
 		err := d.jsonl.Shutdown(ctx)
 		cancel()
 		switch {

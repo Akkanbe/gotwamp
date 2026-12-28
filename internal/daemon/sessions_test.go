@@ -2,6 +2,7 @@ package daemon
 
 import (
 	"bufio"
+	"database/sql"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
@@ -467,6 +468,53 @@ func TestReloadFreesRemovedSessions(t *testing.T) {
 	}
 	if strings.Contains(httpGet(t, base+"/metrics"), `session="old"`) {
 		t.Error("/metrics still has session old after the reload")
+	}
+}
+
+// TestReloadWithLockedStore: the metrics of a session that a reload removes go
+// at once, also while another process holds the lock of the database that has
+// its results, for which the reload waits 5 s.
+func TestReloadWithLockedStore(t *testing.T) {
+	t.Parallel()
+	lp, cp := fixedPort(t), fixedPort(t)
+	file := filepath.Join(t.TempDir(), "results.db")
+	store := fmt.Sprintf("store: {backend: sqlite, sqlite: {path: %q}}\nsender:\n  enabled: true\n", file)
+	r, path := sessionDaemonMetrics(t, fmt.Sprintf("127.0.0.1:%d", fixedPort(t)), store+"  sessions:\n"+sessionYAML("old", "light", lp, ""), lp, cp)
+	defer r.stop(t)
+	metrics := "http://" + r.d.MetricsAddr().String() + "/metrics"
+	waitFor(t, "a run of old", func() bool { return strings.Contains(httpGet(t, metrics), `session="old"`) })
+
+	db, err := sql.Open("sqlite", file) // the driver that the store registers
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	tx, err := db.Conn(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Close()
+	if _, err := tx.ExecContext(t.Context(), "PRAGMA busy_timeout = 5000; BEGIN IMMEDIATE"); err != nil {
+		t.Fatal(err)
+	}
+	body, _ := os.ReadFile(path)
+	head, _, _ := strings.Cut(string(body), "  sessions:\n")
+	writeFile(t, path, head)
+	reloaded := make(chan error, 1)
+	begin := time.Now()
+	go func() {
+		_, err := gotwampv1.NewDaemonServiceClient(r.conn).ReloadConfig(t.Context(), &gotwampv1.ReloadConfigRequest{})
+		reloaded <- err
+	}()
+	waitFor(t, "the end of the metrics of old", func() bool { return !strings.Contains(httpGet(t, metrics), `session="old"`) })
+	if d := time.Since(begin); d > 4*time.Second {
+		t.Errorf("the metrics of old went after %v, with its results", d)
+	}
+	if _, err := tx.ExecContext(t.Context(), "ROLLBACK"); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-reloaded; err != nil {
+		t.Error(err)
 	}
 }
 

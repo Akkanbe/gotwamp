@@ -267,6 +267,8 @@ func schedError(name string, err error) error {
 	switch {
 	case errors.Is(err, schedule.ErrNotFound):
 		return status.Errorf(codes.NotFound, "no session %q", name)
+	case errors.Is(err, schedule.ErrExists):
+		return status.Errorf(codes.AlreadyExists, "session %q exists", name)
 	case errors.Is(err, schedule.ErrTooMany):
 		return status.Errorf(codes.ResourceExhausted, "cannot create session %q: %v (daemon.limits.max_sessions)", name, err)
 	case errors.Is(err, schedule.ErrClosed):
@@ -362,14 +364,7 @@ func (s *senderService) CreateSession(_ context.Context, req *gotwampv1.CreateSe
 	if err != nil {
 		return nil, err
 	}
-	if _, err := sched.Get(spec.Name); err == nil {
-		return nil, status.Errorf(codes.AlreadyExists, "session %q exists", spec.Name)
-	}
 	if err := sched.Add(spec); err != nil {
-		if _, gerr := sched.Get(spec.Name); gerr == nil {
-			// Created meanwhile by a concurrent request.
-			return nil, status.Errorf(codes.AlreadyExists, "session %q exists", spec.Name)
-		}
 		return nil, schedError(spec.Name, err)
 	}
 	s.log.Info("session created", "session", spec.Name)

@@ -116,7 +116,11 @@ func (r *reloader) apply() (*gotwampv1.ReloadConfigResponse, error) {
 		SessionsUnchanged: count32(len(diff.SessionsUnchanged)),
 	}
 	// As the start does, whether the sender role is on or not.
-	if err := checkDefaultKey(&eff, r.cfg.keys); err != nil {
+	err = checkDefaultKey(&eff, r.cfg.keys)
+	if err == nil && r.sched != nil {
+		err = checkSessionKeys(&eff, r.cfg.keys)
+	}
+	if err != nil {
 		return nil, fmt.Errorf("%w (sender.keys_file as of the start of gotwampd; a new key takes a restart)", err)
 	}
 	if r.sched != nil {

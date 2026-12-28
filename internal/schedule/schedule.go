@@ -193,6 +193,10 @@ type Config struct {
 	// the same operation starts. It must not call the Scheduler. Close does
 	// not call it.
 	Ended func(session string)
+	// Forget, when set, is told that a session was removed, once its run has
+	// ended and before Removed is called for any session of the same
+	// operation. It must be quick, and must not call the Scheduler.
+	Forget func(session string)
 	// Removed, when set, is told that a session was removed, once its run has
 	// ended and before the name can be used again: what it frees by name is
 	// not yet that of a new session. It may take long: only an operation that
@@ -210,6 +214,7 @@ type Scheduler struct {
 	deps    deps
 	max     int             // Config.MaxSessions
 	ended   func(string)    // Config.Ended
+	forget  func(string)    // Config.Forget
 	removed func(string)    // Config.Removed
 	ctx     context.Context //nolint:containedctx // the parent of every session, canceled by Close
 	cancel  context.CancelFunc
@@ -250,15 +255,18 @@ func New(cfg Config) *Scheduler {
 	if d.retryDelay <= 0 {
 		d.retryDelay = defaultRetryDelay
 	}
-	ended, removed := cfg.Ended, cfg.Removed
+	ended, forget, removed := cfg.Ended, cfg.Forget, cfg.Removed
 	if ended == nil {
 		ended = func(string) {}
+	}
+	if forget == nil {
+		forget = func(string) {}
 	}
 	if removed == nil {
 		removed = func(string) {}
 	}
 	ctx, cancel := context.WithCancel(context.Background())
-	s := &Scheduler{deps: d, max: cfg.MaxSessions, ended: ended, removed: removed, ctx: ctx, cancel: cancel, freeing: make(map[string]bool), sessions: make(map[string]*entry)}
+	s := &Scheduler{deps: d, max: cfg.MaxSessions, ended: ended, forget: forget, removed: removed, ctx: ctx, cancel: cancel, freeing: make(map[string]bool), sessions: make(map[string]*entry)}
 	s.freed = sync.NewCond(&s.op)
 	return s
 }
@@ -272,10 +280,13 @@ func (s *Scheduler) lockFor(names ...string) {
 	}
 }
 
-// free has Config.Removed free what the removed sessions names leave. The
-// caller put them in freeing and has released op, which the other operations
-// and Close need meanwhile.
+// free has Config.Forget and Config.Removed free what the removed sessions
+// names leave. The caller put them in freeing and has released op, which the
+// other operations and Close need meanwhile.
 func (s *Scheduler) free(names ...string) {
+	for _, name := range names {
+		s.forget(name)
+	}
 	for _, name := range names {
 		s.removed(name)
 		s.op.Lock()
@@ -290,6 +301,9 @@ var ErrClosed = errors.New("schedule: scheduler closed")
 
 // ErrNotFound is returned for an unknown session name.
 var ErrNotFound = errors.New("schedule: no such session")
+
+// ErrExists is returned by Add for a name that is taken.
+var ErrExists = errors.New("schedule: session exists")
 
 // ErrTooMany is returned for a change that would exceed Config.MaxSessions.
 var ErrTooMany = errors.New("schedule: too many sessions")
@@ -448,7 +462,7 @@ func (s *Scheduler) Add(spec SessionSpec) error {
 		return ErrClosed
 	}
 	if _, ok := s.sessions[spec.Name]; ok {
-		return fmt.Errorf("schedule: session %q exists", spec.Name)
+		return fmt.Errorf("%w: %q", ErrExists, spec.Name)
 	}
 	if s.max > 0 && len(s.sessions) >= s.max {
 		return fmt.Errorf("%w: the limit is %d", ErrTooMany, s.max)
@@ -482,7 +496,8 @@ func (s *Scheduler) Replace(spec SessionSpec) error {
 	s.ended(spec.Name)
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	// Close waits for op: the scheduler is still open.
+	// If Close was called meanwhile, the session starts no run, and Close,
+	// which waits for op, stops it.
 	s.sessions[spec.Name] = s.launch(spec, old.state)
 	return nil
 }
@@ -598,19 +613,23 @@ func (s *Scheduler) List() []Status {
 }
 
 // Close stops every session and waits for their runs to end. Later
-// operations fail with ErrClosed.
+// operations, and those that wait for another one, fail with ErrClosed. Get,
+// Len and List still show the sessions.
 func (s *Scheduler) Close() {
+	// The runs are told to end before op is taken: an operation in progress
+	// may hold it until a run it has stopped has ended.
+	s.mu.Lock()
+	s.closed = true
+	s.mu.Unlock()
+	s.cancel()
 	s.op.Lock()
 	defer s.op.Unlock()
 	s.mu.Lock()
-	s.closed = true
 	all := make([]*entry, 0, len(s.sessions))
 	for _, e := range s.sessions {
 		all = append(all, e)
 	}
-	s.sessions = map[string]*entry{}
 	s.mu.Unlock()
-	s.cancel()
 	for _, e := range all {
 		e.s.stop()
 	}

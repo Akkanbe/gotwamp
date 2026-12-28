@@ -10,7 +10,6 @@ import (
 	"fmt"
 	"log/slog"
 	"net"
-	"os"
 	"slices"
 	"sync"
 	"sync/atomic"
@@ -60,17 +59,28 @@ func listenRemote(t config.APITCP, log *slog.Logger) (*tlsListener, error) {
 
 // remoteTLS builds the server side of the API's mutual TLS.
 func remoteTLS(t config.APITCP) (*tls.Config, error) {
-	cert, err := keystore.LoadKeyPair(t.Cert, t.Key)
+	chain, _, err := readCertificates(t.Cert)
 	if err != nil {
 		return nil, fmt.Errorf("daemon.api.tcp: %w", err)
 	}
-	pem, err := os.ReadFile(t.CA)
+	key, err := keystore.ReadSecretFile(t.Key)
+	if err != nil {
+		return nil, fmt.Errorf("daemon.api.tcp: %w", err)
+	}
+	cert, err := tls.X509KeyPair(chain, key)
+	if err != nil {
+		return nil, fmt.Errorf("daemon.api.tcp: %w", err)
+	}
+	_, cas, err := readCertificates(t.CA)
 	if err != nil {
 		return nil, fmt.Errorf("daemon.api.tcp.ca: %w", err)
 	}
-	pool := x509.NewCertPool()
-	if !pool.AppendCertsFromPEM(pem) {
+	if len(cas) == 0 {
 		return nil, fmt.Errorf("daemon.api.tcp.ca: no PEM certificate in %s", t.CA)
+	}
+	pool := x509.NewCertPool()
+	for _, ca := range cas {
+		pool.AddCert(ca)
 	}
 	cfg := &tls.Config{
 		MinVersion:   tls.VersionTLS13,

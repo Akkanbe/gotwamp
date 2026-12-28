@@ -7,7 +7,10 @@ package daemon
 import (
 	"context"
 	"errors"
+	"io"
+	"io/fs"
 	"log/slog"
+	"net"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -18,15 +21,25 @@ import (
 
 	"golang.org/x/sys/unix"
 
+	"github.com/Akkanbe/gotwamp/internal/config"
 	"github.com/Akkanbe/gotwamp/internal/sender"
 	"github.com/Akkanbe/gotwamp/internal/store"
 )
 
 // TestShutdownWithStalledJSONL: with the JSON Lines output a FIFO whose
 // reader never reads, gotwampd still stops within 5 s (NFR-05), drops the
-// records left and says so.
+// records left and says so. The result store is closed all the same.
 func TestShutdownWithStalledJSONL(t *testing.T) {
 	slow(t, "the shutdown takes its whole time limit")
+	for _, backend := range config.StoreBackends {
+		t.Run(backend, func(t *testing.T) {
+			t.Parallel()
+			shutdownWithStalledJSONL(t, backend)
+		})
+	}
+}
+
+func shutdownWithStalledJSONL(t *testing.T, backend string) {
 	path := filepath.Join(t.TempDir(), "results.jsonl")
 	if err := syscall.Mkfifo(path, 0o600); err != nil {
 		t.Skipf("mkfifo: %v", err)
@@ -40,6 +53,7 @@ func TestShutdownWithStalledJSONL(t *testing.T) {
 	defer reader.Close()
 	c := testConfig(t)
 	c.Export.JSONL.Enabled, c.Export.JSONL.Path = true, path
+	c.Store.Backend, c.Store.SQLite.Path = backend, filepath.Join(t.TempDir(), "results.db")
 	r := start(t, c, Options{})
 	info := &store.SessionInfo{Name: "s", Target: "192.0.2.1", Mode: "light"}
 	for range 1000 {
@@ -61,6 +75,65 @@ func TestShutdownWithStalledJSONL(t *testing.T) {
 	t.Logf("stopped in %v", time.Since(begin))
 	if !strings.Contains(r.logs.String(), "JSON Lines output did not take every record in time") {
 		t.Errorf("no warning of the dropped records:\n%s", r.logs.String())
+	}
+	if strings.Contains(r.logs.String(), "result store did not close in time") {
+		t.Errorf("the store had no time left to close:\n%s", r.logs.String())
+	}
+	if _, err := os.Stat(c.Store.SQLite.Path + "-wal"); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("the database was not closed: %v", err)
+	}
+}
+
+// silentClient connects to the API socket at path and reads what gotwampd sends
+// first, so that gotwampd waits for the client from then on.
+func silentClient(t *testing.T, path string) net.Conn {
+	t.Helper()
+	conn, err := net.Dial("unix", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = conn.Close() })
+	if err := conn.SetReadDeadline(time.Now().Add(20 * time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := conn.Read(make([]byte, 1)); err != nil {
+		t.Fatal(err)
+	}
+	return conn
+}
+
+// TestShutdownWithSilentClient: a client that has connected to the API and sent
+// nothing does not hold up the shutdown beyond its time limit (NFR-05).
+func TestShutdownWithSilentClient(t *testing.T) {
+	slow(t, "the shutdown takes its whole time limit")
+	t.Parallel()
+	c := testConfig(t)
+	r := start(t, c, Options{})
+	silentClient(t, c.Daemon.API.Socket)
+	begin := time.Now()
+	r.stop(t)
+	if d := time.Since(begin); d > 5*time.Second {
+		t.Errorf("shutdown took %v, want under 5s", d)
+	}
+	if !strings.Contains(r.logs.String(), "API connections did not close in time") {
+		t.Errorf("no warning of the connection:\n%s", r.logs.String())
+	}
+	if _, err := os.Stat(c.Daemon.API.Socket); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("socket left behind: %v", err)
+	}
+}
+
+// TestSilentClientIsDisconnected: a connection to the API on which the client
+// sends nothing ends after connectTimeout.
+func TestSilentClientIsDisconnected(t *testing.T) {
+	slow(t, "waits for connectTimeout")
+	t.Parallel()
+	c := testConfig(t)
+	r := start(t, c, Options{})
+	defer r.stop(t)
+	begin := time.Now()
+	if _, err := io.Copy(io.Discard, silentClient(t, c.Daemon.API.Socket)); err != nil {
+		t.Errorf("the connection is still open after %v: %v", time.Since(begin), err)
 	}
 }
 

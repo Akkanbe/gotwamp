@@ -52,10 +52,17 @@ type Store struct {
 	// event uses any more is collected, and its entry dropped later.
 	infoIDs map[weak.Pointer[store.SessionInfo]]int64
 	payload *compactPayload
+	// lastID is the highest id that a result was given: none in the database
+	// has a higher one. The writer owns it, and undeleted.
+	lastID int64
 	// undeleted are the deleted sessions whose results are still in the
-	// database, because a transaction failed, with the time of the Delete.
-	// The writer owns it.
-	undeleted map[string]time.Time
+	// database, because a transaction failed, with lastID at that time: the
+	// results a session of that name has had since have higher ids.
+	undeleted map[string]int64
+	// locked is whether another process held the lock of the database when
+	// it last refused to delete something: the next deletion would only
+	// wait for the lock again. The writer sets it.
+	locked atomic.Bool
 	// infos maps rows back to shared descriptions for the readers, weakly
 	// too: it shares a description while events hold it and never keeps
 	// one alive. infosMu is never held while waiting for the
@@ -71,7 +78,6 @@ type Store struct {
 type op struct {
 	event   *store.Event  // a result to insert
 	deleted string        // a session to delete
-	at      time.Time     // when deleted was
 	sweep   bool          // delete expired results now
 	done    chan struct{} // closed once everything before is committed
 }
@@ -132,7 +138,7 @@ func newStore(cfg Config) (*Store, error) {
 		done:      make(chan struct{}),
 		infoIDs:   make(map[weak.Pointer[store.SessionInfo]]int64),
 		payload:   newCompactPayload(),
-		undeleted: make(map[string]time.Time),
+		undeleted: make(map[string]int64),
 		infos:     make(map[int64]weak.Pointer[store.SessionInfo]),
 		lastWarn:  make(map[string]time.Time),
 	}
@@ -147,12 +153,18 @@ func newStore(cfg Config) (*Store, error) {
 		_ = db.Close()
 		return nil, corrupt(err)
 	}
-	if err := s.load(); err != nil {
+	if err := errors.Join(db.QueryRow(`SELECT coalesce(max(id), 0) FROM results`).Scan(&s.lastID), s.load()); err != nil {
 		_ = db.Close()
 		return nil, corrupt(err)
 	}
 	return s, nil
 }
+
+// latestQuery reads the results of a session published last, in the order they
+// were published: that of their ids, whatever the clock said meanwhile. The
+// unary plus has them found in an index. In the order of the table, SQLite
+// would read all of it for a session with few results.
+const latestQuery = `SELECT ` + columns + ` FROM results WHERE id IN (SELECT id FROM results WHERE session = ? ORDER BY +id DESC LIMIT ?) ORDER BY id`
 
 // load fills the memory with the latest History results of each session.
 func (s *Store) load() error {
@@ -173,7 +185,7 @@ func (s *Store) load() error {
 		return fmt.Errorf("sqlite store: load: %w", err)
 	}
 	for _, name := range sessions {
-		events, err := s.query(`SELECT `+columns+` FROM (SELECT `+columns+` FROM results WHERE session = ? ORDER BY time_ns DESC, id DESC LIMIT ?) ORDER BY time_ns, id`, name, s.history)
+		events, err := s.query(latestQuery, name, s.history)
 		if err != nil {
 			return fmt.Errorf("sqlite store: load %q: %w", name, err)
 		}
@@ -327,10 +339,21 @@ func (s *Store) tail(session string, q store.PageQuery) ([]store.PageEntry, erro
 // Delete implements store.Store: the session's results go from memory at
 // once and from the database in order with the writes queued before. When the
 // database refuses, the writer tries again with every batch that writes, every
-// sweep and at Close.
+// sweep and at Close. While another process holds the lock of the database,
+// only the first Delete waits for it: a caller that deletes many sessions would
+// wait with each of them.
 func (s *Store) Delete(session string) {
 	s.mem.Delete(session)
-	s.queue(op{deleted: session, at: s.cfg.Now()})
+	o := op{deleted: session}
+	if !s.locked.Load() {
+		s.queue(o)
+		return
+	}
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	if !s.closed {
+		s.ops <- o
+	}
 }
 
 // Stats returns the counters.
@@ -375,7 +398,7 @@ func (s *Store) queue(o op) bool {
 // sweeps expired results, until Close closes ops.
 func (s *Store) run() {
 	defer close(s.done)
-	defer s.deleteAgain()
+	defer s.deleteAgain(true)
 	ticker := time.NewTicker(s.cfg.Sweep)
 	defer ticker.Stop()
 	for {
@@ -386,7 +409,7 @@ func (s *Store) run() {
 			}
 			s.batch(o)
 		case <-ticker.C:
-			s.deleteAgain()
+			s.deleteAgain(true)
 			if err := s.sweep(); err != nil {
 				s.warn("sweep", "sqlite store: retention sweep failed", "err", err)
 			}
@@ -412,7 +435,7 @@ loop:
 	}
 	// A reader that waits for the writer needs no lock: do not wait for one.
 	if slices.ContainsFunc(ops, func(o op) bool { return o.event != nil || o.deleted != "" || o.sweep }) {
-		s.deleteAgain()
+		s.deleteAgain(false)
 	}
 	for rest := ops; len(rest) > 0; {
 		n, err := s.apply(rest)
@@ -437,7 +460,7 @@ func (s *Store) apply(ops []op) (int, error) {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		s.countFailed(ops)
-		s.notDeleted(ops)
+		s.notDeleted(ops, err)
 		return len(ops), err
 	}
 	var (
@@ -456,9 +479,12 @@ func (s *Store) apply(ops []op) (int, error) {
 			} else {
 				written++
 			}
+		case o.deleted != "" && s.locked.Load():
+			// Do not wait for the lock again.
+			s.notDeleted(ops[i:i+1], nil)
 		case o.deleted != "":
 			if _, err = tx.ExecContext(ctx, `DELETE FROM results WHERE session = ?`, o.deleted); err != nil {
-				s.notDeleted(ops[i : i+1])
+				s.notDeleted(ops[i:i+1], err)
 			}
 		case o.sweep:
 			// Done after the commit, outside the transaction.
@@ -470,13 +496,13 @@ func (s *Store) apply(ops []op) (int, error) {
 		if endsTransaction(err) {
 			_ = tx.Rollback()
 			s.failed.Add(written)
-			s.notDeleted(ops[:i])
+			s.notDeleted(ops[:i], err)
 			return i + 1, errors.Join(errs...)
 		}
 	}
 	if err := tx.Commit(); err != nil {
 		s.failed.Add(written)
-		s.notDeleted(ops)
+		s.notDeleted(ops, err)
 		return len(ops), errors.Join(append(errs, err)...)
 	}
 	s.written.Add(written)
@@ -489,26 +515,39 @@ func (s *Store) apply(ops []op) (int, error) {
 	return len(ops), errors.Join(errs...)
 }
 
-// notDeleted notes the deletions of ops, whose transaction failed.
-func (s *Store) notDeleted(ops []op) {
+// notDeleted notes the deletions of ops, which failed with err or, if it is
+// nil, were not tried.
+func (s *Store) notDeleted(ops []op, err error) {
 	for _, o := range ops {
 		if o.deleted != "" {
-			s.undeleted[o.deleted] = o.at
+			s.undeleted[o.deleted] = s.lastID
+			if lockedOut(err) {
+				s.locked.Store(true)
+			}
 			s.cfg.Logger.Warn("sqlite store: results of a deleted session not deleted; will be tried again", "session", o.deleted)
 		}
 	}
 }
 
-// deleteAgain catches up on the deletions that failed. A session of the same
-// name may have results again: those are later than the call of Delete.
-func (s *Store) deleteAgain() {
-	for name, at := range s.undeleted {
-		if _, err := s.db.Exec(`DELETE FROM results WHERE session = ? AND time_ns <= ?`, name, at.UnixNano()); err != nil {
+// deleteAgain catches up on the deletions that failed. It spares the results
+// that a session of the same name has had since. A lock ends the attempt. What
+// else fails may be the matter of one session, such as a long history that does
+// not fit on a nearly full disk. The others are then tried too if all is set.
+// Otherwise their turn comes later: a full disk would refuse each of them, and
+// that takes too long to do it with every batch.
+func (s *Store) deleteAgain(all bool) {
+	locked := false
+	for name, last := range s.undeleted {
+		if _, err := s.db.Exec(`DELETE FROM results WHERE session = ? AND id <= ?`, name, last); err != nil {
 			s.warn("delete", "sqlite store: results of a deleted session still in the database", "session", name, "err", err)
-			return
+			if locked = lockedOut(err); locked || !all {
+				break
+			}
+			continue
 		}
 		delete(s.undeleted, name)
 	}
+	s.locked.Store(locked)
 }
 
 func (s *Store) countFailed(ops []op) {
@@ -529,8 +568,20 @@ func (s *Store) insert(ctx context.Context, tx *sql.Tx, e *store.Event, pending 
 	if err != nil {
 		return fmt.Errorf("encode result of %q: %w", e.Session.Name, err)
 	}
-	_, err = tx.ExecContext(ctx, `INSERT INTO results (session, kind, time_ns, run_id, sid, info_id, data) VALUES (?, ?, ?, ?, ?, ?, ?)`,
-		e.Session.Name, int(e.Kind), e.Time.UnixNano(), e.RunID, e.SID, infoID, data)
+	// SQLite gives the id after the highest there is, and so the ids of the
+	// last results again once these are deleted. That must not happen as long
+	// as a deletion is pending that goes up to such an id.
+	var id any
+	if len(s.undeleted) > 0 {
+		id = s.lastID + 1
+	}
+	res, err := tx.ExecContext(ctx, `INSERT INTO results (id, session, kind, time_ns, run_id, sid, info_id, data) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+		id, e.Session.Name, int(e.Kind), e.Time.UnixNano(), e.RunID, e.SID, infoID, data)
+	if err != nil {
+		return err
+	}
+	n, err := res.LastInsertId()
+	s.lastID = max(s.lastID, n) // lower when the last results have been deleted
 	return err
 }
 
