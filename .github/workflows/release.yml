@@ -72,24 +72,10 @@ jobs:
           # A release candidate and the release may tag the same commit:
           # build the tag that was pushed.
           GORELEASER_CURRENT_TAG: ${{ github.ref_name }}
-      - name: The binaries report the tag and the commit
+      - name: Verify the packages and run the quick start from the archive
         env:
           TAG: ${{ github.ref_name }}
-        run: |
-          mkdir verify
-          tar -xzf "dist/gotwamp_${TAG#v}_linux_amd64.tar.gz" -C verify
-          want="${TAG} (commit $(git rev-parse --short HEAD),"
-          check() {
-            local out
-            out="$("$@")"
-            echo "$out"
-            if ! grep -qF -- " $want" <<<"$out"; then
-              echo "::error::$* does not report \"$want\""
-              return 1
-            fi
-          }
-          check verify/gotwampd --version
-          check verify/gotwamp version
+        run: .github/scripts/verify-artifacts.sh "$TAG"
       # Not goreleaser's "signs": it also runs for snapshots, which would then
       # need cosign (docs/adr/0017-release-and-image-publication.md).
       - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
@@ -150,22 +136,10 @@ jobs:
             GO_VERSION=${{ steps.go.outputs.go-version }}
             VERSION=${{ github.ref_name }}
             COMMIT=${{ steps.commit.outputs.short }}
-      - name: The image reports the tag and the commit, and gotwampd answers
+      - name: Verify the image and measure on loopback
         env:
           TAG: ${{ github.ref_name }}
-          COMMIT: ${{ steps.commit.outputs.short }}
-        run: |
-          out="$(docker run --rm gotwamp:verify --version)"
-          echo "$out"
-          grep -qF -- " ${TAG} (commit ${COMMIT}," <<<"$out"
-          docker run -d --name gotwampd gotwamp:verify
-          for _ in $(seq 30); do
-            if docker exec gotwampd gotwamp status; then exit 0; fi
-            sleep 1
-          done
-          docker logs gotwampd
-          echo "::error::gotwampd in the image does not answer gotwamp status"
-          exit 1
+        run: .github/scripts/verify-image.sh "$TAG"
       - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
           registry: ghcr.io
