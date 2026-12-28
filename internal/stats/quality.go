@@ -44,7 +44,8 @@ const (
 	// usable value to compare with. It applies to thresholds only.
 	ReasonBaselineUnusable Reason = "baseline_unusable"
 	// ReasonSendErrors means that the host could not send some of the packets
-	// (SendErrors): the loss is only that of the others.
+	// (SendErrors): the loss is only that of the others. A threshold on it can
+	// be breached, but not passed.
 	ReasonSendErrors Reason = "send_errors"
 )
 
@@ -128,6 +129,9 @@ func (c Criteria) quality(s *Summary, invalid bool) Quality {
 		noDelays = []Reason{ReasonUnusableTimestamps}
 	}
 	if s.SendErrors > 0 {
+		if decided > 0 && decided < minimum {
+			noLoss = append(noLoss, ReasonTooFewSamples)
+		}
 		noLoss = append(noLoss, ReasonSendErrors)
 	}
 	noSplit = noLoss

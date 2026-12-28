@@ -345,7 +345,7 @@ Exit status 5 means that a value is worse than allowed, 6 that none is but one c
 | A class has the loss and delay of `be`, and `DSCP AT` shows another value at the reflector | The path remarks it: look for the first hop that does not trust the marking. Without `--dscp-ecn` (or, with STAMP, `--stamp-tlv class_of_service`) the reflector does not tell, and the column has `-` |
 | Only the DSCP at the sender differs | The way back remarks it, or the reflector does not copy the DSCP of the test packets to its replies |
 | All loss begins at a size, and it is total | MTU. With `--dont-fragment`, that size is the limit of the path: [Finding the path MTU](#finding-the-path-mtu). Without it, fragments are dropped, usually by a firewall or the reflector |
-| `N could not be sent` | This host refused packets for another reason: [Packets could not be sent](#packets-could-not-be-sent). The loss of that value is then `not evaluated` |
+| `N could not be sent` | This host refused packets for another reason: [Packets could not be sent](#packets-could-not-be-sent). A threshold on the loss of that value is then `not evaluated`, unless it is breached whatever had become of them |
 | `N not sent, above the MTU of M` | With `--dont-fragment`: this host's own interface does not take that size, and nothing left the host |
 | Loss grows with the size | A policer counts octets, or the line has bit errors |
 | Delay grows with the size, no loss | Normal on a slow link: a larger packet takes longer to send |

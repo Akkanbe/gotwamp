@@ -1216,7 +1216,7 @@ For T1, the kernel TX timestamp (T1') is used when available; otherwise the user
 | Item | Definition |
 |------|------|
 | `sent` | Number of packets for which sending was attempted (excluding send errors). Includes `not_sent_too_large` |
-| `send_errors` | Number of packets that were due and that the sending host could not send (§6.5). They are in no other count. With any of them, `loss` and `loss_split` are not usable (§7.7). A run of a monitoring session or a window with send errors and `sent` 0 is no success: its summary is `invalid`, and an error of the stage `test` with the reason `local_failure` and the cause of the first one follows. The run of a continuous session goes on. An ad hoc test ends with the same error (exit code 1), and its summary is not `invalid` |
+| `send_errors` | Number of packets that were due and that the sending host could not send (§6.5). They are in no other count. With any of them, `loss` and `loss_split` are not usable, and a threshold on them can be breached but not passed (§7.7). A run of a monitoring session or a window with send errors and `sent` 0 is no success: its summary is `invalid`, and an error of the stage `test` with the reason `local_failure` and the cause of the first one follows. The run of a continuous session goes on. An ad hoc test ends with the same error (exit code 1), and its summary is not `invalid` |
 | `received` | Number of unique Sender Sequence Numbers accepted |
 | `lost` | Number of sent packets not accepted by `T1 + timeout` (round-trip loss per RFC 6673) |
 | `pending` | Number of sent packets that have not yet reached `T1 + timeout` at aggregation time (window summaries, aborted runs). Counted as neither lost nor received |
@@ -1333,6 +1333,7 @@ A metric needs `min_samples` samples (default 1). The delay differences need one
 | `jitter.pdv_rtt_p95`, `jitter.pdv_rtt_p99`, `jitter.pdv_rtt_p999`, `jitter.jitter_rfc3550`, `jitter.jitter_p95_p50` | A time | `rtt_variation` |
 
 - A condition is **breached** when it is met, **not evaluated** when the quality of its metric says that it is not usable or the run was aborted, and **passed** otherwise. What was not evaluated has no value, only the reasons. The comparison is exact: a value on the limit is breached by `>=` and not by `>`
+- With packets that could not be sent (`send_errors`), a condition on the loss is breached when it would be even if each of them had got a reply: for `loss` that is `lost` / (sent − pending + `send_errors`), and `lost`, `lost_forward_est` and `lost_reverse_est` stay as they are. Its value is that of the summary. Otherwise it is not evaluated. This holds only where `send_errors` is the only reason, and also for the row of a comparison (§7.7.1), but not for its baseline
 - The outcome of the test is breached if any condition is, else not evaluated if any was not, else passed
 - `reordered_reverse` and the two directions of `dup` are not metrics: a reflector that does not number its replies on its own (`copy_sender`) makes them 0 or misleading, and the summary cannot tell
 - Without thresholds a summary has no outcome, and nothing else changes
