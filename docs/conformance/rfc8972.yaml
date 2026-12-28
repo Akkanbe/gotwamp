@@ -1606,7 +1606,10 @@ requirements:
         status: implemented
         spec: ["6.7"]
         code: [internal/reflector/stamp.go#Light.answerTLVs, internal/twamp/wire/tlvreflect.go#TLVFacts.answer]
-        tests: [internal/twamp/wire.TestGoldenSTAMPTLVs, internal/reflector.TestLightSTAMPTLVs]
+        tests:
+          - internal/twamp/wire.TestGoldenSTAMPTLVs
+          - internal/reflector.TestLightSTAMPTLVs
+          - internal/reflector.TestLightSTAMPCountsBothWays
         note: >-
           The test packets of the session, the present one included. A session beyond light.max_flows has no counters,
           and its TLV comes back with the U flag.
@@ -1630,7 +1633,10 @@ requirements:
         status: implemented
         spec: ["6.7"]
         code: [internal/reflector/stamp.go#Light.answerTLVs, internal/twamp/wire/tlvreflect.go#TLVFacts.answer]
-        tests: [internal/twamp/wire.TestGoldenSTAMPTLVs, internal/reflector.TestLightSTAMPTLVs]
+        tests:
+          - internal/twamp/wire.TestGoldenSTAMPTLVs
+          - internal/reflector.TestLightSTAMPTLVs
+          - internal/reflector.TestLightSTAMPCountsBothWays
         note: >-
           The replies of the session, the present one included. A session beyond light.max_flows has no counters, and
           its TLV comes back with the U flag.
