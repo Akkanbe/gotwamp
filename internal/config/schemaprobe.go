@@ -245,7 +245,9 @@ func (r *schemaRules) probeString(path string) {
 			r.notes[i] = strings.TrimSuffix(n, ".") + ", or empty."
 		}
 	}
-	r.number = len(try("1")) == 0
+	// Every entry of a list gets the value: names are then alike as well, which
+	// says nothing about numbers.
+	r.number = !slices.ContainsFunc(try("1"), func(m string) bool { return !strings.Contains(m, " is also the name of ") })
 }
 
 // schemaListUnique reports whether the list at path refuses an entry listed
