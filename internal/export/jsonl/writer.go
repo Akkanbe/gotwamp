@@ -304,25 +304,38 @@ func (w *Writer) recovered() {
 // discard gives the file up after a failed write: the buffer would return
 // the same error for every later record, and the file never grow to its
 // rotation. The next record after reopenDelay opens it again (SPEC §12.2).
-func (w *Writer) discard() {
+func (w *Writer) discard(err error) {
+	// Start the delay at the failed write. Neither closing a slow file nor
+	// logging the failure should postpone the next attempt.
+	w.retryAt = w.cfg.Now().Add(reopenDelay)
 	_ = w.f.Close()
 	w.f = nil
 	w.cur.Store(nil)
-	w.retryAt = w.cfg.Now().Add(reopenDelay)
+	w.writeFailed(err)
+}
+
+// Publish the error and any retry deadline before Dropped shows the loss.
+// The buffer can have written some records itself before a later failure.
+func (w *Writer) writeFailed(err error) {
+	w.fail(fmt.Errorf("jsonl: write: %w", err))
+	w.dropped.Add(w.pending)
+	w.pending = 0
 }
 
 func (w *Writer) loop() {
 	defer close(w.done)
 	for e := range w.ch {
 		if w.aborted() {
-			w.dropped.Add(1) // past Shutdown's deadline
-			continue
+			// Shutdown closed the queue before signalling abort. Count the
+			// current record and the rest at once, releasing their references.
+			w.dropped.Add(1 + uint64(len(w.ch)))
+			w.ch = nil
+			break
 		}
 		w.write(e)
 		if len(w.ch) == 0 && w.f != nil {
 			if err := w.flush(); err != nil {
-				w.fail(fmt.Errorf("jsonl: write: %w", err))
-				w.discard()
+				w.discard(err)
 			}
 		}
 	}
@@ -333,33 +346,25 @@ func (w *Writer) loop() {
 		return
 	}
 	if err := w.flush(); err != nil {
-		w.fail(fmt.Errorf("jsonl: write: %w", err))
+		w.writeFailed(err)
 	}
 	if err := w.f.Close(); err != nil {
 		w.fail(fmt.Errorf("jsonl: close: %w", err))
 	}
 }
 
-// flush writes the buffer out and settles the records it held: written
-// when the flush succeeds, dropped when it fails. A record the buffer wrote
-// out on its own before a later failure is counted as dropped too. The last
-// error is stored or cleared before the records are counted, so that Err
-// agrees with what Dropped and Written show; the caller still reports a
-// failure.
+// flush settles the pending records on success. On failure the caller
+// accounts for them with discard or writeFailed.
 func (w *Writer) flush() error {
-	err := w.buf.Flush()
-	if err != nil {
-		werr := fmt.Errorf("jsonl: write: %w", err)
-		w.lastErr.Store(&werr)
-		w.dropped.Add(w.pending)
-	} else {
-		if w.reopened && w.pending > 0 {
-			w.recovered()
-		}
-		w.written.Add(w.pending)
+	if err := w.buf.Flush(); err != nil {
+		return err
 	}
+	if w.reopened && w.pending > 0 {
+		w.recovered()
+	}
+	w.written.Add(w.pending)
 	w.pending = 0
-	return err
+	return nil
 }
 
 // reopen tries to open the file again after a failed rotation or write, at
@@ -413,16 +418,10 @@ func (w *Writer) write(e store.Event) {
 	}
 	n, err := w.buf.Write(line)
 	w.size += int64(n)
-	if err != nil {
-		// The buffer keeps the error: everything it held is lost. Fail
-		// first, so that Err is set by the time Dropped shows the loss.
-		w.fail(fmt.Errorf("jsonl: write: %w", err))
-		w.dropped.Add(w.pending + 1)
-		w.pending = 0
-		w.discard()
-		return
-	}
 	w.pending++
+	if err != nil {
+		w.discard(err)
+	}
 }
 
 func (w *Writer) dueRotation(next int64) bool {
@@ -537,7 +536,7 @@ func cutShort(path string, size int64) bool {
 // and ends with the next records written.
 func (w *Writer) rotate() error {
 	if err := errors.Join(w.flush(), w.f.Close()); err != nil {
-		w.fail(fmt.Errorf("jsonl: write: %w", err))
+		w.writeFailed(err)
 	}
 	w.f = nil
 	w.cur.Store(nil)

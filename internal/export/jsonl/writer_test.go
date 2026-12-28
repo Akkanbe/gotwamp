@@ -20,7 +20,7 @@ import (
 
 var session = &store.SessionInfo{Name: "s"}
 
-// failure returns a run error event whose record is exactly 130 octets.
+// failure returns a run error event whose record is exactly 130 octets in UTC.
 func failure(i int) store.Event {
 	msg := strings.Repeat("x", 2) + string(rune('a'+i%26))
 	return store.Event{

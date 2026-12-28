@@ -35,6 +35,17 @@ func openReader(t *testing.T, path string) *os.File {
 	return f
 }
 
+// The default writer uses the local zone, so the timestamp can end in
+// either Z or a numeric offset. Check the record the writer should deliver.
+func failureRecord(t *testing.T, i int) string {
+	t.Helper()
+	line, err := encode(failure(i), time.Local)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(line)
+}
+
 // TestFIFOWithoutReader: Open does not wait for a reader, records are dropped
 // until there is one, and again after it has gone.
 func TestFIFOWithoutReader(t *testing.T) {
@@ -75,7 +86,7 @@ func TestFIFOWithoutReader(t *testing.T) {
 		if err := w.Err(); err != nil {
 			t.Errorf("error with a reader: %v", err)
 		}
-		if line, err := bufio.NewReader(reader).ReadString('\n'); err != nil || len(line) != 130 {
+		if line, err := bufio.NewReader(reader).ReadString('\n'); err != nil || line != failureRecord(t, 1) {
 			t.Errorf("read %q, %v", line, err)
 		}
 		_ = reader.Close()
@@ -172,12 +183,14 @@ func TestStandardOutputFile(t *testing.T) {
 	}
 	records, logged := 0, 0
 	for _, line := range readLines(t, out.Name()) {
-		switch {
-		case len(line) == 129:
-			records++
-		case line == "log":
+		if line == "log" {
 			logged++
+			continue
 		}
+		if line+"\n" != failureRecord(t, records) {
+			t.Errorf("unexpected record %d: %q", records, line)
+		}
+		records++
 	}
 	if records != 5 || logged != 6 {
 		t.Errorf("%d records and %d other lines in the output, want 5 and 6", records, logged)
@@ -208,7 +221,7 @@ func TestStandardOutputSocket(t *testing.T) {
 	if w.Written() != 1 {
 		t.Fatalf("%d records written, want 1", w.Written())
 	}
-	if line, err := bufio.NewReader(journal).ReadString('\n'); err != nil || len(line) != 130 {
+	if line, err := bufio.NewReader(journal).ReadString('\n'); err != nil || line != failureRecord(t, 0) {
 		t.Errorf("read %q, %v", line, err)
 	}
 }
@@ -250,7 +263,7 @@ func TestShutdownBlockedOutput(t *testing.T) {
 	default:
 		t.Error("the writer goroutine is still running")
 	}
-	if w.Dropped() == 0 || w.Written()+w.Dropped() > 5000 {
+	if w.Dropped() == 0 || w.Written()+w.Dropped() != 5000 {
 		t.Errorf("written %d, dropped %d", w.Written(), w.Dropped())
 	}
 	// Later calls and publishes do not block either.
