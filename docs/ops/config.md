@@ -325,7 +325,7 @@ With `stamp_authenticated: true`, a packet whose SSID has no key, or whose HMAC 
 | `receiver_port` | `0` | 0–65535 | Reflector UDP port. 0 requests the same value as the Sender Port for Full, and means 862 for Light | CMP-03 |
 | `sender_port` | `0` | 0–65535 | Fixed source UDP port. 0 picks one from `sender_port_range` | CMP-14 |
 | `sender_port_range` | `49152-57343` | Port range | Range from which the source port is picked | CMP-21 |
-| `interface` | (empty) | Interface name, at most 15 octets | Network interface or VRF (the VRF device, e.g. `vrf-blue`) that the TWAMP-Control connection and the test socket are bound to with `SO_BINDTODEVICE`. Empty binds to none; `interface: ""` in a session drops the one of `sender.defaults`. Looked up at each run: one that is missing fails the run (`connect_failed` in Full, `local_failure` in Light). In a VRF, `source`, if set, must be an address of the VRF. The lookup of a host name in `target` is not bound. Not the same as `daemon.hardware_interface`. Privileges: [troubleshooting.md](troubleshooting.md#2-privileges) | |
+| `interface` | (empty) | Interface name, at most 15 octets | Network interface or VRF (the VRF device, e.g. `vrf-blue`) that the TWAMP-Control connection and the test socket are bound to with `SO_BINDTODEVICE`. Empty binds to none; `interface: ""` in a session drops the one of `sender.defaults`. Looked up at each run: one that is missing fails the run (`connect_failed` in Full, `local_failure` in Light). A continuous session whose interface was deleted starts a new run after the first window in which it could send nothing. In a VRF, `source`, if set, must be an address of the VRF. The lookup of a host name in `target` is not bound. Not the same as `daemon.hardware_interface`. Privileges: [troubleshooting.md](troubleshooting.md#2-privileges) | |
 | `count` | `100` | 1–1,000,000 (not checked for continuous) | Number of packets per run | |
 | `interval` | `100ms` | 1ms–1h | Send interval; the mean interval with `interval_distribution: exponential` | |
 | `interval_distribution` | `fixed` | `fixed` / `exponential` | Times between the packets. `fixed`: always `interval`. `exponential`: random with the mean `interval`, which makes the packets a Poisson stream (RFC 4656 §5, what twping does by default): it does not fall into step with periodic events on the path. Gaps of up to 22 times `interval` are possible | |
@@ -414,9 +414,9 @@ In addition to the test parameters, each session has the following keys. Test pa
 | Key | Default | Validation | Description |
 |------|------|------|------|
 | `name` | (required) | `^[a-z0-9][a-z0-9_-]{0,62}$`, unique | Session name. The `session` label in metrics |
-| `target` | (required) | Not empty | Host name or IP address of the reflector |
+| `target` | (required) | Not empty | Host name or IP address of the reflector. An IPv6 link-local address needs its interface, as a zone (`fe80::1%eth0`) or with `interface` |
 | `ipv` | `auto` | `auto` / `4` / `6` | Address family |
-| `source` | (empty) | IP address | Source address |
+| `source` | (empty) | IP address, without a zone | Source address. An IPv6 link-local one needs `interface` |
 | `control_group` | (empty) | `^(?:[a-z0-9][a-z0-9_-]{0,62})?$`. Full only. The sessions of a group agree on the settings of the connection ([below](#sharing-a-control-connection)) | Sessions with the same name here share one TWAMP-Control connection. Empty: every run has a connection of its own. Not a key of `sender.defaults` |
 | `schedule.type` | `periodic` | `periodic` / `continuous` | Run periodically, or send continuously and aggregate per window |
 | `schedule.frequency` | — | Positive for periodic. At least `count × interval + timeout + 1s`, with `interval_distribution: exponential` at least `(count + 6√count + 18) × interval + timeout + 1s`. At most 24h | Interval between runs |

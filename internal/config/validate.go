@@ -534,8 +534,39 @@ func (k *checker) endpoints(path, target, ipv, source string) {
 		k.oneOf(path+".ipv", ipv, "auto", "4", "6")
 	}
 	if source != "" && net.ParseIP(source) == nil {
+		if a, err := netip.ParseAddr(source); err == nil {
+			k.errorf(path+".source", "%q has a zone, which a source address cannot have: write %s, and set interface to its interface", source, a.WithZone(""))
+			return
+		}
 		k.errorf(path+".source", "%q is not an IP address", source)
 	}
+}
+
+// linkLocalSource is what a link-local source address without an interface
+// means, to which the kernel refuses to bind a socket.
+const linkLocalSource = "%s is a link-local address, which no run can use without its interface: set interface"
+
+// linkLocalProblems lists the link-local addresses that s has without their
+// interface. They are no errors: a file with one has always loaded.
+//
+//declscope:shared // Session.Warnings has them for the file and for the API
+func linkLocalProblems(s *Session) (list []Problem) {
+	if s.Interface != "" {
+		return nil
+	}
+	if linkLocal(s.Target) {
+		list = append(list, Problem{Path: "target", Message: fmt.Sprintf("%s is a link-local address, which no run can reach without its interface: write that as a zone, as in %s%%eth0, or set interface", s.Target, s.Target)})
+	}
+	if linkLocal(s.Source) {
+		list = append(list, Problem{Path: "source", Message: fmt.Sprintf(linkLocalSource, s.Source)})
+	}
+	return list
+}
+
+// linkLocal reports whether s is an IPv6 link-local address without a zone.
+func linkLocal(s string) bool {
+	a, err := netip.ParseAddr(s)
+	return err == nil && a.Unmap().Is6() && a.IsLinkLocalUnicast() && a.Zone() == ""
 }
 
 // ValidName reports whether name is a valid monitoring session name:
@@ -556,6 +587,9 @@ func ValidateSession(s *Session) error {
 func ValidateTest(target, ipv, source string, p *TestParams) error {
 	var k checker
 	k.endpoints("test", target, ipv, source)
+	if p.Interface == "" && linkLocal(source) {
+		k.errorf("test.source", linkLocalSource, source)
+	}
 	k.test("test", p, true)
 	k.lightKey("test", p)
 	k.evaluable("test", p, int64(p.Count))

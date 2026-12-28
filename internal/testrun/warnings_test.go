@@ -72,12 +72,16 @@ func TestWarnings(t *testing.T) {
 	}
 }
 
-// TestSessionWarnings: those of a session include its schedule and labels.
+// TestSessionWarnings: those of a session include its schedule, its labels and
+// link-local addresses without their interface.
 func TestSessionWarnings(t *testing.T) {
 	s := &config.Session{TestParams: config.Default().Sender.Defaults, Labels: map[string]string{"__site": "a"}}
 	s.Schedule.Type, s.Schedule.Window, s.KeyID = "periodic", time.Minute, "alice"
+	s.Target, s.Source = "fe80::9", "fe80::1"
 	want := []string{
 		"key_id has no effect: a TWAMP Full test with security unauthenticated uses no key",
+		"target fe80::9 is a link-local address, which no run can reach without its interface: write that as a zone, as in fe80::9%eth0, or set interface",
+		"source fe80::1 is a link-local address, which no run can use without its interface: set interface",
 		"schedule.window has no effect: a periodic session has a summary for each run",
 		"labels.__site is missing from the Prometheus metrics: Prometheus reserves the label names that begin with __",
 	}

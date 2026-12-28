@@ -3,10 +3,8 @@
 package tstamp
 
 import (
-	"encoding/binary"
 	"errors"
 	"fmt"
-	"net"
 	"syscall"
 
 	"golang.org/x/sys/unix"
@@ -49,46 +47,21 @@ func IsVRF(ifname string) bool {
 	return err == nil && unix.ByteSliceToString(info.Driver[:]) == "vrf"
 }
 
-// linkMaster returns the name of the device that the interface ifname is
-// enslaved to, such as its VRF, or "". It asks the kernel over netlink:
-// /sys/class/net may show another network namespace.
-//
-//declscope:shared // the interface lookup goes through it
-func linkMaster(ifname string) string {
-	rib, err := syscall.NetlinkRIB(unix.RTM_GETLINK, unix.AF_UNSPEC)
+// InterfaceIndex returns the index of the interface that name, its own or an
+// alternative one (ip-link(8), altname) of at most 15 octets, stands for.
+// SO_BINDTODEVICE takes both too, and package net the first only.
+func InterfaceIndex(name string) (int, error) {
+	fd, err := unix.Socket(unix.AF_INET, unix.SOCK_DGRAM|unix.SOCK_CLOEXEC, 0)
 	if err != nil {
-		return ""
+		return 0, fmt.Errorf("socket: %w", err)
 	}
-	msgs, err := syscall.ParseNetlinkMessage(rib)
+	defer unix.Close(fd)
+	ifr, err := unix.NewIfreq(name)
 	if err != nil {
-		return ""
+		return 0, errors.New("no interface has a name of more than 15 octets, and an alternative one that long cannot be used here")
 	}
-	for i := range msgs {
-		if msgs[i].Header.Type != unix.RTM_NEWLINK {
-			continue
-		}
-		attrs, err := syscall.ParseNetlinkRouteAttr(&msgs[i])
-		if err != nil {
-			return ""
-		}
-		name, master := "", 0
-		for _, a := range attrs {
-			switch a.Attr.Type {
-			case unix.IFLA_IFNAME:
-				name = unix.ByteSliceToString(a.Value)
-			case unix.IFLA_MASTER:
-				if len(a.Value) >= 4 {
-					master = int(binary.NativeEndian.Uint32(a.Value))
-				}
-			}
-		}
-		if name != ifname {
-			continue
-		}
-		if ifi, err := net.InterfaceByIndex(master); err == nil {
-			return ifi.Name
-		}
-		return ""
+	if err := unix.IoctlIfreq(fd, unix.SIOCGIFINDEX, ifr); err != nil {
+		return 0, err
 	}
-	return ""
+	return int(ifr.Uint32()), nil
 }

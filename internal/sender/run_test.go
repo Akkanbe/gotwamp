@@ -831,6 +831,56 @@ func TestSendErrorsWindows(t *testing.T) {
 	})
 }
 
+// boundLink is a link behind the interface that the socket is bound to, which
+// was removed or not.
+type boundLink struct {
+	*link
+	removed bool
+}
+
+func (l *boundLink) BindingLost() bool { return l.removed }
+
+// TestInterfaceRemoved: a continuous run ends with the first window that could
+// send nothing for want of its interface, so that the next run opens a new
+// socket. It goes on while the interface is only down, and a run with an end
+// comes to it.
+func TestInterfaceRemoved(t *testing.T) {
+	for _, tt := range []struct {
+		name    string
+		count   uint32
+		removed bool
+		windows int // reported, with the one that the end of the run aborts
+		ends    bool
+	}{
+		{"removed", 0, true, 3, true},
+		{"down", 0, false, 4, false},
+		{"removed in a run with a count", 20, true, 1, false},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				l := &boundLink{newLink(), tt.removed}
+				l.writeErr = func(seq uint32, _ int) error {
+					if seq < 5 && tt.count == 0 {
+						return nil
+					}
+					return syscall.ENETUNREACH
+				}
+				cfg := testConfig(tt.count)
+				cfg.Window, cfg.Interface = time.Second, "eth7"
+				ctx, cancel := context.WithTimeout(t.Context(), 3050*time.Millisecond)
+				defer cancel()
+				_, rec, err := startRun(ctx, t, cfg, l.link, WithConn(l))
+				if ended := err != nil && ctx.Err() == nil; ended != tt.ends || ended && !strings.Contains(err.Error(), "the interface eth7 that the socket is bound to was removed") {
+					t.Errorf("the run ended with %v", err)
+				}
+				if len(rec.summaries) != tt.windows {
+					t.Errorf("%d summaries, want %d", len(rec.summaries), tt.windows)
+				}
+			})
+		})
+	}
+}
+
 // mtuLink is a link behind an interface with an MTU: as the kernel does, it
 // refuses the packets of the numbers refuse gives and tells the MTU.
 type mtuLink struct {

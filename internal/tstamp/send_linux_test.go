@@ -6,12 +6,14 @@ package tstamp
 
 import (
 	"errors"
+	"fmt"
 	"net"
 	"net/netip"
 	"os"
 	"os/exec"
 	"runtime"
 	"slices"
+	"strings"
 	"syscall"
 	"testing"
 	"time"
@@ -414,27 +416,176 @@ func TestLinkLocal(t *testing.T) {
 }
 
 // TestZoneIndexes: an IPv6 zone is the name of an interface or its index, and
-// what it stood for is asked again after a minute.
+// what it stood for is asked again after a minute, or after a second once an
+// interface was missing.
 func TestZoneIndexes(t *testing.T) {
 	lo, err := net.InterfaceByName("lo")
 	if err != nil {
 		t.Skip(err)
 	}
 	var z zoneIndexes
-	for zone, want := range map[string]uint32{"": 0, "lo": uint32(lo.Index), "4711": 4711, "no-such-if": 0} {
+	for zone, want := range map[string]uint32{"": 0, "lo": uint32(lo.Index), "4711": 4711} {
 		for range 2 {
-			if got := z.index(zone); got != want {
-				t.Errorf("zone %q has the index %d, want %d", zone, got, want)
+			if got, ok := z.index(zone); got != want || !ok {
+				t.Errorf("zone %q has the index %d, %v; want %d", zone, got, ok, want)
 			}
 		}
 	}
 	z.byName["lo"] = 99
-	if got := z.index("lo"); got != 99 {
+	if got, _ := z.index("lo"); got != 99 {
 		t.Errorf("asked again at once: %d", got)
 	}
-	z.since = z.since.Add(-2 * time.Minute)
-	if got := z.index("lo"); got != uint32(lo.Index) {
-		t.Errorf("not asked again after two minutes: %d", got)
+	if left := time.Until(z.until); left < 50*time.Second {
+		t.Errorf("asked again in %v, want a minute", left)
+	}
+	for range 2 {
+		if got, ok := z.index("no-such-if"); got != 0 || ok {
+			t.Errorf("a missing interface has the index %d", got)
+		}
+	}
+	if left := time.Until(z.until); left > time.Second {
+		t.Errorf("asked again in %v after an interface was missing, want a second", left)
+	}
+	z.until = time.Now().Add(-time.Nanosecond)
+	if got, _ := z.index("lo"); got != uint32(lo.Index) {
+		t.Errorf("not asked again: %d", got)
+	}
+}
+
+// TestSendToMissingZone: a packet to a link that is not there does not leave
+// through another one.
+func TestSendToMissingZone(t *testing.T) {
+	to := netip.MustParseAddrPort("[fe80::1%absent0]:9")
+	tx := transmitter{v6: true}
+	if err := tx.address(to); !errors.Is(err, unix.ENODEV) || !strings.Contains(err.Error(), `interface "absent0"`) {
+		t.Errorf("address(%v) = %v, want ENODEV", to, err)
+	}
+	c, err := Listen("udp6", netip.AddrPort{}, Options{})
+	if err != nil {
+		skipWithoutIPv6(t, err)
+	}
+	defer c.Close()
+	if _, err := c.WriteTo([]byte{1}, to, -1); !errors.Is(err, unix.ENODEV) {
+		t.Errorf("WriteTo(%v) = %v, want ENODEV", to, err)
+	}
+}
+
+// TestSendToRemovedZone: the kernel refuses the index of an interface that has
+// gone, and it is asked for again soon, as there may be another by the name.
+func TestSendToRemovedZone(t *testing.T) {
+	n := ownNetwork(t)
+	c, err := Listen("udp6", netip.AddrPort{}, Options{})
+	if err != nil {
+		skipWithoutIPv6(t, err)
+	}
+	defer c.Close()
+	n.run("ip", "address", "add", "fe80::1/64", "dev", "v0", "nodad")
+	to, zones := netip.MustParseAddrPort("[fe80::2%v0]:9"), &c.(*udpConn).tx.zones
+	if _, err := c.WriteTo([]byte{1}, to, -1); err != nil {
+		t.Fatal(err)
+	}
+	n.run("ip", "link", "del", "v0")
+	if _, err := c.WriteTo([]byte{1}, to, -1); err == nil || time.Until(zones.until) > time.Second {
+		t.Errorf("WriteTo %v = %v, asked again in %v, want an error and a second at most", to, err, time.Until(zones.until))
+	}
+}
+
+// TestBindingLost: a socket stays with its interface, and not with one that was
+// created again under the same name.
+func TestBindingLost(t *testing.T) {
+	n := ownNetwork(t)
+	open := func(ifname string) BindingReporter {
+		c, err := Listen("udp4", netip.AddrPort{}, Options{BindInterface: ifname})
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = c.Close() })
+		return c.(BindingReporter)
+	}
+	bound, unbound := open("v0"), open("")
+	for _, step := range []struct {
+		name string
+		ip   []string
+		lost bool
+	}{
+		{"nothing changed", nil, false},
+		{"set down", []string{"link", "set", "v0", "down"}, false},
+		{"renamed", []string{"link", "set", "v0", "name", "w0"}, false},
+		{"deleted", []string{"link", "del", "w0"}, true},
+		{"created again", []string{"link", "add", "v0", "type", "veth", "peer", "name", "v1"}, true},
+	} {
+		if step.ip != nil {
+			n.run("ip", step.ip...)
+		}
+		if got := bound.BindingLost(); got != step.lost || unbound.BindingLost() {
+			t.Errorf("%s: BindingLost() = %v, want %v, and never without a binding", step.name, got, step.lost)
+		}
+	}
+	if open("v0").BindingLost() {
+		t.Error("a new socket lost its interface too")
+	}
+}
+
+// TestAlternativeName: SO_BINDTODEVICE takes an alternative name of an
+// interface, and the zones of the replies are its own name.
+func TestAlternativeName(t *testing.T) {
+	ownNetwork(t)
+	if out, err := exec.Command("ip", "link", "property", "add", "dev", "v0", "altname", "ens0").CombinedOutput(); err != nil {
+		t.Skipf("no alternative names, which came with Linux 5.5: %v: %s", err, out)
+	}
+	for _, tc := range []struct{ dst, bind string }{{"fe80::1", "ens0"}, {"fe80::1%ens0", ""}, {"fe80::1%ens0", "v0"}} {
+		if got, err := BoundTarget(netip.MustParseAddr(tc.dst), tc.bind); err != nil || got != netip.MustParseAddr("fe80::1%v0") {
+			t.Errorf("BoundTarget(%s, %q) = %v, %v; want the zone v0", tc.dst, tc.bind, got, err)
+		}
+	}
+	want, err := net.InterfaceByName("v0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, ok := new(zoneIndexes).index("ens0"); !ok || got != uint32(want.Index) {
+		t.Errorf("packets to the zone ens0 leave through the interface %d, want %d", got, want.Index)
+	}
+}
+
+// TestHostAddresses: the addresses of the interfaces, without the other end of a
+// point-to-point link, and the VRFs of both.
+func TestHostAddresses(t *testing.T) {
+	n := ownNetwork(t)
+	n.run("ip", "address", "add", "198.51.100.1", "peer", "198.51.100.2", "dev", "v1")
+	addresses := func() []string {
+		list, vrfs, err := HostAddresses()
+		if err != nil {
+			t.Fatal(err)
+		}
+		var got []string
+		for _, a := range list {
+			if a.Addr.Is4() { // the kernel gives IPv6 ones of its own, if it has IPv6
+				got = append(got, fmt.Sprint(a.Addr, a.VRF))
+			} else if (a.Addr.Zone() != "") != a.Addr.IsLinkLocalUnicast() {
+				t.Errorf("%+v, want the interface as the zone of a link-local address", a)
+			}
+		}
+		slices.Sort(got)
+		return append(got, fmt.Sprint(vrfs))
+	}
+	if got, want := addresses(), []string{"127.0.0.1 0", "192.0.2.1 0", "198.51.100.1 0", "map[]"}; !slices.Equal(got, want) {
+		t.Errorf("addresses %v, want %v", got, want)
+	}
+	if out, err := exec.Command("ip", "link", "add", "vrf-a", "type", "vrf", "table", "100").CombinedOutput(); err != nil {
+		t.Skipf("no VRF: %v: %s", err, out)
+	}
+	n.run("ip", "link", "set", "v1", "master", "vrf-a")
+	vrf, err := InterfaceIndex("vrf-a")
+	if err != nil {
+		t.Fatal(err)
+	}
+	v1, err := InterfaceIndex("v1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"127.0.0.1 0", "192.0.2.1 0", fmt.Sprint("198.51.100.1 ", vrf), fmt.Sprint(map[int]int{vrf: vrf, v1: vrf})}
+	if got := addresses(); !slices.Equal(got, want) {
+		t.Errorf("with a VRF: addresses %v, want %v", got, want)
 	}
 }
 
@@ -479,7 +630,7 @@ func TestZoneNamedInDigits(t *testing.T) {
 	if got, err := interfaceOf(addr, ""); err != nil || got != "50" {
 		t.Errorf("interfaceOf(%s) = %q, %v", addr, got, err)
 	}
-	if got := new(zoneIndexes).index("50"); got != 51 {
+	if got, _ := new(zoneIndexes).index("50"); got != 51 {
 		t.Errorf("packets to the zone 50 leave through the interface %d, want 51", got)
 	}
 }
