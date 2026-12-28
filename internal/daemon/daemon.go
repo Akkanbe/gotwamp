@@ -16,10 +16,8 @@ import (
 	"net"
 	"net/netip"
 	"os"
-	"os/signal"
 	"slices"
 	"sync"
-	"syscall"
 	"time"
 
 	"google.golang.org/grpc"
@@ -51,7 +49,7 @@ const shutdownBudget = 4500 * time.Millisecond
 // Options are the inputs of the daemon besides its configuration.
 type Options struct {
 	// ConfigPath is the file the configuration came from, re-read by
-	// ReloadConfig and SIGHUP. Empty means the built-in defaults.
+	// ReloadConfig and Reload. Empty means the built-in defaults.
 	ConfigPath string
 	// Version and Commit identify the build, for GetStatus and the metrics.
 	Version, Commit string
@@ -61,6 +59,11 @@ type Options struct {
 	// daemon.log.level. Nil leaves the level as it is, as when the command
 	// line fixes it.
 	LogLevel *slog.LevelVar
+	// Reload asks for a reload with every value, as SIGHUP does. What it
+	// holds when Start is called is for a reload once the daemon serves: the
+	// process subscribes to the signal before anything else, since SIGHUP
+	// ends one that has not. Nil leaves ReloadConfig alone.
+	Reload <-chan os.Signal
 }
 
 // Daemon is a running gotwampd.
@@ -272,15 +275,10 @@ func Start(ctx context.Context, cfg *config.Config, opts Options) (_ *Daemon, er
 			}
 		})
 	}
-	// Subscribe before returning, so that a SIGHUP right after Start is a
-	// reload and not the default action (exit).
-	hup := make(chan os.Signal, 1)
-	signal.Notify(hup, syscall.SIGHUP)
 	// A reload runs beside the shutdown, which does not wait for it: a file
 	// that cannot be read for long must not hold up the exit.
-	go d.reloadOnSignal(ctx, hup)
+	go d.reloadOnSignal(ctx, opts.Reload)
 	d.wg.Go(func() {
-		defer signal.Stop(hup)
 		<-ctx.Done()
 		d.shutdown()
 	})
@@ -350,7 +348,7 @@ func (d *Daemon) release() {
 	}
 }
 
-// reloadOnSignal reloads on SIGHUP until ctx is done.
+// reloadOnSignal reloads on every value of hup until ctx is done.
 func (d *Daemon) reloadOnSignal(ctx context.Context, hup <-chan os.Signal) {
 	for {
 		select {

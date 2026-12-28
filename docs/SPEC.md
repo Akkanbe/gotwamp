@@ -1472,7 +1472,7 @@ RFC 8186 lets the test packets carry truncated PTPv2 timestamps: 32 bits of seco
 | Startup | `gotwampd --config /etc/gotwamp/gotwampd.yaml [--log-level debug] [--log-format text]`. The two options go before `daemon.log` of the file. If the configuration file does not exist, only the reflector role is enabled, with default values (the same applies when `--config` is given explicitly: a Warn log is emitted, and a SIGHUP after the file is put in place loads it) |
 | Roles | Enabled independently with `sender.enabled` / `reflector.enabled`. If both are false, startup fails |
 | SIGTERM / SIGINT | Graceful shutdown: stop starting new runs, send Stop-Sessions for in-progress runs, close the reflector's control connections, flush the exporters, and exit within 5 seconds (NFR-05) |
-| SIGHUP | Configuration reload (§9.3) |
+| SIGHUP | Configuration reload (§9.3). One that comes during the start is a reload once the start is over. Only in the first milliseconds of the process, before the program itself runs, does the signal end it as it does by default |
 | Exit code | 0 normal, 1 configuration error, 2 socket/permission error at startup, 3 a component (reflector, API, metrics, etc.) failed after startup |
 | RPCs during shutdown | RunTest and similar calls made after graceful shutdown has begun are rejected with gRPC `Aborted` (CLI exit code 1, §10.4) |
 | User | Assumes running as the dedicated user `gotwamp` (§9.10) |
