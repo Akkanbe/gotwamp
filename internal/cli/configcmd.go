@@ -109,11 +109,9 @@ func printSchema(g *globals, out io.Writer) error {
 		if err := json.Compact(&line, b); err != nil {
 			return err
 		}
-		line.WriteByte('\n')
 		b = line.Bytes()
 	}
-	_, err = out.Write(b)
-	return err
+	return printJSON(out, bytes.TrimSuffix(b, []byte("\n")))
 }
 
 // validation is the JSON output of config validate.
@@ -137,11 +135,7 @@ func validateConfig(g *globals, cmd *cobra.Command, file string) error {
 
 	out := cmd.OutOrStdout()
 	if g.output != "table" {
-		enc := json.NewEncoder(out)
-		if g.output == "json" {
-			enc.SetIndent("", "  ")
-		}
-		if err := enc.Encode(res); err != nil {
+		if err := printReport(g, out, res); err != nil {
 			return err
 		}
 	} else {
@@ -213,12 +207,7 @@ func resolveConfig(g *globals, cmd *cobra.Command, file string, named bool) erro
 	}
 	out := cmd.OutOrStdout()
 	if g.output == "table" {
-		enc := yaml.NewEncoder(out)
-		enc.SetIndent(2)
-		if err := enc.Encode(doc); err != nil {
-			return err
-		}
-		return enc.Close()
+		return printYAML(out, doc)
 	}
 	b, err := nodeJSON(doc)
 	if err != nil {
@@ -231,8 +220,32 @@ func resolveConfig(g *globals, cmd *cobra.Command, file string, named bool) erro
 		}
 		b = indented.Bytes()
 	}
-	_, err = fmt.Fprintf(out, "%s\n", b)
+	return printJSON(out, b)
+}
+
+// printYAML writes doc with the same characters escaped as in JSON. A
+// double-quoted value of YAML has the same \uXXXX for them, and no other form
+// of a value has any.
+func printYAML(w io.Writer, doc *yaml.Node) error {
+	quoteEscaped(doc)
+	var b bytes.Buffer
+	enc := yaml.NewEncoder(&b)
+	enc.SetIndent(2)
+	if err := errors.Join(enc.Encode(doc), enc.Close()); err != nil {
+		return err
+	}
+	_, err := w.Write(escapeJSON(b.Bytes()))
 	return err
+}
+
+// quoteEscaped puts the values below n that need an escape in double quotes.
+func quoteEscaped(n *yaml.Node) {
+	if n.Kind == yaml.ScalarNode && strings.ContainsFunc(n.Value, escapedInJSON) {
+		n.Style = yaml.DoubleQuotedStyle
+	}
+	for _, c := range n.Content {
+		quoteEscaped(c)
+	}
 }
 
 // missing reports whether there is no file at path.

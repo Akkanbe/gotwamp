@@ -82,7 +82,9 @@ type SessionState int32
 const (
 	// Not known.
 	SessionState_SESSION_STATE_UNSPECIFIED SessionState = 0
-	// Not used: a session is scheduled when it is created.
+	// gotwampd never reports it: a session is scheduled when it is created.
+	//
+	// Deprecated: Marked as deprecated in gotwamp/v1/sender.proto.
 	SessionState_SESSION_STATE_CREATED SessionState = 1
 	// Scheduled and running.
 	SessionState_SESSION_STATE_RUNNING SessionState = 2
@@ -946,7 +948,12 @@ type ResolveTestResponse struct {
 	Spec *TestSpec `protobuf:"bytes,1,opt,name=spec,proto3" json:"spec,omitempty"`
 	// Where the parameters come from, in the order of the fields of TestSpec.
 	// A parameter that is not listed has its built-in default.
-	Sources       []*ParameterSource `protobuf:"bytes,2,rep,name=sources,proto3" json:"sources,omitempty"`
+	Sources []*ParameterSource `protobuf:"bytes,2,rep,name=sources,proto3" json:"sources,omitempty"`
+	// Settings that the request gives and the test does not use, or that do not
+	// do what they seem to: one sentence each, for people. They change nothing:
+	// RunTest runs the test all the same. What the test takes from
+	// sender.defaults or a peer profile gives none.
+	Warnings      []string `protobuf:"bytes,3,rep,name=warnings,proto3" json:"warnings,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -991,6 +998,13 @@ func (x *ResolveTestResponse) GetSpec() *TestSpec {
 func (x *ResolveTestResponse) GetSources() []*ParameterSource {
 	if x != nil {
 		return x.Sources
+	}
+	return nil
+}
+
+func (x *ResolveTestResponse) GetWarnings() []string {
+	if x != nil {
+		return x.Warnings
 	}
 	return nil
 }
@@ -1319,7 +1333,10 @@ func (x *CreateSessionRequest) GetSpec() *SessionSpec {
 type CreateSessionResponse struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// The created session.
-	Session       *Session `protobuf:"bytes,1,opt,name=session,proto3" json:"session,omitempty"`
+	Session *Session `protobuf:"bytes,1,opt,name=session,proto3" json:"session,omitempty"`
+	// As in ResolveTestResponse, for the settings of the test, the schedule and
+	// the labels. The session is created all the same.
+	Warnings      []string `protobuf:"bytes,2,rep,name=warnings,proto3" json:"warnings,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1357,6 +1374,13 @@ func (*CreateSessionResponse) Descriptor() ([]byte, []int) {
 func (x *CreateSessionResponse) GetSession() *Session {
 	if x != nil {
 		return x.Session
+	}
+	return nil
+}
+
+func (x *CreateSessionResponse) GetWarnings() []string {
+	if x != nil {
+		return x.Warnings
 	}
 	return nil
 }
@@ -1411,7 +1435,9 @@ func (x *UpdateSessionRequest) GetSpec() *SessionSpec {
 type UpdateSessionResponse struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// The updated session.
-	Session       *Session `protobuf:"bytes,1,opt,name=session,proto3" json:"session,omitempty"`
+	Session *Session `protobuf:"bytes,1,opt,name=session,proto3" json:"session,omitempty"`
+	// As in CreateSessionResponse. The session is updated all the same.
+	Warnings      []string `protobuf:"bytes,2,rep,name=warnings,proto3" json:"warnings,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1449,6 +1475,13 @@ func (*UpdateSessionResponse) Descriptor() ([]byte, []int) {
 func (x *UpdateSessionResponse) GetSession() *Session {
 	if x != nil {
 		return x.Session
+	}
+	return nil
+}
+
+func (x *UpdateSessionResponse) GetWarnings() []string {
+	if x != nil {
+		return x.Warnings
 	}
 	return nil
 }
@@ -1969,10 +2002,11 @@ const file_gotwamp_v1_sender_proto_rawDesc = "" +
 	"\x06run_id\x18\x01 \x01(\tR\x05runId\"\x12\n" +
 	"\x10StopTestResponse\">\n" +
 	"\x12ResolveTestRequest\x12(\n" +
-	"\x04spec\x18\x01 \x01(\v2\x14.gotwamp.v1.TestSpecR\x04spec\"v\n" +
+	"\x04spec\x18\x01 \x01(\v2\x14.gotwamp.v1.TestSpecR\x04spec\"\x92\x01\n" +
 	"\x13ResolveTestResponse\x12(\n" +
 	"\x04spec\x18\x01 \x01(\v2\x14.gotwamp.v1.TestSpecR\x04spec\x125\n" +
-	"\asources\x18\x02 \x03(\v2\x1b.gotwamp.v1.ParameterSourceR\asources\"d\n" +
+	"\asources\x18\x02 \x03(\v2\x1b.gotwamp.v1.ParameterSourceR\asources\x12\x1a\n" +
+	"\bwarnings\x18\x03 \x03(\tR\bwarnings\"d\n" +
 	"\x0fParameterSource\x12\x1c\n" +
 	"\tparameter\x18\x01 \x01(\tR\tparameter\x123\n" +
 	"\x06origin\x18\x02 \x01(\x0e2\x1b.gotwamp.v1.ParameterOriginR\x06origin\"J\n" +
@@ -1989,13 +2023,15 @@ const file_gotwamp_v1_sender_proto_rawDesc = "" +
 	"\x12GetSessionResponse\x12-\n" +
 	"\asession\x18\x01 \x01(\v2\x13.gotwamp.v1.SessionR\asession\"C\n" +
 	"\x14CreateSessionRequest\x12+\n" +
-	"\x04spec\x18\x01 \x01(\v2\x17.gotwamp.v1.SessionSpecR\x04spec\"F\n" +
+	"\x04spec\x18\x01 \x01(\v2\x17.gotwamp.v1.SessionSpecR\x04spec\"b\n" +
 	"\x15CreateSessionResponse\x12-\n" +
-	"\asession\x18\x01 \x01(\v2\x13.gotwamp.v1.SessionR\asession\"C\n" +
+	"\asession\x18\x01 \x01(\v2\x13.gotwamp.v1.SessionR\asession\x12\x1a\n" +
+	"\bwarnings\x18\x02 \x03(\tR\bwarnings\"C\n" +
 	"\x14UpdateSessionRequest\x12+\n" +
-	"\x04spec\x18\x01 \x01(\v2\x17.gotwamp.v1.SessionSpecR\x04spec\"F\n" +
+	"\x04spec\x18\x01 \x01(\v2\x17.gotwamp.v1.SessionSpecR\x04spec\"b\n" +
 	"\x15UpdateSessionResponse\x12-\n" +
-	"\asession\x18\x01 \x01(\v2\x13.gotwamp.v1.SessionR\asession\"*\n" +
+	"\asession\x18\x01 \x01(\v2\x13.gotwamp.v1.SessionR\asession\x12\x1a\n" +
+	"\bwarnings\x18\x02 \x03(\tR\bwarnings\"*\n" +
 	"\x14DeleteSessionRequest\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\"\x17\n" +
 	"\x15DeleteSessionResponse\")\n" +
@@ -2024,10 +2060,10 @@ const file_gotwamp_v1_sender_proto_rawDesc = "" +
 	"\fScheduleType\x12\x1d\n" +
 	"\x19SCHEDULE_TYPE_UNSPECIFIED\x10\x00\x12\x1a\n" +
 	"\x16SCHEDULE_TYPE_PERIODIC\x10\x01\x12\x1c\n" +
-	"\x18SCHEDULE_TYPE_CONTINUOUS\x10\x02*~\n" +
+	"\x18SCHEDULE_TYPE_CONTINUOUS\x10\x02*\x82\x01\n" +
 	"\fSessionState\x12\x1d\n" +
-	"\x19SESSION_STATE_UNSPECIFIED\x10\x00\x12\x19\n" +
-	"\x15SESSION_STATE_CREATED\x10\x01\x12\x19\n" +
+	"\x19SESSION_STATE_UNSPECIFIED\x10\x00\x12\x1d\n" +
+	"\x15SESSION_STATE_CREATED\x10\x01\x1a\x02\b\x01\x12\x19\n" +
 	"\x15SESSION_STATE_RUNNING\x10\x02\x12\x19\n" +
 	"\x15SESSION_STATE_STOPPED\x10\x03*b\n" +
 	"\rSessionSource\x12\x1e\n" +

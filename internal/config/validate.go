@@ -200,6 +200,8 @@ func (k *checker) freeText(c *Config) {
 
 // entryPath is the path of the entry key of the map at path. A key with a
 // control character is quoted: the path is printed.
+//
+//declscope:shared // the warnings of a session (noeffect.go) name its labels
 func entryPath(path, key string) string {
 	if hasControl(key) {
 		key = strconv.Quote(key)
@@ -763,8 +765,6 @@ func (k *checker) labels(path string, labels map[string]string) {
 			k.errorf(p, "label name is reserved")
 		case len(labels[key]) > maxLabelValue || !utf8.ValidString(labels[key]):
 			k.errorf(p, "label value must be valid UTF-8 of at most %d octets", maxLabelValue)
-		case strings.HasPrefix(key, "__"):
-			k.warnf(p, "is missing from the Prometheus metrics: Prometheus reserves the label names that begin with __")
 		}
 		k.text(p, labels[key])
 	}

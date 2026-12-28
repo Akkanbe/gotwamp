@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"fmt"
 	"io"
 	"strings"
 	"testing"
@@ -75,6 +76,25 @@ func TestMCPRunTest(t *testing.T) {
 		if _, ok := a.Structured["summary"]; ok == strings.Contains(tt.name, "comparison") {
 			t.Errorf("%s: %+v", tt.name, a)
 		}
+	}
+}
+
+// TestMCPRunTestWarnings: the answer has what ResolveTest warns of, and no
+// member for it when there is nothing.
+func TestMCPRunTestWarnings(t *testing.T) {
+	h := newRunHarness(t, time.Second)
+	h.fake.events = []*gotwampv1.TestEvent{summaryEvent(&gotwampv1.RunSummary{Sent: 1})}
+	if a := h.runTest(t, `{"target":"192.0.2.1"}`); a.IsError || a.Structured["warnings"] != nil {
+		t.Errorf("without warnings: %+v", a)
+	}
+	resolve := h.fake.resolve
+	h.fake.resolve = func(spec *gotwampv1.TestSpec) *gotwampv1.ResolveTestResponse {
+		resp := resolve(spec)
+		resp.Warnings = []string{"key_id has no effect"}
+		return resp
+	}
+	if a := h.runTest(t, `{"target":"192.0.2.1","key_id":"alice"}`); a.IsError || fmt.Sprint(a.Structured["warnings"]) != "[key_id has no effect]" {
+		t.Errorf("with a warning: %+v", a)
 	}
 }
 

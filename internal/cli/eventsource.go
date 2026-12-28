@@ -11,6 +11,9 @@ import (
 //
 //declscope:shared // ping reads it; daemonrun.go and directrun.go implement it
 type eventSource interface {
+	// warnings are what the resolution of the test says about settings
+	// without effect (SPEC §10.3).
+	warnings() []string
 	// recv returns the next event, and io.EOF after the last one. Its other
 	// errors carry the exit status.
 	recv() (*gotwampv1.TestEvent, error)

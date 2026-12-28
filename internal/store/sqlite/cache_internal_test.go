@@ -82,14 +82,14 @@ func TestReaderWriterLockOrder(t *testing.T) {
 	time.Sleep(100 * time.Millisecond) // the reader waits for the connection
 	close(release)
 	within(t, "the reader", read)
-	ranged := make(chan struct{})
+	paged := make(chan struct{})
 	go func() {
-		defer close(ranged)
-		if got := s.Range("a", t0, t0.Add(time.Hour)); len(got) != 3 {
-			t.Errorf("Range = %d results, want 3", len(got))
+		defer close(paged)
+		if got := s.Page("a", store.PageQuery{Since: t0, Limit: 10}); len(got) != 3 {
+			t.Errorf("Page = %d results, want 3", len(got))
 		}
 	}()
-	within(t, "Range behind the writer", ranged)
+	within(t, "Page behind the writer", paged)
 	closed := make(chan struct{})
 	go func() {
 		defer close(closed)
@@ -117,7 +117,7 @@ func TestDeletedDefinitionsCollected(t *testing.T) {
 		runtime.AddCleanup(info, func(int) { collected.Add(1) }, 0)
 		s.Publish(resultOf(info, t0.Add(time.Duration(i)*time.Second), fmt.Sprint(i)))
 	}
-	_ = s.Range("gen", t0, t0.Add(time.Hour)) // read them back: the reader cache takes them too
+	_ = s.Page("gen", store.PageQuery{Since: t0, Limit: 100}) // read them back: the reader cache takes them too
 	s.Delete("gen")
 	s.queue(op{sweep: true})
 	for range 50 {
@@ -168,8 +168,8 @@ func TestCommitFailureRecovery(t *testing.T) {
 	for i := range 3 {
 		s.Publish(resultOf(info, t0.Add(time.Duration(i+1)*time.Second), fmt.Sprint(i)))
 	}
-	if got := s.Range("a", t0, t0.Add(time.Hour)); len(got) != 3 {
-		t.Errorf("Range = %d results after the cause is gone, want 3", len(got))
+	if got := s.Page("a", store.PageQuery{Since: t0, Limit: 10}); len(got) != 3 {
+		t.Errorf("Page = %d results after the cause is gone, want 3", len(got))
 	}
 	if st := s.Stats(); st.Written != 3 || st.Failed != 1 {
 		t.Errorf("stats %+v, want 3 written and the 1 failure", st)

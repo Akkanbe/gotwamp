@@ -9,7 +9,6 @@ import (
 	"slices"
 	"strings"
 	"testing"
-	"unicode"
 
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
@@ -32,6 +31,11 @@ func TestPrintable(t *testing.T) {
 		"\x7f\u0080\u009b\u00a0": `\x7f\u0080\u009b` + "\u00a0",
 		"octet \x9b2J":           `octet \x9b2J`,
 		"\ufffd":                 "\ufffd",
+		// The bidirectional controls, and the neighbors of their ranges.
+		"\u061b\u061c\u061d":                         "\u061b" + `\u061c` + "\u061d",
+		"\u200d\u200e\u200f\u2010":                   "\u200d" + `\u200e\u200f` + "\u2010",
+		"\u2029\u202a\u202b\u202c\u202d\u202e\u202f": "\u2029" + `\u202a\u202b\u202c\u202d\u202e` + "\u202f",
+		"\u2065\u2066\u2067\u2068\u2069\u206a":       "\u2065" + `\u2066\u2067\u2068\u2069` + "\u206a",
 	} {
 		if got := printable(in); got != want || printable(got) != want {
 			t.Errorf("printable(%q) = %q, want %q", in, got, want)
@@ -43,8 +47,28 @@ func TestPrintable(t *testing.T) {
 }
 
 // hostileText has an escape sequence, a line of its own, a C1 character (which
-// some terminals take for ESC [), a tab and DEL.
-const hostileText = "x\x1b[2J\nforged\u009b31m\t\x7f"
+// some terminals take for ESC [), a tab, DEL, and bidirectional controls that
+// turn the text after them around. A JSON encoder need not escape U+2028.
+const hostileText = "x\x1b[2J\nforged\u009b31m\t\x7f\u0085\u202egnp.exe\u2066\u200f\u061c\u2028東京"
+
+// hostileIn reports whether v, a decoded JSON document, has hostileText.
+//
+//declscope:shared // mcptools_test.go reads the results of tools with it
+func hostileIn(v any) bool {
+	switch v := v.(type) {
+	case string:
+		return strings.Contains(v, hostileText)
+	case []any:
+		return slices.ContainsFunc(v, hostileIn)
+	case map[string]any:
+		for k, e := range v {
+			if hostileIn(k) || hostileIn(e) {
+				return true
+			}
+		}
+	}
+	return false
+}
 
 // fillHostile sets every string in m to hostileText, and creates the messages
 // and sets the enums that m lacks, so that the test covers fields that are added
@@ -101,6 +125,8 @@ func (s hostileStream) SendMsg(m any) error {
 // hostileDaemon serves fake on a socket, with hostileText wherever its answers
 // have text, or, if refuses is set, in the error of every RPC. An older
 // gotwampd lets such text through, in the labels of a session for example.
+//
+//declscope:shared // mcptools_test.go calls the tools against it
 func hostileDaemon(t *testing.T, fake *fakeDaemon, refuses bool) (socket string) {
 	t.Helper()
 	refusal := status.Error(codes.FailedPrecondition, hostileText)
@@ -139,7 +165,8 @@ func hostileDaemon(t *testing.T, fake *fakeDaemon, refuses bool) (socket string)
 }
 
 // TestHostileText: text of gotwampd cannot act on the terminal, nor pass for
-// lines of the output, in any command.
+// lines of the output, in any command. A reader of the JSON output gets it as it
+// is.
 func TestHostileText(t *testing.T) {
 	fake := newFakeDaemon()
 	fake.resolve = func(s *gotwampv1.TestSpec) *gotwampv1.ResolveTestResponse {
@@ -159,6 +186,7 @@ func TestHostileText(t *testing.T) {
 			Spec: &gotwampv1.TestSpec{Compare: compare}, Rows: []*gotwampv1.ComparisonRow{{}, {}},
 		}}},
 	}
+	fake.watch = run
 	answers, refuses := hostileDaemon(t, fake, false), hostileDaemon(t, fake, true)
 	for _, tc := range []struct {
 		args   []string
@@ -172,6 +200,7 @@ func TestHostileText(t *testing.T) {
 		{args: []string{"session", "show", "tokyo"}},
 		{args: []string{"session", "add", "a", "--target", "192.0.2.10"}},
 		{args: []string{"stats", "tokyo"}},
+		{args: []string{"watch"}},
 		{args: []string{"reflector", "status"}},
 		{args: []string{"reflector", "sessions"}},
 		{args: []string{"ping", "--dry-run", "192.0.2.10"}},
@@ -189,18 +218,26 @@ func TestHostileText(t *testing.T) {
 				var out, errb bytes.Buffer
 				Main(t.Context(), append([]string{"--socket", socket, "--output", output}, tc.args...), BuildInfo{},
 					Env{Stdout: &out, Stderr: &errb, Getenv: func(string) string { return "" }})
-				raw := func(r rune) bool { return unicode.IsControl(r) && r != '\n' && (r != '\t' || !twping) }
+				raw := func(r rune) bool { return actsOnTerminal(r) && r != '\n' && (r != '\t' || !twping) }
 				all := out.String() + errb.String()
 				if output == "table" && !strings.Contains(all, `x\x1b[2J`) {
 					t.Errorf("%v: the text is not there:\n%q", tc.args, all)
 				}
-				if output != "table" { // the encoder escapes what JSON must
-					raw = func(r rune) bool { return r < ' ' && r != '\n' }
+				if output != "table" {
+					if strings.ContainsRune(out.String(), '\u2028') {
+						t.Errorf("%v --output %s: U+2028 as it is:\n%q", tc.args, output, out.String())
+					}
+					found := false
 					for dec := json.NewDecoder(&out); dec.More(); {
-						if err := dec.Decode(new(any)); err != nil {
+						var doc any
+						if err := dec.Decode(&doc); err != nil {
 							t.Errorf("%v --output %s: %v", tc.args, output, err)
 							break
 						}
+						found = found || hostileIn(doc)
+					}
+					if socket == answers && !found {
+						t.Errorf("%v --output %s: the text does not read back:\n%q", tc.args, output, all)
 					}
 				}
 				// An error can have several lines, so refusals keep theirs.

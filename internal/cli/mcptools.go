@@ -188,8 +188,31 @@ func mcpTools(h *mcpHost) []mcp.Tool {
 	if h.allowTests {
 		tools = append(tools, mcpRunTool(h))
 	}
+	for i := range tools {
+		tools[i].Call = mcpPrintable(tools[i].Call)
+	}
 	return tools
 }
+
+// mcpPrintable is the call of a tool with the text in its result escaped as in
+// the output of the other commands: a client can show it in a terminal. The
+// JSON stays the same to its reader.
+func mcpPrintable(call mcpToolCall) mcpToolCall {
+	return func(ctx context.Context, args json.RawMessage) (mcp.Result, error) {
+		r, err := call(ctx, args)
+		r.JSON = escapeJSON(r.JSON)
+		for i, n := range r.Notes {
+			r.Notes[i] = printableLines(n)
+		}
+		if err != nil {
+			err = errors.New(printableLines(err.Error()))
+		}
+		return r, err
+	}
+}
+
+// mcpToolCall is what a tool does (mcp.Tool).
+type mcpToolCall = func(ctx context.Context, args json.RawMessage) (mcp.Result, error)
 
 // mcpRPC is a tool that calls one unary RPC. Its arguments are the message Q
 // in JSON, and its result is the message R as the commands print it.

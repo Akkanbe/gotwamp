@@ -179,10 +179,10 @@ func (pf *pingFlags) register(f *pflag.FlagSet) {
 	f.StringVarP(&pf.iface, "interface", "B", "", "network interface or VRF to bind the control connection and the test socket to")
 	f.BoolVarP(&pf.ipv4, "ipv4", "4", false, "use IPv4")
 	f.BoolVarP(&pf.ipv6, "ipv6", "6", false, "use IPv6")
-	f.BoolVarP(&pf.zeroAddresses, "zero-addresses", "Z", false, "send zero addresses in Request-TW-Session (NAT)")
-	f.StringVar(&pf.startTime, "start-time", "zero", "Start Time field: zero or now")
+	f.BoolVarP(&pf.zeroAddresses, "zero-addresses", "Z", false, "send zero addresses in Request-TW-Session (NAT, Full)")
+	f.StringVar(&pf.startTime, "start-time", "zero", "Start Time field of Request-TW-Session: zero or now (Full)")
 	pf.controlTimeout = seconds(15 * time.Second)
-	f.Var(&pf.controlTimeout, "control-timeout", "TWAMP-Control timeout")
+	f.Var(&pf.controlTimeout, "control-timeout", "TWAMP-Control timeout (Full)")
 	f.Uint32Var(&pf.maxPBKDF2Count, "max-pbkdf2-count", 32768,
 		"largest Count (PBKDF2 iterations) of a Server Greeting to accept, 1024-4194304 (RFC 5357 section 6, Full)")
 	f.StringVar(&pf.reflectorSeq, "reflector-sequence", "stateful",
@@ -421,11 +421,12 @@ func (pf *pingFlags) mode(lightGiven bool) (gotwampv1.Mode, error) {
 }
 
 // extensions sets the TWAMP extensions of Full and STAMP of Light, and
-// refuses those of the other mode than the one s asks for.
+// refuses those of the other mode than the one s asks for, and with them the
+// other flags that only TWAMP-Control uses.
 func (pf *pingFlags) extensions(set func(string) bool, s *gotwampv1.TestSpec) error {
-	for _, name := range []string{"isc", "symmetrical", "reflect-octets", "padding-to-reflect", "require-extension"} {
+	for _, name := range []string{"isc", "symmetrical", "reflect-octets", "padding-to-reflect", "require-extension", "control-timeout", "zero-addresses", "start-time"} {
 		if s.GetMode() == gotwampv1.Mode_MODE_LIGHT && set(name) {
-			return exitf(ExitUsage, "--%s applies to TWAMP Full, not --light", name)
+			return exitf(ExitUsage, "--%s applies to TWAMP Full, not --light, which has no control connection: leave out one of them", name)
 		}
 	}
 	for _, name := range []string{"stamp", "ssid", "stamp-tlv", "stamp-reply-dscp", "stamp-authenticated", "stamp-hmac-tlv", "stamp-zero-ssid"} {
@@ -543,6 +544,9 @@ func runPing(ctx context.Context, g *globals, w io.Writer, open openRun, spec *g
 		return err
 	}
 	defer src.close()
+	for _, msg := range src.warnings() {
+		g.warn(msg)
+	}
 
 	// The first interrupt stops the run, which then delivers the aborted
 	// summary; a second one gives up on it (Main cancels ctx).

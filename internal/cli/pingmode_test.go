@@ -24,7 +24,7 @@ var lightByDefault = map[string]func(*config.Config){
 }
 
 // quick are the flags of a short test.
-var quick = []string{"-c", "2", "-i", "10ms", "-L", "500ms", "--control-timeout", "2s"}
+var quick = []string{"-c", "2", "-i", "10ms", "-L", "500ms"}
 
 // TestPingInheritedMode: a ping without --light, --full and --profile takes
 // its mode from the peer profile of sender.defaults, else from its mode.
@@ -180,5 +180,53 @@ func TestPingModeRefusals(t *testing.T) {
 	time.Sleep(50 * time.Millisecond)
 	if n := w.touched.Load(); n != 0 {
 		t.Errorf("%d packets or connections", n)
+	}
+}
+
+// TestControlFlagsWithLight: the flags that only TWAMP-Control uses are refused
+// next to --light, whatever their value, in every command that takes them. They
+// are not where something else makes the test a Light one.
+func TestControlFlagsWithLight(t *testing.T) {
+	h := newHarness(t)
+	h.fake.events = scriptedRun()
+	commands := [][]string{
+		{"ping", "192.0.2.10"},
+		{"ping", "192.0.2.10", "--direct", "-c", "1", "-L", "100ms"},
+		{"ping", "192.0.2.10", "--dry-run", "--direct"},
+		{"session", "add", "lab", "--target", "192.0.2.10"},
+		{"session", "update", "lab", "--target", "192.0.2.10"},
+	}
+	for flag, values := range map[string][][]string{
+		"--control-timeout": {{"--control-timeout", "3"}, {"--control-timeout", "15s"}},
+		"--zero-addresses":  {{"-Z"}, {"--zero-addresses"}, {"--zero-addresses=false"}},
+		"--start-time":      {{"--start-time", "now"}, {"--start-time", "zero"}},
+		"--isc":             {{"--isc"}},
+	} {
+		want := flag + " applies to TWAMP Full, not --light, which has no control connection: leave out one of them"
+		for _, args := range values {
+			for _, command := range commands {
+				args := slices.Concat(command, args)
+				if code, out, errs := h.run(t.Context(), append(args, "--light")...); code != ExitUsage || out != "" || !strings.Contains(errs, want) {
+					t.Errorf("%v --light: exit %d, want %d with %q: %s%s", args, code, ExitUsage, want, out, errs)
+				}
+				if slices.Contains(command, "--direct") && !slices.Contains(command, "--dry-run") {
+					continue // it would measure
+				}
+				if code, _, errs := h.run(t.Context(), append(args, "--light=false")...); code != ExitOK {
+					t.Errorf("%v --light=false: exit %d: %s", args, code, errs)
+				}
+			}
+		}
+	}
+
+	flags := []string{"-Z", "--start-time", "now", "--control-timeout", "3s"}
+	for origin, edit := range lightByDefault {
+		p := startPeer(t, edit)
+		if o := gotwamp(t.Context(), nil, nil, slices.Concat([]string{"ping", "--socket", p.socket, "--dry-run", "127.0.0.1"}, flags)...); o.code != ExitOK || !strings.Contains(o.stdout, "light") {
+			t.Errorf("Light by %s: exit %d\n%s%s", origin, o.code, o.stdout, o.stderr)
+		}
+	}
+	if o := gotwamp(t.Context(), nil, nil, slices.Concat([]string{"ping", "--direct", "--dry-run", "--profile", "twamp-light", "127.0.0.1"}, flags)...); o.code != ExitOK || !strings.Contains(o.stdout, "light") {
+		t.Errorf("Light by --profile: exit %d\n%s%s", o.code, o.stdout, o.stderr)
 	}
 }

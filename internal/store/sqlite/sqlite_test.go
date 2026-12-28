@@ -63,6 +63,16 @@ func open(t *testing.T, cfg sqlite.Config) *sqlite.Store {
 	return s
 }
 
+// stored returns the summaries of session in the database since T0, up to
+// 1,000 of them.
+func stored(s *sqlite.Store, session string) []store.Event {
+	var events []store.Event
+	for _, e := range s.Page(session, store.PageQuery{Since: storetest.T0, Limit: 1000}) {
+		events = append(events, e.Event)
+	}
+	return events
+}
+
 // TestContract runs the store contract on the SQLite store.
 func TestContract(t *testing.T) {
 	storetest.Run(t, func(t *testing.T, history, maxPackets int) store.Store {
@@ -109,7 +119,7 @@ func sameEvent(t *testing.T, got, want store.Event) {
 }
 
 // TestRestart checks that results survive closing and reopening: the latest
-// History in memory for Recent, all of them in the database for Range, with
+// History in memory for Recent, all summaries in the database for Page, with
 // every field of the summaries, the run errors and the session definitions.
 func TestRestart(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "results.db")
@@ -149,14 +159,14 @@ func TestRestart(t *testing.T) {
 	for i, e := range recent {
 		sameEvent(t, e, published[3+i])
 	}
-	all := s.Range("alpha", storetest.T0, storetest.T0.Add(time.Hour))
-	if len(all) != 6 {
-		t.Fatalf("Range = %d events, want all 6", len(all))
+	all := stored(s, "alpha")
+	if len(all) != 5 {
+		t.Fatalf("Page = %d events, want all 5 summaries", len(all))
 	}
 	for i, e := range all {
 		sameEvent(t, e, published[i])
 	}
-	if all[0].Session != all[5].Session || all[0].Session.Definition != info.Definition {
+	if all[0].Session != all[4].Session || all[0].Session != recent[2].Session || all[0].Session.Definition != info.Definition {
 		t.Errorf("descriptions not shared or definition lost: %+v", all[0].Session)
 	}
 }
@@ -187,10 +197,10 @@ func TestTimesInUTC(t *testing.T) {
 			t.Errorf("%s: %s = %v (time.Local %t), want %v in time.UTC", how, field, got, got.Location() == time.Local, want)
 		}
 	}
-	check := func(how string, events []store.Event) {
+	check := func(how string, events []store.Event, want int) {
 		t.Helper()
-		if len(events) != len(published) || events[0].Summary == nil {
-			t.Fatalf("%s = %+v, want the %d events published", how, events, len(published))
+		if len(events) != want || events[0].Summary == nil {
+			t.Fatalf("%s = %+v, want the first %d events published", how, events, want)
 		}
 		for i, e := range events {
 			inUTC(how, fmt.Sprintf("event %d Time", i), e.Time, published[i].Time)
@@ -198,13 +208,13 @@ func TestTimesInUTC(t *testing.T) {
 		inUTC(how, "StartedAt", events[0].Summary.StartedAt, sum.StartedAt)
 		inUTC(how, "EndedAt", events[0].Summary.EndedAt, sum.EndedAt)
 	}
-	check("Range", s.Range("alpha", storetest.T0, storetest.T0.Add(time.Hour)))
+	check("Page", stored(s, "alpha"), 1) // without the run error
 	if err := s.Close(); err != nil {
 		t.Fatal(err)
 	}
 	s = open(t, sqlite.Config{Path: path, Retention: -1})
-	check("Recent after a restart", s.Recent("alpha", 0))
-	check("Range after a restart", s.Range("alpha", storetest.T0, storetest.T0.Add(time.Hour)))
+	check("Recent after a restart", s.Recent("alpha", 0), 2)
+	check("Page after a restart", stored(s, "alpha"), 1)
 }
 
 func TestRetention(t *testing.T) {
@@ -214,10 +224,10 @@ func TestRetention(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	s.Publish(storetest.SummaryAt(storetest.Alpha, 0))             // 48 h old
-	s.Publish(storetest.SummaryAt(storetest.Alpha, 25*60))         // 23 h old
-	s.Publish(storetest.SummaryAt(storetest.Beta, 0))              // 48 h old
-	if got := s.Range("alpha", storetest.T0, now); len(got) != 2 { // not swept yet
+	s.Publish(storetest.SummaryAt(storetest.Alpha, 0))     // 48 h old
+	s.Publish(storetest.SummaryAt(storetest.Alpha, 25*60)) // 23 h old
+	s.Publish(storetest.SummaryAt(storetest.Beta, 0))      // 48 h old
+	if got := stored(s, "alpha"); len(got) != 2 {          // not swept yet
 		t.Errorf("before the sweep: %d", len(got))
 	}
 	if err := s.Close(); err != nil {
@@ -225,7 +235,7 @@ func TestRetention(t *testing.T) {
 	}
 	// Open sweeps: beta has no result left.
 	s = open(t, sqlite.Config{Path: path, Retention: 24 * time.Hour, Now: func() time.Time { return now }})
-	if got := storetest.Sents(s.Range("alpha", storetest.T0, now)); !slices.Equal(got, []int{25 * 60}) {
+	if got := storetest.Sents(stored(s, "alpha")); !slices.Equal(got, []int{25 * 60}) {
 		t.Errorf("after the sweep: %v", got)
 	}
 	if got := s.Sessions(); !slices.Equal(got, []string{"alpha"}) {
@@ -284,12 +294,11 @@ func TestPacketsRetention(t *testing.T) {
 		t.Fatal(err)
 	}
 	publishRun(s, "r1", 1, storetest.T0)
-	stored := func() int { return len(s.Range("alpha", storetest.T0, storetest.T0.Add(time.Hour))) }
-	if n := stored(); n != 1 {
+	if n := len(stored(s, "alpha")); n != 1 {
 		t.Fatalf("%d results in the database", n)
 	}
 	now.Store(storetest.T0.Add(48 * time.Hour).UnixNano())
-	for deadline := time.Now().Add(10 * time.Second); stored() != 0; time.Sleep(5 * time.Millisecond) {
+	for deadline := time.Now().Add(10 * time.Second); len(stored(s, "alpha")) != 0; time.Sleep(5 * time.Millisecond) {
 		if time.Now().After(deadline) {
 			t.Fatal("the result did not expire")
 		}
@@ -334,7 +343,7 @@ func TestCorruptFile(t *testing.T) {
 	var log bytes.Buffer
 	s := open(t, sqlite.Config{Path: path, ResetCorrupt: true, Logger: slog.New(slog.NewTextHandler(&log, nil))})
 	s.Publish(storetest.SummaryAt(storetest.Alpha, 1))
-	if got := s.Range("alpha", storetest.T0, storetest.T0.Add(time.Hour)); len(got) != 1 {
+	if got := stored(s, "alpha"); len(got) != 1 {
 		t.Errorf("the fresh database holds %d results", len(got))
 	}
 	aside, _ := filepath.Glob(path + ".corrupt-*")
@@ -380,8 +389,8 @@ func TestPublishAfterClose(t *testing.T) {
 	if st := s.Stats(); st.Dropped != 1 {
 		t.Errorf("stats %+v", st)
 	}
-	if got := s.Range("alpha", storetest.T0, storetest.T0.Add(time.Hour)); len(got) != 0 {
-		t.Errorf("Range after Close = %v", got)
+	if got := stored(s, "alpha"); len(got) != 0 {
+		t.Errorf("Page after Close = %v", got)
 	}
 }
 
@@ -398,14 +407,14 @@ func TestConcurrent(t *testing.T) {
 		})
 		wg.Go(func() {
 			for range 20 {
-				_ = s.Range(info.Name, storetest.T0, storetest.T0.Add(time.Hour))
+				_ = stored(s, info.Name)
 				_ = s.Recent(info.Name, 5)
 			}
 		})
 	}
 	wg.Wait()
 	for g := range 4 {
-		if n := len(s.Range(string(rune('a'+g)), storetest.T0, storetest.T0.Add(24*time.Hour))); n != 200 {
+		if n := len(stored(s, string(rune('a'+g)))); n != 200 {
 			t.Errorf("session %c: %d results", 'a'+g, n)
 		}
 	}
@@ -429,7 +438,7 @@ func BenchmarkPublish(b *testing.B) {
 		s.Publish(store.Event{Kind: store.EventRunSummary, Time: storetest.T0.Add(time.Duration(i) * time.Second), Session: info, RunID: "r", Summary: sum})
 		i++
 	}
-	_ = s.Range("bench", storetest.T0, storetest.T0) // waits for the writer
+	_ = s.Page("bench", store.PageQuery{Since: storetest.T0}) // waits for the writer
 	b.ReportMetric(float64(i)/time.Since(start).Seconds(), "summaries/s")
 	if st := s.Stats(); st.Dropped != 0 {
 		b.Errorf("dropped %d", st.Dropped)
@@ -481,7 +490,7 @@ func TestVersion1Database(t *testing.T) {
 	}
 
 	s = open(t, sqlite.Config{Path: path, History: 10, Retention: -1})
-	got := s.Range("old", storetest.T0, storetest.T0.Add(time.Hour))
+	got := stored(s, "old")
 	if len(got) != 1 || got[0].RunID != "01OLD" {
 		t.Fatalf("version 1 rows: %+v", got)
 	}
@@ -497,14 +506,14 @@ func TestVersion1Database(t *testing.T) {
 	if sum := got[0].Summary; sum.Malformed != 1 || sum.ForeignSource != 2 || sum.AuthFailed != 0 {
 		t.Errorf("discards of a version 1 summary: malformed %d, auth %d, foreign %d", sum.Malformed, sum.AuthFailed, sum.ForeignSource)
 	}
-	if e := s.Range("failed", storetest.T0, storetest.T0.Add(time.Hour)); len(e) != 1 || *e[0].Error != (store.RunError{Stage: "request", Message: "accept=5", Accept: 5}) {
+	if e := s.Recent("failed", 0); len(e) != 1 || *e[0].Error != (store.RunError{Stage: "request", Message: "accept=5", Accept: 5}) {
 		t.Errorf("version 1 error: %+v", e)
 	}
 	if r := s.Recent("old", 0); len(r) != 1 {
 		t.Errorf("Recent of version 1 rows: %d", len(r))
 	}
 	s.Publish(store.Event{Kind: store.EventRunSummary, Time: storetest.T0.Add(time.Minute), Session: got[0].Session, RunID: "01NEW", Summary: richSummary(2)})
-	if r := s.Range("old", storetest.T0, storetest.T0.Add(time.Hour)); len(r) != 2 || r[1].RunID != "01NEW" {
+	if r := stored(s, "old"); len(r) != 2 || r[1].RunID != "01NEW" {
 		t.Errorf("old and new rows: %+v", r)
 	}
 	// The database is version 2 now: a gotwampd of version 1 refuses it.

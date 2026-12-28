@@ -8,8 +8,9 @@
 // and the watchers as before, and queues the results to keep for one writer
 // goroutine, so that a slow disk never holds up a run. Recent, Packets,
 // Sessions and Watch answer from memory, which Open fills with the latest
-// results of each session; Range reads the database, so that it reaches back
-// as far as the retention. Per-packet records stay in memory only.
+// results of each session; Page since a time reads the database, so that it
+// reaches back as far as the retention. Per-packet records stay in memory
+// only.
 //
 // The database uses the WAL journal. Its schema carries a version, upgraded
 // on Open; results older than the retention are deleted every hour.

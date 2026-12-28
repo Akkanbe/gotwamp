@@ -44,7 +44,7 @@ Most documents are messages of the gRPC API in the JSON form of Protocol Buffers
 - Enum values are strings with the name of the value, such as `"MODE_FULL"`. The value that ends in `_UNSPECIFIED` means "not set" or "does not apply"
 - Bytes are in Base64. The only such fields are `sid` and `source_mac`, which the text output shows in hexadecimal
 - Zeros, `false`, empty strings and empty lists are printed. **An absent field is therefore not a zero**: it means that there is no value or that it is not known. [Fields that can be absent](#fields-that-can-be-absent) lists them
-- Strings hold text as gotwampd has it. U+0000–U+001F are escaped, as JSON requires, but the control characters U+007F–U+009F are not: escape them before you print a value to a terminal. The table output does so itself
+- Strings hold text as gotwampd has it. The characters that a terminal can act on are written as `\uXXXX`: the control characters U+0000–U+001F and U+007F–U+009F, and the bidirectional controls U+061C, U+200E, U+200F, U+202A–U+202E and U+2066–U+2069. So are U+2028 and U+2029, which end a line for some readers. A JSON reader turns them back, so escape them again before you print a value to a terminal (`jq -r` does not). The table output has such escapes too
 - White space, and the order of the fields, mean nothing. The white space differs between builds on purpose
 
 When `gotwamp` and gotwampd have different versions, a field that `gotwamp` does not know is left out, and an enum value that it does not know is printed as its number.
@@ -923,6 +923,8 @@ In TWAMP Light nothing is negotiated. `assumed` lists what the options say of th
 ### A test before it runs
 
 `--dry-run` resolves the parameters as the run would and prints them. It opens no connection to the target, sends no packet and looks up no name. Without `--direct` it asks gotwampd, whose `sender.defaults` apply; an older gotwampd that cannot tell makes it fail with exit status 4 and does not run the test either.
+
+`warnings` names the settings of the request that have no effect ([config.md](config.md#settings-without-effect)), one sentence each, for people. stderr has them as well. Without `--dry-run` they are on stderr only. The list is empty when an older gotwampd answers, which does not know them.
 
 `sources` says where each value that is not the built-in default comes from: `PARAMETER_ORIGIN_REQUEST` (the command line), `PARAMETER_ORIGIN_DERIVED` (it follows from another parameter), `PARAMETER_ORIGIN_PROFILE` (the [peer profile](#peer-profiles) that `spec.profile` names) or `PARAMETER_ORIGIN_SENDER_DEFAULTS` (the configuration of gotwampd). `spec` is a complete `spec` as in the `started` event of the first example, and is left out here.
 

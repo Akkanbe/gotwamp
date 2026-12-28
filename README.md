@@ -561,7 +561,7 @@ The definitions are in `api/proto/gotwamp/v1/`.
 3. `golangci-lint` (the standard set + `errcheck`, `gosec`, `revive`; configured in `.golangci.yml`)
 4. `declscope shrink ./...`, then `declscope ./...`
 5. `buf lint` and the `buf format` check
-6. `.github/scripts/actions-pinned.sh`: the workflows pin every action by the SHA of a commit
+6. `.github/scripts/actions-pinned.sh` and `checkout-credentials.sh`: the workflows pin every action by the SHA of a commit, and no checkout leaves the token of the workflow in the working tree
 
 The generated code (`internal/api/gen`) is excluded from every Go linter.
 

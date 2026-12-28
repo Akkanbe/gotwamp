@@ -80,9 +80,8 @@ func runError(run string) store.Event {
 // Run runs every case of the contract on stores from newStore.
 func Run(t *testing.T, newStore Factory) {
 	t.Run("history", func(t *testing.T) { history(t, newStore) })
-	t.Run("range", func(t *testing.T) { timeRange(t, newStore) })
-	t.Run("range bounds", func(t *testing.T) { timeRangeBounds(t, newStore) })
 	t.Run("page", func(t *testing.T) { page(t, newStore) })
+	t.Run("page bounds", func(t *testing.T) { pageBounds(t, newStore) })
 	t.Run("page of last", func(t *testing.T) { pageLast(t, newStore) })
 	t.Run("page after changes", func(t *testing.T) { pageChanges(t, newStore) })
 	t.Run("packets", func(t *testing.T) { packets(t, newStore) })
@@ -130,65 +129,6 @@ func history(t *testing.T, newStore Factory) {
 	}
 }
 
-// timeRange: Range returns the summaries in [from, to), oldest first.
-func timeRange(t *testing.T, newStore Factory) {
-	s := newStore(t, 10, 0)
-	for i := range 6 {
-		s.Publish(SummaryAt(Alpha, i))
-	}
-	s.Publish(store.Event{Kind: store.EventWindowSummary, Time: T0.Add(150 * time.Second), Session: Alpha, RunID: "w", Summary: &sender.Summary{Window: 2}})
-	got := Sents(s.Range("alpha", T0.Add(time.Minute), T0.Add(3*time.Minute)))
-	if !slices.Equal(got, []int{1, 2, 0}) {
-		t.Errorf("Range = %v, want 1, 2 and the window summary at 2:30", got)
-	}
-	future := time.Date(2300, 1, 1, 0, 0, 0, 0, time.UTC)
-	if got := Sents(s.Range("alpha", time.Time{}, future)); !slices.Equal(got, []int{0, 1, 2, 0, 3, 4, 5}) {
-		t.Errorf("wide range in time order = %v", got)
-	}
-	if got := s.Range("alpha", T0.Add(time.Hour), T0.Add(2*time.Hour)); len(got) != 0 {
-		t.Errorf("empty range = %v", got)
-	}
-	if got := s.Range("beta", T0, T0.Add(time.Hour)); len(got) != 0 {
-		t.Errorf("unknown session = %v", got)
-	}
-}
-
-// timeRangeBounds: Range keeps the order of publication between results of
-// one time, and takes bounds that are empty, reversed or outside the times a
-// backend can store.
-func timeRangeBounds(t *testing.T, newStore Factory) {
-	s := newStore(t, 10, 0)
-	at := func(sent int, when time.Time) store.Event {
-		e := SummaryAt(Alpha, sent)
-		e.Time = when
-		return e
-	}
-	last := time.Unix(0, math.MaxInt64) // the last time in nanoseconds since 1970
-	for i, when := range []time.Time{T0.Add(time.Minute), T0, T0, T0, last} {
-		s.Publish(at(i, when))
-	}
-	year := func(y int) time.Time { return time.Date(y, 1, 1, 0, 0, 0, 0, time.UTC) }
-	for _, tc := range []struct {
-		name     string
-		from, to time.Time
-		want     []int
-	}{
-		{"same time, in publication order", T0, T0.Add(time.Second), []int{1, 2, 3}},
-		{"from equals to", T0, T0, nil},
-		{"from after to", T0.Add(time.Minute), T0, nil},
-		{"after every time that can be stored", year(2300), year(2400), nil},
-		{"before every time that can be stored", year(1), T0, nil},
-		{"from year 1", year(1), T0.Add(time.Nanosecond), []int{1, 2, 3}},
-		{"to is exclusive at the last time", T0.Add(time.Second), last, []int{0}},
-		{"past the last time", T0.Add(time.Second), last.Add(time.Nanosecond), []int{0, 4}},
-		{"to year 2300", last, year(2300), []int{4}},
-	} {
-		if got := Sents(s.Range("alpha", tc.from, tc.to)); !slices.Equal(got, tc.want) {
-			t.Errorf("%s: Range = %v, want %v", tc.name, got, tc.want)
-		}
-	}
-}
-
 // pageSents returns the Sent of each summary of a page.
 func pageSents(page []store.PageEntry) []int {
 	out := make([]int, 0, len(page))
@@ -198,12 +138,28 @@ func pageSents(page []store.PageEntry) []int {
 	return out
 }
 
-// page: the pages of Page together are the summaries of Range, or without a
-// Since those of Recent, each in its order, whatever the size of the pages.
+// allPages returns the Sent of each summary of the pages that Page returns for
+// q, one after the other.
+func allPages(s store.Store, q store.PageQuery) []int {
+	var sents []int
+	for {
+		p := s.Page("alpha", q)
+		sents = append(sents, pageSents(p)...)
+		if len(p) < q.Limit {
+			return sents
+		}
+		q.After = p[len(p)-1].Position
+	}
+}
+
+// page: the pages of Page together are the summaries published since a time, by
+// their time and then as they were published, or without a Since those of
+// Recent in its order, whatever the size of the pages.
 func page(t *testing.T, newStore Factory) {
 	s := newStore(t, 0, 0)
 	rnd := rand.New(rand.NewPCG(3, 4)) //nolint:gosec // G404: a test
 	const results = 200
+	var published []store.Event // the summaries
 	for i := range results {
 		if rnd.IntN(4) == 0 {
 			s.Publish(runError("failed"))
@@ -215,21 +171,22 @@ func page(t *testing.T, newStore Factory) {
 		}
 		e.Time = T0.Add(time.Duration(i/2+rnd.IntN(10)) * time.Second) // neither in order nor different
 		s.Publish(e)
+		published = append(published, e)
 	}
 	s.Publish(SummaryAt(Beta, 1))
-	summaries := func(events []store.Event) []int {
-		return slices.DeleteFunc(Sents(events), func(sent int) bool { return sent < 0 })
-	}
-	end := T0.Add(time.Hour)
+	recent := Sents(published)
+	slices.SortStableFunc(published, func(a, b store.Event) int { return a.Time.Compare(b.Time) })
+	middle, end := T0.Add(50*time.Second), T0.Add(time.Hour)
+	fromMiddle := slices.IndexFunc(published, func(e store.Event) bool { return !e.Time.Before(middle) })
 	for _, tc := range []struct {
 		name  string
 		since time.Time
 		want  []int
 	}{
-		{"recent", time.Time{}, summaries(s.Recent("alpha", 0))},
-		{"since the start", T0, summaries(s.Range("alpha", T0, end))},
-		{"since 1700", time.Date(1700, 1, 1, 0, 0, 0, 0, time.UTC), summaries(s.Range("alpha", T0, end))},
-		{"since the middle", T0.Add(50 * time.Second), summaries(s.Range("alpha", T0.Add(50*time.Second), end))},
+		{"recent", time.Time{}, recent},
+		{"since the start", T0, Sents(published)},
+		{"since 1700", time.Date(1700, 1, 1, 0, 0, 0, 0, time.UTC), Sents(published)},
+		{"since the middle", middle, Sents(published[fromMiddle:])},
 		{"since the end", end, nil},
 		{"since 2300", time.Date(2300, 1, 1, 0, 0, 0, 0, time.UTC), nil},
 	} {
@@ -237,17 +194,7 @@ func page(t *testing.T, newStore Factory) {
 			if limit == 0 {
 				continue
 			}
-			var got []int
-			q := store.PageQuery{Since: tc.since, Limit: limit}
-			for {
-				p := s.Page("alpha", q)
-				got = append(got, pageSents(p)...)
-				if len(p) < limit {
-					break
-				}
-				q.After = p[len(p)-1].Position
-			}
-			if !slices.Equal(got, tc.want) {
+			if got := allPages(s, store.PageQuery{Since: tc.since, Limit: limit}); !slices.Equal(got, tc.want) {
 				t.Errorf("%s, pages of %d: %v, want %v", tc.name, limit, got, tc.want)
 			}
 		}
@@ -255,6 +202,44 @@ func page(t *testing.T, newStore Factory) {
 	for _, since := range []time.Time{{}, T0} {
 		if p := s.Page("nobody", store.PageQuery{Since: since, Limit: 1}); len(p) != 0 {
 			t.Errorf("unknown session = %v", p)
+		}
+	}
+}
+
+// pageBounds: Page keeps the order of publication between results of one time,
+// includes those of Since itself, and takes times before 1970, those at the
+// ends of what a backend can store and those outside them.
+func pageBounds(t *testing.T, newStore Factory) {
+	s := newStore(t, 0, 0)
+	// The first and the last time in nanoseconds since 1970.
+	first, last := time.Unix(0, math.MinInt64), time.Unix(0, math.MaxInt64)
+	year := func(y int) time.Time { return time.Date(y, 1, 1, 0, 0, 0, 0, time.UTC) }
+	for i, when := range []time.Time{T0.Add(time.Minute), T0, T0, T0, last, year(1960), first} {
+		e := SummaryAt(Alpha, i)
+		e.Time = when
+		s.Publish(e)
+	}
+	for _, tc := range []struct {
+		name  string
+		since time.Time
+		want  []int
+	}{
+		{"same time, in publication order", T0, []int{1, 2, 3, 0, 4}},
+		{"just after a time", T0.Add(time.Nanosecond), []int{0, 4}},
+		{"before 1970", year(1960), []int{5, 1, 2, 3, 0, 4}},
+		{"the first time", first, []int{6, 5, 1, 2, 3, 0, 4}},
+		{"before every time that can be stored", year(1600), []int{6, 5, 1, 2, 3, 0, 4}},
+		{"the last time", last, []int{4}},
+		{"past the last time", last.Add(time.Nanosecond), nil},
+	} {
+		for _, limit := range []int{1, 10} {
+			if got := allPages(s, store.PageQuery{Since: tc.since, Limit: limit}); !slices.Equal(got, tc.want) {
+				t.Errorf("%s: pages of %d = %v, want %v", tc.name, limit, got, tc.want)
+			}
+		}
+		want := tc.want[max(len(tc.want)-2, 0):]
+		if got := pageSents(s.Page("alpha", store.PageQuery{Since: tc.since, Last: 2, Limit: 10})); !slices.Equal(got, want) {
+			t.Errorf("%s: the last 2 = %v, want %v", tc.name, got, want)
 		}
 	}
 }
@@ -510,7 +495,7 @@ func deleteSession(t *testing.T, newStore Factory) {
 	s.Publish(SummaryAt(Beta, 1))
 	s.Publish(packetEvent("r", 0, 1))
 	s.Delete("alpha")
-	if s.Recent("alpha", 0) != nil || s.Range("alpha", T0, T0.Add(time.Hour)) != nil || s.Packets("alpha") != nil {
+	if s.Recent("alpha", 0) != nil || len(s.Page("alpha", store.PageQuery{Since: T0, Limit: 1})) != 0 || s.Packets("alpha") != nil {
 		t.Error("alpha still has results after Delete")
 	}
 	if got := s.Sessions(); !slices.Equal(got, []string{"beta"}) {

@@ -41,9 +41,6 @@ type Store interface {
 	// Recent returns up to n of the latest summaries and run errors of
 	// session, oldest first. n ≤ 0 returns all of them.
 	Recent(session string, n int) []Event
-	// Range returns the summaries and run errors of session whose Time is
-	// in [from, to), oldest first.
-	Range(session string, from, to time.Time) []Event
 	// Page returns the summaries of session that q asks for, without the run
 	// errors between them.
 	Page(session string, q PageQuery) []PageEntry
@@ -66,8 +63,9 @@ type Store interface {
 // PageQuery selects the summaries that Store.Page returns.
 type PageQuery struct {
 	// Since selects the summaries whose Time is at or after it, as far back as
-	// the store keeps them, in the order of Range. The zero Time selects those
-	// that Recent has, in its order.
+	// the store keeps them, oldest first and those of one time in the order
+	// they were published. The zero Time selects those that Recent has, in its
+	// order.
 	Since time.Time
 	// After is the Position of the summary to continue after, which need not
 	// be in the store any more. The zero Position begins with the oldest.
@@ -89,7 +87,8 @@ type Position struct {
 	ID int64
 }
 
-// compare orders positions as Range orders results.
+// compare orders positions by time, and those of one time as their results
+// were published.
 func (p Position) compare(o Position) int {
 	return cmp.Or(cmp.Compare(p.Time, o.Time), cmp.Compare(p.ID, o.ID))
 }
@@ -506,23 +505,6 @@ func (m *Memory) Recent(session string, n int) []Event {
 	return r.last(n)
 }
 
-// Range implements Store.
-func (m *Memory) Range(session string, from, to time.Time) []Event {
-	// Work on a snapshot so sorting does not block publishers. Match
-	// SQLite's time order, preserving publication order for ties.
-	var out []Event
-	for _, e := range m.Recent(session, 0) {
-		at := e.Time.Round(0)
-		if !at.Before(from) && at.Before(to) {
-			out = append(out, e)
-		}
-	}
-	slices.SortStableFunc(out, func(a, b Event) int {
-		return a.Time.Round(0).Compare(b.Time.Round(0))
-	})
-	return out
-}
-
 // Page implements Store.
 func (m *Memory) Page(session string, q PageQuery) []PageEntry {
 	page, found := m.page(session, q)
@@ -540,8 +522,8 @@ func (m *Memory) Page(session string, q PageQuery) []PageEntry {
 }
 
 // page returns the page of session that q asks for, or, if its results have to
-// be sorted first, those that the page is from: as in Range, sorting does not
-// block publishers.
+// be sorted first, those that the page is from: sorting does not block
+// publishers.
 func (m *Memory) page(session string, q PageQuery) ([]PageEntry, []placedResult) {
 	m.mu.Lock()
 	defer m.mu.Unlock()

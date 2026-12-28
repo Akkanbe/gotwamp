@@ -103,8 +103,6 @@ func listSessions(ctx context.Context, c gotwampv1.SenderServiceClient) (*gotwam
 }
 
 // call runs f with a SenderService client and the RPC timeout.
-//
-//declscope:shared // the result commands talk to the SenderService too
 func (g *globals) call(cmd *cobra.Command, f func(context.Context, gotwampv1.SenderServiceClient) error) error {
 	return g.withConn(cmd.Context(), func(ctx context.Context, conn *grpc.ClientConn) error {
 		return f(ctx, gotwampv1.NewSenderServiceClient(conn))
@@ -192,18 +190,22 @@ func newSessionEditCommand(g *globals, verb string, aliases []string) *cobra.Com
 			}
 			return g.call(cmd, func(ctx context.Context, c gotwampv1.SenderServiceClient) error {
 				var s *gotwampv1.Session
+				var warnings []string
 				if verb == "add" {
 					resp, err := c.CreateSession(ctx, &gotwampv1.CreateSessionRequest{Spec: spec})
 					if err != nil {
 						return g.rpcError(err)
 					}
-					s = resp.GetSession()
+					s, warnings = resp.GetSession(), resp.GetWarnings()
 				} else {
 					resp, err := c.UpdateSession(ctx, &gotwampv1.UpdateSessionRequest{Spec: spec})
 					if err != nil {
 						return g.rpcError(err)
 					}
-					s = resp.GetSession()
+					s, warnings = resp.GetSession(), resp.GetWarnings()
+				}
+				for _, msg := range warnings {
+					g.warn(msg)
 				}
 				if want := spec.GetControlGroup(); want != "" && s.GetSpec().GetControlGroup() == "" {
 					g.warn("this gotwampd is too old for control_group: the session does not share its control connection")

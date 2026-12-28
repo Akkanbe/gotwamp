@@ -156,7 +156,7 @@ func (p *pingPrinter) finish() error {
 	if err != nil {
 		return err
 	}
-	return p.printf("%s\n", b)
+	return printJSON(p.w, b)
 }
 
 // interrupted reports a run cut short by SIGINT, whose summary could

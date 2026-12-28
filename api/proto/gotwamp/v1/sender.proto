@@ -61,8 +61,8 @@ enum ScheduleType {
 enum SessionState {
   // Not known.
   SESSION_STATE_UNSPECIFIED = 0;
-  // Not used: a session is scheduled when it is created.
-  SESSION_STATE_CREATED = 1;
+  // gotwampd never reports it: a session is scheduled when it is created.
+  SESSION_STATE_CREATED = 1 [deprecated = true];
   // Scheduled and running.
   SESSION_STATE_RUNNING = 2;
   // Paused by StopSession.
@@ -212,6 +212,11 @@ message ResolveTestResponse {
   // Where the parameters come from, in the order of the fields of TestSpec.
   // A parameter that is not listed has its built-in default.
   repeated ParameterSource sources = 2;
+  // Settings that the request gives and the test does not use, or that do not
+  // do what they seem to: one sentence each, for people. They change nothing:
+  // RunTest runs the test all the same. What the test takes from
+  // sender.defaults or a peer profile gives none.
+  repeated string warnings = 3;
 }
 
 // ParameterSource tells where the value of one test parameter comes from.
@@ -285,6 +290,9 @@ message CreateSessionRequest {
 message CreateSessionResponse {
   // The created session.
   Session session = 1;
+  // As in ResolveTestResponse, for the settings of the test, the schedule and
+  // the labels. The session is created all the same.
+  repeated string warnings = 2;
 }
 
 // UpdateSessionRequest is the request of UpdateSession.
@@ -297,6 +305,8 @@ message UpdateSessionRequest {
 message UpdateSessionResponse {
   // The updated session.
   Session session = 1;
+  // As in CreateSessionResponse. The session is updated all the same.
+  repeated string warnings = 2;
 }
 
 // DeleteSessionRequest is the request of DeleteSession.

@@ -15,12 +15,12 @@ import (
 	"github.com/Akkanbe/gotwamp/internal/store"
 )
 
-// loadedMetrics returns a collector with n sessions, each with eight labels, a
-// run error and a summary with every value set.
-func loadedMetrics(n int) *prom.Collector {
+// loadedMetrics returns a collector with n sessions, each with the given number
+// of labels, a run error and a summary with every value set.
+func loadedMetrics(n, labelCount int) *prom.Collector {
 	c := prom.New(prom.Config{})
 	labels := map[string]string{}
-	for i := range 8 {
+	for i := range labelCount {
 		labels[fmt.Sprintf("label_%d", i)] = "a value of usual length"
 	}
 	d := stats.Distribution{Count: 10, Min: 1, Mean: 2, Median: 2, Max: 3, P95: 3, P99: 3, StdDev: 1}
@@ -43,7 +43,7 @@ func loadedMetrics(n int) *prom.Collector {
 func TestMetricsStalledClient(t *testing.T) {
 	const limit = 500 * time.Millisecond
 	closed := make(chan string, 8)
-	addr := serveMetrics(t, loadedMetrics(300), func(srv *http.Server) {
+	addr := serveMetrics(t, loadedMetrics(300, 8), func(srv *http.Server) {
 		if srv.ReadTimeout != 10*time.Second || srv.WriteTimeout != 5*time.Minute || srv.IdleTimeout != 2*time.Minute || srv.ReadHeaderTimeout != 5*time.Second {
 			t.Errorf("timeouts: read %v, write %v, idle %v, header %v", srv.ReadTimeout, srv.WriteTimeout, srv.IdleTimeout, srv.ReadHeaderTimeout)
 		}
@@ -85,7 +85,7 @@ func TestMetricsStalledClient(t *testing.T) {
 
 // TestMetricsScrape: the time limits leave a scrape and a health check alone.
 func TestMetricsScrape(t *testing.T) {
-	addr := serveMetrics(t, loadedMetrics(300), nil)
+	addr := serveMetrics(t, loadedMetrics(300, 8), nil)
 	for path, want := range map[string]string{"/metrics": `gotwamp_sender_packets_sent_total{`, "/healthz": "ok"} {
 		resp, err := http.Get("http://" + addr + path)
 		if err != nil {
@@ -121,22 +121,36 @@ func serveMetrics(tb testing.TB, c *prom.Collector, change func(*http.Server)) s
 	return m.addr().String()
 }
 
-// BenchmarkScrape is one scrape of as many sessions as daemon.limits.max_sessions
-// allows by default, from the request to the last octet.
+// BenchmarkScrape is one scrape, from the request to the last octet: of a few
+// sessions, of many, and of as many as daemon.limits.max_sessions allows by
+// default with every label they can have; as text, and with gzip as Prometheus
+// asks for it.
 func BenchmarkScrape(b *testing.B) {
-	url := "http://" + serveMetrics(b, loadedMetrics(10_000), nil) + "/metrics"
-	client := &http.Client{Transport: &http.Transport{DisableCompression: true}}
-	defer client.CloseIdleConnections()
-	for b.Loop() {
-		resp, err := client.Get(url)
-		if err != nil {
-			b.Fatal(err)
+	for _, size := range []struct{ sessions, labels int }{{100, 2}, {1000, 2}, {10_000, 8}} {
+		for _, encoding := range []string{"identity", "gzip"} {
+			b.Run(fmt.Sprintf("sessions=%d/labels=%d/%s", size.sessions, size.labels, encoding), func(b *testing.B) {
+				url := "http://" + serveMetrics(b, loadedMetrics(size.sessions, size.labels), nil) + "/metrics"
+				client := &http.Client{Transport: &http.Transport{DisableCompression: true}}
+				defer client.CloseIdleConnections()
+				req, err := http.NewRequest(http.MethodGet, url, nil)
+				if err != nil {
+					b.Fatal(err)
+				}
+				req.Header.Set("Accept-Encoding", encoding)
+				b.ReportAllocs()
+				for b.Loop() {
+					resp, err := client.Do(req)
+					if err != nil {
+						b.Fatal(err)
+					}
+					n, err := io.Copy(io.Discard, resp.Body)
+					_ = resp.Body.Close()
+					if err != nil {
+						b.Fatal(err)
+					}
+					b.ReportMetric(float64(n), "octets")
+				}
+			})
 		}
-		n, err := io.Copy(io.Discard, resp.Body)
-		_ = resp.Body.Close()
-		if err != nil {
-			b.Fatal(err)
-		}
-		b.ReportMetric(float64(n), "octets")
 	}
 }

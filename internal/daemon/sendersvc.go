@@ -377,7 +377,14 @@ func (s *senderService) CreateSession(_ context.Context, req *gotwampv1.CreateSe
 	if err != nil {
 		return nil, schedError(spec.Name, err)
 	}
-	return &gotwampv1.CreateSessionResponse{Session: s.sessionView(st)}, nil
+	return &gotwampv1.CreateSessionResponse{Session: s.sessionView(st), Warnings: sessionWarnings(spec, req.GetSpec())}, nil
+}
+
+// sessionWarnings returns the warnings of the session spec, for which the API
+// was asked with req.
+func sessionWarnings(spec schedule.SessionSpec, req *gotwampv1.SessionSpec) []string {
+	opts, _ := spec.Options.(sessionOptions)
+	return testrun.SessionWarnings(&opts.def, req.GetSpec())
 }
 
 // warnSSID logs a warning when the STAMP session spec of the API has the SSID
@@ -422,7 +429,7 @@ func (s *senderService) UpdateSession(_ context.Context, req *gotwampv1.UpdateSe
 	if err != nil {
 		return nil, schedError(spec.Name, err)
 	}
-	return &gotwampv1.UpdateSessionResponse{Session: s.sessionView(st)}, nil
+	return &gotwampv1.UpdateSessionResponse{Session: s.sessionView(st), Warnings: sessionWarnings(spec, req.GetSpec())}, nil
 }
 
 func (s *senderService) DeleteSession(_ context.Context, req *gotwampv1.DeleteSessionRequest) (*gotwampv1.DeleteSessionResponse, error) {

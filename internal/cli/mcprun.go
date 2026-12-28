@@ -33,6 +33,8 @@ type mcpRunResult struct {
 	Comparison json.RawMessage `json:"comparison,omitempty"`
 	// Error is the RunError of a test that failed after it had results.
 	Error json.RawMessage `json:"error,omitempty"`
+	// Warnings are those of ResolveTest about the arguments.
+	Warnings []string `json:"warnings,omitempty"`
 }
 
 // mcpRunTool is RunTest, with the summary for its result. A test ends with
@@ -64,7 +66,7 @@ func mcpRunTool(h *mcpHost) mcp.Tool {
 			// status of gotwampd.
 			var failed error
 			err := h.mcpTestCall(func(api mcpTestAPI) error {
-				length, err := h.mcpPlanRun(ctx, api.mcpAPI, spec)
+				length, warnings, err := h.mcpPlanRun(ctx, api.mcpAPI, spec)
 				if err != nil {
 					if local, ok := errors.AsType[mcpRefusal](err); ok {
 						failed = local
@@ -72,7 +74,7 @@ func mcpRunTool(h *mcpHost) mcp.Tool {
 					}
 					return err
 				}
-				result, failed, err = h.mcpRun(ctx, api, spec, length)
+				result, failed, err = h.mcpRun(ctx, api, spec, length, warnings)
 				return err
 			})
 			return result, errors.Join(err, failed)
@@ -85,55 +87,55 @@ type mcpRefusal string
 
 func (r mcpRefusal) Error() string { return string(r) }
 
-// mcpPlanRun returns the longest time that the test spec takes, or an error if
-// it must not be asked for.
-func (h *mcpHost) mcpPlanRun(ctx context.Context, api mcpAPI, spec *gotwampv1.TestSpec) (time.Duration, error) {
+// mcpPlanRun returns the longest time that the test spec takes and the warnings
+// about it, or an error if it must not be asked for.
+func (h *mcpHost) mcpPlanRun(ctx context.Context, api mcpAPI, spec *gotwampv1.TestSpec) (length time.Duration, warnings []string, err error) {
 	ctx, cancel := context.WithTimeout(ctx, h.timeout)
 	defer cancel()
 	// A gotwampd that does not know delegated tests ignores that this client
 	// asks for no more, and would run any test.
 	st, err := api.GetStatus(ctx, &gotwampv1.GetStatusRequest{})
 	if err != nil {
-		return 0, err
+		return 0, nil, err
 	}
 	switch st.GetAccess().GetLevel() {
 	case gotwampv1.AccessLevel_ACCESS_LEVEL_DELEGATED:
 	case gotwampv1.AccessLevel_ACCESS_LEVEL_READ_ONLY:
-		return 0, mcpRefusal("this client may only read: its certificate is in daemon.api.tcp.read_only_names of gotwampd, not in delegated_names")
+		return 0, nil, mcpRefusal("this client may only read: its certificate is in daemon.api.tcp.read_only_names of gotwampd, not in delegated_names")
 	default:
-		return 0, mcpRefusal("this gotwampd is too old for run_test: it cannot bound the tests of an agent")
+		return 0, nil, mcpRefusal("this gotwampd is too old for run_test: it cannot bound the tests of an agent")
 	}
 	resolved, err := api.ResolveTest(ctx, &gotwampv1.ResolveTestRequest{Spec: spec})
 	if err != nil {
 		switch status.Code(err) {
 		case codes.InvalidArgument, codes.PermissionDenied, codes.FailedPrecondition:
 			// RunTest refuses it as well, and leaves an audit record.
-			return mcpRunMax, nil
+			return mcpRunMax, nil, nil
 		default:
 			// A failed RPC tells us neither the duration nor which
 			// test parameters gotwampd understands.
-			return 0, err
+			return 0, nil, err
 		}
 	}
 	if incompleteResolution(resolved.GetSpec()) {
-		return 0, mcpRefusal("gotwampd returned an incomplete ResolveTest response")
+		return 0, nil, mcpRefusal("gotwampd returned an incomplete ResolveTest response")
 	}
 	if spec.GetCompare() != nil && resolved.GetSpec().GetCompare() == nil {
-		return 0, mcpRefusal("this gotwampd is too old for compare: it would measure one value only")
+		return 0, nil, mcpRefusal("this gotwampd is too old for compare: it would measure one value only")
 	}
 	if spec.GetDontFragment() && resolved.GetSpec().DontFragment == nil {
-		return 0, mcpRefusal("this gotwampd is too old for dont_fragment: it would fragment the test packets")
+		return 0, nil, mcpRefusal("this gotwampd is too old for dont_fragment: it would fragment the test packets")
 	}
-	length := runDeadline(resolved.GetSpec(), 0)
+	length = runDeadline(resolved.GetSpec(), 0)
 	if length > mcpRunMax {
-		return 0, mcpRefusal(fmt.Sprintf("the test can take %v, and a call at most %v: use a smaller count, interval or timeout", length, mcpRunMax))
+		return 0, nil, mcpRefusal(fmt.Sprintf("the test can take %v, and a call at most %v: use a smaller count, interval or timeout", length, mcpRunMax))
 	}
-	return length, nil
+	return length, resolved.GetWarnings(), nil
 }
 
-// mcpRun runs the test spec, which takes up to length. A test without results
-// is failed; an err is one of the RPC.
-func (h *mcpHost) mcpRun(ctx context.Context, api mcpTestAPI, spec *gotwampv1.TestSpec, length time.Duration) (result mcp.Result, failed, err error) {
+// mcpRun runs the test spec, which takes up to length, and adds warnings to
+// its results. A test without results is failed; an err is one of the RPC.
+func (h *mcpHost) mcpRun(ctx context.Context, api mcpTestAPI, spec *gotwampv1.TestSpec, length time.Duration, warnings []string) (result mcp.Result, failed, err error) {
 	// The time for the setup, as for "gotwamp ping", and for the end.
 	limit := length + 3*h.timeout
 	ctx, cancel := context.WithTimeoutCause(ctx, limit, fmt.Errorf("the test did not end within %v", limit))
@@ -143,7 +145,7 @@ func (h *mcpHost) mcpRun(ctx context.Context, api mcpTestAPI, spec *gotwampv1.Te
 		return result, nil, err
 	}
 	var (
-		run mcpRunResult
+		run = mcpRunResult{Warnings: warnings}
 		// results is the summary or the comparison.
 		results interface {
 			proto.Message

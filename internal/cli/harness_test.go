@@ -45,6 +45,8 @@ type fakeDaemon struct {
 	// resolve, when set, answers ResolveTest; without it, the fake is a
 	// gotwampd that does not have this RPC yet.
 	resolve func(*gotwampv1.TestSpec) *gotwampv1.ResolveTestResponse
+	// warnings are those of CreateSession and UpdateSession.
+	warnings []string
 	// access is what GetStatus says the client may do.
 	access *gotwampv1.ClientAccess
 	// watch are the events WatchResults streams before it returns.
@@ -208,7 +210,7 @@ func (f *fakeDaemon) GetSession(_ context.Context, req *gotwampv1.GetSessionRequ
 
 func (f *fakeDaemon) CreateSession(_ context.Context, req *gotwampv1.CreateSessionRequest) (*gotwampv1.CreateSessionResponse, error) {
 	f.record("CreateSession", req)
-	return &gotwampv1.CreateSessionResponse{Session: fakeSession(req.GetSpec())}, nil
+	return &gotwampv1.CreateSessionResponse{Session: fakeSession(req.GetSpec()), Warnings: f.warnings}, nil
 }
 
 func (f *fakeDaemon) UpdateSession(_ context.Context, req *gotwampv1.UpdateSessionRequest) (*gotwampv1.UpdateSessionResponse, error) {
@@ -216,7 +218,7 @@ func (f *fakeDaemon) UpdateSession(_ context.Context, req *gotwampv1.UpdateSessi
 	if f.dropGroup {
 		req.Spec.ControlGroup = ""
 	}
-	return &gotwampv1.UpdateSessionResponse{Session: fakeSession(req.GetSpec())}, nil
+	return &gotwampv1.UpdateSessionResponse{Session: fakeSession(req.GetSpec()), Warnings: f.warnings}, nil
 }
 
 func (f *fakeDaemon) DeleteSession(_ context.Context, req *gotwampv1.DeleteSessionRequest) (*gotwampv1.DeleteSessionResponse, error) {

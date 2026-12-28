@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"maps"
 	"os"
 	"path/filepath"
 	"strings"
@@ -83,6 +84,50 @@ func TestConfigSchema(t *testing.T) {
 	}
 	if got := schema("jsonl"); strings.Count(got, "\n") != 1 || !json.Valid([]byte(got)) {
 		t.Errorf("--output jsonl: %d lines, valid JSON: %v", strings.Count(got, "\n"), json.Valid([]byte(got)))
+	}
+}
+
+// TestConfigHostileText: the texts of a configuration that a terminal would act
+// on are escaped in every output, and read back as they are.
+func TestConfigHostileText(t *testing.T) {
+	const label = "a\u202eb\u2028c \u2066" + "東京 d: \"e\" \\ #f"
+	dir := t.TempDir()
+	file := filepath.Join(dir, "x\u009b\u202e.yaml")
+	body := `sender: {enabled: true, sessions: [{name: tokyo, target: 192.0.2.1, schedule: {type: periodic, frequency: 60s}, labels: {site: "` + strings.NewReplacer(`\`, `\\`, `"`, `\"`).Replace(label+strings.Repeat(" "+label, 5)) + `"}}]}`
+	if err := os.WriteFile(file, []byte(body), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	want, err := config.Load(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := want.Sender.Sessions[0].Labels["site"]; !strings.HasPrefix(got, label) {
+		t.Fatalf("the label is %q", got)
+	}
+	raw := func(r rune) bool { return actsOnTerminal(r) && r != '\n' }
+	for _, output := range outputFormats {
+		o := gotwamp(t.Context(), nil, nil, "config", "resolve", "-f", file, "--output", output)
+		if o.code != ExitOK || strings.ContainsFunc(o.stdout+o.stderr, raw) {
+			t.Errorf("resolve %s: exit %d\n%q%q", output, o.code, o.stdout, o.stderr)
+		}
+		resolved := filepath.Join(dir, "resolved.yaml")
+		if err := os.WriteFile(resolved, []byte(o.stdout), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if got, err := config.Load(resolved); err != nil || !maps.Equal(got.Sender.Sessions[0].Labels, want.Sender.Sessions[0].Labels) {
+			t.Errorf("resolve %s does not read back: %v\n%q", output, err, o.stdout)
+		}
+
+		o = gotwamp(t.Context(), nil, nil, "config", "validate", "-f", file, "--output", output)
+		if o.code != ExitOK || strings.ContainsFunc(o.stdout+o.stderr, raw) || !strings.Contains(o.stdout, `x\u009b\u202e.yaml`) {
+			t.Errorf("validate %s: exit %d\n%q%q", output, o.code, o.stdout, o.stderr)
+		}
+		if output != "table" {
+			var v validation
+			if err := json.Unmarshal([]byte(o.stdout), &v); err != nil || v.File != file {
+				t.Errorf("validate %s: %v, file %q", output, err, v.File)
+			}
+		}
 	}
 }
 

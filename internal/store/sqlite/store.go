@@ -215,37 +215,9 @@ func (s *Store) Sessions() []string { return s.mem.Sessions() }
 // Watch implements store.Store.
 func (s *Store) Watch(opts store.WatchOptions) *store.Watcher { return s.mem.Watch(opts) }
 
-// Range implements store.Store from the database, after the writer has
-// caught up: it reaches back as far as the retention, beyond History.
-func (s *Store) Range(session string, from, to time.Time) []store.Event {
-	if !s.queue(op{}) {
-		return s.mem.Range(session, from, to)
-	}
-	// Intersect [from, to) with the timestamps SQLite can store before
-	// calling UnixNano, which wraps outside that range. An inclusive upper
-	// bound lets a wide query include the very last representable instant.
-	earliest, latest := time.Unix(0, math.MinInt64), time.Unix(0, math.MaxInt64)
-	if from.Before(earliest) {
-		from = earliest
-	}
-	if !from.Before(to) || from.After(latest) {
-		return nil
-	}
-	last := latest
-	if !to.After(latest) {
-		last = to.Add(-time.Nanosecond)
-	}
-	events, err := s.query(`SELECT `+columns+` FROM results WHERE session = ? AND time_ns BETWEEN ? AND ? ORDER BY time_ns, id`,
-		session, from.UnixNano(), last.UnixNano())
-	if err != nil {
-		s.warn("read", "sqlite store: read failed; answering from memory", "session", session, "err", err)
-		return s.mem.Range(session, from, to)
-	}
-	return events
-}
-
-// Page implements store.Store. Summaries since a time come from the database as
-// those of Range do, of which it reads no more than the page has; the others
+// Page implements store.Store. Summaries since a time come from the database,
+// after the writer has caught up: they reach back as far as the retention,
+// beyond History, and it reads no more of them than the page has. The others
 // come from memory.
 func (s *Store) Page(session string, q store.PageQuery) []store.PageEntry {
 	if q.Since.IsZero() || !s.queue(op{}) {
@@ -271,6 +243,7 @@ const (
 
 // page is Page from the database.
 func (s *Store) page(session string, q store.PageQuery) ([]store.PageEntry, error) {
+	// UnixNano wraps outside the timestamps SQLite can store.
 	earliest, latest := time.Unix(0, math.MinInt64), time.Unix(0, math.MaxInt64)
 	if q.Since.After(latest) {
 		return nil, nil
@@ -283,7 +256,7 @@ func (s *Store) page(session string, q store.PageQuery) ([]store.PageEntry, erro
 	}
 	// IDs begin at 1: this is before every result of the time Since.
 	after := store.Position{Time: q.Since.UnixNano()}
-	if q.After.Time >= after.Time {
+	if q.After != (store.Position{}) && q.After.Time >= after.Time {
 		after = q.After
 	}
 	var out []store.PageEntry

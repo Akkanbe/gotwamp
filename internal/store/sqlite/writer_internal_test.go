@@ -93,7 +93,7 @@ func TestUnwritable(t *testing.T) {
 	s.Publish(bad)
 	defined := &store.SessionInfo{Name: "beta", Definition: struct{}{}}
 	s.Publish(store.Event{Kind: store.EventRunSummary, Time: time.Now(), Session: defined, Summary: &sender.Summary{}})
-	got := s.Range("beta", time.Time{}, time.Now().Add(time.Hour))
+	got := s.Page("beta", store.PageQuery{Since: time.Now().Add(-time.Hour), Limit: 10})
 	if st := s.Stats(); st.Failed != 1 || st.Written != 1 || len(got) != 1 {
 		t.Errorf("stats %+v, beta %d results", st, len(got))
 	}

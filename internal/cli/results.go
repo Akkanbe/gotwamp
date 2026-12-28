@@ -39,24 +39,27 @@ func newStatsCommand(g *globals) *cobra.Command {
 					req.Last = 0
 				}
 			}
-			return g.call(cmd, func(ctx context.Context, c gotwampv1.SenderServiceClient) error {
-				resp, err := sessionStats(ctx, c, req)
-				if err != nil {
-					return g.rpcError(err)
-				}
-				if g.output != "table" {
-					return g.printProto(resp)
-				}
-				tw := newTable(cmd.OutOrStdout(), "ENDED", "SENT", "LOST", "LOSS", "RTT MIN/MEDIAN/MAX (ms)", "IPDV (ms)", "NOTE")
-				for _, s := range resp.GetSummaries() {
-					rtt := s.GetRtt()
-					tw.row(s.GetEndedAt().AsTime().Local().Format(time.DateTime), fmt.Sprint(s.GetSent()), fmt.Sprint(s.GetLost()),
-						fmt.Sprintf("%.3f%%", 100*s.GetLossRatio()),
-						fmt.Sprintf("%s/%s/%s", msN(rtt.GetMin()), msN(rtt.GetMedian()), msN(rtt.GetMax())),
-						msN(s.GetJitter().GetIpdvRttMean()), strings.Join(summaryNotes(s), "; "))
-				}
-				return tw.flush()
-			})
+			conn, err := g.conn()
+			if err != nil {
+				return err
+			}
+			defer conn.Close()
+			resp, err := g.sessionStats(cmd.Context(), gotwampv1.NewSenderServiceClient(conn), req)
+			if err != nil {
+				return g.rpcError(err)
+			}
+			if g.output != "table" {
+				return g.printProto(resp)
+			}
+			tw := newTable(cmd.OutOrStdout(), "ENDED", "SENT", "LOST", "LOSS", "RTT MIN/MEDIAN/MAX (ms)", "IPDV (ms)", "NOTE")
+			for _, s := range resp.GetSummaries() {
+				rtt := s.GetRtt()
+				tw.row(s.GetEndedAt().AsTime().Local().Format(time.DateTime), fmt.Sprint(s.GetSent()), fmt.Sprint(s.GetLost()),
+					fmt.Sprintf("%.3f%%", 100*s.GetLossRatio()),
+					fmt.Sprintf("%s/%s/%s", msN(rtt.GetMin()), msN(rtt.GetMedian()), msN(rtt.GetMax())),
+					msN(s.GetJitter().GetIpdvRttMean()), strings.Join(summaryNotes(s), "; "))
+			}
+			return tw.flush()
 		},
 	}
 	cmd.Flags().Uint32Var(&last, "last", 10, "number of summaries, the latest (0: all; with --since, all in the range unless given)")
@@ -67,12 +70,15 @@ func newStatsCommand(g *globals) *cobra.Command {
 
 // sessionStats returns every summary that req asks for as one response. It asks
 // for the largest pages there are; a gotwampd that does not know pages answers
-// with everything at once.
-func sessionStats(ctx context.Context, c gotwampv1.SenderServiceClient, req *gotwampv1.GetSessionStatsRequest) (*gotwampv1.GetSessionStatsResponse, error) {
+// with everything at once. Each page has --rpc-timeout for itself: how many
+// there are depends on what gotwampd has stored.
+func (g *globals) sessionStats(ctx context.Context, c gotwampv1.SenderServiceClient, req *gotwampv1.GetSessionStatsRequest) (*gotwampv1.GetSessionStatsResponse, error) {
 	req.PageSize = math.MaxUint32
 	all := &gotwampv1.GetSessionStatsResponse{}
 	for {
-		resp, err := c.GetSessionStats(ctx, req)
+		pageCtx, cancel := context.WithTimeout(ctx, g.timeout)
+		resp, err := c.GetSessionStats(pageCtx, req)
+		cancel()
 		if err != nil {
 			return nil, err
 		}

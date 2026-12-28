@@ -6,7 +6,7 @@ Every key and default value of the gotwampd configuration file, derived from the
 - If the file is missing or empty, every key takes its default and **only the reflector role** runs. If the file is missing, a file placed there later is loaded on reload (both for the default location and for a location given with `--config`)
 - Keys you omit keep their defaults. **Unknown keys are an error** (reported with the line number)
 - The file is one YAML document. What follows a `---` after it is not read; gotwampd and `gotwamp config validate` warn about it
-- Validation errors are reported all at once, each with the key path (example: `sender.sessions[2].interval: 500us is shorter than 1ms`). Problems that do not prevent startup are reported as warnings
+- Validation errors are reported all at once, each with the key path (example: `sender.sessions[2].interval: 500us is shorter than 1ms`). Problems that do not prevent startup are reported as warnings, such as [settings without effect](#settings-without-effect)
 - Checking changes: `gotwamp config validate -f /etc/gotwamp/gotwampd.yaml`. An editor can check while you type, with the [JSON Schema](#json-schema-for-editors-and-tools)
 - Reload: `systemctl reload gotwampd` (SIGHUP). Adding, changing, and removing monitoring sessions, `daemon.log.level`, `sender.defaults`, and `sender.read_buffer` (for the sockets opened from then on) take effect immediately, and so do renewed certificate files of `daemon.api.tcp` ([below](#renewing-certificates)). Changes to keys that open sockets or files (`daemon.api` / `metrics` / `log.format` / `timestamping` / `clock` / `realtime` / `limits` / `delegation`, `hardware_interface`, `sender.enabled`, `sender.keys_file`, all of `reflector`, `export`, `store`) do not take effect until restart. If the new configuration fails validation, the running configuration is kept and the error is logged (a failure through `gotwamp config reload` is logged as well)
 
@@ -27,9 +27,9 @@ A `0` means a default only where the tables say so: `sender.read_buffer`, `refle
 
 ### Secret Files
 
-Private keys (`daemon.api.tcp.key`, `export.otlp.tls.key`), keys files (`sender.keys_file`, `reflector.control.keys_file`, `reflector.light.stamp_keys_file`, and `--keys-file` of `gotwamp ping --direct`) and `export.otlp.headers_file` have to pass these checks, else gotwampd does not start and `gotwamp config validate` reports the key:
+Private keys (`daemon.api.tcp.key`, `export.otlp.tls.key`), keys files (`sender.keys_file`, `reflector.control.keys_file`, `reflector.light.stamp_keys_file`, and `--keys-file` of `gotwamp ping --direct`) and `export.otlp.headers_file` have to pass these checks, else gotwampd does not start and `gotwamp config validate` reports the key. The private key that `gotwamp` itself uses for `--server` (`--tls-key`, `GOTWAMP_TLS_KEY`) has to pass them too, else the command that connects exits with 2:
 
-- The file exists and is a regular file. Symbolic links are followed, so secrets that Kubernetes mounts work: what counts is the file at the end. A directory or a FIFO is refused. Only `--keys-file` of `gotwamp ping --direct` takes a pipe, so that `--keys-file <(command)` works without a file on the disk
+- The file exists and is a regular file. Symbolic links are followed, so secrets that Kubernetes mounts work: what counts is the file at the end. A directory or a FIFO is refused. Only `--keys-file` of `gotwamp ping --direct` and `--tls-key` of `gotwamp` take a pipe, so that `--keys-file <(command)` works without a file on the disk
 - Nobody but its owner has any access to it: mode 0600 or stricter
 - It has at most 1MiB
 
@@ -245,7 +245,7 @@ sudo install -o root -g gotwamp -m 644 gotwampd.pem ca.pem /etc/gotwamp/tls/
 - Set the CLI's `--tls-ca` to **the CA that signed the gotwampd certificate**.
 - There is no certificate revocation mechanism (CRL / OCSP). For a leaked client certificate, remove its name from `allowed_names` / `delegated_names` / `read_only_names` and restart, or replace the whole CA. A reload is enough to shut out new connections of the old CA, but connections that are already open stay until gotwampd restarts.
 
-On the CLI side, specify `--server` and the three TLS files (the environment variables `GOTWAMP_SERVER`, `GOTWAMP_TLS_CA`, `GOTWAMP_TLS_CERT`, and `GOTWAMP_TLS_KEY` also work). With `GOTWAMP_SERVER` set, `--socket PATH` on the command line still leads to the local gotwampd. The gotwampd certificate is verified against the host name in `--server` (an IP SAN for an IP address); use `--tls-server-name` to verify against a different name.
+On the CLI side, specify `--server` and the three TLS files (the environment variables `GOTWAMP_SERVER`, `GOTWAMP_TLS_CA`, `GOTWAMP_TLS_CERT`, and `GOTWAMP_TLS_KEY` also work). With `GOTWAMP_SERVER` set, `--socket PATH` on the command line still leads to the local gotwampd. The gotwampd certificate is verified against the host name in `--server` (an IP SAN for an IP address); use `--tls-server-name` to verify against a different name. The private key of `--tls-key` has the rules of a [secret file](#secret-files): the CLI refuses one that group or others may access (`chmod 600 noc-admin-key.pem`).
 
 ```sh
 gotwamp --server 192.0.2.10:9443 --tls-ca ca.pem --tls-cert noc-admin.pem --tls-key noc-admin-key.pem status
@@ -422,7 +422,23 @@ In addition to the test parameters, each session has the following keys. Test pa
 | `schedule.frequency` | — | Positive for periodic. At least `count × interval + timeout + 1s`, with `interval_distribution: exponential` at least `(count + 6√count + 18) × interval + timeout + 1s`. At most 24h | Interval between runs |
 | `schedule.jitter` | `0s` | 0–24h | Maximum random offset of the run start time |
 | `schedule.window` | — | Positive for continuous. At least 10 times `interval`, at most 24h | Aggregation boundary. The packet count is `window / interval`. With `interval_distribution: exponential` a window ends after as many packets, which takes `window` on average |
-| `labels` | `{}` | Up to 8. Names match `^[a-zA-Z_][a-zA-Z0-9_]*$`. `session` / `target` / `mode` / `direction` / `stat` / `kind` / `result` / `stage` / `reason` / `le` are reserved. A name that begins with `__`, which Prometheus reserves, gives a warning: the label is missing from its metrics. Values are UTF-8 of at most 256 octets without control characters | User labels attached to metrics |
+| `labels` | `{}` | Up to 8. Names match `^[a-zA-Z_][a-zA-Z0-9_]*$`. `session` / `target` / `mode` / `direction` / `stat` / `kind` / `result` / `stage` / `reason` / `le` are reserved. A name that begins with `__`, which Prometheus reserves, gives a warning, also in `gotwamp session add`: the label is missing from its metrics. Values are UTF-8 of at most 256 octets without control characters | User labels attached to metrics |
+
+#### Settings Without Effect
+
+A session can set a key that it does not use. It runs all the same, and `gotwamp config validate`, the log of gotwampd, `gotwamp session add` / `update` and `gotwamp ping` give a warning:
+
+| Setting | Has no effect |
+|------|------|
+| `key_id` | In TWAMP Full with `security: unauthenticated` |
+| `control_port`, `control_timeout`, `max_pbkdf2_count`, `control_dscp`, `end_delay`, `zero_addresses`, `start_time`, `accept_alternate_port` | In TWAMP Light, which has no control connection |
+| `count`, `schedule.frequency`, `schedule.jitter` | In a continuous session, which has one run that does not end |
+| `schedule.window` | In a periodic session |
+| `min_samples` | Without `thresholds` it decides no outcome. It still sets which metrics the results call usable |
+
+- A key of `sender.defaults` or of a profile gives no warning in the sessions that do not use it, nor does a key with its built-in default
+- Keys that only the other mode has, such as `security` or `ssid`, and `key_id` in a Light session without STAMP protection are errors. They give a warning instead where the session repeats the value that it would inherit
+- The output of `gotwamp config resolve` has every key in every session, so it can give these warnings when it is used as a file
 
 #### Sharing a Control Connection
 

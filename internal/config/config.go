@@ -686,6 +686,8 @@ func Parse(b []byte) (*Config, error) {
 	if err := yaml.Unmarshal(b, &raw); err != nil {
 		return nil, err
 	}
+	builtIn := Default().Sender.Defaults
+	var unused []Problem
 	for i := range raw.Sender.Sessions {
 		// The strict decoding dropped an item without a value ("- "), so
 		// the two lists would no longer line up.
@@ -699,13 +701,20 @@ func Parse(b []byte) (*Config, error) {
 			name = c.Sender.Sessions[i].Profile
 		}
 		start := c.Sender.Defaults.WithProfile(name)
-		s := Session{TestParams: start}
-		if err := raw.Sender.Sessions[i].Decode(&s); err != nil {
-			return nil, fmt.Errorf("yaml: sender.sessions[%d]: %w", i, err)
+		// own has what the session itself says, for Warnings.
+		s, own := Session{TestParams: start}, Session{TestParams: builtIn}
+		for _, to := range []*Session{&s, &own} {
+			if err := raw.Sender.Sessions[i].Decode(to); err != nil {
+				return nil, fmt.Errorf("yaml: sender.sessions[%d]: %w", i, err)
+			}
 		}
 		s.Resolve(start)
 		s.ResolveGroup()
 		c.Sender.Sessions[i] = s
+		for _, w := range s.Warnings(&own.TestParams) {
+			w.Path = fmt.Sprintf("sender.sessions[%d].%s", i, w.Path)
+			unused = append(unused, w)
+		}
 		c.fromProfile = append(c.fromProfile, slices.DeleteFunc(ProfileKeys(name), func(key string) bool {
 			return slices.Contains(written, key)
 		}))
@@ -713,6 +722,7 @@ func Parse(b []byte) (*Config, error) {
 	if err := c.Validate(); err != nil {
 		return nil, err
 	}
+	c.warnings = append(c.warnings, unused...)
 	c.warnings = append(c.warnings, profileOverrides(c.Sender.Defaults.Profile, writtenKeys(&raw.Sender.Defaults))...)
 	if more {
 		c.warnings = append(c.warnings, Problem{Message: `only the first YAML document is read: what follows the "---" after it has no effect`})

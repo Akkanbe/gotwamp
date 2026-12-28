@@ -40,10 +40,14 @@ reflector:
 	target := l.addrB4.String()
 	ping := func(want int, args ...string) string {
 		t.Helper()
-		out, code := runProcess(t, l.a, "gotwamp", append([]string{"ping", "--direct", "-q", "-i", "0.01", "-L", "1", "--control-timeout", "2", target}, args...)...)
+		args = append([]string{"ping", "--direct", "-q", "-i", "0.01", "-L", "1", target}, args...)
+		if !slices.Contains(args, "--light") {
+			args = append(args, "--control-timeout", "2")
+		}
+		out, code := runProcess(t, l.a, "gotwamp", args...)
 		if code != want {
 			logLines(t, "ping: ", out)
-			t.Errorf("ping %s: exit status %d, want %d", strings.Join(args, " "), code, want)
+			t.Errorf("%s: exit status %d, want %d", strings.Join(args, " "), code, want)
 		}
 		return out
 	}
