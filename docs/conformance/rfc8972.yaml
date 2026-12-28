@@ -875,7 +875,7 @@ requirements:
         status: implemented
         spec: ["6.7"]
         code: [internal/twamp/wire/stamptlv.go#TLV.Location]
-        tests: [internal/twamp/wire.TestGoldenSTAMPTLVs]
+        tests: [internal/twamp/wire.TestGoldenSTAMPTLVs, internal/twamp/wire.TestReflectLocationReserved]
       session-reflector:
         status: not-implemented
         spec: ["6.7"]
@@ -944,7 +944,7 @@ requirements:
         status: implemented
         spec: ["6.7"]
         code: [internal/twamp/wire/stamptlv.go#TLV.Location]
-        tests: [internal/twamp/wire.TestGoldenSTAMPTLVs]
+        tests: [internal/twamp/wire.TestGoldenSTAMPTLVs, internal/twamp/wire.TestReflectLocationReserved]
       session-reflector:
         status: implemented
         spec: ["6.7"]
@@ -1011,7 +1011,7 @@ requirements:
         status: implemented
         spec: ["6.7"]
         code: [internal/twamp/wire/stamptlv.go#TLV.Location]
-        tests: [internal/twamp/wire.TestGoldenSTAMPTLVs]
+        tests: [internal/twamp/wire.TestGoldenSTAMPTLVs, internal/twamp/wire.TestReflectLocationReserved]
       session-reflector:
         status: implemented
         spec: ["6.7"]
