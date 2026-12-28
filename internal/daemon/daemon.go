@@ -399,18 +399,21 @@ func (d *Daemon) shutdown() {
 	}()
 	defer func() {
 		// Stop waits for a connection on which the client has sent nothing.
-		if !within(deadline, func() { <-rpcs }) {
+		// The steps above may have taken all the time while the RPCs ended:
+		// the margin tells that from RPCs that have not.
+		if !within(deadline.Add(100*time.Millisecond), func() { <-rpcs }) {
 			d.log.Warn("API connections did not close in time; leaving them")
 		}
 	}()
 	if d.metrics != nil {
-		d.metrics.shutdown(time.Until(deadline.Add(-500 * time.Millisecond)))
+		d.metrics.shutdown(time.Until(deadline.Add(-time.Second)))
 	}
 	if d.jsonl != nil {
-		// The file gets what is left of the budget; a sink that does not
-		// take the records (a stalled pipe, FIFO or network file system)
-		// loses the rest instead of holding up the exit.
-		ctx, cancel := context.WithDeadline(context.Background(), deadline)
+		// The file gets what is left of the budget but the share of the
+		// store; a sink that does not take the records (a stalled pipe, FIFO
+		// or network file system) loses the rest instead of holding up the
+		// exit or costing the store its last results.
+		ctx, cancel := context.WithDeadline(context.Background(), deadline.Add(-500*time.Millisecond))
 		err := d.jsonl.Shutdown(ctx)
 		cancel()
 		switch {

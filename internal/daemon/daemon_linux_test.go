@@ -21,15 +21,25 @@ import (
 
 	"golang.org/x/sys/unix"
 
+	"github.com/Akkanbe/gotwamp/internal/config"
 	"github.com/Akkanbe/gotwamp/internal/sender"
 	"github.com/Akkanbe/gotwamp/internal/store"
 )
 
 // TestShutdownWithStalledJSONL: with the JSON Lines output a FIFO whose
 // reader never reads, gotwampd still stops within 5 s (NFR-05), drops the
-// records left and says so.
+// records left and says so. The result store is closed all the same.
 func TestShutdownWithStalledJSONL(t *testing.T) {
 	slow(t, "the shutdown takes its whole time limit")
+	for _, backend := range config.StoreBackends {
+		t.Run(backend, func(t *testing.T) {
+			t.Parallel()
+			shutdownWithStalledJSONL(t, backend)
+		})
+	}
+}
+
+func shutdownWithStalledJSONL(t *testing.T, backend string) {
 	path := filepath.Join(t.TempDir(), "results.jsonl")
 	if err := syscall.Mkfifo(path, 0o600); err != nil {
 		t.Skipf("mkfifo: %v", err)
@@ -43,6 +53,7 @@ func TestShutdownWithStalledJSONL(t *testing.T) {
 	defer reader.Close()
 	c := testConfig(t)
 	c.Export.JSONL.Enabled, c.Export.JSONL.Path = true, path
+	c.Store.Backend, c.Store.SQLite.Path = backend, filepath.Join(t.TempDir(), "results.db")
 	r := start(t, c, Options{})
 	info := &store.SessionInfo{Name: "s", Target: "192.0.2.1", Mode: "light"}
 	for range 1000 {
@@ -64,6 +75,12 @@ func TestShutdownWithStalledJSONL(t *testing.T) {
 	t.Logf("stopped in %v", time.Since(begin))
 	if !strings.Contains(r.logs.String(), "JSON Lines output did not take every record in time") {
 		t.Errorf("no warning of the dropped records:\n%s", r.logs.String())
+	}
+	if strings.Contains(r.logs.String(), "result store did not close in time") {
+		t.Errorf("the store had no time left to close:\n%s", r.logs.String())
+	}
+	if _, err := os.Stat(c.Store.SQLite.Path + "-wal"); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("the database was not closed: %v", err)
 	}
 }
 
@@ -97,6 +114,9 @@ func TestShutdownWithSilentClient(t *testing.T) {
 	r.stop(t)
 	if d := time.Since(begin); d > 5*time.Second {
 		t.Errorf("shutdown took %v, want under 5s", d)
+	}
+	if !strings.Contains(r.logs.String(), "API connections did not close in time") {
+		t.Errorf("no warning of the connection:\n%s", r.logs.String())
 	}
 	if _, err := os.Stat(c.Daemon.API.Socket); !errors.Is(err, fs.ErrNotExist) {
 		t.Errorf("socket left behind: %v", err)
