@@ -6,7 +6,8 @@
 `GOTWAMP_REQUIRE_IPV6` is set, and a test that finds none fails.
 
 Use it after a change of a socket option, of the timestamps or of `dont_fragment`, whose kernel behavior changed over
-time (SPEC §6.1.2, §8.2). It is not part of CI.
+time (SPEC §6.1.2, §8.2). CI runs it every night, and for a pull request that changes the packages above (the CLI
+excepted), the protocol packages or this directory (`.github/workflows/kernels.yml`).
 
 ```sh
 sudo apt-get install qemu-system-x86 busybox-static cpio zstd xz-utils curl iproute2

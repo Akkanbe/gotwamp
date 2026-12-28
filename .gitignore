@@ -21,6 +21,8 @@ go.work.sum
 # ---- Build and release artifacts ----
 # make build
 /bin/
+# make bench-compare
+/bench/
 # make release-snapshot (goreleaser)
 /dist/
 /build/

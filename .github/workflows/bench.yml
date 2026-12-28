@@ -1,0 +1,85 @@
+name: bench
+
+# The benchmarks of a pull request against those of its base, run in turns on
+# one runner (make bench-compare). The summary of the run has the comparison.
+# The job fails when a benchmark allocates more often per operation, which
+# does not depend on the runner; the times are shown and fail nothing, since a
+# shared runner makes them move by more than most changes do.
+#
+# A pull request that allocates more on purpose passes with the label
+# "allocs-accepted", which a maintainer sets.
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, labeled, unlabeled]
+  workflow_dispatch:
+    inputs:
+      base:
+        description: The commit, branch or tag to compare with
+        type: string
+        default: origin/main
+
+permissions:
+  contents: read
+
+concurrency:
+  # A push replaces the running comparison. Another label than allocs-accepted
+  # starts a run that does nothing, in a group of its own, so that it does not.
+  group: >-
+    ${{ github.workflow }}-${{ github.ref }}-${{
+    contains(fromJSON('["labeled", "unlabeled"]'), github.event.action) && github.event.label.name != 'allocs-accepted'
+    && github.run_id || 'compare' }}
+  cancel-in-progress: true
+
+jobs:
+  compare:
+    # Of the labels, only allocs-accepted changes the result.
+    if: ${{ !contains(fromJSON('["labeled", "unlabeled"]'), github.event.action) || github.event.label.name == 'allocs-accepted' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - name: Install benchstat
+        run: make tools-bench
+      - name: Benchmarks, base and head in turns
+        id: compare
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || inputs.base }}
+          ACCEPTED: ${{ contains(github.event.pull_request.labels.*.name, 'allocs-accepted') }}
+        run: |
+          rc=0
+          make bench-compare BASE="$BASE" || rc=$?
+          echo "status=$rc" >>"$GITHUB_OUTPUT"
+          if [ "$rc" -eq 1 ] && [ "$ACCEPTED" = true ]; then
+            echo "::notice::a benchmark allocates more often; accepted by the label allocs-accepted"
+            rc=0
+          fi
+          exit "$rc"
+      - name: Publish the comparison
+        if: ${{ !cancelled() }}
+        run: |
+          {
+            echo "### Benchmarks against the base"
+            echo
+            echo "Allocations per operation (the check):"
+            echo '```'
+            .github/scripts/bench-allocs.sh bench/base.txt bench/head.txt || true
+            echo '```'
+            echo "<details><summary>Times, octets and allocations (benchstat; a shared runner: read the times with care)</summary>"
+            echo
+            echo '```'
+            cat bench/benchstat.txt 2>/dev/null || echo "no comparison"
+            echo '```'
+            echo "</details>"
+          } >>"$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() }}
+        with:
+          name: bench
+          path: bench/
+          if-no-files-found: warn

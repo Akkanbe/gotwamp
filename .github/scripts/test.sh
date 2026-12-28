@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # test.sh: test the scripts that guard CI and the release (make test-scripts):
-# actions-pinned.sh, checkout-credentials.sh, ci-passed.sh and race-detector.sh.
-# Commands of the same
-# name in a directory at the front of PATH stand in for gh, go and sudo.
+# actions-pinned.sh, bench-allocs.sh, checkout-credentials.sh, ci-passed.sh and
+# race-detector.sh. Commands of the same name in a directory at the front of
+# PATH stand in for gh, go and sudo.
 set -euo pipefail
 
 cd "$(dirname "$0")/../.."
@@ -153,5 +153,67 @@ race "broken elsewhere, no GITHUB_ENV" 0 "::warning" no GITHUB_ENV= PLATFORM=lin
 race "unsupported platform" 0 "::warning" yes PLATFORM=linux/386 SAYS="-race is not supported on linux/386"
 race "unsupported platform in CI" 0 "::warning" yes CI=true PLATFORM=linux/386 SAYS="-race is not supported on linux/386"
 race "does not build" 1 "requires cgo" no PLATFORM=linux/amd64 SAYS="go: -race requires cgo"
+
+### bench-allocs.sh
+
+# runs FILE PACKAGE NAME ALLOCS...: add a run of the benchmark NAME for each ALLOCS.
+runs() {
+	local file="$1" pkg="$2" name="$3" allocs
+	shift 3
+	echo "pkg: $pkg" >>"$file"
+	for allocs in "$@"; do
+		echo "Benchmark$name-4   	    1000	      1234 ns/op	     512 B/op	      $allocs allocs/op" >>"$file"
+	done
+}
+allocs() { # NAME STATUS TEXT [TOLERANCE]: compare $tmp/base.txt and $tmp/head.txt, then empty them
+	expect "bench-allocs: $1" "$2" "$3" "$scripts/bench-allocs.sh" "$tmp/base.txt" "$tmp/head.txt" ${4:+"$4"}
+	: >"$tmp/base.txt"
+	: >"$tmp/head.txt"
+}
+: >"$tmp/base.txt"
+: >"$tmp/head.txt"
+runs "$tmp/base.txt" example/a Encode 3 3 3
+runs "$tmp/head.txt" example/a Encode 3 3 3
+allocs "the same" 0 "1 benchmarks compared, 0 rose"
+runs "$tmp/base.txt" example/a Encode 3 3 3
+runs "$tmp/head.txt" example/a Encode 4 4 4
+allocs "one more" 1 "example/a BenchmarkEncode: 3 -> 4 allocs/op (+33.3%)"
+runs "$tmp/base.txt" example/a Encode 0 0
+runs "$tmp/head.txt" example/a Encode 1 1
+allocs "the first allocation" 1 "0 -> 1 allocs/op (from none)"
+runs "$tmp/base.txt" example/a Encode 4 4 4
+runs "$tmp/head.txt" example/a Encode 3 3 3
+allocs "fewer" 0 "0 rose"
+runs "$tmp/base.txt" example/a Scrape 10000 10004 10002
+runs "$tmp/head.txt" example/a Scrape 10050 10051 10049
+allocs "more within the tolerance" 0 "0 rose"
+runs "$tmp/base.txt" example/a Scrape 10000 10004 10002
+runs "$tmp/head.txt" example/a Scrape 10050 10051 10049
+allocs "more, tolerance 0.1" 1 "10002 -> 10050 allocs/op (+0.5%)" 0.1
+runs "$tmp/base.txt" example/a Scrape 100 130 100
+runs "$tmp/head.txt" example/a Scrape 120 125 140
+allocs "more, but the runs overlap" 0 "0 rose"
+runs "$tmp/base.txt" example/a Encode 3 3
+runs "$tmp/base.txt" example/b Encode 7 7
+runs "$tmp/head.txt" example/a Encode 3 3
+runs "$tmp/head.txt" example/b Encode 9 9
+allocs "the same name in two packages" 1 "example/b BenchmarkEncode: 7 -> 9"
+runs "$tmp/base.txt" example/a Encode 3 3
+runs "$tmp/base.txt" example/a Old 1 1
+runs "$tmp/head.txt" example/a Encode 3 3
+runs "$tmp/head.txt" example/a New 50 50
+allocs "a new one and a removed one" 0 "1 benchmarks compared, 0 rose, 1 new, 1 gone"
+runs "$tmp/base.txt" example/a Old 1 1
+runs "$tmp/head.txt" example/a New 50 50
+allocs "nothing in both" 2 "no benchmark is in both files"
+echo "BenchmarkEncode-4   1000   1234 ns/op" >"$tmp/base.txt"
+echo "BenchmarkEncode-4   1000   1234 ns/op" >"$tmp/head.txt"
+allocs "without -benchmem" 2 "no benchmark is in both files"
+runs "$tmp/base.txt" example/a Encode 3 3
+runs "$tmp/head.txt" example/a Encode 3 3
+allocs "tolerance that is no number" 2 "is not a number" 1%
+{ echo "pkg: example/a"; echo "BenchmarkEncode/size=64-16   1000   1234 ns/op   3 allocs/op"; } >"$tmp/base.txt"
+{ echo "pkg: example/a"; echo "BenchmarkEncode/size=64-4   1000   1234 ns/op   5 allocs/op"; } >"$tmp/head.txt"
+allocs "another number of CPUs" 1 "BenchmarkEncode/size=64: 3 -> 5"
 
 exit "$failed"
