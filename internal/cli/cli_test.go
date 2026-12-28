@@ -139,15 +139,18 @@ func TestVersionAndUsage(t *testing.T) {
 }
 
 // TestUnknownSubcommand: a mistyped subcommand is an error, as an unknown
-// command is; a command that only groups others prints its help without one.
+// command is, with nothing on stdout; a command that only groups others prints
+// its help without one.
 func TestUnknownSubcommand(t *testing.T) {
 	h := newHarness(t)
 	for _, group := range []string{"session", "config", "profile", "reflector"} {
-		if code, out, errs := h.run(t.Context(), group, "frob"); code != ExitUsage ||
-			errs != "gotwamp: unknown command \"frob\" for \"gotwamp "+group+"\"\n" || !strings.Contains(out, "Available Commands:") {
-			t.Errorf("%s frob: exit %d, %q\n%s", group, code, errs, out)
+		for _, args := range [][]string{{group, "frob"}, {"--json", group, "frob", "x"}} {
+			if code, out, errs := h.run(t.Context(), args...); code != ExitUsage || out != "" ||
+				errs != "gotwamp: unknown command \"frob\" for \"gotwamp "+group+"\" (its commands: gotwamp "+group+" --help)\n" {
+				t.Errorf("%v: exit %d, %q\n%s", args, code, errs, out)
+			}
 		}
-		for _, args := range [][]string{{group}, {group, "--help"}, {group, "frob", "--help"}} {
+		for _, args := range [][]string{{group}, {group, "--help"}, {group, "frob", "--help"}, {"help", group}} {
 			if code, out, errs := h.run(t.Context(), args...); code != ExitOK || errs != "" || !strings.Contains(out, "Available Commands:") {
 				t.Errorf("%v: exit %d, %q\n%s", args, code, errs, out)
 			}

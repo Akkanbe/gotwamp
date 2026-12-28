@@ -288,12 +288,12 @@ func (g *globals) noteStart(cmd *cobra.Command) {
 }
 
 // unknownSubcommand returns an error when cmd only groups others and got a
-// name that is none of them: cobra prints the help then, as without a name.
+// name that is none of them: cobra asks for the help then, as without a name.
 func unknownSubcommand(cmd *cobra.Command) error {
 	if help, _ := cmd.Flags().GetBool("help"); help || cmd.Runnable() || cmd.Flags().NArg() == 0 {
 		return nil
 	}
-	return fmt.Errorf("unknown command %q for %q", cmd.Flags().Arg(0), cmd.CommandPath())
+	return fmt.Errorf("unknown command %q for %q (its commands: %[2]s --help)", cmd.Flags().Arg(0), cmd.CommandPath())
 }
 
 // maxRPCTimeout, a year, keeps the times that are several of --rpc-timeout and
@@ -356,6 +356,12 @@ func newRootCommand(g *globals) *cobra.Command {
 		newSessionCommand(g), newStatsCommand(g), newWatchCommand(g), newMCPCommand(g), newReflectorCommand(g))
 	root.AddCommand(newSelftestCommand(g), newDoctorCommand(g))
 	g.noteStart(root)
+	help := root.HelpFunc()
+	root.SetHelpFunc(func(cmd *cobra.Command, args []string) {
+		if unknownSubcommand(cmd) == nil { // Main reports it, and stdout stays empty
+			help(cmd, args)
+		}
+	})
 	return root
 }
 

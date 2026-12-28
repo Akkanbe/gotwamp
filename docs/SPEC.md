@@ -2606,7 +2606,7 @@ These are the Sender Sequence Number; T1 and T2, each with its synchronized flag
 
 The first SIGINT or SIGTERM stops a ping, which then prints its summary, and cancels any other command. The second ends the process within 1 s with code 130, also when it is stuck, such as in a write to a pipe that nobody reads or in the read of a pipe without data; what was not printed by then is lost.
 
-Output that cannot be written (a closed pipe, a full disk) is a general error, code 1, for every command: a closed pipe does not end the process with SIGPIPE. A closed stderr loses the messages and changes nothing else; a subcommand that does not exist (`gotwamp config valdate`) is an invalid argument, code 2, and not the help of its parent with code 0.
+Output that cannot be written (a closed pipe, a full disk) is a general error, code 1, for every command: a closed pipe does not end the process with SIGPIPE. A closed stderr loses the messages and changes nothing else; a subcommand that does not exist (`gotwamp config valdate`) is an invalid argument, code 2, with a message on stderr and nothing on stdout.
 
 Codes 5 and 6 occur only with `--fail-on`. A failed or interrupted run keeps its own code whatever the thresholds say (2, 3, 4, 130), and when all packets were lost and no condition is breached, the code is 1. For a comparison (`--compare`), 5 means that a condition of any row was breached, 6 that none was and that at least one could not be evaluated, 1 that no row got a reply, and a row that failed gives the code of its failure. The exit codes are the same with `ping --direct`, where 3 does not occur. Those of `selftest` and `doctor` are in §10.6 and §10.7. `gotwamp capabilities` lists them.
 
