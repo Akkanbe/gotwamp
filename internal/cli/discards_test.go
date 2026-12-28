@@ -57,6 +57,7 @@ func echoLength(t *testing.T) netip.AddrPort {
 // TestDiscardedReplies: replies that arrive too short are told from none, in
 // every output and alike with --direct and through gotwampd.
 func TestDiscardedReplies(t *testing.T) {
+	t.Parallel()
 	p := startPeer(t, nil)
 	port := fmt.Sprint(echoLength(t).Port())
 	for _, tc := range []struct {
@@ -75,7 +76,7 @@ func TestDiscardedReplies(t *testing.T) {
 			}, "no replies",
 		},
 		{"dscp-ecn", []string{"--dscp-ecn"}, ExitFailure, map[string]string{"malformed": "3"}, []string{"the 44 octets of a reply", "have 41 octets", "at least 30 (-s 30)"}, "no replies"},
-		{"long enough", []string{"-s", "27"}, ExitOK, map[string]string{"malformed": "0"}, []string{"3 sent, 0 lost"}, "discarded"},
+		{"long enough", []string{"-s", "27", "-L", "5s"}, ExitOK, map[string]string{"malformed": "0"}, []string{"3 sent, 0 lost"}, "discarded"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			args := append([]string{"ping", "--light", "-r", port, "-c", "3", "-i", "10ms", "-L", "200ms", "127.0.0.1"}, tc.args...)

@@ -114,6 +114,7 @@ func callEmpty(t *testing.T, conn *grpc.ClientConn, method string, m protoreflec
 // client of allowed_names and the Unix domain socket are denied none. A
 // client can ask for less than it has, and not for more.
 func TestAccessMatrix(t *testing.T) {
+	t.Parallel()
 	ca := testpki.NewCA(t, "test")
 	server := ca.Server("gotwampd")
 	c := testConfig(t)

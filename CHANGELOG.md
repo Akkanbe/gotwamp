@@ -251,6 +251,11 @@ From the audit of the whole implementation (2026-12-27, SPEC 0.19). What a user 
 - A scrape of `/metrics` allocates less than half as much memory and is about a fifth faster with thousands of sessions: 10,000 sessions with 8 labels take 5.1 s instead of 6.0 s and allocate 0.54 GB instead of 1.3 GB. The output is the same, octet for octet. The peak memory of gotwampd during such a scrape is not lower.
 - API: `SESSION_STATE_CREATED` is deprecated. gotwampd never reported it: a session is scheduled when it is created. Its number stays reserved.
 - Every checkout in the workflows leaves no token in the git configuration (`persist-credentials: false`), and `make lint-actions` fails for a checkout without it. docs/ops/release.md lists the settings of the repository that a release relies on and that only its owner can set (PLAN §11 #52).
+- **Tests for contributors** (PLAN §7, §11 #54):
+  - `make test-quick` runs the tests without the slow ones (`go test -race -short`) in under a minute. The full run takes half the time: 124 s to 68 s on 4 vCPUs.
+  - `make test-compat` runs the binaries of the base commit with and against those of the tree: an older `gotwamp` with this `gotwampd` and the reverse, an older sender against this reflector and the reverse, and the configurations, the JSON output, the metrics, the JSON Lines records and the MCP tools of the base ([test/compat/README.md](test/compat/README.md)). A break on purpose is a line with its reason in `test/compat/accepted-differences.txt`.
+  - `make bench-compare` runs the benchmarks of the base commit and of the tree in turns, and fails when one allocates more often per operation.
+  - CI runs both for every pull request, and the interoperability suites too, which ran at night only. `make test-kernels` runs in CI every night and for a pull request that changes the sockets, the timestamps or the protocol.
 - **Can refuse a configuration that was valid**: free text (the values of `labels`, `key_id`, paths, the names and values of `export.otlp.resource_attributes` and the other texts without a pattern) may not have bidirectional controls (U+061C, U+200E, U+200F, U+202A–U+202E, U+2066–U+2069), U+2028 or U+2029, in the file and in API requests. Like a control character, one is an error that names the code point: `sender.sessions[0].labels.site: holds the bidirectional control U+202E; remove it`. They are the characters that the outputs of the CLI escape (PLAN §11 #53).
 - The table output and stderr escape U+2028 and U+2029 too, as the JSON output does.
 - `gotwamp session list` and `gotwamp reflector sessions` give each page the time of `--rpc-timeout`, as `gotwamp stats` does. A list that took longer than 30 s in all ended with "did not answer".
@@ -264,6 +269,8 @@ From the audit of the whole implementation (2026-12-27, SPEC 0.19). What a user 
 
 ### Fixed
 
+- A session of a control group could be reported as sharing a control connection for a moment after that connection was lost: the status looked at the connection before the pool had noticed the loss. A run that started in that moment already opened a new connection.
+- A process that opened two API sockets at the same moment, as tests do, could be left with the umask of a socket: a directory it created afterwards had no execute bits. gotwampd opens one socket and was not affected.
 - Delegated tests keep their shared limit when an individual slot becomes free. A refusal now names the client limit when both concurrency limits are reached. Client and total packet charges expire together, keeping status and Prometheus counts consistent.
 - `gotwamp` uses the literal Unix socket path even with `#`, `?` or `%` in the name. A write error in the built-in help or `--version` output now gives exit code 1.
 

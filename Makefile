@@ -14,10 +14,11 @@ LDFLAGS := -s -w -X main.version=$(VERSION) -X main.commit=$(COMMIT)
 
 COMMANDS := gotwampd gotwamp
 # Build tags of the test suites that a plain build does not compile.
-TEST_TAGS := integration,interop,soak,load
+TEST_TAGS := integration,interop,soak,load,compat
 GEN_DIR  := internal/api/gen
 # Go sources checked by gofumpt (generated code is excluded).
-GO_FILES = $(shell find . -name '*.go' -not -path './.git/*' -not -path './$(GEN_DIR)/*')
+# The worktrees of coding agents hold copies of both.
+GO_FILES = $(shell find . -name '*.go' -not -path './.git/*' -not -path './.claude/worktrees/*' -not -path './$(GEN_DIR)/*')
 
 # Tool versions installed by `make tools`.
 BUF_VERSION                ?= v1.73.0
@@ -27,6 +28,8 @@ GOFUMPT_VERSION            ?= v0.12.0
 GOLANGCI_LINT_VERSION      ?= v2.14.0
 GOVULNCHECK_VERSION        ?= v1.8.0
 DECLSCOPE_VERSION          ?= v0.28.0
+# benchstat has no releases: the commit of golang.org/x/perf.
+BENCHSTAT_VERSION          ?= v0.0.0-20261209194708-331cfee220ce
 
 # The docker compose staging (deploy/staging, docs/ops/staging.md).
 STAGING      := docker compose -f deploy/staging/docker-compose.yml
@@ -47,6 +50,12 @@ build: ## Build all packages and the binaries into bin/
 .PHONY: test
 test: ## Run the tests with the race detector
 	CGO_ENABLED=1 $(GO) test $(RACE) ./...
+
+# The tests that -short leaves out are those whose cost is the size of their
+# data or a wait in real time; CI runs them for every pull request.
+.PHONY: test-quick
+test-quick: ## Run the tests without the slow ones (go test -short): what to run while you work
+	CGO_ENABLED=1 $(GO) test $(RACE) -short ./...
 
 # Soak test (test/soak): SOAK_SESSIONS sessions at SOAK_PPS packets per second
 # for SOAK_DURATION. The 24-hour run and the flags for SOAK_ARGS are in
@@ -120,12 +129,15 @@ interop: ## Run the perfSONAR interop tests in Docker (INTEROP_CLI=1: also the C
 	if [ -z "$(INTEROP_KEEP)" ]; then $(INTEROP_COMPOSE) down; fi; \
 	exit $$rc
 
+# INTEROP_SKIP_BUILD=1: the images of the peers exist already, as in CI, which
+# keeps them between runs (.github/workflows/interop.yml).
+
 # Image of getCUJO/twamp-light that make interop-twamplight builds.
 TWAMPLIGHT_IMAGE ?= gotwamp-interop-twamplight
 
 .PHONY: interop-twamplight
 interop-twamplight: ## Run the getCUJO/twamp-light interop tests in Docker (TWAMPLIGHT_BIN=DIR: without Docker, its binaries are in DIR)
-ifeq ($(TWAMPLIGHT_BIN),)
+ifeq ($(TWAMPLIGHT_BIN)$(INTEROP_SKIP_BUILD),)
 	docker build -t $(TWAMPLIGHT_IMAGE) test/interop/twamplight
 endif
 	TWAMPLIGHT_BIN='$(abspath $(TWAMPLIGHT_BIN))' TWAMPLIGHT_IMAGE='$(TWAMPLIGHT_IMAGE)' \
@@ -136,7 +148,7 @@ TWAMPY_IMAGE ?= gotwamp-interop-twampy
 
 .PHONY: interop-twampy
 interop-twampy: ## Run the nokia/twampy interop tests in Docker (TWAMPY_DIR=DIR: without Docker, fetch.sh put its source into DIR)
-ifeq ($(TWAMPY_DIR),)
+ifeq ($(TWAMPY_DIR)$(INTEROP_SKIP_BUILD),)
 	docker build -t $(TWAMPY_IMAGE) test/interop/twampy
 endif
 	TWAMPY_DIR='$(abspath $(TWAMPY_DIR))' TWAMPY_IMAGE='$(TWAMPY_IMAGE)' \
@@ -147,7 +159,7 @@ EMIRICA_IMAGE ?= gotwamp-interop-emirica
 
 .PHONY: interop-emirica
 interop-emirica: ## Run the emirica/twamp-protocol interop tests in Docker (EMIRICA_BIN=DIR: without Docker, its binaries are in DIR)
-ifeq ($(EMIRICA_BIN),)
+ifeq ($(EMIRICA_BIN)$(INTEROP_SKIP_BUILD),)
 	docker build -t $(EMIRICA_IMAGE) test/interop/emirica
 endif
 	EMIRICA_BIN='$(abspath $(EMIRICA_BIN))' EMIRICA_IMAGE='$(EMIRICA_IMAGE)' \
@@ -159,7 +171,7 @@ TEAPARTY_IMAGE ?= gotwamp-interop-teaparty
 
 .PHONY: interop-stamp
 interop-stamp: ## Run the STAMP interop tests with stamp-suite and teaparty in Docker (STAMP_BIN=DIR: without Docker, their binaries are in DIR)
-ifeq ($(STAMP_BIN),)
+ifeq ($(STAMP_BIN)$(INTEROP_SKIP_BUILD),)
 	docker build -t $(STAMP_SUITE_IMAGE) test/interop/stamp/stampsuite
 	docker build -t $(TEAPARTY_IMAGE) test/interop/stamp/teaparty
 endif
@@ -181,6 +193,28 @@ cover-json: ## Run make cover as CI does: uncached, with the events of go test -
 # Kernels that make test-kernels boots, by the version of an Ubuntu kernel;
 # empty for those that test/kernels/run.sh names.
 KERNELS ?=
+
+# BASE is the commit, branch or tag that make test-compat and make
+# bench-compare compare this tree with; empty: where the branch left
+# origin/main.
+BASE ?=
+
+# The binaries of BASE with and against those of this tree: an older CLI with
+# this gotwampd and the reverse, an older sender against this reflector and the
+# reverse, and the configurations, outputs and metrics of BASE
+# (test/compat/README.md). No root, no Docker; a few seconds after the builds.
+.PHONY: test-compat
+test-compat: ## Run the binaries of BASE with and against those of this tree (compatibility of the API, the wire, the configuration and the outputs)
+	test/compat/build-base.sh $(BIN_DIR)/compat-base $(BASE)
+	CGO_ENABLED=0 $(GO) test -tags compat -count=1 -v ./test/compat/ -args -compat.base=$(abspath $(BIN_DIR)/compat-base)
+
+# Benchmarks of this tree against those of BASE, run in turns on this machine.
+# The variables of .github/scripts/bench-compare.sh choose the packages, the
+# benchmarks and how long they run. The results are in bench/.
+
+.PHONY: bench-compare
+bench-compare: ## Compare the benchmarks with those of BASE; fails when one allocates more often (needs benchstat: make tools-bench)
+	GO="$(GO)" .github/scripts/bench-compare.sh $(BASE)
 
 .PHONY: test-kernels
 test-kernels: ## Run the socket tests on older and newer kernels in QEMU (test/kernels/README.md; no root)
@@ -288,7 +322,7 @@ release-snapshot: ## Build the release artifacts into dist/ with goreleaser, wit
 
 .PHONY: clean
 clean: ## Remove build and coverage artifacts
-	rm -rf $(BIN_DIR) dist coverage.out coverage.html
+	rm -rf $(BIN_DIR) dist bench coverage.out coverage.html
 
 .PHONY: tools
 tools: tools-vuln ## Install the development tools into GOBIN
@@ -298,6 +332,10 @@ tools: tools-vuln ## Install the development tools into GOBIN
 	$(GO) install mvdan.cc/gofumpt@$(GOFUMPT_VERSION)
 	$(GO) install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@$(GOLANGCI_LINT_VERSION)
 	$(GO) install github.com/mpyw/declscope/cmd/declscope@$(DECLSCOPE_VERSION)
+
+.PHONY: tools-bench
+tools-bench: ## Install benchstat alone into GOBIN
+	$(GO) install golang.org/x/perf/cmd/benchstat@$(BENCHSTAT_VERSION)
 
 .PHONY: tools-vuln
 tools-vuln: ## Install govulncheck alone into GOBIN

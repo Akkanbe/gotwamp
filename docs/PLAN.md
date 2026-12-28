@@ -2,7 +2,7 @@
 
 | Item | Value |
 |------|------|
-| Version | 0.22 |
+| Version | 0.23 |
 | Created | 2026-10-03 |
 | Updated | 2026-12-28 |
 | Target specification | [docs/SPEC.md](SPEC.md) v0.22 |
@@ -34,6 +34,7 @@ Version history:
 | 0.20 | 2026-12-27 | Eighth pass of the day: §11 #42–#49, which the audit had left open, are decided and implemented, and the documents were compared with the implementation and corrected (§3, §4, §5, §7, §8.4 here). The status paragraph says what was done; §11: rows 50–52 hold what this pass found and left. Target SPEC v0.20 |
 | 0.21 | 2026-12-28 | §11 #50–#52, which the pass of v0.20 had found and left, are decided and implemented; the two settings of the repository in #52 stay with the owner. The status paragraph says what was done; §11: row 53 holds what this pass found and left. Target SPEC v0.21 |
 | 0.22 | 2026-12-28 | Second pass of the day: §11 #53 is decided point by point; five points are implemented, two stay as they are with a reason, and one was no defect. Target SPEC v0.22 |
+| 0.23 | 2026-12-28 | Third pass of the day: the test strategy for a public repository (§7, §9, §11 #54). What was checked by hand before a pull request runs in CI for every pull request; a short mode for local work; the slow tests take half the time |
 
 Status as of 2026-12-26 in one paragraph: M0–M7 are implemented, OTLP export and `gotwamp ping --direct` included (they were the two
 open M7 items). On `main`, the scheduled `ci.yml` has passed 14 times in a row since 2026-12-12 and `interop.yml` every night since
@@ -99,6 +100,12 @@ the CLI gives a Light test; the answer to a scrape written in pieces of 64 KiB, 
 compression. Kept, each with its reason in the row: the warnings for the output of `gotwamp config resolve` used as a file, and
 the run errors that stay in the database for `retention`. No defect: the help already quotes the defaults from the environment;
 a test now holds that.
+
+Still on 2026-12-28 (v0.23) the test strategy was revised for a repository that takes contributions (§7, §11 #54). The
+checks that were made by hand before each pull request are jobs of CI: the interoperability suites (until now nightly),
+the binaries of the base with and against those of the pull request (`test/compat`), the benchmarks against those of the
+base, and the tests on other kernels. Locally `make test-quick` runs the tests without the slow ones in under a minute, and
+the full run takes half the time it took (124 s to 68 s on 4 vCPUs).
 
 ---
 
@@ -738,11 +745,16 @@ source separately in the P3 results. The STAMP work needs the peers of P2 and an
 | Unit (golden) | `twamp/wire`, `ntptime`, `errest` | Exact match against byte sequences derived from RFC figures, boundary values (minimum length / maximum padding / IPv6), round-trip property | `go test` (every PR) |
 | Unit (fuzz) | All decoders and parsers of outside input, files and the command line included | The seed corpus runs as unit tests; `go test -fuzz` runs every target in `fuzz.yml`, which keeps the corpus between runs | Every PR (seeds) / nightly (fuzzing) |
 | Unit (logic) | `stats`, `schedule`, `store`, `config` | Expected values for known inputs, time determinism via `testing/synctest` | Every PR |
+| Compatibility | The binaries of the base commit with and against those of the tree | The four pairs of `gotwamp` and `gotwampd` over the API, each sender against each reflector, the example configurations, the JSON output, the metrics, the JSON Lines records and the MCP tools; the base is the reference, and a break on purpose is a line with a reason in `test/compat/accepted-differences.txt` | Every PR (`compat`); locally `make test-compat` |
 | Component | sender ⇄ reflector (Light / Full) | Same-process loopback, `netns` + `veth` + `tc netem` (delay, jitter, loss, duplication, reordering), resilience to source spoofing and malformed packets | Every PR and nightly, in CI with netns and netem; locally `make test-component` (sudo) |
-| Interoperability | perfSONAR, open-source peers, NOS containers | Bring up the §8 topologies with containerlab / docker compose, measure bidirectionally and check against thresholds | nightly (perfSONAR and the open-source peers) / manual (NOS) |
+| Interoperability | perfSONAR, open-source peers, NOS containers | Bring up the §8 topologies with containerlab / docker compose, measure bidirectionally and check against thresholds | Every PR and nightly (perfSONAR and the open-source peers) / manual (NOS) |
 | Accuracy | `tstamp`, send loop | Distribution of differences against known delay (netem), kernel vs userspace, degradation under load (CPU contention) | Manual + report |
 | Performance / endurance | Whole daemon | Scaling of sessions × pps, 24h soak, allocation checks with pprof, `-race` | Every PR (short soak and load) / before release |
+| Benchmarks | The packages with a benchmark | Base and head run in turns on one runner; the comparison is in the summary of the run. Fails when a benchmark allocates more often per operation; the times fail nothing | Every PR (`bench`); locally `make bench-compare` |
+| Other kernels | The tests that open sockets | Ubuntu kernels from Linux 5.4 on in QEMU, with IPv6 (`test/kernels`) | A PR that changes the sockets, the timestamps or the protocol, and nightly (`kernels`); locally `make test-kernels` |
 | Static | Everything | golangci-lint, govulncheck, buf lint/breaking | Every PR |
+
+Two tiers (v0.23). **Locally**, `make test-quick` (`go test -race -short`) is what a contributor runs while working: it leaves out the tests whose cost is the size of their data or a wait in real time, and takes under a minute. **CI** runs every layer above for every pull request, in parallel jobs, so that nothing has to be checked by hand before a merge and a contributor needs no Docker, QEMU or root. A test has to pass on a busy machine: it waits for an event and not for a time, and does not give back a port that it binds again later.
 
 Test data handling: pcaps and expected values obtained from interop are stored in `test/interop/fixtures/` and used as the basis for regression judgments.
 
@@ -883,7 +895,7 @@ against other software.
 ## 9. Quality Criteria and Development Process
 
 - **Coding conventions**: `gofumpt` formatting, golangci-lint defaults + `errcheck`, `gosec`, `revive`. Doc comments on exported identifiers
-- **Test criteria**: coverage of 90% or more for `internal/twamp` and `stats`, 70% or more overall; `make cover` and CI fail below them (`.github/scripts/coverage.sh`). `-race` required
+- **Test criteria**: coverage of 90% or more for `internal/twamp` and `stats`, 70% or more overall; `make cover` and CI fail below them (`.github/scripts/coverage.sh`). `-race` required. A test of more than about two seconds is skipped with `-short` (§7)
 - **Commits**: Conventional Commits (`feat:`, `fix:`, `docs:` …), in English. Green CI required per PR
 - **Branches**: `main` is protected, feature branches + PRs. Breaking changes are allowed during v0.x but must be noted in the CHANGELOG
 - **Versioning**: SemVer. The gRPC API keeps `gotwamp.v1`; breaking changes go into a `v2` package (detected with `buf breaking`)
@@ -977,6 +989,7 @@ and rows 30–33 in v0.9.
 | 51 | Leftovers of the paged statistics | Found on 2026-12-27. No production code calls `Store.Range` any more, only tests. `SESSION_STATE_CREATED` is never reported. A scrape of 10,000 sessions with 8 labels has 534 MB (6 MB with gzip) and takes about 10s, the default `scrape_timeout` of Prometheus. `gotwamp stats` reads all pages within one `--rpc-timeout` | Implemented 2026-12-28 (v0.21): `Store.Range` is removed (porting its tests to `Page` showed that the SQLite `Page` started at 1970 for an earlier `since`: fixed). `SESSION_STATE_CREATED` is deprecated, its number kept. `gotwamp stats` gives each page `--rpc-timeout`. The scrape: the series of a session share their label pairs, 6.0 → 5.1 s and 1.3 → 0.54 GB allocated for 10,000 sessions with 8 labels, with the same octets (`TestExposition`); with gzip it has about 14 MB, not 6 MB; docs/ops/metrics.md says how to choose `scrape_timeout`. The peak memory of gotwampd during such a scrape did not go down |
 | 52 | Settings of the repository for releases | Found on 2026-12-27. The workflows cannot set them: a ruleset for who may create `v*` tags, GitHub's policy that requires actions pinned by commit, `persist-credentials: false` for the checkouts of `release.yml` | Partly implemented 2026-12-28 (v0.21): every `actions/checkout` of every workflow has `persist-credentials: false`, and `make lint-actions` fails for one without. **Open, for the owner**: the ruleset for `v*` tags and the policy "Require actions to be pinned to a full-length commit SHA"; docs/ops/release.md has the steps for both |
 | 53 | Found while implementing #50–#52, left | Found on 2026-12-28. `gotwamp session list` and `reflector sessions` follow their pages within one `--rpc-timeout` (at most 10,000 sessions, so far from the limit). The table output leaves U+2028 and U+2029 as they are, and the configuration accepts bidirectional controls, U+2028 and U+2029 in free text. `--help` prints defaults taken from the environment unescaped. The time limit that the CLI gives a Light test counts `end_delay`, which the test does not use. The output of `gotwamp config resolve`, used as a file, gives warnings for inherited values (docs/ops/config.md says so). Run errors older than `result_history` stay in the SQLite database until `retention`, and no method reads them. An uncompressed scrape goes out in many small writes (Prometheus asks for gzip) | Decided 2026-12-28 (v0.22), point by point. **Implemented**: `session list` and `reflector sessions` give each page `--rpc-timeout` (one helper with `stats`); the table output escapes U+2028 and U+2029, and free text of the configuration and of API requests may not have bidirectional controls, U+2028 or U+2029 (an error that names the code point: what the outputs escape is what the input refuses); the time limit of a Light test leaves out `end_delay`; the answer to a scrape goes out in pieces of 64 KiB (10,000 sessions with 8 labels without compression 4.9 → 3.4 s, with gzip unchanged, the same octets). **No defect**: `--help` quotes string defaults (pflag prints them with `%q`); `TestHelpHostileEnvironment` holds it. **Kept**: the output of `config resolve` gives the warnings when it is used as a file, because a session "gives" what differs from the built-in default, and a rule that looked at `sender.defaults` instead would silence the session that repeats a default it does not use; run errors stay in the database for `retention` like the summaries, which bounds them, and the file can be read with SQLite: an API for them waits for a need |
+| 54 | Test strategy for a public repository | Decided and implemented on 2026-12-28 (v0.23). The checks made by hand before a pull request, an hour or more each time, are in CI: `interop.yml` runs for every pull request (the peer images are kept under the hash of their files), `ci.yml` has `compat`, `bench.yml` compares the benchmarks and fails on more allocations per operation (label `allocs-accepted`), `kernels.yml` runs `make test-kernels`. `make test-quick` is the local tier. The full run with the race detector went from 124 s to 68 s: slow tests in parallel, data built once, a short mode. Found on the way and fixed: the umask of the process after two API sockets opened at once; tests that gave back a port and bound it later (`address already in use` beside the senders of other processes); a test that read `/metrics` before the collector had the summary; `BenchmarkPublish`, which failed with the default `-benchtime` | **Open**: two failures seen once under load (`TestRunTestSTAMPAuthenticated` "received 0", `TestDelegatedComparison`) were not reproduced in over 1,400 runs under load; their timeouts have more room, which is no proof. `freePort` of `internal/sender` still gives back the port it found (two uses). The new workflows run on GitHub only: their times and the cache of the images are known after the first pull request |
 
 ---
 

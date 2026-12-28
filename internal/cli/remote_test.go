@@ -162,8 +162,9 @@ func TestTLSKeyFile(t *testing.T) {
 // TestLargeResponse: the summaries of a long time exceed the 4 MiB that gRPC
 // takes by default, over the socket as over TCP.
 func TestLargeResponse(t *testing.T) {
+	t.Parallel()
 	fake := newFakeDaemon()
-	fake.summaries = 120_000
+	fake.summaries = 4 << 10
 	resp, err := fake.GetSessionStats(t.Context(), &gotwampv1.GetSessionStatsRequest{})
 	if err != nil || proto.Size(resp) <= 4<<20 {
 		t.Fatalf("%d octets, %v", proto.Size(resp), err)

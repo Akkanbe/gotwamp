@@ -205,8 +205,11 @@ func TestShutdownStopsFullSessions(t *testing.T) {
 // StopTest, the client going away or the daemon's shutdown ends it (Codex
 // M1, SPEC §4.4).
 func TestStalledFullRunStops(t *testing.T) {
+	slow(t, "the connection fills for seconds")
+	t.Parallel()
 	for _, how := range []string{"StopTest", "disconnect", "shutdown"} {
 		t.Run(how, func(t *testing.T) {
+			t.Parallel()
 			_, ln, port := farEnd(t)
 			c := testConfig(t)
 			c.Reflector.Enabled = false

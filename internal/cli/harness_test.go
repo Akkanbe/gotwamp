@@ -8,6 +8,7 @@ import (
 	"net"
 	"slices"
 	"strconv"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -23,6 +24,17 @@ import (
 
 	gotwampv1 "github.com/Akkanbe/gotwamp/internal/api/gen/gotwamp/v1"
 )
+
+// slow skips the test in the short mode. why says what makes it slow.
+//
+//declscope:shared // the slow tests of every file begin with it
+func slow(t *testing.T, why string) {
+	t.Helper()
+	if testing.Short() {
+		name, _, _ := strings.Cut(t.Name(), "/")
+		t.Skipf("%s; to run it, leave out -short: go test -run '^%s$' ./internal/cli", why, name)
+	}
+}
 
 // fakeDaemon serves scripted answers in process.
 //
@@ -64,7 +76,8 @@ type fakeDaemon struct {
 	// pagePause is what each page of ListSessions and ListReflectorSessions
 	// takes.
 	pagePause time.Duration
-	// summaries, when set, is the number of summaries GetSessionStats has.
+	// summaries, when set, is the number of summaries GetSessionStats has, of
+	// more than 1 KiB each.
 	summaries int
 	// dropGroup makes UpdateSession forget control_group, like a gotwampd
 	// that does not know it.
@@ -252,7 +265,9 @@ func (f *fakeDaemon) GetSessionStats(_ context.Context, req *gotwampv1.GetSessio
 		}
 	}
 	if f.summaries > 0 {
-		return &gotwampv1.GetSessionStatsResponse{Summaries: slices.Repeat([]*gotwampv1.RunSummary{sum(0)}, f.summaries)}, nil
+		large := sum(0)
+		large.Sid = make([]byte, 1<<10)
+		return &gotwampv1.GetSessionStatsResponse{Summaries: slices.Repeat([]*gotwampv1.RunSummary{large}, f.summaries)}, nil
 	}
 	return &gotwampv1.GetSessionStatsResponse{Summaries: []*gotwampv1.RunSummary{sum(0), sum(5)}}, nil
 }

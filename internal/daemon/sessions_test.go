@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
-	"net"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -71,19 +70,8 @@ reflector:
 	return start(t, cfg, Options{ConfigPath: path}), path
 }
 
-// freePorts returns a UDP and a TCP port free on the loopback right now.
-//
-//declscope:shared // the test of the thresholds of a session needs it
-func freePorts(t *testing.T) (light, control uint16) {
-	t.Helper()
-	r := start(t, testConfig(t), Options{})
-	light, control = r.d.LightAddrs()[0].Port(), r.d.ControlAddrs()[0].Port()
-	r.stop(t)
-	return light, control
-}
-
 func TestSessions(t *testing.T) {
-	lp, cp := freePorts(t)
+	lp, cp := fixedPort(t), fixedPort(t)
 	r, _ := sessionDaemon(t, "sender:\n  enabled: true\n  sessions:\n"+sessionYAML("cfg-light", "light", lp, "")+sessionYAML("cfg-full", "full", cp, ""), lp, cp)
 	defer r.stop(t)
 	client := gotwampv1.NewSenderServiceClient(r.conn)
@@ -233,7 +221,8 @@ func TestSessionsSenderDisabled(t *testing.T) {
 // TestReloadAppliesDifferences checks PLAN M5's DoD: a reload recreates the
 // changed sessions only, and a run of an unchanged one goes on.
 func TestReloadAppliesDifferences(t *testing.T) {
-	lp, cp := freePorts(t)
+	t.Parallel()
+	lp, cp := fixedPort(t), fixedPort(t)
 	// "long" runs for 5 s (500 packets every 10 ms).
 	long := "    - {name: long, target: 127.0.0.1, mode: light, receiver_port: " + fmt.Sprint(lp) +
 		", count: 500, interval: 10ms, timeout: 200ms, schedule: {frequency: 10s}}\n"
@@ -287,28 +276,22 @@ func TestReloadAppliesDifferences(t *testing.T) {
 }
 
 func TestMetricsAndJSONL(t *testing.T) {
-	lp, cp := freePorts(t)
+	lp, cp := fixedPort(t), fixedPort(t)
 	dir := t.TempDir()
 	body := "sender:\n  enabled: true\n  sessions:\n" + sessionYAML("full", "full", cp, ", labels: {site: lab}") +
 		"export:\n  jsonl: {enabled: true, path: " + filepath.Join(dir, "results.jsonl") + "}\n"
-	ln, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	metricsAddr := ln.Addr().String()
-	_ = ln.Close()
-	r, _ := sessionDaemonMetrics(t, metricsAddr, body, lp, cp)
-	client := gotwampv1.NewSenderServiceClient(r.conn)
-	waitFor(t, "a run", func() bool {
-		s, err := client.GetSession(t.Context(), &gotwampv1.GetSessionRequest{Name: "full"})
-		return err == nil && s.GetSession().GetLastSummary() != nil
-	})
-
+	r, _ := sessionDaemonMetrics(t, fmt.Sprintf("127.0.0.1:%d", fixedPort(t)), body, lp, cp)
+	// The API has a summary before the collector does: the packets sent are the
+	// last of these on /metrics.
 	base := "http://" + r.d.MetricsAddr().String()
-	metrics := httpGet(t, base+"/metrics")
+	const sent = `gotwamp_sender_packets_sent_total{mode="full",session="full",site="lab",target="127.0.0.1"} 3`
+	var metrics string
+	waitFor(t, "a run on /metrics", func() bool {
+		metrics = httpGet(t, base+"/metrics")
+		return strings.Contains(metrics, sent+"\n")
+	})
 	for _, want := range []string{
-		`gotwamp_build_info{`, `gotwamp_sender_packets_sent_total{mode="full",session="full",site="lab",target="127.0.0.1"} 3`,
-		fmt.Sprintf(`gotwamp_reflector_packets_reflected_total{kind="full",listener="127.0.0.1:%d"} 3`, cp), `gotwamp_clock_synchronized 1`,
+		`gotwamp_build_info{`, fmt.Sprintf(`gotwamp_reflector_packets_reflected_total{kind="full",listener="127.0.0.1:%d"} 3`, cp), `gotwamp_clock_synchronized 1`,
 		`gotwamp_sender_control_setup_seconds_count{`,
 	} {
 		if !strings.Contains(metrics, want) {
@@ -401,7 +384,7 @@ func TestCreateSessionRace(t *testing.T) {
 // with, not the session's definition of the moment (Codex M4), in
 // GetSessionStats as in a watch opened before the update.
 func TestResultsKeepTheirSpec(t *testing.T) {
-	lp, cp := freePorts(t)
+	lp, cp := fixedPort(t), fixedPort(t)
 	r, _ := sessionDaemon(t, "sender:\n  enabled: true\n", lp, cp)
 	defer r.stop(t)
 	client := gotwampv1.NewSenderServiceClient(r.conn)
@@ -461,14 +444,8 @@ func TestResultsKeepTheirSpec(t *testing.T) {
 // TestReloadFreesRemovedSessions: a session a reload removes loses its
 // results and its metrics, as one DeleteSession removes does (Codex M7).
 func TestReloadFreesRemovedSessions(t *testing.T) {
-	lp, cp := freePorts(t)
-	ln, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	metricsAddr := ln.Addr().String()
-	_ = ln.Close()
-	r, path := sessionDaemonMetrics(t, metricsAddr, "sender:\n  enabled: true\n  sessions:\n"+sessionYAML("old", "light", lp, ""), lp, cp)
+	lp, cp := fixedPort(t), fixedPort(t)
+	r, path := sessionDaemonMetrics(t, fmt.Sprintf("127.0.0.1:%d", fixedPort(t)), "sender:\n  enabled: true\n  sessions:\n"+sessionYAML("old", "light", lp, ""), lp, cp)
 	defer r.stop(t)
 	client := gotwampv1.NewSenderServiceClient(r.conn)
 	waitFor(t, "a run of old", func() bool {
@@ -496,14 +473,9 @@ func TestReloadFreesRemovedSessions(t *testing.T) {
 // TestMetricsWithoutReflector: gotwamp_timestamping_mode is exported
 // without the reflector role (B22), and /healthz follows the API (B26).
 func TestMetricsWithoutReflector(t *testing.T) {
-	ln, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
 	c := testConfig(t)
 	c.Reflector.Enabled = false
-	c.Daemon.Metrics.Listen = ln.Addr().String()
-	_ = ln.Close()
+	c.Daemon.Metrics.Listen = "127.0.0.1:0"
 	r := start(t, c, Options{})
 	defer r.stop(t)
 	base := "http://" + r.d.MetricsAddr().String()
@@ -541,7 +513,7 @@ func TestMetricsHardwareRejected(t *testing.T) {
 // TestReloadLogsWarnings: what a reload cannot apply is logged, since a
 // SIGHUP has no one to answer (B27).
 func TestReloadLogsWarnings(t *testing.T) {
-	lp, cp := freePorts(t)
+	lp, cp := fixedPort(t), fixedPort(t)
 	r, path := sessionDaemon(t, "sender:\n  enabled: true\n", lp, cp)
 	defer r.stop(t)
 	body, _ := os.ReadFile(path)

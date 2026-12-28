@@ -4,12 +4,13 @@
 
 ## Verification
 
-<!-- The commands you ran and their results. Say what you could not run, and why. -->
+<!-- The commands you ran and their results. Say what you could not run, and why. CI runs the slow tests, the
+component tests, the interoperability suites and the comparisons with the base (CONTRIBUTING.md, "Test"). -->
 
 - [ ] `make build`
-- [ ] `make test`
+- [ ] `make test-quick`
 - [ ] `make lint`
-- [ ] Other (`make test-component`, `make interop`, a manual run):
+- [ ] Other (`make test`, `make test-compat`, `make bench-compare`, `make test-kernels`, a manual run):
 
 ## Documents
 

@@ -151,11 +151,24 @@ func sessionPageValue(t *testing.T, f protoreflect.FieldDescriptor) protoreflect
 	}
 }
 
+// shallowCopy returns a message with the values of the fields of m, which it
+// shares with m.
+func shallowCopy[M proto.Message](m M) M {
+	c := m.ProtoReflect().New()
+	m.ProtoReflect().Range(func(f protoreflect.FieldDescriptor, v protoreflect.Value) bool {
+		c.Set(f, v)
+		return true
+	})
+	return c.Interface().(M)
+}
+
 // TestSessionPageSize: with as many sessions as daemon.limits.max_sessions
 // allows by default, each with the longest definition and a full last result,
 // every response but the last is full, by its sessions or its octets, and stays well below what gRPC clients accept,
 // and the pages hold each session once, in order.
 func TestSessionPageSize(t *testing.T) {
+	slow(t, "10,000 sessions of the largest size")
+	t.Parallel()
 	longest := &gotwampv1.Session{}
 	fillSession(t, longest.ProtoReflect())
 	def := config.Default().Sender.Defaults
@@ -171,22 +184,24 @@ func TestSessionPageSize(t *testing.T) {
 	sessions := pagedSessions(total)
 	req := &gotwampv1.ListSessionsRequest{Limit: math.MaxUint32}
 	view := func(s schedule.Status) *gotwampv1.Session {
-		v := proto.CloneOf(longest)
+		v := shallowCopy(longest) // a deep one takes most of the time
+		v.Spec = shallowCopy(longest.GetSpec())
 		v.Spec.Name = s.Spec.Name
 		return v
 	}
-	listed := 0
+	longestSize, listed := proto.Size(longest), 0
 	for more := true; more; {
 		resp, err := sessionPage(req, sessions, view)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if n := proto.Size(resp); n > maxPageOctets {
-			t.Errorf("the page after %d sessions takes %d octets, want at most %d", listed, n, maxPageOctets)
+		octets := proto.Size(resp)
+		if octets > maxPageOctets {
+			t.Errorf("the page after %d sessions takes %d octets, want at most %d", listed, octets, maxPageOctets)
 		}
 		// A page ends early only when the next session might not fit.
 		n, want := len(resp.GetSessions()), min(maxPageSessions, total-listed)
-		full := proto.Size(resp)+proto.Size(longest)+pageFraming+n*sessionFraming > maxPageOctets
+		full := octets+longestSize+pageFraming+n*sessionFraming > maxPageOctets
 		if n > want || n < want && !full || resp.GetSessionsTotal() != uint32(total) {
 			t.Fatalf("the page after %d sessions holds %d of %d, want %d of %d", listed, n, resp.GetSessionsTotal(), want, total)
 		}

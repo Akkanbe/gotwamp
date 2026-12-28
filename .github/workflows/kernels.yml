@@ -1,0 +1,92 @@
+name: kernels
+
+# The tests that open sockets, on Ubuntu kernels from Linux 5.4 on, in QEMU
+# (test/kernels/README.md): what a socket option, a timestamp or
+# dont_fragment does has changed between kernels (SPEC §6.1.2, §8.2). For a
+# pull request that changes the code these tests run, and every night. The CLI,
+# of which the measuring tests run too, is not among the paths: a change of it
+# alone waits for the night.
+on:
+  pull_request:
+    paths:
+      - internal/tstamp/**
+      - internal/sender/**
+      - internal/reflector/**
+      - internal/control/**
+      - internal/clock/**
+      - internal/testrun/**
+      - internal/twamp/**
+      - test/kernels/**
+      - test/component/**
+      - go.mod
+      - .github/workflows/kernels.yml
+  schedule:
+    - cron: "11 19 * * *"
+  workflow_dispatch:
+    inputs:
+      kernels:
+        description: The kernels, such as "5.4 6.8" (empty for those that test/kernels/run.sh names)
+        type: string
+        default: ""
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  kernels:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      KERNELS_DIR: ${{ github.workspace }}/.kernels
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - name: Install QEMU and what the guests are made of
+        run: |
+          sudo apt-get update
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+            qemu-system-x86 busybox-static cpio zstd xz-utils curl iproute2
+      # run.sh takes the newest build of each kernel from archive.ubuntu.com
+      # and keeps it. A week of runs shares the downloads; the first run of a
+      # week on main takes the builds of that week.
+      - name: The week
+        id: week
+        run: echo "week=$(date -u +%G-%V)" >>"$GITHUB_OUTPUT"
+      - name: Kernels downloaded this week
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ${{ env.KERNELS_DIR }}
+            !${{ env.KERNELS_DIR }}/tests
+            !${{ env.KERNELS_DIR }}/*/log
+            !${{ env.KERNELS_DIR }}/*/initramfs.gz
+          key: kernels-${{ hashFiles('test/kernels/run.sh') }}-${{ steps.week.outputs.week }}
+      - name: Tests on other kernels
+        env:
+          KERNELS: ${{ inputs.kernels }}
+        run: |
+          set -o pipefail
+          make test-kernels KERNELS="$KERNELS" 2>&1 | tee kernels.log
+      - name: Publish the results
+        if: ${{ !cancelled() }}
+        run: |
+          {
+            echo "### Tests on other kernels"
+            echo '```'
+            grep -E '^(== Linux|FAILED|run\.sh:|[a-z]+ +exit status| *--- (FAIL|SKIP)|panic:)|this kernel' kernels.log || echo "nothing ran"
+            echo '```'
+          } >>"$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: failure()
+        with:
+          name: kernel-logs
+          path: ${{ env.KERNELS_DIR }}/*/log
+          if-no-files-found: warn

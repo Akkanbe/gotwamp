@@ -4,5 +4,6 @@
 // capture of what passed its socket. What concerns one peer only, such as
 // starting and stopping its programs, is in its suite.
 //
-// Like the suites it is behind the "interop" build tag.
+// Like the suites it is behind the "interop" build tag. What builds and starts
+// the binaries is there with the tag "compat" too, for test/compat.
 package interoptest

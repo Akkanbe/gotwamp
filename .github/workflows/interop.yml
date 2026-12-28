@@ -1,19 +1,21 @@
 name: interop
 
-# Nightly interoperability tests against other implementations, one job per
-# peer (docs/ops/interop.md): perfSONAR twampd/twping (TWAMP Full),
+# Interoperability tests against other implementations, one job per peer
+# (docs/ops/interop.md), for every pull request and every night:
+# perfSONAR twampd/twping (TWAMP Full),
 # getCUJO/twamp-light (TWAMP Light, PLAN §8.3 case I-16),
 # nokia/twampy (TWAMP Light and its TWAMP-Control client, case I-14),
 # emirica/twamp-protocol (TWAMP Full with RFC 6038 and RFC 7750, case I-15), and
 # stamp-suite and teaparty (STAMP, cases I-12 and I-13).
 # ci.yml covers build, unit tests and lint.
 on:
+  pull_request:
   schedule:
     - cron: "47 18 * * *"
   workflow_dispatch:
     inputs:
       cli:
-        description: Also run the perfSONAR CLI script (gotwampd + gotwamp ping), as the nightly run does
+        description: Also run the perfSONAR CLI script (gotwampd + gotwamp ping), as the other runs do
         type: boolean
         default: true
 
@@ -21,8 +23,10 @@ permissions:
   contents: read
 
 concurrency:
+  # A push to a pull request replaces its running tests; a nightly run waits
+  # for the one before it.
   group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: false
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
   # A peer that does not run or a port the tests may not bind fails them,
@@ -44,7 +48,7 @@ jobs:
         run: docker compose -f test/interop/perfsonar/compose.yaml pull
       - name: perfSONAR interoperability
         env:
-          INTEROP_CLI: ${{ (github.event_name == 'schedule' || inputs.cli) && '1' || '' }}
+          INTEROP_CLI: ${{ (github.event_name != 'workflow_dispatch' || inputs.cli) && '1' || '' }}
           INTEROP_KEEP: "1"
         run: make interop
       - name: perfSONAR logs
@@ -54,12 +58,43 @@ jobs:
         if: always()
         run: docker compose -f test/interop/perfsonar/compose.yaml down
 
-  twamplight:
+  peer:
+    # The peers that the repository builds into images, from sources pinned by
+    # commit on base images pinned by digest (test/interop/PEER).
+    name: ${{ matrix.peer }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # getCUJO/twamp-light needs an IPv6 address besides ::1
+          # (docs/ops/interop.md), which a runner may not have: its IPv6 tests
+          # skip without one.
+          - peer: twamplight
+            images: gotwamp-interop-twamplight
+          # nokia/twampy has no option for the port of the TWAMP-Control
+          # server, which the tests run without root.
+          - peer: twampy
+            images: gotwamp-interop-twampy
+            port862: true
+            require_ipv6: "1"
+          # emirica/twamp-protocol (RFC 6038 and RFC 7750, PLAN §8.3 case I-15)
+          # has no option for the control port and refuses to run as root, and
+          # gotwamp's server is on the same port in the other direction.
+          - peer: emirica
+            images: gotwamp-interop-emirica
+            port862: true
+          # stamp-suite and teaparty (STAMP, PLAN §8.3 cases I-12 and I-13).
+          - peer: stamp
+            images: gotwamp-interop-stamp-suite gotwamp-interop-teaparty
+            require_ipv6: "1"
+    env:
+      # Where the peers run on the network of the runner, which has ::1, a test
+      # that finds no IPv6 fails instead of skipping.
+      GOTWAMP_REQUIRE_IPV6: ${{ matrix.require_ipv6 }}
+      IMAGES: ${{ matrix.images }}
     steps:
-      # The peer needs an IPv6 address besides ::1 (docs/ops/interop.md), which
-      # a runner may not have: without GOTWAMP_REQUIRE_IPV6 the tests skip.
       - name: Show the IPv6 addresses of the runner
         run: |
           ip -6 addr
@@ -70,58 +105,29 @@ jobs:
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
-      - name: getCUJO/twamp-light interoperability
-        run: make interop-twamplight
-
-  twampy:
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    env:
-      # The peers run on the network of the runner, which has ::1.
-      GOTWAMP_REQUIRE_IPV6: "1"
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        with:
-          go-version-file: go.mod
-      # twampy has no option for the port of the TWAMP-Control server, which
-      # the tests run without root.
       - name: Let every user bind port 862
+        if: matrix.port862
         run: sudo sysctl -w net.ipv4.ip_unprivileged_port_start=862
-      - name: nokia/twampy interoperability
-        run: make interop-twampy
-
-  emirica:
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # Building a peer takes most of the job (the STAMP peers: 7 of 9
+      # minutes). The files beside the tests say all that an image is made of,
+      # so an image built from the same files is the same image. A pull request
+      # reads the images that a run on main kept, or that it kept itself.
+      - name: Images built from the same files
+        id: images
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          persist-credentials: false
-      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        with:
-          go-version-file: go.mod
-      # The peer has no option for the control port and refuses to run as root,
-      # and gotwamp's server is on the same port in the other direction.
-      - name: Let every user bind port 862
-        run: sudo sysctl -w net.ipv4.ip_unprivileged_port_start=862
-      - name: emirica/twamp-protocol interoperability (RFC 6038 and RFC 7750, PLAN §8.3 case I-15)
-        run: make interop-emirica
-
-  stamp:
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    env:
-      # The peers run on the network of the runner, which has ::1.
-      GOTWAMP_REQUIRE_IPV6: "1"
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        with:
-          go-version-file: go.mod
-      - name: stamp-suite and teaparty interoperability (STAMP, PLAN §8.3 cases I-12 and I-13)
-        run: make interop-stamp
+          path: ${{ runner.temp }}/peer-images.tar
+          key: interop-${{ matrix.peer }}-${{ hashFiles(format('test/interop/{0}/**', matrix.peer), '!test/interop/**/*.go') }}
+      - name: Load the images
+        if: steps.images.outputs.cache-hit == 'true'
+        run: docker load -i "$RUNNER_TEMP/peer-images.tar"
+      - name: Interoperability
+        env:
+          INTEROP_SKIP_BUILD: ${{ steps.images.outputs.cache-hit == 'true' && '1' || '' }}
+          PEER: ${{ matrix.peer }}
+        run: make "interop-$PEER"
+      - name: Keep the images
+        if: steps.images.outputs.cache-hit != 'true'
+        run: |
+          # shellcheck disable=SC2086 # one word per image
+          docker save -o "$RUNNER_TEMP/peer-images.tar" $IMAGES

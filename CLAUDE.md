@@ -52,6 +52,20 @@ cmd → internal/{daemon,cli} → internal/testrun → internal/{schedule,store,
 - Exported identifiers have doc comments. Errors are wrapped with `fmt.Errorf("...: %w", err)`.
 - Commits: Conventional Commits, in English.
 
+## Verification
+
+- Before a pull request, run `make build`, `make lint` and `make test-quick` (`go test -race -short ./...`, under a
+  minute), and the full tests of the packages you changed (`go test -race ./internal/NAME/`). A test of more than about
+  two seconds is skipped with `-short`.
+- CI runs the rest for every pull request, in parallel: every test with the race detector and the coverage limits, the
+  component tests, the short soak and load, the binaries of the base with and against those of the change
+  (`make test-compat`), the benchmarks against the base (`make bench-compare`), the interoperability suites, and the
+  tests on other kernels where the change calls for them. Do not repeat these by hand: read the results of CI, and run
+  one locally only to find the cause of a failure or to know its answer before you push. CONTRIBUTING.md ("Test") says
+  what each change calls for.
+- A change that breaks compatibility on purpose adds a line with its reason to
+  `test/compat/accepted-differences.txt`.
+
 ## Working with multiple agents
 
 - Do not change files outside the directories assigned to you. Only the owner (the infrastructure owner) changes

@@ -12,6 +12,7 @@ import (
 	"net/netip"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"sync"
@@ -385,7 +386,18 @@ const (
 
 func pfsKeys(t *testing.T) keystore.Map {
 	t.Helper()
-	keys, err := keystore.LoadPFS("conf/twamp-server-test-only.pfs")
+	// A checkout gives the file the mode of the umask, and twampd in the
+	// container, which runs as another user, has to read it. The keystore
+	// takes a file that its owner alone can read: a copy.
+	secret, err := os.ReadFile("conf/twamp-server-test-only.pfs")
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(t.TempDir(), "keys.pfs")
+	if err := os.WriteFile(path, secret, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	keys, err := keystore.LoadPFS(path)
 	if err != nil {
 		t.Fatal(err)
 	}

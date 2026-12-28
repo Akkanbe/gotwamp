@@ -29,9 +29,10 @@ type ran struct {
 	}
 }
 
-// lightTest are the arguments of a test of the site's own Light reflector.
+// lightTest are the arguments of a test of the site's own Light reflector. It
+// ends with the last reply; the timeout only gives a busy machine time.
 func (s *site) lightTest(target string, count int) string {
-	return fmt.Sprintf(`{"target":%q,"mode":"MODE_LIGHT","receiver_port":%s,"count":%d,"interval":"0.020s","timeout":"0.2s"}`, target, s.light, count)
+	return fmt.Sprintf(`{"target":%q,"mode":"MODE_LIGHT","receiver_port":%s,"count":%d,"interval":"0.020s","timeout":"2s"}`, target, s.light, count)
 }
 
 // refuse calls run_test, which must fail, and returns the error.
@@ -72,6 +73,7 @@ func (c *client) lightPackets() string {
 // calls only what gotwampd allows to a read-only client, and any other tool
 // only what it allows to a delegated one.
 func TestToolsByAccess(t *testing.T) {
+	t.Parallel()
 	s := startSite(t)
 	readOnlyRefused, delegatedRefused := s.refused(t, s.reader), s.refused(t, s.delegated)
 	const runTest = gotwampv1.SenderService_RunTest_FullMethodName
@@ -116,6 +118,7 @@ func TestToolsByAccess(t *testing.T) {
 // bound it exceeds, and shares the budget with the others. This holds for a
 // certificate in delegated_names, one with full access, and the socket.
 func TestDelegatedClient(t *testing.T) {
+	t.Parallel()
 	s := startSite(t)
 	socket := []string{"--allow-tests", "--socket", s.socket}
 	with := func(as testpki.Pair) []string { return append(s.flags(as), "--allow-tests") }

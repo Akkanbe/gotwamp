@@ -93,8 +93,9 @@ func controlReports(t *testing.T, r *running, names ...string) {
 // stopping, reloading and deleting one leaves the others, and the loss of the
 // connection ends the runs of all, which then share the next one.
 func TestControlGroupSessions(t *testing.T) {
-	refl := controlReflector(t, 0, nil)
-	port := refl.d.ControlAddrs()[0].Port()
+	t.Parallel()
+	port := fixedPort(t) // the reflector comes back at it
+	refl := controlReflector(t, port, nil)
 	a, b := controlSessionYAML("a", port, ""), controlSessionYAML("b", port, ", dscp: ef")
 	s, path := controlSender(t, a+b)
 	defer s.stop(t)
@@ -183,6 +184,7 @@ func TestControlGroupSessions(t *testing.T) {
 // starts and stops by its SID while the others run, and nothing the server
 // receives breaks RFC 5938.
 func TestControlGroupRFC5938Server(t *testing.T) {
+	t.Parallel()
 	srv := startRFC5938Server(t)
 	s, _ := controlSender(t, controlSessionYAML("a", srv.port(), "")+controlSessionYAML("b", srv.port(), ", dscp: ef"))
 	stopped := false

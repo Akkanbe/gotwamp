@@ -55,6 +55,8 @@ func pageSessions(n int) []server.SessionInfo {
 // accept, whatever limit the request has, and the pages hold each entry once,
 // in order.
 func TestReflectorPageSize(t *testing.T) {
+	slow(t, "pages of 10,000 flows")
+	t.Parallel()
 	const nSessions, nFlows = 12_000, 65536
 	sessions, flows := pageSessions(nSessions), pageFlows(nFlows)
 	req := &gotwampv1.ListReflectorSessionsRequest{Limit: math.MaxUint32}

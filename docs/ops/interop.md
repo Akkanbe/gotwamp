@@ -247,7 +247,7 @@ Steps for testing against your own perfSONAR node. Both sides can use the same k
 
 ### CI
 
-`.github/workflows/interop.yml` runs `make interop` nightly (18:47 UTC) and on manual dispatch (`workflow_dispatch`), each time with the CLI script (`cli` on manual dispatch turns it off). `GOTWAMP_INTEROP_STRICT=1` is set for every suite: a peer that does not run, or a port that the tests may not bind, fails them instead of skipping. On failure, the twampd log is printed. The twamp-light suite is a separate job of the same workflow, and so are the twampy, emirica and STAMP suites.
+`.github/workflows/interop.yml` runs `make interop` for every pull request, nightly (18:47 UTC) and on manual dispatch (`workflow_dispatch`), each time with the CLI script (`cli` on manual dispatch turns it off). `GOTWAMP_INTEROP_STRICT=1` is set for every suite: a peer that does not run, or a port that the tests may not bind, fails them instead of skipping. On failure, the twampd log is printed. The twamp-light suite is a separate job of the same workflow, and so are the twampy, emirica and STAMP suites. Those four build their peer into an image, which takes most of the job, so the workflow keeps the images: a run whose files in `test/interop/PEER` (all but the tests) are those of an earlier run on `main`, or of the same pull request, loads the images and runs the tests with `INTEROP_SKIP_BUILD=1`. The sources are pinned by commit and the base images by digest, so the same files give the same image.
 
 ## getCUJO/twamp-light interoperability tests
 

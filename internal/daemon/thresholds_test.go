@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"log/slog"
-	"net"
 	"os"
 	"path/filepath"
 	"slices"
@@ -25,7 +24,7 @@ import (
 // session shows in the metrics, the events of WatchResults, the JSON Lines
 // file and the log. A session without thresholds has none of it.
 func TestSessionThresholds(t *testing.T) {
-	lp, cp := freePorts(t)
+	lp, cp := fixedPort(t), fixedPort(t)
 	path := filepath.Join(t.TempDir(), "results.jsonl")
 	windows := fmt.Sprintf("    - {name: windows, target: 127.0.0.1, mode: light, receiver_port: %d, interval: 10ms, timeout: 200ms, "+
 		"thresholds: \"rtt.max>=0s\", schedule: {type: continuous, window: 200ms}}\n", lp)
@@ -35,13 +34,7 @@ func TestSessionThresholds(t *testing.T) {
 		sessionYAML("passed", "full", cp, `, thresholds: "loss>1%"`) +
 		sessionYAML("plain", "light", lp, "") + windows +
 		"export:\n  jsonl: {enabled: true, path: " + path + "}\n"
-	ln, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	metricsAddr := ln.Addr().String()
-	_ = ln.Close()
-	r, _ := sessionDaemonMetrics(t, metricsAddr, body, lp, cp)
+	r, _ := sessionDaemonMetrics(t, fmt.Sprintf("127.0.0.1:%d", fixedPort(t)), body, lp, cp)
 
 	want := map[string]string{"breached": "BREACHED", "unknown": "NOT_EVALUATED", "passed": "PASSED", "windows": "BREACHED", "plain": "UNSPECIFIED"}
 	watch, err := gotwampv1.NewSenderServiceClient(r.conn).WatchResults(t.Context(), &gotwampv1.WatchResultsRequest{})
@@ -141,7 +134,8 @@ func TestSessionThresholds(t *testing.T) {
 // logged (SPEC §9.8), also where the session was stopped and started again
 // with the outcome it had.
 func TestThresholdLogAfterRestart(t *testing.T) {
-	lp, cp := freePorts(t)
+	t.Parallel()
+	lp, cp := fixedPort(t), fixedPort(t)
 	body := fmt.Sprintf("sender:\n  enabled: true\n  sessions:\n"+
 		"    - {name: windows, target: 127.0.0.1, mode: light, receiver_port: %d, interval: 10ms, timeout: 200ms, "+
 		"thresholds: \"rtt.max>=0s\", schedule: {type: continuous, window: 200ms}}\n", lp)

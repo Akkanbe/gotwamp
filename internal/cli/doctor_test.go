@@ -56,6 +56,7 @@ func TestDoctorLocal(t *testing.T) {
 // TestDoctorProbes: how far each mode comes against reflectors that answer,
 // refuse, keep silent, or answer too short.
 func TestDoctorProbes(t *testing.T) {
+	t.Parallel()
 	p := startPeer(t, nil)
 	control, light := fmt.Sprint(p.control.Port()), fmt.Sprint(p.light.Port())
 	nobody, quiet, short := refused(t), fmt.Sprint(silent(t).Port()), fmt.Sprint(echoLength(t).Port())

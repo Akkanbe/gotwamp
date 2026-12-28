@@ -1,9 +1,10 @@
-//go:build interop
+//go:build interop || compat
 
 package interoptest
 
 import (
 	"bytes"
+	"cmp"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -57,28 +58,63 @@ sender:
 %s`, socket, reflector), 0o600); err != nil {
 		t.Fatal(err)
 	}
+	if err := RunDaemon(t, dir, config, socket); err != nil {
+		t.Fatal(err)
+	}
+	return socket
+}
+
+// RunDaemon runs gotwampd from dir with the configuration file config until
+// the test ends. It returns when the daemon answers on socket, which is the API
+// socket of that file, or with what the daemon said when it ended before that.
+func RunDaemon(t *testing.T, dir, config, socket string) error {
+	t.Helper()
 	cmd := exec.Command(filepath.Join(dir, "gotwampd"), "--config", config)
 	var log bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &log, &log
 	if err := cmd.Start(); err != nil {
-		t.Fatal(err)
+		return err
 	}
-	t.Cleanup(func() {
+	var ended error
+	exited := make(chan struct{})
+	go func() {
+		ended = cmd.Wait()
+		close(exited)
+	}()
+	stop := func() error {
 		_ = cmd.Process.Signal(syscall.SIGTERM)
-		if err := cmd.Wait(); err != nil {
-			t.Errorf("gotwampd: %v\n%s", err, log.String())
+		select {
+		case <-exited:
+		case <-time.After(30 * time.Second):
+			_ = cmd.Process.Kill()
+			<-exited
 		}
-	})
+		if ended != nil {
+			return fmt.Errorf("gotwampd: %w\n%s", ended, log.String())
+		}
+		return nil
+	}
 	for deadline := time.Now().Add(30 * time.Second); ; time.Sleep(20 * time.Millisecond) {
 		c, err := net.Dial("unix", socket)
 		if err == nil {
 			_ = c.Close()
-			return socket
+			break
+		}
+		select {
+		case <-exited:
+			return fmt.Errorf("gotwampd ended at once: %w\n%s", cmp.Or(ended, err), log.String())
+		default:
 		}
 		if time.Now().After(deadline) {
-			t.Fatalf("gotwampd did not open its API socket: %v", err)
+			return errors.Join(fmt.Errorf("gotwampd did not open its API socket: %w", err), stop())
 		}
 	}
+	t.Cleanup(func() {
+		if err := stop(); err != nil {
+			t.Error(err)
+		}
+	})
+	return nil
 }
 
 // Ping runs gotwamp ping from dir against target with a packet every 10 ms

@@ -421,10 +421,11 @@ func TestConcurrent(t *testing.T) {
 }
 
 // BenchmarkPublish measures the rate the writer keeps: summaries published
-// and committed per second (the target is 1000/s). Give it a count below
-// the Buffer, -benchtime 20000x: Publish outruns any writer, which then
-// drops.
+// and committed per second (the target is 1000/s). Publish outruns any
+// writer, which then drops, so the benchmark stays a little ahead of it: an
+// operation costs what the writer takes for a summary, with any -benchtime.
 func BenchmarkPublish(b *testing.B) {
+	const ahead = 1 << 10
 	s, err := sqlite.Open(sqlite.Config{Path: filepath.Join(b.TempDir(), "results.db"), Retention: -1, Buffer: 1 << 16})
 	if err != nil {
 		b.Fatal(err)
@@ -435,6 +436,9 @@ func BenchmarkPublish(b *testing.B) {
 	start := time.Now()
 	i := 0
 	for b.Loop() {
+		for uint64(i)-s.Stats().Written >= ahead {
+			time.Sleep(50 * time.Microsecond)
+		}
 		s.Publish(store.Event{Kind: store.EventRunSummary, Time: storetest.T0.Add(time.Duration(i) * time.Second), Session: info, RunID: "r", Summary: sum})
 		i++
 	}
@@ -564,6 +568,7 @@ func realisticSummary(i int) *sender.Summary {
 // TestRowSize: a result takes at most 1 KiB of the database file, row,
 // payload and indexes included (soak: 4.1 KiB as JSON).
 func TestRowSize(t *testing.T) {
+	t.Parallel() // writes 4,000 summaries
 	path := filepath.Join(t.TempDir(), "results.db")
 	s, err := sqlite.Open(sqlite.Config{Path: path, Retention: -1})
 	if err != nil {

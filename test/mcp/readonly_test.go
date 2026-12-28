@@ -112,7 +112,7 @@ func startSite(t *testing.T, change ...func(*config.Config)) *site {
 	for i := range sessions {
 		args := []string{
 			"session", "add", fmt.Sprintf("path-%d", i), "--socket", c.Daemon.API.Socket, "--target", "127.0.0.1",
-			"-p", fmt.Sprint(d.ControlAddrs()[0].Port()), "-c", "2", "-i", "10ms", "-L", "200ms", "--frequency", "2s",
+			"-p", fmt.Sprint(d.ControlAddrs()[0].Port()), "-c", "2", "-i", "10ms", "-L", "900ms", "--frequency", "2s",
 		}
 		var errs bytes.Buffer
 		if code := cli.Main(t.Context(), args, cli.BuildInfo{}, cli.Env{Stderr: &errs}); code != cli.ExitOK {
@@ -374,6 +374,7 @@ func (s *site) arguments() map[string]string {
 // TestToolsCallReadOnlyRPCs: whatever a tool calls, gotwampd allows it to a
 // read-only client. A new tool fails here until it has arguments above.
 func TestToolsCallReadOnlyRPCs(t *testing.T) {
+	t.Parallel()
 	s := startSite(t)
 	refused := s.refused(t, s.reader)
 	if !refused[gotwampv1.SenderService_RunTest_FullMethodName] || !refused[gotwampv1.SenderService_DeleteSession_FullMethodName] {
@@ -411,6 +412,7 @@ func TestToolsCallReadOnlyRPCs(t *testing.T) {
 // read_only_names, an MCP client lists the sessions across pages, reads their
 // statistics, and cannot send packets.
 func TestReadOnlyClient(t *testing.T) {
+	t.Parallel()
 	s := startSite(t)
 	c := startMCP(t, cli.Env{}, s.flags(s.reader)...)
 
@@ -498,6 +500,7 @@ func TestReadOnlyClient(t *testing.T) {
 // TestWatchTimeLimit: without results, watch_results ends in time and says
 // so.
 func TestWatchTimeLimit(t *testing.T) {
+	t.Parallel()
 	s := startSite(t)
 	c := startMCP(t, cli.Env{}, s.flags(s.reader)...)
 	var watched map[string]any

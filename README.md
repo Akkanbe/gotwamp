@@ -442,7 +442,10 @@ Requirements: Go 1.27 or later and GNU make. Tests with `-race` need a C compile
 ```sh
 make tools   # install the development tools into GOBIN (once)
 make build   # bin/gotwampd, bin/gotwamp (static, CGO_ENABLED=0)
+make test-quick  # go test -race -short ./...: without the slow tests, under a minute
 make test    # go test -race ./...
+make test-compat     # the binaries of the base commit with and against those of the tree (test/compat/README.md)
+make bench-compare   # the benchmarks against those of the base commit
 make test-component  # netns + veth + tc netem component tests (needs sudo, -tags integration)
 make test-kernels    # the socket tests on Linux 5.4 to 7.0 in QEMU, with IPv6 (test/kernels/README.md)
 make lint    # gofumpt, go vet, golangci-lint, declscope, buf lint, pinned Actions
@@ -462,6 +465,52 @@ make staging-up      # docker compose staging environment (docs/ops/staging.md)
 
 `make help` lists the targets. The version string comes from `git describe` through `-ldflags`
 (`./bin/gotwamp version`, `./bin/gotwampd --version`).
+
+### Testing a change
+
+A contribution needs Go, GNU make and a C compiler, and nothing else: no Docker, no root, no second host.
+
+1. **While you work**, run the tests of the package you change, with its slow tests:
+
+   ```sh
+   go test -race ./internal/reflector/
+   ```
+
+2. **Before you push**, run these three. Together they take a few minutes; `make test-quick` takes under a minute.
+
+   ```sh
+   make build
+   make test-quick   # every package, without the slow tests (go test -race -short ./...)
+   make lint         # once: make tools
+   ```
+
+   A test that `-short` skips says so, with the command that runs it. On a platform without the race detector, add
+   `RACE=` to the test targets.
+
+3. **Open the pull request.** CI runs everything else, in parallel, and the summary of each run says what failed:
+
+   | Job | What it runs | When |
+   |-----|--------------|------|
+   | `test` | Every test with the race detector; the coverage limits | Every pull request |
+   | `component` | Network namespaces with netem: delay, loss, reordering | Every pull request |
+   | `compat` | The binaries of `main` with and against yours: an older `gotwamp` with your `gotwampd` and the reverse, an older sender against your reflector and the reverse, the example configurations, the JSON output, the metrics | Every pull request |
+   | `interop` | perfSONAR, twamp-light, twampy, emirica/twamp-protocol, stamp-suite and teaparty | Every pull request, and every night |
+   | `bench` | The benchmarks of `main` and yours in turns; fails when one allocates more often per operation, shows the times | Every pull request |
+   | `kernels` | The tests that open sockets, on Linux 5.4 to 7.0 in QEMU | A pull request that changes the sockets, the timestamps or the protocol, and every night |
+   | `soak`, `lint`, `proto`, `vulncheck`, `build`, `package` | A short soak and load, the linters, the generated code and `buf breaking`, govulncheck, both architectures, the deb under systemd | Every pull request |
+
+You can run any of these jobs yourself to know its answer before you push, or to find the cause of a failure:
+
+| Your change | Run |
+|-------------|-----|
+| The JSON output, a metric, a configuration key, the API or a packet | `make test-compat`: a few seconds. If you break compatibility on purpose, the failed test prints the line to add to `test/compat/accepted-differences.txt`, with your reason ([test/compat/README.md](test/compat/README.md)) |
+| The path of a packet or of a result: sender, reflector, store, exporters | `make bench-compare` (once: `make tools-bench`): about six minutes |
+| A socket option, the timestamps or `dont_fragment` | `make test-kernels`, which needs QEMU ([test/kernels/README.md](test/kernels/README.md)) |
+| Anything, when you want what the `test` job runs | `make test`, or `make cover` for the same tests with the coverage limits: one to two minutes |
+
+A new test passes on a busy machine, beside other tests, and is skipped with `-short` when it takes more than about
+two seconds. [CONTRIBUTING.md](CONTRIBUTING.md#test) has what is expected of tests, and the rest of what a pull
+request needs.
 
 ### Development tools
 
@@ -506,6 +555,7 @@ gotwamp/
 │   ├── kernels/             # runs the socket tests on other kernels in QEMU
 │   ├── conformance/         # checks and generates the RFC inventory of docs/conformance
 │   ├── mcp/                 # gotwamp mcp against a daemon, with read-only access
+│   ├── compat/              # the binaries of a base commit with and against those of the tree (build tag compat)
 │   └── interop/             # interoperability tests (build tag interop): perfsonar, twamplight, twampy, emirica, stamp; fixtures
 ├── deploy/
 │   ├── systemd/             # gotwampd.service
@@ -520,7 +570,7 @@ gotwamp/
 │   ├── conformance/         # RFC requirements and evidence records
 │   ├── adr/                 # Architecture Decision Records
 │   └── ops/                 # operations guide (configuration, metrics, troubleshooting, interop)
-└── .github/workflows/       # CI, the nightly interop tests and fuzzing, the release
+└── .github/workflows/       # CI, the interop tests, the benchmarks, other kernels, nightly fuzzing, the release
 ```
 
 Dependencies point one way, from the outside in:

@@ -483,6 +483,7 @@ func TestDelegationGeneralLimit(t *testing.T) {
 // TestDelegationTimeLimit: a test that takes longer than its parameters say,
 // here for a server that never answers, ends at max_duration.
 func TestDelegationTimeLimit(t *testing.T) {
+	t.Parallel()
 	s := startDelegationSite(t, func(c *config.Config) { c.Daemon.Delegation.MaxDuration = 2500 * time.Millisecond })
 	k := newSink(t)
 	begin := time.Now()

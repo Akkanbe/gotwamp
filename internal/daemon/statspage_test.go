@@ -153,6 +153,7 @@ func TestStatsPagesChange(t *testing.T) {
 // exceeds maxPageOctets, and the summaries that are not measured cannot reach
 // that.
 func TestStatsPageSize(t *testing.T) {
+	t.Parallel()
 	longest := &gotwampv1.RunSummary{}
 	fillSession(t, longest.ProtoReflect())
 	usual := proto.Size(storeEvent(statsEvent(1)).GetSummary())

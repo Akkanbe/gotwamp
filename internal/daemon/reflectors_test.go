@@ -172,6 +172,8 @@ func (c *floodConn) Close() error { c.once.Do(func() { close(c.closed) }); retur
 // TestListReflectorSessionsFullTable: a client with gRPC's default limits lists
 // the default flow table after spoofed sources have filled it.
 func TestListReflectorSessionsFullTable(t *testing.T) {
+	slow(t, "a full flow table")
+	t.Parallel()
 	flows := config.Default().Reflector.Light.MaxFlows
 	conn := &floodConn{sources: flows + 100, closed: make(chan struct{})}
 	light, err := reflector.ListenLight(reflector.Config{Listeners: []netip.AddrPort{conn.LocalAddr()}, MaxFlows: flows}, reflector.Deps{

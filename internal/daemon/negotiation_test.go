@@ -105,6 +105,7 @@ func record(t *testing.T, path, typ, session string) map[string]any {
 // of a continuous one report the same negotiation, over gRPC and in JSON
 // Lines, whether the server offers the extensions or not (I-17).
 func TestNegotiationReported(t *testing.T) {
+	t.Parallel()
 	hourly := &gotwampv1.Schedule{Type: gotwampv1.ScheduleType_SCHEDULE_TYPE_PERIODIC, Frequency: durationpb.New(time.Hour)}
 	for name, tc := range map[string]struct {
 		offered       []string

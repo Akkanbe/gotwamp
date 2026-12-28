@@ -1,0 +1,7 @@
+# Differences between this tree and the base that are intended, one per line:
+#
+#   DIFFERENCE -- REASON
+#
+# The failed test prints the line to add. README.md in this directory tells
+# the rules. An entry counts until the base has the same line. Until then it
+# has to match a difference, or the test fails.

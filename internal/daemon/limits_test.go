@@ -6,6 +6,7 @@ import (
 	"context"
 	"fmt"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -108,20 +109,24 @@ func mustRunTest(t *testing.T, client gotwampv1.SenderServiceClient, spec *gotwa
 // of the default daemon.limits.max_sessions stays below the 4 MiB that gRPC
 // clients accept, with the longest names and a warning for each session.
 func TestReloadResponseSize(t *testing.T) {
-	load := func(prefix string) *config.Config {
-		var b strings.Builder
-		b.WriteString("sender:\n  enabled: true\n  sessions:\n")
-		for i := range config.Default().Daemon.Limits.MaxSessions {
-			fmt.Fprintf(&b, "    - {name: %s%08d, target: 192.0.2.1, padding: 9000, schedule: {frequency: 60s}}\n", strings.Repeat(prefix, 55), i)
-		}
-		c, err := config.Parse([]byte(b.String()))
-		if err != nil {
-			t.Fatal(err)
-		}
-		return c
+	slow(t, "the names of 20,000 sessions")
+	t.Parallel()
+	name := func(prefix string, i int) string { return fmt.Sprintf("%s%08d", strings.Repeat(prefix, 55), i) }
+	var b strings.Builder
+	b.WriteString("sender:\n  enabled: true\n  sessions:\n")
+	for i := range config.Default().Daemon.Limits.MaxSessions {
+		fmt.Fprintf(&b, "    - {name: %s, target: 192.0.2.1, padding: 9000, schedule: {frequency: 60s}}\n", name("n", i))
 	}
-	next := load("n")
-	diff := config.Diff(load("c"), next)
+	next, err := config.Parse([]byte(b.String()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	current := *next // with other names; parsing takes most of the time
+	current.Sender.Sessions = slices.Clone(next.Sender.Sessions)
+	for i := range current.Sender.Sessions {
+		current.Sender.Sessions[i].Name = name("c", i)
+	}
+	diff := config.Diff(&current, next)
 	resp := &gotwampv1.ReloadConfigResponse{SessionsAdded: diff.SessionsAdded, SessionsRemoved: diff.SessionsRemoved}
 	for _, w := range next.Warnings() {
 		resp.Warnings = append(resp.Warnings, w.String())

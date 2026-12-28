@@ -4,9 +4,12 @@ import (
 	"bytes"
 	"context"
 	"log/slog"
+	"net"
 	"os"
 	"path/filepath"
+	"strconv"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -123,6 +126,48 @@ func waitFor(t *testing.T, what string, cond func() bool) {
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
+}
+
+// slow skips the test in the short mode. why says what makes it slow.
+//
+//declscope:shared // the slow tests of every file begin with it
+func slow(t *testing.T, why string) {
+	t.Helper()
+	if testing.Short() {
+		t.Skipf("%s; to run it, leave out -short: go test -run '^%s$' ./internal/daemon", why, t.Name())
+	}
+}
+
+// fixedPorts counts the calls of fixedPort.
+var fixedPorts atomic.Uint32
+
+// fixedPort returns a port that is free for UDP and TCP, for a listener whose
+// port has to be known before it starts or after it has stopped. The port is
+// below those that the kernel chooses and those that the senders use, which
+// another process could take in the meantime. The process id spreads the test
+// processes over them, so that two at a time seldom have the same.
+//
+//declscope:shared // the tests that name a port in a configuration
+func fixedPort(t *testing.T) uint16 {
+	t.Helper()
+	first := 20_000 + os.Getpid()%95*100
+	for range 100 {
+		port := first + int(fixedPorts.Add(1)%100)
+		addr := net.JoinHostPort("127.0.0.1", strconv.Itoa(port))
+		udp, err := net.ListenPacket("udp4", addr)
+		if err != nil {
+			continue
+		}
+		tcp, err := net.Listen("tcp4", addr)
+		_ = udp.Close()
+		if err != nil {
+			continue
+		}
+		_ = tcp.Close()
+		return uint16(port)
+	}
+	t.Fatalf("no free port from %d on", first)
+	return 0
 }
 
 // writeFile writes a configuration file in a temporary directory.

@@ -132,6 +132,48 @@ jobs:
             END { printf "%s", buf }' go-test.log >failed.log
           .github/scripts/go-test-report.sh failed.log
 
+  compat:
+    # The binaries of the base with and against those of the pull request
+    # (test/compat/README.md): an older CLI with this gotwampd and the reverse,
+    # an older sender against this reflector and the reverse, and the
+    # configurations, outputs and metrics of the base.
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - name: Base and head together
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          set -o pipefail
+          make test-compat BASE="$BASE" 2>&1 | tee go-test.log
+      - name: Publish the results
+        if: ${{ !cancelled() }}
+        run: |
+          {
+            echo "### Compatibility with the base"
+            echo '```'
+            grep -E '^ *--- (FAIL|SKIP)|^(ok|FAIL|PASS)\b|accepted|inactive' go-test.log || echo "no test ran"
+            echo '```'
+          } >>"$GITHUB_STEP_SUMMARY"
+      - name: Report test failures
+        if: failure()
+        run: |
+          # Verbose output: leave out the tests that passed.
+          awk '
+            /^=== RUN +[^\/]+$/ { printf "%s", buf; buf = "" }
+            { buf = buf $0 "\n" }
+            /^--- (PASS|SKIP)/ { buf = "" }
+            END { printf "%s", buf }' go-test.log >failed.log
+          .github/scripts/go-test-report.sh failed.log
+
   soak:
     # The short soak: 20 sessions × 10 pps for 60 s, checked for leaks. The
     # 24-hour run of PLAN M5 is manual (make soak SOAK_SESSIONS=100 SOAK_DURATION=24h).

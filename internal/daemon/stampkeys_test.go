@@ -8,8 +8,10 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/types/known/durationpb"
 
 	gotwampv1 "github.com/Akkanbe/gotwamp/internal/api/gen/gotwamp/v1"
 	"github.com/Akkanbe/gotwamp/internal/config"
@@ -35,6 +37,7 @@ func startSTAMP(t *testing.T, authenticated bool) *running {
 // TestRunTestSTAMPAuthenticated: STAMP tests in the authenticated mode, from
 // the daemon's sender to its own Light reflector.
 func TestRunTestSTAMPAuthenticated(t *testing.T) {
+	t.Parallel()
 	r := startSTAMP(t, true)
 	defer r.stop(t)
 	var seen strings.Builder
@@ -53,6 +56,9 @@ func TestRunTestSTAMPAuthenticated(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			spec := lightSpec(r.d.LightAddrs()[0], 3)
+			if tc.received == 0 { // the run takes the whole timeout
+				spec.Timeout = durationpb.New(300 * time.Millisecond)
+			}
 			spec.Stamp, spec.Ssid, spec.KeyId, spec.StampAuthenticated = proto.Bool(true), &tc.ssid, tc.key, proto.Bool(!tc.plain)
 			spec.StampTlvs = []gotwampv1.StampTlv{gotwampv1.StampTlv_STAMP_TLV_LOCATION}
 			stream, err := gotwampv1.NewSenderServiceClient(r.conn).RunTest(t.Context(), &gotwampv1.RunTestRequest{Spec: spec})
