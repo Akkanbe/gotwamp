@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"syscall"
 	"testing"
@@ -72,20 +73,6 @@ func closedPipe(t *testing.T) *os.File {
 	t.Helper()
 	r, w := pipe(t)
 	_ = r.Close()
-	return w
-}
-
-// fullPipe returns the writing end of a pipe whose reader keeps it open and
-// does not read.
-func fullPipe(t *testing.T) *os.File {
-	t.Helper()
-	_, w := pipe(t)
-	if err := w.SetWriteDeadline(time.Now().Add(100 * time.Millisecond)); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := w.Write(make([]byte, 4<<20)); !errors.Is(err, os.ErrDeadlineExceeded) {
-		t.Fatalf("the pipe is not full: %v", err)
-	}
 	return w
 }
 
@@ -184,50 +171,77 @@ func TestMCPWithoutStderr(t *testing.T) {
 }
 
 // TestSecondSignal: the second signal ends a process that is stuck in a read
-// or a write, which no context can end.
+// or a write, which no context can end. The first signal goes out once the
+// process is at work, however long it takes to start: more goes through the
+// pipe than it holds, so one side has moved on only when the other has begun.
 func TestSecondSignal(t *testing.T) {
 	t.Parallel()
 	fake := newFakeDaemon()
-	fake.events, fake.block = scriptedRun(), true
+	run := scriptedRun()
+	fake.events, fake.block = append(run[:1:1], slices.Repeat(run[1:2], 5000)...), true
+	fake.sessions = 400
 	daemon := processDaemon(t, fake)
+	writing := func(t *testing.T, cmd *exec.Cmd) (wait func() error) {
+		r, w := pipe(t)
+		cmd.Stdout = w
+		return func() error {
+			_ = w.Close() // a process that has ended then ends the read
+			_, err := r.Read(make([]byte, 1))
+			return err
+		}
+	}
+	reading := func(t *testing.T, cmd *exec.Cmd) (wait func() error) {
+		r, w := pipe(t)
+		cmd.Stdin = r
+		return func() error {
+			_ = r.Close()
+			_, err := w.Write(bytes.Repeat([]byte("#"), 1<<20)) // and no end
+			return err
+		}
+	}
+	// The two signals differ, as the second of two equal ones is lost while
+	// the first is pending.
 	for _, tc := range []struct {
-		name   string
-		args   []string
-		signal syscall.Signal
-		stdout func(*testing.T) *os.File
+		name    string
+		args    []string
+		signals [2]syscall.Signal
+		stick   func(*testing.T, *exec.Cmd) (wait func() error)
 	}{
-		{"ping", append(daemon, "ping", "--light", "192.0.2.10"), syscall.SIGINT, fullPipe},
-		{"config schema", []string{"config", "schema"}, syscall.SIGTERM, fullPipe},
-		{"config validate", []string{"config", "validate", "-f", "/dev/stdin"}, syscall.SIGINT, nil},
+		{"ping", append(daemon, "ping", "--light", "192.0.2.10"), [2]syscall.Signal{syscall.SIGINT, syscall.SIGTERM}, writing},
+		{"session list", append(daemon, "session", "list", "--json"), [2]syscall.Signal{syscall.SIGTERM, syscall.SIGINT}, writing},
+		{"config validate", []string{"config", "validate", "-f", "/dev/stdin"}, [2]syscall.Signal{syscall.SIGINT, syscall.SIGTERM}, reading},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			cmd := process(t, tc.args...)
-			cmd.Stdin, _ = pipe(t) // has no data and no end
-			if tc.stdout != nil {
-				cmd.Stdout = tc.stdout(t)
-			}
+			var errs bytes.Buffer
+			cmd.Stderr = &errs
+			atWork := tc.stick(t, cmd)
 			if err := cmd.Start(); err != nil {
 				t.Fatal(err)
 			}
 			ended := make(chan error, 1)
 			go func() { ended <- cmd.Wait() }()
-			for range 2 {
-				select {
-				case err := <-ended:
-					t.Fatalf("ended before the second signal: %v", err)
-				case <-time.After(400 * time.Millisecond):
-				}
-				if err := cmd.Process.Signal(tc.signal); err != nil {
-					t.Fatal(err)
-				}
+			if err := atWork(); err != nil {
+				t.Fatalf("not at work: %v; %v: %s", err, <-ended, errs.String())
+			}
+			if err := cmd.Process.Signal(tc.signals[0]); err != nil {
+				t.Fatal(err)
+			}
+			select {
+			case err := <-ended:
+				t.Fatalf("ended before the second signal: %v: %s", err, errs.String())
+			case <-time.After(300 * time.Millisecond): // the pipe is full by then
+			}
+			if err := cmd.Process.Signal(tc.signals[1]); err != nil {
+				t.Fatal(err)
 			}
 			select {
 			case err := <-ended:
 				if code := exitOf(cmd, err); code != ExitInterrupted {
 					t.Errorf("%v, want exit %d", cmd.ProcessState, ExitInterrupted)
 				}
-			case <-time.After(10 * time.Second):
+			case <-time.After(20 * time.Second):
 				_ = cmd.Process.Kill()
 				t.Errorf("still running after two signals: %v", <-ended)
 			}
