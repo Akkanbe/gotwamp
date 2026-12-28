@@ -5,3 +5,4 @@
 # The failed test prints the line to add. README.md in this directory tells
 # the rules. An entry counts until the base has the same line. Until then it
 # has to match a difference, or the test fails.
+json reflector status: counters[].dropped[].reason -- The new drop reasons send_failed and loop (SPEC §9.6): an older CLI prints the number of an enum value that it does not know. Nothing was released with it
