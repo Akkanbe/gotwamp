@@ -26,7 +26,7 @@ const apiPackets = 10
 func testAPI(t *testing.T, accepted *acceptedDifferences, base, head version) {
 	ref := map[string]outcome{}
 	var refMetrics metricSet
-	var refRecords map[string][]byte
+	var refRecords map[string]map[string][]byte
 	pair := func(cli, d version, isRef bool) {
 		t.Run("cli="+cli.name+"/daemon="+d.name, func(t *testing.T) {
 			if !isRef {
@@ -56,8 +56,12 @@ func testAPI(t *testing.T, accepted *acceptedDifferences, base, head version) {
 							refRecords = records
 							return
 						}
-						for _, kind := range slices.Sorted(maps.Keys(refRecords)) {
-							compareJSON(t, accepted, "export.jsonl "+kind, refRecords[kind], records[kind])
+						for _, session := range sessions {
+							for _, kind := range slices.Sorted(maps.Keys(refRecords[session])) {
+								t.Run(session+"/"+kind, func(t *testing.T) {
+									compareJSON(t, accepted, "export.jsonl "+kind, refRecords[session][kind], records[session][kind])
+								})
+							}
 						}
 					})
 				}
@@ -79,6 +83,9 @@ func testAPI(t *testing.T, accepted *acceptedDifferences, base, head version) {
 func apiCases(t *testing.T, d daemon, format string) (before, after []compatCase) {
 	t.Helper()
 	light, full := "light-"+format, "full-"+format
+	// The Full reflector keeps a stopped session for its packet timeout
+	// (SPEC §5.7). Keep it visible through both reflector queries even
+	// when starting the intervening CLI processes takes over a second.
 	file := filepath.Join(t.TempDir(), "session.yaml")
 	if err := os.WriteFile(file, []byte(`name: `+full+`
 target: 127.0.0.1
@@ -86,7 +93,7 @@ mode: full
 control_port: `+d.control+`
 count: 5
 interval: 20ms
-timeout: 1s
+timeout: 30s
 schedule: {type: periodic, frequency: 60s}
 labels: {site: lab}
 `), 0o600); err != nil {
@@ -167,18 +174,21 @@ func awaitAPIResults(t *testing.T, cli version, d daemon, sessions ...string) {
 	}
 }
 
-// apiRecords returns the records of the sessions in a JSON Lines file by their
-// type. It waits for the result of each session, as gotwampd writes them a
-// little later than it has them.
-func apiRecords(t *testing.T, file string, sessions ...string) map[string][]byte {
+// apiRecords groups JSON Lines by session and type so a Full record
+// cannot hide a field missing from a Light record, or vice versa. Wait for
+// each summary because gotwampd exports it after storing the result.
+func apiRecords(t *testing.T, file string, sessions ...string) map[string]map[string][]byte {
 	t.Helper()
 	for deadline := time.Now().Add(20 * time.Second); ; time.Sleep(50 * time.Millisecond) {
 		b, err := os.ReadFile(file)
 		if err != nil {
 			t.Fatal(err)
 		}
-		records := map[string][]byte{}
-		results := map[string]bool{}
+		records := map[string]map[string][]byte{}
+		for _, name := range sessions {
+			records[name] = map[string][]byte{}
+		}
+		results := 0
 		for line := range bytes.Lines(b[:bytes.LastIndexByte(b, '\n')+1]) {
 			var record struct {
 				Type    string `json:"type"`
@@ -187,20 +197,20 @@ func apiRecords(t *testing.T, file string, sessions ...string) map[string][]byte
 			if err := json.Unmarshal(line, &record); err != nil {
 				t.Fatalf("%v in %s", err, line)
 			}
-			if !slices.Contains(sessions, record.Session) {
+			byType := records[record.Session]
+			if byType == nil {
 				continue
 			}
-			records[record.Type] = append(records[record.Type], line...)
-			if record.Type == "run_summary" {
-				results[record.Session] = true
+			if record.Type == "run_summary" && len(byType[record.Type]) == 0 {
+				results++
 			}
+			byType[record.Type] = append(byType[record.Type], line...)
 		}
-		if len(results) == len(sessions) {
+		if results == len(sessions) {
 			return records
 		}
 		if time.Now().After(deadline) {
-			t.Logf("the file has the results of %d sessions, not of %d", len(results), len(sessions))
-			return records
+			t.Fatalf("the file has the results of %d sessions, want %d", results, len(sessions))
 		}
 	}
 }

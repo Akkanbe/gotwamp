@@ -61,6 +61,10 @@ func (r caseRun) check(t *testing.T, name string, c compatCase) {
 		if !c.json {
 			return
 		}
+		if !json.Valid(got.stdout) {
+			r.accepted.differCase(t, "expected one JSON document from gotwamp %s, got %s", c.command, got.stdout)
+			return
+		}
 		compareJSON(t, r.accepted, c.command, ref.stdout, got.stdout)
 		if c.measures > 0 {
 			if err := checkMeasured(got.stdout, c.measures); err != nil {
@@ -80,6 +84,9 @@ func (r caseRun) reference(t *testing.T, c compatCase) {
 	}
 	if o.exit != 0 {
 		t.Fatalf("the base alone fails: gotwamp %s: exit status %d\n%s", strings.Join(c.args, " "), o.exit, o.stderr)
+	}
+	if c.json && !json.Valid(o.stdout) {
+		t.Fatalf("the base alone: expected one JSON document from gotwamp %s, got %s", c.command, o.stdout)
 	}
 	if c.measures > 0 {
 		if err := checkMeasured(o.stdout, c.measures); err != nil {
@@ -135,7 +142,7 @@ func checkMeasured(doc []byte, count int) error {
 		if err := errors.Join(err1, err2); err != nil {
 			return fmt.Errorf("%s: %w", name, err)
 		}
-		if shortest < 0 || longest > 10*time.Second {
+		if shortest < 0 || longest < shortest || longest > 10*time.Second {
 			return fmt.Errorf("%s is %v to %v on loopback", name, shortest, longest)
 		}
 	}

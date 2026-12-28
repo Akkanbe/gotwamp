@@ -18,10 +18,13 @@ import (
 // --keys-file <(command) needs, within the rules for the mode and the size,
 // and does not wait for a writer that is not there.
 func TestSecretFileFIFO(t *testing.T) {
-	fifo := func(t *testing.T, mode uint32) string {
+	fifo := func(t *testing.T, mode os.FileMode) string {
 		path := filepath.Join(t.TempDir(), "fifo")
-		if err := syscall.Mkfifo(path, mode); err != nil {
+		if err := syscall.Mkfifo(path, 0o600); err != nil {
 			t.Skip(err)
+		}
+		if err := os.Chmod(path, mode); err != nil { // Set the exact mode even under umask 077.
+			t.Fatal(err)
 		}
 		return path
 	}
@@ -46,15 +49,29 @@ func TestSecretFileFIFO(t *testing.T) {
 	// writer holds the FIFO open for writing, as the command of <(command)
 	// does before gotwamp opens it, and sends b.
 	writer := func(t *testing.T, path string, b []byte) {
-		w, err := os.OpenFile(path, os.O_RDWR, 0)
+		// Keep a read end open so the bytes survive even if the writer
+		// finishes before ReadSecretFile opens its own descriptor.
+		r, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NONBLOCK, 0)
 		if err != nil {
-			t.Skip(err)
+			t.Fatal(err)
 		}
+		w, err := os.OpenFile(path, os.O_WRONLY, 0)
+		if err != nil {
+			_ = r.Close()
+			t.Fatal(err)
+		}
+		done := make(chan error, 1)
 		go func() {
-			time.Sleep(20 * time.Millisecond) // the reader is waiting by now, or will find it later
-			_, _ = w.Write(b)
+			_, err := w.Write(b)
 			_ = w.Close()
+			done <- err
 		}()
+		t.Cleanup(func() {
+			_ = r.Close()
+			if err := <-done; err != nil {
+				t.Errorf("writer: %v", err)
+			}
+		})
 	}
 
 	t.Run("validation", func(t *testing.T) {

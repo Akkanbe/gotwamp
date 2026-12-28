@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # test.sh: test the scripts that guard CI and the release (make test-scripts):
-# actions-pinned.sh, bench-allocs.sh, checkout-credentials.sh, ci-passed.sh and
-# race-detector.sh. Commands of the same name in a directory at the front of
-# PATH stand in for gh, go and sudo.
+# actions-pinned.sh, bench-allocs.sh, bench-compare.sh, checkout-credentials.sh,
+# ci-passed.sh and race-detector.sh. Commands in a directory at the front of
+# PATH stand in for gh, git, go, benchstat and sudo.
 set -euo pipefail
 
 cd "$(dirname "$0")/../.."
@@ -215,5 +215,53 @@ allocs "tolerance that is no number" 2 "is not a number" 1%
 { echo "pkg: example/a"; echo "BenchmarkEncode/size=64-16   1000   1234 ns/op   3 allocs/op"; } >"$tmp/base.txt"
 { echo "pkg: example/a"; echo "BenchmarkEncode/size=64-4   1000   1234 ns/op   5 allocs/op"; } >"$tmp/head.txt"
 allocs "another number of CPUs" 1 "BenchmarkEncode/size=64: 3 -> 5"
+
+### test/compat/build-base.sh
+
+# Fail before checkout even with an invalid ref. Never treat a directory
+# named gotwamp (possibly the checkout) as an old binary.
+mkdir -p "$tmp/dest/gotwamp" "$tmp/other/examples/deploy"
+expect "build-base: checkout" 2 "gotwamp is a directory" test/compat/build-base.sh "$tmp/dest" bad-ref
+expect "build-base: unrelated examples" 2 "not from a previous build" test/compat/build-base.sh "$tmp/other" bad-ref
+
+### bench-compare.sh
+
+# Run two rounds with a fake package. The first head run prints a result
+# before failing. Including it would hide the second run's increase.
+stub git <<'EOS'
+case "$1 $2" in
+"rev-parse "*) echo abc123 ;;
+"worktree add") mkdir -p "$5/internal/stats" ;;
+"worktree remove") ;;
+*) exit 2 ;;
+esac
+EOS
+stub go <<'EOS'
+cat >"$4" <<'RUN'
+#!/usr/bin/env bash
+echo "pkg: example/a"
+if [[ $0 == */base/* ]]; then
+	[[ $FAIL_BASE != yes ]] || exit 1
+	echo "BenchmarkEncode 1000 1 allocs/op"
+elif [[ ! -e "$BENCH_OUT/first" ]]; then
+	touch "$BENCH_OUT/first"
+	echo "BenchmarkEncode 1000 0 allocs/op"
+	exit 1
+else
+	echo "BenchmarkEncode 1000 2 allocs/op"
+fi
+RUN
+chmod +x "$4"
+EOS
+stub benchstat <<'EOS'
+exit "${STAT_STATUS:-0}"
+EOS
+compare() {
+	env PATH="$tmp/bin:$PATH" GO=go BENCH_PACKAGES=./internal/stats BENCH_ROUNDS=2 \
+		BENCH_OUT="$tmp/results" STAT_STATUS="$1" FAIL_BASE="${2:-no}" "$scripts/bench-compare.sh" HEAD
+}
+expect "bench-compare: ignore failed runs" 1 "1 -> 2 allocs/op" compare 0
+expect "bench-compare: benchstat failure is not an allocation increase" 2 "benchstat failed" compare 1
+expect "bench-compare: all base runs failed" 2 "failed in every round (base)" compare 0 yes
 
 exit "$failed"

@@ -2403,6 +2403,8 @@ With `export.otlp.enabled`, the results of the monitoring sessions are sent as O
 | `gotwamp doctor [TARGET]` | Check what measurements need on this host and, with TARGET, how far one comes (no daemon required, §10.7) |
 | `gotwamp version` | Version, commit, Go version |
 
+When `session list`, `reflector sessions` or `stats` receives the same nonempty `next_page_token` twice in one answer, it stops with exit code 1 and prints no partial results. Each request can meet its timeout even when the pages form a cycle.
+
 `docs/ops/output.md` describes the JSON output of every command. Its examples are checked in CI against runs on loopback, so a change of the output changes that document too.
 
 **Stability of the JSON output** (ADR 0022). From v0.1.0 on, between releases of v0.x, the output of `--output json` and `jsonl` and the JSON Lines files of `export.jsonl` (§9.7) are additive:

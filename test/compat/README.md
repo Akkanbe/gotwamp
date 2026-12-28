@@ -24,10 +24,10 @@ Each case first runs with the base alone. That run is the reference: the others 
 |------|------|------|
 | `API/cli=…/daemon=…` | The commands that talk to `gotwampd`, from `status` and `ping` to `session add` and `stats`, with the table output and with JSON, for the four pairs of `gotwamp` and `gotwampd` | The same exit status. The JSON output has every field of the reference, of the same type, and none that the reference fills in is always zero or empty. No packet is lost |
 | `API/…/metrics` | `/metrics` after the same commands | Every `gotwamp_` metric with its type, every label name, and every value of the labels whose values gotwamp defines, such as `reason` |
-| `API/…/records` | The JSON Lines file (`export.jsonl`) after the same commands | As for the JSON output, for each type of record |
+| `API/…/records` | The JSON Lines file (`export.jsonl`) after the same commands | As for the JSON output, separately for each session and record type |
 | `Wire/…/sender=…/reflector=…` | `gotwamp ping --direct` of one version against `gotwampd` of the other: TWAMP Light, TWAMP Full in the four security modes and with every extension, STAMP with and without TLVs and authenticated | Every packet comes back once, the exit status is 0, no delay is negative and no hop is counted. The JSON output as above. It shows a field of a packet that one version writes where the other does not look for it |
 | `Config/…` | `gotwamp config validate` of the head on the configurations in `deploy/`, those of the base too, and on what `gotwamp config resolve` of the base prints for them and for its defaults, which has every key | What the base accepts, the head accepts |
-| `MCP` | `tools/list` of `gotwamp mcp --allow-tests` | Every tool of the base with its arguments, and none that needs a new one |
+| `MCP` | `tools/list` of `gotwamp mcp --allow-tests` | Every tool of the base with its arguments, including nested fields and array elements. No newly required arguments or narrower numeric ranges or enums |
 
 `--direct` is the sender in the wire cases because it leaves the API out: a failure there is one of the packets or of TWAMP-Control. The sender of `gotwampd` is the same code.
 

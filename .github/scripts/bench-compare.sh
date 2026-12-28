@@ -24,9 +24,11 @@
 # the rounds that passed.
 #
 # Exit status: that of bench-allocs.sh for the two files (1: a benchmark
-# allocates more often), or 2 when the benchmarks of a package of this tree do
-# not build or fail in every round.
-set -euo pipefail
+# allocates more often), or 2 when the comparison cannot be made.
+set -Eeuo pipefail
+
+# Only bench-allocs.sh may return 1. CI permits that result with a label.
+trap 'exit 2' ERR
 
 here="$(cd "$(dirname "$0")" && pwd)"
 root="$(cd "$here/../.." && pwd)"
@@ -96,8 +98,9 @@ bench() {
 		rc=0
 		(cd "$tree/$pkg" && "$tmp/bin/$side/$name.test" -test.run '^$' -test.bench "$pattern" -test.benchmem \
 			-test.benchtime "$benchtime" -test.timeout 30m) >"$tmp/run.txt" 2>&1 || rc=$?
-		grep -vE '^(PASS|ok)\b' "$tmp/run.txt" >>"$out/$side.txt" || true
-		if [[ $rc -ne 0 ]]; then
+		if [[ $rc -eq 0 ]]; then
+			sed -E '/^(PASS|ok)\b/d' "$tmp/run.txt" >>"$out/$side.txt"
+		else
 			grep -E -A 20 '^(--- FAIL|panic:)' "$tmp/run.txt" >&2 || tail -n 20 "$tmp/run.txt" >&2
 			echo "bench-compare.sh: the benchmarks of $pkg failed ($side)" >&2
 			failures[$side $pkg]=$((${failures[$side $pkg]:-0} + 1))
@@ -112,16 +115,22 @@ for ((round = 1; round <= rounds; round++)); do
 done
 
 for pkg in "${packages[@]}"; do
-	if [[ ${failures[head $pkg]:-0} -eq $rounds ]]; then
-		echo "bench-compare.sh: the benchmarks of $pkg failed in every round" >&2
-		exit 2
-	fi
+	for side in base head; do
+		if [[ ${failures[$side $pkg]:-0} -eq $rounds ]]; then
+			echo "bench-compare.sh: the benchmarks of $pkg failed in every round ($side)" >&2
+			exit 2
+		fi
+	done
 done
 
 if command -v benchstat >/dev/null; then
-	benchstat "base=$out/base.txt" "head=$out/head.txt" >"$out/benchstat.txt"
+	if ! benchstat "base=$out/base.txt" "head=$out/head.txt" >"$out/benchstat.txt"; then
+		echo "bench-compare.sh: benchstat failed" >&2
+		exit 2
+	fi
 	cat "$out/benchstat.txt"
 else
 	echo "bench-compare.sh: benchstat not found (make tools-bench); the runs are in $out"
 fi
+trap - ERR
 "$here/bench-allocs.sh" "$out/base.txt" "$out/head.txt"

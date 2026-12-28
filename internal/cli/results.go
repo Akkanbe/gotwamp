@@ -73,11 +73,15 @@ func newStatsCommand(g *globals) *cobra.Command {
 func (g *globals) sessionStats(ctx context.Context, c gotwampv1.SenderServiceClient, req *gotwampv1.GetSessionStatsRequest) (*gotwampv1.GetSessionStatsResponse, error) {
 	req.PageSize = math.MaxUint32
 	all := &gotwampv1.GetSessionStatsResponse{}
+	seen := pageTokens{}
 	for {
 		pageCtx, cancel := g.page(ctx)
 		resp, err := c.GetSessionStats(pageCtx, req)
 		cancel()
 		if err != nil {
+			return nil, err
+		}
+		if err := seen.check(resp.GetNextPageToken()); err != nil {
 			return nil, err
 		}
 		all.Summaries = append(all.Summaries, resp.GetSummaries()...)

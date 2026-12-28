@@ -88,11 +88,15 @@ func newSessionCommand(g *globals) *cobra.Command {
 func (g *globals) listSessions(ctx context.Context, c gotwampv1.SenderServiceClient) (*gotwampv1.ListSessionsResponse, error) {
 	req := &gotwampv1.ListSessionsRequest{}
 	var all []*gotwampv1.Session
+	seen := pageTokens{}
 	for {
 		pageCtx, cancel := g.page(ctx)
 		resp, err := c.ListSessions(pageCtx, req)
 		cancel()
 		if err != nil {
+			return nil, err
+		}
+		if err := seen.check(resp.GetNextPageToken()); err != nil {
 			return nil, err
 		}
 		all = append(all, resp.GetSessions()...)

@@ -78,11 +78,15 @@ func (g *globals) listReflectorSessions(ctx context.Context, c gotwampv1.Reflect
 	req := &gotwampv1.ListReflectorSessionsRequest{Limit: limit}
 	var full []*gotwampv1.FullReflectorSession
 	var light []*gotwampv1.LightFlow
+	seen := pageTokens{}
 	for {
 		pageCtx, cancel := g.page(ctx)
 		resp, err := c.ListReflectorSessions(pageCtx, req)
 		cancel()
 		if err != nil {
+			return nil, err
+		}
+		if err := seen.check(resp.GetNextPageToken()); err != nil {
 			return nil, err
 		}
 		full, light = append(full, resp.GetFullSessions()...), append(light, resp.GetLightFlows()...)

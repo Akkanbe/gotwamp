@@ -13,11 +13,52 @@ import (
 
 // mcpTool is what an agent, and the prompts written for it, know of a tool.
 type mcpTool struct {
-	Name        string `json:"name"`
-	InputSchema struct {
-		Properties map[string]json.RawMessage `json:"properties"`
-		Required   []string                   `json:"required"`
-	} `json:"inputSchema"`
+	Name        string    `json:"name"`
+	InputSchema mcpSchema `json:"inputSchema"`
+}
+
+// mcpSchema covers the argument types and bounds emitted by gotwamp mcp.
+// Descriptions, examples and defaults may change independently.
+type mcpSchema struct {
+	Type       string               `json:"type"`
+	Properties map[string]mcpSchema `json:"properties"`
+	Required   []string             `json:"required"`
+	Items      *mcpSchema           `json:"items"`
+	Enum       []string             `json:"enum"`
+	Minimum    *int64               `json:"minimum"`
+	Maximum    *int64               `json:"maximum"`
+}
+
+// compare reports arguments of the base that the new schema no longer takes.
+func (b mcpSchema) compare(h mcpSchema, path string, report func(string, string)) {
+	if b.Type != h.Type {
+		report(path, fmt.Sprintf("type changed from %q to %q", b.Type, h.Type))
+		return
+	}
+	if h.Minimum != nil && (b.Minimum == nil || *h.Minimum > *b.Minimum) ||
+		h.Maximum != nil && (b.Maximum == nil || *h.Maximum < *b.Maximum) {
+		report(path, "the numeric range narrowed")
+	}
+	if len(h.Enum) > 0 && (len(b.Enum) == 0 || slices.ContainsFunc(b.Enum, func(v string) bool { return !slices.Contains(h.Enum, v) })) {
+		report(path, "the allowed values narrowed")
+	}
+	if b.Items != nil && h.Items != nil {
+		b.Items.compare(*h.Items, path+"[]", report)
+	} else if h.Items != nil {
+		report(path, "array elements now have a required type")
+	}
+	for _, p := range slices.Sorted(maps.Keys(b.Properties)) {
+		if child, ok := h.Properties[p]; ok {
+			b.Properties[p].compare(child, path+"."+p, report)
+		} else {
+			report(path+"."+p, "the argument is missing")
+		}
+	}
+	for _, p := range h.Required {
+		if !slices.Contains(b.Required, p) {
+			report(path+"."+p, "the argument is now required")
+		}
+	}
 }
 
 // testMCP checks that gotwamp mcp of the head has the tools of the base, that
@@ -30,12 +71,12 @@ func testMCP(t *testing.T, accepted *acceptedDifferences, base, head version) {
 	if o.exit == exitUsage {
 		t.Skipf("the base does not have gotwamp mcp --allow-tests: %s", o.stderr)
 	}
-	if len(want) == 0 {
-		t.Fatalf("the base alone lists no tools: exit status %d\n%s%s", o.exit, o.stdout, o.stderr)
+	if o.exit != 0 || len(want) == 0 {
+		t.Fatalf("tools/list failed with the base: exit status %d\n%s%s", o.exit, o.stdout, o.stderr)
 	}
 	got, o := listMCPTools(t, head)
-	if len(got) == 0 {
-		accepted.differCase(t, "gotwamp mcp lists no tools: exit status %d\n%s%s", o.exit, o.stdout, o.stderr)
+	if o.exit != 0 || len(got) == 0 {
+		accepted.differCase(t, "tools/list failed: exit status %d\n%s%s", o.exit, o.stdout, o.stderr)
 		return
 	}
 	for _, name := range slices.Sorted(maps.Keys(want)) {
@@ -44,16 +85,9 @@ func testMCP(t *testing.T, accepted *acceptedDifferences, base, head version) {
 			accepted.differ(t, "mcp "+name, "the base has the tool, and here it is missing")
 			continue
 		}
-		for _, p := range slices.Sorted(maps.Keys(b.Properties)) {
-			if _, ok := h.Properties[p]; !ok {
-				accepted.differ(t, "mcp "+name+"."+p, "the tool takes the argument with the base, and here it does not")
-			}
-		}
-		for _, p := range h.Required {
-			if !slices.Contains(b.Required, p) {
-				accepted.differ(t, "mcp "+name+"."+p, "the tool needs the argument here, and not with the base")
-			}
-		}
+		b.compare(h, name, func(path, reason string) {
+			accepted.differ(t, "mcp "+path, "%s", reason)
+		})
 	}
 }
 
@@ -83,4 +117,38 @@ func listMCPTools(t *testing.T, v version) (map[string]mcpTool, outcome) {
 		}
 	}
 	return tools, o
+}
+
+func TestMCPArguments(t *testing.T) {
+	schema := func(properties string) mcpSchema {
+		var s mcpSchema
+		if err := json.Unmarshal([]byte(properties), &s); err != nil {
+			t.Fatal(err)
+		}
+		return s
+	}
+	base := schema(`{"type":"object","properties":{
+		"count":{"type":"integer","maximum":10},
+		"options":{"type":"object","properties":{"mode":{"type":"string","enum":["a","b"]}}},
+		"targets":{"type":"array","items":{"type":"string"}}}}`)
+	for _, tt := range []struct{ head, want string }{
+		{`{"type":"object","properties":{
+			"count":{"type":"integer","maximum":20},
+			"options":{"type":"object","properties":{"mode":{"type":"string","enum":["b","a","c"]}}},
+			"targets":{"type":"array","items":{"type":"string"}},"extra":{"type":"boolean"}}}`, ""},
+		{
+			`{"type":"object","required":["new"],"properties":{
+			"count":{"type":"integer","maximum":9},
+			"options":{"type":"object","properties":{"mode":{"type":"string","enum":["b"]}}},
+			"targets":{"type":"array","items":{"type":"integer"}},"new":{"type":"boolean"}}}`,
+			"run.count run.options.mode run.targets[] run.new",
+		},
+		{`{"type":"object","properties":{"options":{"type":"object"}}}`, "run.count run.options.mode run.targets"},
+	} {
+		var paths []string
+		base.compare(schema(tt.head), "run", func(path, _ string) { paths = append(paths, path) })
+		if got := strings.Join(paths, " "); got != tt.want {
+			t.Errorf("changes %q, want %q", got, tt.want)
+		}
+	}
 }
