@@ -217,11 +217,10 @@ func (s storedResult) event() Event {
 }
 
 func (r *sessionResults) add(e Event, history int) {
+	// A run error does not touch the open windows: it may be of one window of a
+	// run that goes on (SPEC §7.2). The next run drops what one leaves open.
 	if e.Summary != nil {
 		r.settle(e.RunID, e.Summary)
-	} else {
-		// The run is over: what it left open never gets a summary.
-		r.open = nil
 	}
 	r.added++
 	if n := len(r.ring); n > 0 && e.Time.UnixNano() < r.at(n-1).time.UnixNano() {

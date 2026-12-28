@@ -796,7 +796,7 @@ func TestRunLogLines(t *testing.T) {
 }
 
 // TestSendErrors: a run or window whose packets could not all be sent logs the
-// count and the cause once. One in which none could be sent is a failure.
+// count and the cause once. One in which none could be sent is a failure too.
 func TestSendErrors(t *testing.T) {
 	some := sender.Summary{SendError: "a filter refused it"}
 	some.Sent, some.Received, some.SendErrors = 7, 7, 3
@@ -849,8 +849,12 @@ func TestSendErrors(t *testing.T) {
 					t.Errorf("status %+v", st)
 				}
 				out := logs.String()
-				if strings.Count(out, "level=WARN") != 2 || !strings.Contains(out, `send_errors=3 error="a filter refused it"`) || !strings.Contains(out, `error="`+cause+`"`) {
-					t.Errorf("want one warning for each:\n%s", out)
+				const msg = `msg="packets could not be sent"`
+				if strings.Count(out, msg) != 2 || !strings.Contains(out, `send_errors=3 error="a filter refused it"`) || !strings.Contains(out, `send_errors=10 error="no route"`) {
+					t.Errorf("want the number and the cause for each:\n%s", out)
+				}
+				if strings.Count(out, "level=WARN") != 3 || !strings.Contains(out, `error="`+cause+`"`) {
+					t.Errorf("want one failure:\n%s", out)
 				}
 			})
 		})

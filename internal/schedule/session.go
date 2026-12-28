@@ -314,7 +314,8 @@ func (s *session) hooks(runID string, continuous bool, log *slog.Logger, held **
 
 // summarize counts, logs as msg and publishes one summary. Only a summary
 // neither aborted nor invalid counts as a completed run. Packets that could not
-// be sent are in no other count: one line tells the cause of the first.
+// be sent are in no other count: one line tells their number and the cause of
+// the first, also when none could be sent.
 func (s *session) summarize(runID string, kind store.EventKind, sum sender.Summary, log *slog.Logger, msg string) {
 	if !sum.Aborted && !sum.Invalid {
 		s.success.Add(1)
@@ -329,7 +330,7 @@ func (s *session) summarize(runID string, kind store.EventKind, sum sender.Summa
 	log.Info(msg, "window", sum.Window, "aborted", sum.Aborted, "invalid", sum.Invalid,
 		"local", sum.Local, "remote", sum.Remote, "sid", hex.EncodeToString(e.SID),
 		"sent", sum.Sent, "received", sum.Received, "lost", sum.Lost)
-	if sum.SendErrors > 0 && sum.NothingSent() == nil { // that is a failure, with a line of its own
+	if sum.SendErrors > 0 {
 		log.Warn("packets could not be sent", "window", sum.Window, "send_errors", sum.SendErrors, "error", sum.SendError)
 	}
 	s.deps.sink.Publish(e)
