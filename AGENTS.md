@@ -22,10 +22,15 @@ request needs.
 ```sh
 make tools                               # once: installs the pinned tools into GOBIN
 make build                               # bin/gotwampd, bin/gotwamp
-go test -race ./internal/<package>/...   # while you work
-make test                                # before you finish: every test, with the race detector
+go test -race ./internal/<package>/...   # while you work, and for every package you changed before you finish
+make test-quick                          # before you finish: every package without the slow tests, under a minute
 make lint                                # before you finish: gofumpt, vet, golangci-lint, declscope, buf, pinned actions
 ```
+
+CI runs the rest for every pull request: every test, the component tests, the binaries of the base with and against
+those of the change (`make test-compat`), the benchmarks against the base (`make bench-compare`), the interoperability
+suites and, where the change calls for them, other kernels. Read its results instead of repeating them; the table in
+the [README](README.md#testing-a-change) says what to run yourself for which change.
 
 The Makefile finds the tools in GOBIN by itself. To call them directly:
 `export PATH="$(go env GOPATH)/bin:$PATH"`.
@@ -39,8 +44,8 @@ These do not run everywhere; say so in your report when you had to skip them: `m
 
 ## Where a change goes
 
-SPEC sections are given by number. "Tests" is the narrow command for the work in progress; `make test` and `make lint`
-come after it.
+SPEC sections are given by number. "Tests" is the narrow command for the work in progress; `make test-quick` and
+`make lint` come after it.
 
 | Change | SPEC | Code | Documents | Tests |
 |--------|------|------|-----------|-------|
