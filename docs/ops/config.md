@@ -108,7 +108,7 @@ At least one of `sender.enabled` and `reflector.enabled` must be `true`.
 |------|------|------|------|
 | `api.socket` | `/run/gotwamp/gotwampd.sock` | Absolute path, at most 107 bytes | Unix domain socket of the gRPC API. The `gotwamp` CLI connects here (`--socket` / `GOTWAMP_SOCKET`) |
 | `api.socket_mode` | `"0660"` | Octal permissions | Socket permissions |
-| `api.socket_group` | `gotwamp` | — | Socket group. Add users of the CLI to this group. If empty, the process group is used. If the default `gotwamp` does not exist (or cannot be applied), a warning is logged and startup continues with the process group; if an explicitly set group does not exist, startup fails |
+| `api.socket_group` | `gotwamp` | — | Group of the socket, and of its directory if gotwampd creates that. Add users of the CLI to this group. A directory that exists is left as it is: the group must be able to pass it. If empty, the process group is used. If the default `gotwamp` does not exist (or cannot be applied), a warning is logged and startup continues with the process group; if an explicitly set group does not exist, startup fails |
 | `api.tcp.listen` | (empty) | IP address and port | Also expose the gRPC API over TCP (remote management, ADR 0010). Empty disables it. **Never exposed without mTLS** (the three keys below are required). The UDS keeps working as before |
 | `api.tcp.ca` | (empty) | Absolute path. Required when `listen` is set | Certificate(s) of the CA that signed the client certificates (PEM, multiple allowed) |
 | `api.tcp.cert` | (empty) | Absolute path. Required when `listen` is set | gotwampd server certificate (PEM, may include intermediate certificates) |
