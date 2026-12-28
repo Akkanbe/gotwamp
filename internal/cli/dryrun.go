@@ -31,6 +31,9 @@ func printDryRun(ctx context.Context, g *globals, w io.Writer, resolve resolveTe
 	if msg := fragmentWarning(started); msg != "" {
 		g.warn(msg)
 	}
+	for _, msg := range resp.GetWarnings() {
+		g.warn(msg)
+	}
 	if g.output != "table" {
 		return g.printProto(resp)
 	}

@@ -34,8 +34,9 @@ func (f *fakeRun) recv() (*gotwampv1.TestEvent, error) {
 	return nil, io.EOF
 }
 
-func (f *fakeRun) stop()  {}
-func (f *fakeRun) close() { f.closed = true }
+func (f *fakeRun) stop()              {}
+func (f *fakeRun) close()             { f.closed = true }
+func (f *fakeRun) warnings() []string { return nil }
 
 func (f *fakeRun) open(ctx context.Context, _ *gotwampv1.TestSpec) (eventSource, error) {
 	f.ctx = ctx

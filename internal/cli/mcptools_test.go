@@ -243,3 +243,14 @@ func TestMCPDaemonErrors(t *testing.T) {
 		t.Errorf("an unknown session: %+v", a)
 	}
 }
+
+// TestMCPResolveWarnings: resolve_test passes the warnings on.
+func TestMCPResolveWarnings(t *testing.T) {
+	h := newHarness(t)
+	h.fake.resolve = func(spec *gotwampv1.TestSpec) *gotwampv1.ResolveTestResponse {
+		return &gotwampv1.ResolveTestResponse{Spec: spec, Warnings: []string{"key_id has no effect"}}
+	}
+	if a := h.callMCP(t, "resolve_test", `{"target":"192.0.2.1","key_id":"alice"}`); a.IsError || fmt.Sprint(a.Structured["warnings"]) != "[key_id has no effect]" {
+		t.Errorf("%+v", a)
+	}
+}

@@ -543,6 +543,9 @@ func runPing(ctx context.Context, g *globals, w io.Writer, open openRun, spec *g
 		return err
 	}
 	defer src.close()
+	for _, msg := range src.warnings() {
+		g.warn(msg)
+	}
 
 	// The first interrupt stops the run, which then delivers the aborted
 	// summary; a second one gives up on it (Main cancels ctx).

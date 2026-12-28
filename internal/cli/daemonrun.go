@@ -14,6 +14,7 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	gotwampv1 "github.com/Akkanbe/gotwamp/internal/api/gen/gotwamp/v1"
+	"github.com/Akkanbe/gotwamp/internal/testrun"
 	"github.com/Akkanbe/gotwamp/internal/twamp/deviate"
 )
 
@@ -31,6 +32,8 @@ type daemonRun struct {
 	expired  atomic.Bool
 	// runID is what StopTest takes, known from the first event.
 	runID atomic.Pointer[string]
+	// warned are the warnings about the request.
+	warned []string
 }
 
 // runTest starts a run on gotwampd.
@@ -44,12 +47,13 @@ func (g *globals) runTest(ctx context.Context, spec *gotwampv1.TestSpec) (eventS
 	if err != nil {
 		return nil, err
 	}
+	warned := g.testWarnings(ctx, conn, spec)
 	// The RPC lasts as long as the measurement (SPEC §10.1). Only gotwampd
 	// knows the parameters the request left to sender.defaults, so the
 	// deadline covers the setup until RunStarted brings the resolved spec,
 	// and then the run itself (see runDeadline).
 	ctx, cancel := context.WithCancel(ctx)
-	r := &daemonRun{g: g, conn: conn, client: gotwampv1.NewSenderServiceClient(conn), cancel: cancel}
+	r := &daemonRun{g: g, conn: conn, client: gotwampv1.NewSenderServiceClient(conn), cancel: cancel, warned: warned}
 	setup := 2 * g.timeout
 	if spec.GetCompare() != nil {
 		setup *= 2 // its rows are set up one after the other, and told of together
@@ -63,6 +67,23 @@ func (g *globals) runTest(ctx context.Context, spec *gotwampv1.TestSpec) (eventS
 		return nil, g.rpcError(err)
 	}
 	return r, nil
+}
+
+// testWarnings returns what gotwampd warns of in spec: only it knows what
+// sender.defaults make of the test. It is not asked about a test that can have
+// no warning. An error is left to RunTest, which refuses the test for the same
+// reason, and in the audit log; an older gotwampd has no warnings.
+func (g *globals) testWarnings(ctx context.Context, conn *grpc.ClientConn, spec *gotwampv1.TestSpec) []string {
+	if !testrun.MayWarn(spec) {
+		return nil
+	}
+	ctx, cancel := context.WithTimeout(ctx, g.timeout)
+	defer cancel()
+	resp, err := gotwampv1.NewSenderServiceClient(conn).ResolveTest(ctx, &gotwampv1.ResolveTestRequest{Spec: spec})
+	if err != nil {
+		return nil
+	}
+	return resp.GetWarnings()
 }
 
 // resolveTest returns the test that gotwampd would run, without running it. A
@@ -159,6 +180,8 @@ func errProfileUnknown() error {
 func errQualityUnknown() error {
 	return exitf(ExitProtocol, "this gotwampd is too old for thresholds (--fail-on, --min-samples, --accuracy-budget)")
 }
+
+func (r *daemonRun) warnings() []string { return r.warned }
 
 func (r *daemonRun) recv() (*gotwampv1.TestEvent, error) {
 	ev, err := r.stream.Recv()

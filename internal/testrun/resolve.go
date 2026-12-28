@@ -41,7 +41,7 @@ func (a *AdHoc) Resolved(spec *gotwampv1.TestSpec) (*gotwampv1.ResolveTestRespon
 	// The rows of a comparison have a value of their own each.
 	compared := comparedField(a.spec)
 	sources = slices.DeleteFunc(sources, func(s *gotwampv1.ParameterSource) bool { return s.GetParameter() == compared })
-	return &gotwampv1.ResolveTestResponse{Spec: a.spec, Sources: sources}, nil
+	return &gotwampv1.ResolveTestResponse{Spec: a.spec, Sources: sources, Warnings: a.Warnings(spec)}, nil
 }
 
 // builtInSpec resolves a request over the built-in defaults and the peer

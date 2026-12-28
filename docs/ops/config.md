@@ -6,7 +6,7 @@ Every key and default value of the gotwampd configuration file, derived from the
 - If the file is missing or empty, every key takes its default and **only the reflector role** runs. If the file is missing, a file placed there later is loaded on reload (both for the default location and for a location given with `--config`)
 - Keys you omit keep their defaults. **Unknown keys are an error** (reported with the line number)
 - The file is one YAML document. What follows a `---` after it is not read; gotwampd and `gotwamp config validate` warn about it
-- Validation errors are reported all at once, each with the key path (example: `sender.sessions[2].interval: 500us is shorter than 1ms`). Problems that do not prevent startup are reported as warnings
+- Validation errors are reported all at once, each with the key path (example: `sender.sessions[2].interval: 500us is shorter than 1ms`). Problems that do not prevent startup are reported as warnings, such as [settings without effect](#settings-without-effect)
 - Checking changes: `gotwamp config validate -f /etc/gotwamp/gotwampd.yaml`. An editor can check while you type, with the [JSON Schema](#json-schema-for-editors-and-tools)
 - Reload: `systemctl reload gotwampd` (SIGHUP). Adding, changing, and removing monitoring sessions, `daemon.log.level`, `sender.defaults`, and `sender.read_buffer` (for the sockets opened from then on) take effect immediately, and so do renewed certificate files of `daemon.api.tcp` ([below](#renewing-certificates)). Changes to keys that open sockets or files (`daemon.api` / `metrics` / `log.format` / `timestamping` / `clock` / `realtime` / `limits` / `delegation`, `hardware_interface`, `sender.enabled`, `sender.keys_file`, all of `reflector`, `export`, `store`) do not take effect until restart. If the new configuration fails validation, the running configuration is kept and the error is logged (a failure through `gotwamp config reload` is logged as well)
 
@@ -422,7 +422,23 @@ In addition to the test parameters, each session has the following keys. Test pa
 | `schedule.frequency` | — | Positive for periodic. At least `count × interval + timeout + 1s`, with `interval_distribution: exponential` at least `(count + 6√count + 18) × interval + timeout + 1s`. At most 24h | Interval between runs |
 | `schedule.jitter` | `0s` | 0–24h | Maximum random offset of the run start time |
 | `schedule.window` | — | Positive for continuous. At least 10 times `interval`, at most 24h | Aggregation boundary. The packet count is `window / interval`. With `interval_distribution: exponential` a window ends after as many packets, which takes `window` on average |
-| `labels` | `{}` | Up to 8. Names match `^[a-zA-Z_][a-zA-Z0-9_]*$`. `session` / `target` / `mode` / `direction` / `stat` / `kind` / `result` / `stage` / `reason` / `le` are reserved. A name that begins with `__`, which Prometheus reserves, gives a warning: the label is missing from its metrics. Values are UTF-8 of at most 256 octets without control characters | User labels attached to metrics |
+| `labels` | `{}` | Up to 8. Names match `^[a-zA-Z_][a-zA-Z0-9_]*$`. `session` / `target` / `mode` / `direction` / `stat` / `kind` / `result` / `stage` / `reason` / `le` are reserved. A name that begins with `__`, which Prometheus reserves, gives a warning, also in `gotwamp session add`: the label is missing from its metrics. Values are UTF-8 of at most 256 octets without control characters | User labels attached to metrics |
+
+#### Settings Without Effect
+
+A session can set a key that it does not use. It runs all the same, and `gotwamp config validate`, the log of gotwampd, `gotwamp session add` / `update` and `gotwamp ping` give a warning:
+
+| Setting | Has no effect |
+|------|------|
+| `key_id` | In TWAMP Full with `security: unauthenticated` |
+| `control_port`, `control_timeout`, `max_pbkdf2_count`, `control_dscp`, `end_delay`, `zero_addresses`, `start_time`, `accept_alternate_port` | In TWAMP Light, which has no control connection |
+| `schedule.frequency`, `schedule.jitter` | In a continuous session |
+| `schedule.window` | In a periodic session |
+| `min_samples` | Without `thresholds` it decides no outcome. It still sets which metrics the results call usable |
+
+- A key of `sender.defaults` or of a profile gives no warning in the sessions that do not use it, nor does a key with its built-in default
+- Keys that only the other mode has, such as `security` or `ssid`, and `key_id` in a Light session without STAMP protection are errors. They give a warning instead where the session repeats the value that it would inherit
+- The output of `gotwamp config resolve` has every key in every session, so it can give these warnings when it is used as a file
 
 #### Sharing a Control Connection
 

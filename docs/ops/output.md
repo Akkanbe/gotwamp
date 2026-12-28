@@ -924,6 +924,8 @@ In TWAMP Light nothing is negotiated. `assumed` lists what the options say of th
 
 `--dry-run` resolves the parameters as the run would and prints them. It opens no connection to the target, sends no packet and looks up no name. Without `--direct` it asks gotwampd, whose `sender.defaults` apply; an older gotwampd that cannot tell makes it fail with exit status 4 and does not run the test either.
 
+`warnings` names the settings of the request that have no effect ([config.md](config.md#settings-without-effect)), one sentence each, for people. stderr has them as well. Without `--dry-run` they are on stderr only. The list is empty when an older gotwampd answers, which does not know them.
+
 `sources` says where each value that is not the built-in default comes from: `PARAMETER_ORIGIN_REQUEST` (the command line), `PARAMETER_ORIGIN_DERIVED` (it follows from another parameter), `PARAMETER_ORIGIN_PROFILE` (the [peer profile](#peer-profiles) that `spec.profile` names) or `PARAMETER_ORIGIN_SENDER_DEFAULTS` (the configuration of gotwampd). `spec` is a complete `spec` as in the `started` event of the first example, and is left out here.
 
 <!-- example: ping-dry-run -->

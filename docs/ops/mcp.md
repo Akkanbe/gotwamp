@@ -115,6 +115,7 @@ echo '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"get_status
 | `run_test` (only with `--allow-tests`) | The summary of a test that gotwampd runs now, or the bound that it exceeds. With `compare`, a summary for each value | `target` and any other parameter of a test |
 
 - The results have the shapes of [output.md](output.md). The client gets them as structured content and as text
+- `warnings` in the results of `resolve_test` and `run_test` names the arguments that have no effect, such as a `key_id` without `security` ([config.md](config.md#settings-without-effect)). The test runs all the same. `run_test` leaves it out when there are none
 - When a page is not the last one, `next_page_token` is there and not empty, and a second text says how to go on
 - The defaults keep a result short, since a model reads all of it: a session with its latest result takes about 6 KB, and more with thresholds. The model can ask for more, up to the limits of [SPEC §10.8](../SPEC.md#108-gotwamp-mcp)
 - `compare` in `resolve_test` and `run_test` measures 2 to 8 DSCPs or packet sizes in one test, as [`gotwamp ping --compare`](troubleshooting.md#comparing-traffic-classes-and-packet-sizes) does. The bounds of `daemon.delegation` hold for all values together, so a comparison needs a `max_packets` that leaves enough for each. Its result has a summary per value, about 5 KB each

@@ -146,6 +146,8 @@ type directRun struct {
 	aborted        <-chan struct{}
 	// delivered tells that recv has returned an event.
 	delivered atomic.Bool
+	// warned are the warnings about the request.
+	warned []string
 }
 
 // runTest starts a run in this process: with the built-in sender defaults
@@ -168,7 +170,7 @@ func (d *directFlags) runTest(ctx context.Context, spec *gotwampv1.TestSpec) (ev
 
 	ctx, abort := context.WithCancel(ctx)
 	runCtx, stopRun := context.WithCancel(ctx)
-	r := &directRun{events: make(chan *gotwampv1.TestEvent), abort: abort, stopRun: stopRun, aborted: ctx.Done()}
+	r := &directRun{events: make(chan *gotwampv1.TestEvent), abort: abort, stopRun: stopRun, aborted: ctx.Done(), warned: test.Warnings(spec)}
 	mon := clock.NewMonitor(clock.Config{TAI: tai})
 	mon.Start(ctx)
 	runner := &testrun.Runner{Clock: mon.Status, TAIOffset: mon.TAIOffset}
@@ -194,6 +196,8 @@ func (d *directFlags) runTest(ctx context.Context, spec *gotwampv1.TestSpec) (ev
 	}()
 	return r, nil
 }
+
+func (r *directRun) warnings() []string { return r.warned }
 
 func (r *directRun) recv() (*gotwampv1.TestEvent, error) {
 	select {
