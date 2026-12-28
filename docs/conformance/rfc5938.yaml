@@ -84,14 +84,14 @@ requirements:
         status: implemented
         spec: ["5.2", "5.3"]
         code: [internal/control/client/isc.go#Client.exchangeN, internal/twamp/wire/auth.go#ControlCrypto.Seal]
-        tests: [internal/control/client.TestStartNStopN, internal/sender.TestRunFullExtensions]
+        tests: [internal/control/client.TestAuthFailures, internal/sender.TestRunFullExtensions]
       server:
         status: implemented
         spec: ["5.2", "5.3"]
         code:
           - internal/control/server/isc.go#conn.acknowledge
           - internal/twamp/wire/auth.go#ControlCrypto.Verify
-        tests: [internal/sender.TestRunFullExtensions]
+        tests: [internal/control/server.TestAuthIntegrity, internal/sender.TestRunFullExtensions]
 
   - id: RFC5938-2-01
     section: "2"
@@ -178,7 +178,7 @@ requirements:
       control-client:
         status: implemented
         spec: ["5.4"]
-        code: [internal/control/client/client.go#Config.choose]
+        code: [internal/control/client/client.go#Client.setUp]
         tests: [internal/control/client.TestStartNStopN]
 
   - id: RFC5938-3.1-03
@@ -236,7 +236,7 @@ requirements:
       control-client:
         status: implemented
         spec: ["5.4"]
-        code: [internal/control/client/client.go#Config.choose]
+        code: [internal/control/client/client.go#Client.setUp]
         tests: [internal/control/client.TestStartNStopN]
 
   - id: RFC5938-3.1-06
@@ -251,7 +251,7 @@ requirements:
       control-client:
         status: implemented
         spec: ["5.4"]
-        code: [internal/control/client/client.go#Config.choose]
+        code: [internal/control/client/client.go#Client.setUp]
         tests: [internal/sender.TestRunFullExtensions]
 
   - id: RFC5938-3.2-01
@@ -514,7 +514,7 @@ requirements:
         status: implemented
         spec: ["5.7"]
         code: [internal/control/server/isc.go#conn.sessionList]
-        tests: [internal/control/server.TestIndividualSessionControlRaw]
+        tests: [internal/control/server.TestIndividualSessionControlRaw, internal/control/server.TestIndividualSessionControl]
 
   - id: RFC5938-3.4-05
     section: "3.4"
@@ -610,9 +610,8 @@ requirements:
       server:
         status: implemented
         spec: ["5.7"]
-        code: [internal/control/server/conn.go#conn.onTimer]
-        tests: [internal/control/server.TestServWaitSuspendedWhileActive]
-        note: "One timer serves both kinds of session control; the test uses Start-Sessions."
+        code: [internal/control/server/isc.go#conn.handleStartN, internal/control/server/conn.go#conn.onTimer]
+        tests: [internal/control/server.TestSharedConnectionServWait]
 
   - id: RFC5938-3.6-02
     section: "3.6"
@@ -655,7 +654,7 @@ requirements:
       control-client:
         status: implemented
         spec: ["5.4"]
-        code: [internal/control/client/client.go#Config.choose]
+        code: [internal/control/client/client.go#Client.setUp]
         tests: [internal/control/client.TestFullExchange, internal/control/client.TestStartNStopN]
 
   - id: RFC5938-4.1-01

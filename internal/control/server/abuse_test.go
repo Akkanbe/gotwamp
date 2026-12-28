@@ -41,20 +41,24 @@ func abuseConfig() server.Config {
 	}
 }
 
-// authSeed is a valid exchange in mode for a harness whose testRand makes
-// the Challenge, Salt and Server-IV end in 1, 2 and 3: a Set-Up-Response
-// for alice, then Request-TW-Session, Start-Sessions and Stop-Sessions
-// sealed on the client's stream.
+// authSeed is a valid exchange in mode, as authExchange makes them.
 func authSeed(mode wire.SecurityMode) []byte {
+	return authExchange(mode.Mode(), validRequest())
+}
+
+// authExchange is an exchange for a harness whose testRand makes the
+// Challenge, Salt and Server-IV end in 1, 2 and 3: a Set-Up-Response for alice
+// with modes, then req, Start-Sessions and Stop-Sessions sealed on the
+// client's stream.
+func authExchange(modes wire.Modes, req wire.RequestTWSession) []byte {
 	challenge, salt, serverIV := [16]byte{15: 1}, [16]byte{15: 2}, [16]byte{15: 3}
 	keys := wire.SessionKeys{AES: [16]byte{1}, HMAC: [32]byte{2}}
 	clientIV := [16]byte{9}
 	key, _ := wire.DeriveKey([]byte("secretpass"), salt, wire.GreetingCountDefault)
-	setup := wire.SetUpResponse{Mode: mode.Mode(), Token: wire.EncryptToken(key, challenge, keys), ClientIV: clientIV}
+	setup := wire.SetUpResponse{Mode: modes, Token: wire.EncryptToken(key, challenge, keys), ClientIV: clientIV}
 	setup.KeyID, _ = wire.KeyID("alice")
 	cc := wire.NewControlCrypto(keys, clientIV, serverIV)
 	out := setup.Append(nil)
-	req := validRequest()
 	for _, m := range []interface{ Append([]byte) []byte }{&req, &wire.StartSessions{}, &wire.StopSessions{Sessions: 1}} {
 		b := m.Append(nil)
 		_ = cc.Seal(b, true)
@@ -400,11 +404,11 @@ func TestMaxConnectionsPerSource(t *testing.T) {
 		if m1 == 0 || m2 == 0 {
 			t.Fatalf("modes %v, %v within the limit", m1, m2)
 		}
-		m3, _, done3 := modes("192.0.2.1:1003")
+		m3, c3, done3 := modes("192.0.2.1:1003")
 		if m3 != 0 {
 			t.Errorf("third connection of one address: modes %v, want 0", m3)
 		}
-		<-done3
+		raw{t, c3}.closedAtOnce(done3)
 		m4, c4, done4 := modes("192.0.2.2:1001")
 		if m4 == 0 {
 			t.Error("another address refused")
@@ -418,11 +422,11 @@ func TestMaxConnectionsPerSource(t *testing.T) {
 		if m5 == 0 {
 			t.Error("refused after a slot was freed")
 		}
-		m6, _, done6 := modes("192.0.2.1:1005")
+		m6, c6, done6 := modes("192.0.2.1:1005")
 		if m6 != 0 {
 			t.Errorf("over the limit again: modes %v, want 0", m6)
 		}
-		<-done6
+		raw{t, c6}.closedAtOnce(done6)
 		_, _, _ = c2.Close(), c4.Close(), c5.Close()
 		<-done2
 		<-done4

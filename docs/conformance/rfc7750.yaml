@@ -52,7 +52,7 @@ requirements:
       control-client:
         status: implemented
         spec: ["5.4"]
-        code: [internal/control/client/client.go#Config.choose]
+        code: [internal/control/client/client.go#Client.setUp]
         tests: [internal/sender.TestRunFullDSCPECNMonitoring]
 
   - id: RFC7750-2.2.1-01

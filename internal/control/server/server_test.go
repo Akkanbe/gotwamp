@@ -257,6 +257,36 @@ func (r raw) closed() bool {
 	return errors.Is(err, io.EOF)
 }
 
+// closedAtOnce requires that the server closes the connection now, by itself.
+// The fake time of synctest moves on as soon as every goroutine waits: a
+// server that goes on reading would close too, when SERVWAIT or another timer
+// runs out, so that waiting for the close alone proves nothing.
+func (r raw) closedAtOnce(done <-chan struct{}) {
+	r.t.Helper()
+	start := time.Now()
+	if !r.closed() {
+		r.t.Error("the server sent more instead of closing the connection")
+	}
+	<-done
+	if d := time.Since(start); d != 0 {
+		r.t.Errorf("the server closed the connection after %v, want at once", d)
+	}
+}
+
+// refusedAtOnce requires that the server refuses a connection from the given
+// address: Modes 0 in the greeting, and the close.
+func (hs *harness) refusedAtOnce(from string) {
+	hs.t.Helper()
+	conn, done := hs.dial(netip.MustParseAddrPort(from))
+	r := raw{hs.t, conn}
+	var g wire.ServerGreeting
+	_ = g.Decode(r.recv(wire.ServerGreetingSize))
+	if g.Modes != 0 {
+		hs.t.Errorf("%s: modes %v, want 0", from, g.Modes)
+	}
+	r.closedAtOnce(done)
+}
+
 func (hs *harness) rawHandshake() (raw, <-chan struct{}) {
 	hs.t.Helper()
 	conn, done := hs.dial(clientAddr)
@@ -554,16 +584,14 @@ func TestSessionLimits(t *testing.T) {
 	})
 }
 
+// TestConnectionRefused: above the limit, or outside the ACL, a client gets
+// Modes 0 and the close at once (RFC 4656 §3.1).
 func TestConnectionRefused(t *testing.T) {
 	t.Run("connection limit", func(t *testing.T) {
 		synctest.Test(t, func(t *testing.T) {
 			hs := newHarness(t, server.Config{MaxConnections: 1})
 			c1, _, _ := hs.handshake()
-			conn, done := hs.dial(clientAddr)
-			if _, err := client.Handshake(t.Context(), conn, client.Config{}); !errors.Is(err, client.ErrServerRefused) {
-				t.Errorf("second connection: %v", err)
-			}
-			<-done
+			hs.refusedAtOnce("192.0.2.1:40001")
 			if st := hs.s.Status(); st.ConnectionsAccepted != 1 || st.ConnectionsRejected != 1 || st.ConnectionsActive != 1 {
 				t.Errorf("status = %+v", st)
 			}
@@ -574,28 +602,22 @@ func TestConnectionRefused(t *testing.T) {
 		synctest.Test(t, func(t *testing.T) {
 			hs := newHarness(t, server.Config{ACL: []netip.Prefix{netip.MustParsePrefix("::ffff:192.0.2.0/120")}})
 			c, _, _ := hs.handshake() // 192.0.2.1 is allowed
-			conn, done := hs.dial(netip.MustParseAddrPort("203.0.113.1:1"))
-			if _, err := client.Handshake(t.Context(), conn, client.Config{}); !errors.Is(err, client.ErrServerRefused) {
-				t.Errorf("connection outside the ACL: %v", err)
-			}
-			<-done
+			hs.refusedAtOnce("203.0.113.1:1")
 			_ = c.Close()
 		})
 	})
 	t.Run("acl of a link-local address", func(t *testing.T) {
 		synctest.Test(t, func(t *testing.T) {
 			hs := newHarness(t, server.Config{ACL: []netip.Prefix{netip.MustParsePrefix("fe80::2/128")}})
-			for from, refused := range map[string]bool{"[fe80::2%eth0]:1": false, "[fe80::3%eth0]:1": true} {
-				conn, done := hs.dial(netip.MustParseAddrPort(from)) // the kernel reports the zone
-				c, err := client.Handshake(t.Context(), conn, client.Config{})
-				if errors.Is(err, client.ErrServerRefused) != refused {
-					t.Errorf("%s: %v, want refused %v", from, err, refused)
-				}
-				if c != nil {
-					_ = c.Close()
-				}
-				<-done
+			// The kernel reports the zone.
+			hs.refusedAtOnce("[fe80::3%eth0]:1")
+			conn, done := hs.dial(netip.MustParseAddrPort("[fe80::2%eth0]:1"))
+			c, err := client.Handshake(t.Context(), conn, client.Config{})
+			if err != nil {
+				t.Fatal(err)
 			}
+			_ = c.Close()
+			<-done
 		})
 	})
 }
@@ -628,10 +650,7 @@ func TestSetupModes(t *testing.T) {
 						t.Errorf("Server-Start accept %v, want %v", ss.Accept, tt.accept)
 					}
 				}
-				if !r.closed() {
-					t.Error("connection left open")
-				}
-				<-done
+				r.closedAtOnce(done)
 			})
 		})
 	}
@@ -785,10 +804,7 @@ func TestCommandHandling(t *testing.T) {
 				r, done := hs.rawHandshake()
 				tt.run(r)
 				if tt.closed {
-					if !r.closed() {
-						t.Error("connection left open")
-					}
-					<-done
+					r.closedAtOnce(done)
 					return
 				}
 				synctest.Wait()

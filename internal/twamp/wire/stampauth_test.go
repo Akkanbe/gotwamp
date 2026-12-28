@@ -82,6 +82,18 @@ func TestGoldenSTAMPAuth(t *testing.T) {
 	if !reflect.DeepEqual(r, p) {
 		t.Errorf("decoded\n got  %+v\n want %+v", r, p)
 	}
+	// A Session-Sender ignores the MBZ octets, which the HMAC covers.
+	dirty := bytes.Clone(reflector)
+	for _, mbz := range [][2]int{{4, 16}, {28, 32}, {40, 48}, {52, 64}, {74, 80}, {81, 96}} {
+		for i := mbz[0]; i < mbz[1]; i++ {
+			dirty[i] = 0xff
+		}
+	}
+	_ = auth.SealBase(dirty)
+	var d wire.ReflectorPacket
+	if err := errors.Join(auth.OpenBase(dirty), d.DecodeSTAMPAuth(dirty)); err != nil || !reflect.DeepEqual(d, r) {
+		t.Errorf("decoded with MBZ octets set: %v\n got  %+v\n want %+v", err, d, r)
+	}
 	var seen []wire.TLVStatus
 	wire.ReadTLVs(sender[wire.STAMPAuthBaseSize:], r.Padding, auth, r.Seq, func(_ wire.TLVType, status wire.TLVStatus, _ wire.TLV) { seen = append(seen, status) })
 	if want := []wire.TLVStatus{wire.TLVAnswered, wire.TLVAnswered, wire.TLVAnswered}; !reflect.DeepEqual(seen, want) {

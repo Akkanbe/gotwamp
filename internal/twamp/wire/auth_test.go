@@ -291,6 +291,15 @@ func TestTestCryptoRejects(t *testing.T) {
 			if err := c.OpenReflector(r); !errors.Is(err, wire.ErrIntegrity) {
 				t.Errorf("flipped hmac: err = %v", err)
 			}
+			r = append(vecReflectorPlain(), 1, 2, 3, 4)
+			_ = c.SealReflector(r)
+			if !bytes.Equal(r[wire.AuthReflectorHeaderSize:], []byte{1, 2, 3, 4}) {
+				t.Errorf("padding of the reply encrypted: %x", r[wire.AuthReflectorHeaderSize:])
+			}
+			r[len(r)-1] ^= 0xff
+			if err := c.OpenReflector(r); err != nil {
+				t.Errorf("padding change of the reply rejected: %v", err)
+			}
 			other := keys
 			other.HMAC[5] ^= 1
 			o, _ := wire.NewTestCrypto(mode, other)

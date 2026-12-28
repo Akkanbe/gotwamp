@@ -4,6 +4,7 @@ package server_test
 
 import (
 	"errors"
+	"io"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -250,10 +251,7 @@ func TestIndividualSessionControlRaw(t *testing.T) {
 						t.Errorf("answer %+v, %v; want Accept-Session with Accept 3 (RFC 5357 §3.5)", as, err)
 					}
 				}
-				<-done // a protocol violation closes the connection
-				if !r.closed() {
-					t.Error("connection still open")
-				}
+				r.closedAtOnce(done) // a protocol violation closes the connection
 			})
 		})
 	}
@@ -281,7 +279,7 @@ func TestIndividualSessionControlRaw(t *testing.T) {
 			if as.Accept != wire.AcceptNotSupported {
 				t.Errorf("answer %+v, want Accept-Session 3 (RFC 5357 §3.5)", as)
 			}
-			<-done
+			r.closedAtOnce(done)
 		})
 	})
 }
@@ -315,6 +313,51 @@ func TestReflectOctetsAndSymmetricalSize(t *testing.T) {
 		_ = c.Close()
 		<-done
 	})
+	// The test packets of these modes need 64 octets besides those to be
+	// reflected (RFC 6038 §4.2, EID 6409).
+	for _, mode := range []wire.Modes{wire.ModeAuthenticated, wire.ModeEncrypted} {
+		cfg := authConfig(mode | wire.ModeReflectOctets)
+		t.Run("client, "+mode.String(), func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				hs := newHarness(t, cfg)
+				conn, done := hs.dial(clientAddr)
+				as := aliceClient(mode)
+				as.Features = wire.ModeReflectOctets
+				c, err := client.Handshake(t.Context(), conn, as)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if _, err := c.Request(t.Context(), client.Request{SenderPort: 50000, PaddingLength: 64 + 7, PaddingToReflect: 8}); err == nil || c.State() != client.StateIdle {
+					t.Errorf("padding 71 reflecting 8: %v", err)
+				}
+				if _, err := c.Request(t.Context(), client.Request{SenderPort: 50000, PaddingLength: 64 + 8, PaddingToReflect: 8}); err != nil {
+					t.Errorf("padding 72 reflecting 8: %v", err)
+				}
+				_ = c.Close()
+				<-done
+			})
+		})
+		t.Run("server, "+mode.String(), func(t *testing.T) {
+			for padding, opened := range map[uint32]int{64 + 7: 0, 64 + 8: 1} {
+				synctest.Test(t, func(t *testing.T) {
+					hs := newHarness(t, cfg)
+					conn, done := hs.dial(clientAddr)
+					go func() { _, _ = io.Copy(io.Discard, conn) }()
+					req := validRequest()
+					req.PaddingLength, req.PaddingToReflect = padding, 8
+					if _, err := conn.Write(authExchange(mode|wire.ModeReflectOctets, req)); err != nil {
+						t.Fatal(err)
+					}
+					synctest.Wait()
+					if n := len(hs.h.tried); n != opened {
+						t.Errorf("padding %d reflecting 8: %d sessions opened, want %d", padding, n, opened)
+					}
+					_ = conn.Close()
+					<-done
+				})
+			}
+		})
+	}
 	t.Run("server checks", func(t *testing.T) {
 		synctest.Test(t, func(t *testing.T) {
 			hs := extHarness(t)

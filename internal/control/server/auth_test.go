@@ -11,6 +11,7 @@ import (
 	"sync"
 	"testing"
 	"testing/synctest"
+	"time"
 
 	"github.com/Akkanbe/gotwamp/internal/control/client"
 	"github.com/Akkanbe/gotwamp/internal/control/keystore"
@@ -30,21 +31,21 @@ func aliceClient(modes wire.Modes) client.Config {
 	return client.Config{Modes: modes, KeyID: "alice", Passphrase: []byte("secretpass")}
 }
 
-// tapConn records what a connection writes and can corrupt one write.
+// tapConn records what a connection writes and can corrupt one write, which is
+// one message.
 type tapConn struct {
 	net.Conn
 	mu      sync.Mutex
 	written []byte
-	writes  int
-	corrupt int // the write whose first octet is flipped, counting from 1; 0 for none
+	corrupt bool // the next write has its last octet changed, in the HMAC: all that the message says stays intact
 }
 
 func (c *tapConn) Write(b []byte) (int, error) {
 	c.mu.Lock()
-	c.writes++
-	if c.writes == c.corrupt {
+	if c.corrupt {
+		c.corrupt = false
 		b = bytes.Clone(b)
-		b[0] ^= 1
+		b[len(b)-1] ^= 1
 	}
 	c.written = append(c.written, b...)
 	c.mu.Unlock()
@@ -200,7 +201,7 @@ func TestAuthRefusals(t *testing.T) {
 			if ss.Accept != wire.AcceptFailure || ss.StartTime != 0 {
 				t.Errorf("server-start %+v", ss)
 			}
-			<-done
+			r.closedAtOnce(done)
 		})
 	})
 }
@@ -253,34 +254,84 @@ func TestAuthReplay(t *testing.T) {
 		if ss.Accept != wire.AcceptFailure {
 			t.Errorf("replayed set-up-response: accept %v", ss.Accept)
 		}
-		<-done
+		r.closedAtOnce(done)
 	})
 }
 
-// TestAuthIntegrity corrupts one octet of a protected message on the wire:
-// the receiver must drop the connection without acting on it (RFC 4656
-// §6.10).
+// TestAuthIntegrity corrupts the HMAC of each command on the wire: the server
+// must drop the connection without acting on the command (RFC 4656 §6.10).
 func TestAuthIntegrity(t *testing.T) {
-	for _, mode := range []wire.SecurityMode{wire.SecurityAuthenticated, wire.SecurityEncrypted, wire.SecurityMixed} {
-		t.Run(mode.String(), func(t *testing.T) {
-			synctest.Test(t, func(t *testing.T) {
-				hs := newHarness(t, authConfig(allModes))
-				conn, done := hs.dial(clientAddr)
-				// Write 1 is Set-Up-Response, write 2 Request-TW-Session.
-				tap := &tapConn{Conn: conn, corrupt: 2}
-				c, err := client.Handshake(t.Context(), tap, aliceClient(mode.Mode()))
-				if err != nil {
-					t.Fatal(err)
-				}
-				if _, err := c.Request(t.Context(), client.Request{SenderPort: 50000}); err == nil {
-					t.Error("request accepted despite a corrupted message")
-				}
-				<-done
-				if len(hs.h.tried) != 0 {
-					t.Error("the server opened a session for a message that failed its HMAC")
-				}
+	const isc = wire.ModeIndividualSessionControl
+	request := func(t *testing.T, c *client.Client) (*client.Session, error) {
+		return c.Request(t.Context(), client.Request{SenderPort: 50000})
+	}
+	for _, cmd := range []struct {
+		name     string
+		features wire.Modes
+		started  bool // the command goes to a started session, not to an accepted one
+		send     func(*testing.T, *client.Client, *client.Session) error
+	}{
+		{"request", 0, false, func(t *testing.T, c *client.Client, _ *client.Session) error {
+			_, err := request(t, c)
+			return err
+		}},
+		{"start", 0, false, func(t *testing.T, c *client.Client, _ *client.Session) error { return c.Start(t.Context()) }},
+		{"stop", 0, true, func(t *testing.T, c *client.Client, _ *client.Session) error {
+			return c.Stop(t.Context(), wire.AcceptOK)
+		}},
+		{"start n", isc, false, func(t *testing.T, c *client.Client, s *client.Session) error {
+			_, err := c.StartN(t.Context(), []*client.Session{s})
+			return err
+		}},
+		{"stop n", isc, true, func(t *testing.T, c *client.Client, s *client.Session) error {
+			_, err := c.StopN(t.Context(), []*client.Session{s})
+			return err
+		}},
+	} {
+		for _, mode := range []wire.SecurityMode{wire.SecurityAuthenticated, wire.SecurityEncrypted, wire.SecurityMixed} {
+			t.Run(cmd.name+"/"+mode.String(), func(t *testing.T) {
+				synctest.Test(t, func(t *testing.T) {
+					hs := newHarness(t, authConfig(allModes|isc))
+					conn, done := hs.dial(clientAddr)
+					tap := &tapConn{Conn: conn}
+					cfg := aliceClient(mode.Mode())
+					cfg.Features = cmd.features
+					c, err := client.Handshake(t.Context(), tap, cfg)
+					if err != nil {
+						t.Fatal(err)
+					}
+					s, err := request(t, c)
+					if err != nil {
+						t.Fatal(err)
+					}
+					switch {
+					case cmd.started && cmd.features == isc:
+						_, err = c.StartN(t.Context(), []*client.Session{s})
+					case cmd.started:
+						err = c.Start(t.Context())
+					}
+					if err != nil {
+						t.Fatal(err)
+					}
+					start := time.Now()
+					tap.corrupt = true
+					if err := cmd.send(t, c, s); err == nil && cmd.name != "stop" { // which has no answer
+						t.Error("command answered despite a corrupted HMAC")
+					}
+					<-done
+					// Not when the client gives up, or SERVWAIT ends.
+					if d := time.Since(start); d != 0 {
+						t.Errorf("connection dropped after %v, want at once", d)
+					}
+					if n := len(hs.h.tried); n != 1 {
+						t.Errorf("%d sessions opened, want only the first", n)
+					}
+					if at, _, _ := hs.h.session(0).state(); at.IsZero() == cmd.started {
+						t.Errorf("session started at %v, want started %v", at, cmd.started)
+					}
+				})
 			})
-		})
+		}
 	}
 }
 

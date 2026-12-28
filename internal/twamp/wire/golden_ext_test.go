@@ -185,7 +185,7 @@ func TestGoldenSymmetricalSizeDSCPECN(t *testing.T) {
 
 func TestGoldenSTAMP(t *testing.T) {
 	sender := readGolden(t, "stamp-sender.hex")
-	b := make([]byte, len(sender))
+	b := bytes.Repeat([]byte{0xee}, len(sender))
 	s := wire.STAMPSenderPacket{Seq: 7, Timestamp: goldenTime, ErrorEstimate: goldenEE, SSID: 0x1234}
 	if err := s.PutHeader(b); err != nil {
 		t.Fatal(err)
@@ -218,6 +218,12 @@ func TestGoldenSTAMP(t *testing.T) {
 	}
 	if p.SSID != 0x1234 || wire.STAMPSSID(buf[:m]) != 0x1234 || p.SenderSeq != 7 {
 		t.Errorf("reflect recorded %+v", p)
+	}
+	// The MBZ octets of the request are ignored, and zero in the reply.
+	dirty := bytes.Clone(sender)
+	copy(dirty[16:wire.STAMPBaseSize], bytes.Repeat([]byte{0xff}, wire.STAMPBaseSize-16))
+	if n, err := p.ReflectSTAMP(dirty, len(dirty)); err != nil || !bytes.Equal(dirty[16:wire.STAMPBaseSize], buf[16:wire.STAMPBaseSize]) {
+		t.Errorf("reflected with MBZ octets set: %v\n got  %x\n want %x", err, dirty[16:n], buf[16:m])
 	}
 	// A TWAMP decoder reads the STAMP reply: the fields are where TWAMP has them.
 	var r wire.ReflectorPacket
