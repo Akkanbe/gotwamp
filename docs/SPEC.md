@@ -2600,7 +2600,9 @@ These are the Sender Sequence Number; T1 and T2, each with its synchronized flag
 | 6 | ping: no threshold was breached, but at least one could not be evaluated |
 | 130 | Interrupted (SIGINT or SIGTERM). ping prints the summary up to the point of interruption |
 
-Output that cannot be written (a closed pipe, a full disk) is a general error, code 1, for every command; a subcommand that does not exist (`gotwamp config valdate`) is an invalid argument, code 2, and not the help of its parent with code 0.
+The first SIGINT or SIGTERM stops a ping, which then prints its summary, and cancels any other command. The second ends the process within 1 s with code 130, also when it is stuck, such as in a write to a pipe that nobody reads or in the read of a pipe without data; what was not printed by then is lost.
+
+Output that cannot be written (a closed pipe, a full disk) is a general error, code 1, for every command: a closed pipe does not end the process with SIGPIPE. A closed stderr loses the messages and changes nothing else; a subcommand that does not exist (`gotwamp config valdate`) is an invalid argument, code 2, and not the help of its parent with code 0.
 
 Codes 5 and 6 occur only with `--fail-on`. A failed or interrupted run keeps its own code whatever the thresholds say (2, 3, 4, 130), and when all packets were lost and no condition is breached, the code is 1. For a comparison (`--compare`), 5 means that a condition of any row was breached, 6 that none was and that at least one could not be evaluated, 1 that no row got a reply, and a row that failed gives the code of its failure. The exit codes are the same with `ping --direct`, where 3 does not occur. Those of `selftest` and `doctor` are in §10.6 and §10.7. `gotwamp capabilities` lists them.
 
@@ -2695,7 +2697,7 @@ A server of the Model Context Protocol (MCP): an MCP client, such as an AI agent
 - **Errors**: wrong arguments, a gotwampd that cannot be reached or that refuses, and an RPC that an older gotwampd does not know are results with `isError` and the reason, so that the model sees them. The server goes on. Each call has its own connection to gotwampd, so a gotwampd that comes back, and a renewed client certificate, need no restart. `--rpc-timeout` applies to each RPC other than `WatchResults` and `RunTest`
 - **Access**: the read-only tools can reach the RPCs that a client in `read_only_names` may call, and no others; `run_test` can reach `RunTest` as well. Every call also asks gotwampd for no more than the read-only level, or the delegated level with `--allow-tests` (§9.5), so the bounds and the audit records hold over the UDS too, where the connection itself has full access
 - **Bounds that the agent sees**: `get_status` and `get_capabilities` have those of the client and of all clients together in `access.delegation`, and what is left of each. The descriptions tell the agent that a refusal with a key that ends in `_per_client` is about its own share, that one with `max_concurrent` or `budget_packets` is about all clients, and that it says when there is room
-- **Robustness**: a line that is not JSON gets -32700; one that is no request (a batch, an id that is neither a string nor an integer) or is longer than 1 MiB gets -32600. The server goes on with the next line. At most 8 calls are in progress; one more gets an error result. A call with the id of one in progress gets -32600
+- **Robustness**: a line that is not JSON gets -32700; one that is no request (a batch, an id that is neither a string nor an integer) or is longer than 1 MiB gets -32600. The server goes on with the next line, also when the client has closed its stderr. At most 8 calls are in progress; one more gets an error result. A call with the id of one in progress gets -32600
 
 **Exit codes**: 0 at the end of stdin; calls in progress have 2 s to finish and are then canceled. 1 when stdin or stdout fails. 2 for wrong arguments and unusable TLS files. 130 interrupted.
 

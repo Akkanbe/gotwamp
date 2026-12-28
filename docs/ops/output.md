@@ -65,6 +65,8 @@ When `gotwamp` and gotwampd have different versions, a field that `gotwamp` does
 | 130 | Interrupted (SIGINT or SIGTERM) | `ping`: the document, with the summary up to then and `"aborted": true` |
 
 - Except for a `ping` that lost every packet, a command that fails writes one line to stderr that starts with `gotwamp: `. The text is for people and can change. Decide by the exit status and, for a failed run, by `reason`
+- Output that cannot be written, such as to a pipe whose reader has gone away (`gotwamp watch | head -1`), is status 1
+- The first SIGINT or SIGTERM stops a `ping`, which still prints its summary, and cancels any other command. The second ends the process within a second, whatever it waits for
 - There is no JSON document for errors other than those of a run. When stdout is empty, the exit status tells what happened
 - When the connection to gotwampd breaks during a `ping --json`, nothing is on stdout. `--output jsonl` has the events up to then
 - The values of `reason` are listed in [SPEC §9.5](../SPEC.md#95-grpc-api), and `gotwamp capabilities --json` prints them
