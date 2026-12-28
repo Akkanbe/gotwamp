@@ -616,6 +616,7 @@ func (c countedConn) Read(p []byte) (int, error) {
 // TestShutdownWithStalledWatch: a client that does not read its stream holds up
 // the end of the RPCs, but not the writing of the last results.
 func TestShutdownWithStalledWatch(t *testing.T) {
+	t.Parallel()
 	c := testConfig(t)
 	c.Store.Backend, c.Store.SQLite.Path = "sqlite", filepath.Join(t.TempDir(), "results.db")
 	r := start(t, c, Options{})
@@ -779,6 +780,7 @@ func checkPacketRecords(t *testing.T, r *running, session string) *sender.Summar
 // every reply arrives, when none does, after a run that failed, and after a
 // continuous run was aborted.
 func TestPacketRecords(t *testing.T) {
+	t.Parallel()
 	silent, err := net.ListenPacket("udp4", "127.0.0.1:0") // takes the packets and never answers
 	if err != nil {
 		t.Fatal(err)

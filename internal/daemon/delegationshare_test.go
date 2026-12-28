@@ -156,6 +156,7 @@ func TestDelegationConcurrentClients(t *testing.T) {
 // TestDelegationPlaceIsFreed: however a test ends, its client has its place
 // back.
 func TestDelegationPlaceIsFreed(t *testing.T) {
+	t.Parallel()
 	s := startDelegationSite(t, func(c *config.Config) {
 		d := &c.Daemon.Delegation
 		d.MaxConcurrent, d.MaxConcurrentPerClient, d.MaxDuration = 2, 1, 1500*time.Millisecond
@@ -216,6 +217,7 @@ func TestDelegationPlaceIsFreed(t *testing.T) {
 // does not leaves the network alone. In Full the server chooses the port of
 // the test packets.
 func TestDelegationPorts(t *testing.T) {
+	t.Parallel()
 	var light, control uint32
 	k := newSink(t)
 	s := startDelegationSite(t, func(c *config.Config) {
@@ -259,7 +261,7 @@ func TestDelegationPorts(t *testing.T) {
 	// The lists have the reflector, and not the sink.
 	var ctl, udp uint16
 	s = startDelegationSite(t, func(c *config.Config) {
-		ctl, udp = freeTCPPort(t), newSink(t).addr.Port()
+		ctl, udp = fixedPort(t), newSink(t).addr.Port()
 		c.Reflector.Control.Listen = []string{fmt.Sprintf("127.0.0.1:%d", ctl)}
 		c.Daemon.Delegation.ControlPorts, c.Daemon.Delegation.LightPorts = []string{fmt.Sprint(ctl)}, []string{fmt.Sprint(udp)}
 		c.Daemon.Delegation.SenderPorts = []string{"20000-29999", "30000-60000"}
@@ -281,14 +283,6 @@ func TestDelegationPorts(t *testing.T) {
 	try(s, "Full from a privileged port", func(p *gotwampv1.TestSpec) { full(p); p.SenderPort = proto.Uint32(53) }, "daemon.delegation.sender_ports")
 	try(s, "range partly outside", ports(59000, 60001), "the sender port 59000-60001")
 	k.quiet(t)
-}
-
-// freeTCPPort returns a port that was free a moment ago.
-func freeTCPPort(t *testing.T) uint16 {
-	t.Helper()
-	k := newSink(t)
-	_, _ = k.udp.Close(), k.tcp.Close()
-	return k.addr.Port()
 }
 
 // TestDelegationPacketSize: what a test has before its padding counts, so

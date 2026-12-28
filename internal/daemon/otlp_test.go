@@ -207,6 +207,7 @@ func promValue(t *testing.T, page, prefix string) float64 {
 // TestOTLPUnreachable: with nobody at the endpoint the sessions measure on,
 // and the shutdown stays within its budget.
 func TestOTLPUnreachable(t *testing.T) {
+	t.Parallel()
 	// A listener that never accepts: connections open, and nothing answers.
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {

@@ -452,6 +452,7 @@ func TestRunTestSenderDisabled(t *testing.T) {
 // TestStopTestWithStalledClient: a client that stops reading cannot keep
 // StopTest from ending the run: the run never waits for the stream.
 func TestStopTestWithStalledClient(t *testing.T) {
+	t.Parallel()
 	c := testConfig(t)
 	r := start(t, c, Options{})
 	defer r.stop(t)
@@ -636,6 +637,8 @@ func TestRecent(t *testing.T) {
 // TestStatsDefaultClient: a client with the default limits of gRPC reads a
 // long history in pages, and gets a reason for the refusal without them.
 func TestStatsDefaultClient(t *testing.T) {
+	slow(t, "the statistics exceed 4 MiB")
+	t.Parallel()
 	const results = 2400 // of 2.5 KB each, 6 MB
 	db, err := sqlite.Open(sqlite.Config{Path: filepath.Join(t.TempDir(), "results.db"), Retention: -1, History: 1, Buffer: results})
 	if err != nil {

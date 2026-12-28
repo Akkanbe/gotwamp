@@ -41,6 +41,7 @@ func loadedMetrics(n, labelCount int) *prom.Collector {
 // sends the body it announced, loses its connection; one that reads gets the
 // whole answer.
 func TestMetricsStalledClient(t *testing.T) {
+	t.Parallel()
 	const limit = 500 * time.Millisecond
 	closed := make(chan string, 8)
 	addr := serveMetrics(t, loadedMetrics(300, 8), func(srv *http.Server) {
@@ -85,6 +86,7 @@ func TestMetricsStalledClient(t *testing.T) {
 
 // TestMetricsScrape: the time limits leave a scrape and a health check alone.
 func TestMetricsScrape(t *testing.T) {
+	t.Parallel()
 	addr := serveMetrics(t, loadedMetrics(300, 8), nil)
 	for path, want := range map[string]string{"/metrics": `gotwamp_sender_packets_sent_total{`, "/healthz": "ok"} {
 		resp, err := http.Get("http://" + addr + path)

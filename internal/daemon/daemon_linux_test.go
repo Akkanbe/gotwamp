@@ -26,6 +26,7 @@ import (
 // reader never reads, gotwampd still stops within 5 s (NFR-05), drops the
 // records left and says so (Codex re-review M9).
 func TestShutdownWithStalledJSONL(t *testing.T) {
+	slow(t, "the shutdown takes its whole time limit")
 	path := filepath.Join(t.TempDir(), "results.jsonl")
 	if err := syscall.Mkfifo(path, 0o600); err != nil {
 		t.Skipf("mkfifo: %v", err)
