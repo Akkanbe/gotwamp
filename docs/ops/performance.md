@@ -121,7 +121,7 @@ The command needs no attention while it runs, but it must survive the end of the
 | Largest RSS in any sample | 80MiB + sessions × history × 3KiB, the bound of SPEC §12.1 (`-soak.max-rss` sets another) |
 | Average CPU | 50% of one core (`-soak.max-cpu`) |
 | Loss | 1% (`-soak.max-loss`); 0 in the command above |
-| Results of each session that are neither aborted nor missing, and the packets in them | 99% of those that were due (`-soak.min-results`), and one in the last three windows |
+| Results of each session that are neither aborted nor missing, and the packets in them | 99% of those that were due (`-soak.min-results`), and never more than three windows without a result |
 | Runs that failed, that were skipped, or that were aborted before the shutdown | none |
 | Results that SQLite or JSON Lines dropped | none |
 | Goroutines and file descriptors after the shutdown | back to where they started |
