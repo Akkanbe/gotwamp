@@ -64,6 +64,9 @@ type pingFlags struct {
 	timestampFormat  string
 	thresholds       thresholdFlags
 	quiet            bool
+	// ownDefaults is set where the defaults are those of gotwamp (--direct),
+	// not gotwampd's sender.defaults, which can ask for extensions.
+	ownDefaults bool
 }
 
 // seconds is a duration flag that also takes plain seconds, as twping does:
@@ -119,6 +122,7 @@ func newPingCommand(g *globals) *cobra.Command {
 			"then take the built-in defaults.",
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
+			pf.ownDefaults = direct.on
 			spec, err := pf.spec(cmd.Flags(), args[0])
 			if err != nil {
 				return err
@@ -174,7 +178,7 @@ func (pf *pingFlags) register(f *pflag.FlagSet) {
 	f.StringVar(&pf.paddingFill, "padding-fill", "auto", "padding content: auto, random or zero")
 	f.StringVarP(&pf.dscp, "dscp", "D", "0", "DSCP value or name (ef, af41, cs5, ...)")
 	f.Uint32Var(&pf.ttl, "ttl", 255, "TTL / Hop Limit")
-	f.BoolVar(&pf.dontFragment, "dont-fragment", false, "send the test packets with the DF bit and never fragment them: one too large for the path is lost or not sent; with --compare padding=... it finds the path MTU")
+	f.BoolVar(&pf.dontFragment, "dont-fragment", false, "send the test packets with the DF bit and never fragment them: one too large for the path is lost or not sent; with ping --compare padding=... it finds the path MTU")
 	f.StringVarP(&pf.source, "source", "S", "", "source address")
 	f.StringVarP(&pf.iface, "interface", "B", "", "network interface or VRF to bind the control connection and the test socket to")
 	f.BoolVarP(&pf.ipv4, "ipv4", "4", false, "use IPv4")
@@ -189,8 +193,8 @@ func (pf *pingFlags) register(f *pflag.FlagSet) {
 		"how the reflector numbers replies: stateful or copy_sender (no loss split)")
 	f.BoolVar(&pf.dscpECN, "dscp-ecn", false, "read the DSCP and ECN the reflector received (RFC 7750; Full: where the server offers it)")
 	f.StringVar(&pf.security, "security", "unauthenticated",
-		"TWAMP-Control mode: unauthenticated, auth, encrypted or mixed (Full only; the key comes from gotwampd's sender.keys_file, or --keys-file with --direct)")
-	f.StringVar(&pf.keyID, "key-id", "", "KeyID of the shared secret in gotwampd's sender.keys_file, or in --keys-file with --direct (for --security, --stamp-authenticated and --stamp-hmac-tlv)")
+		"TWAMP-Control mode: unauthenticated, auth, encrypted or mixed (Full only; the key comes from gotwampd's sender.keys_file, or --keys-file with ping --direct)")
+	f.StringVar(&pf.keyID, "key-id", "", "KeyID of the shared secret in gotwampd's sender.keys_file, or in --keys-file with ping --direct (for --security, --stamp-authenticated and --stamp-hmac-tlv)")
 	f.BoolVar(&pf.isc, "isc", false, "use Individual Session Control where the server offers it (RFC 5938, Full)")
 	f.BoolVar(&pf.symmetrical, "symmetrical", false, "use Symmetrical Size where the server offers it (RFC 6038, Full)")
 	f.Uint32Var(&pf.reflectOctets, "reflect-octets", 0,
@@ -444,6 +448,9 @@ func (pf *pingFlags) extensions(set func(string) bool, s *gotwampv1.TestSpec) er
 	if s.RequireExtensions, err = parseExtensions(pf.requireExtension); err != nil {
 		return exitf(ExitUsage, "--require-extension: %w", err)
 	}
+	if err := pf.extensionsOff(set, s); err != nil {
+		return err
+	}
 	if set("reflect-octets") {
 		if pf.reflectOctets > 65535 {
 			return exitf(ExitUsage, "--reflect-octets %d is not in 0-65535", pf.reflectOctets)
@@ -486,6 +493,29 @@ func (pf *pingFlags) extensions(set func(string) bool, s *gotwampv1.TestSpec) er
 	if set("stamp-zero-ssid") {
 		if s.StampZeroSsid, err = parseStampZeroSSID(pf.stampZeroSSID); err != nil {
 			return exitf(ExitUsage, "--stamp-zero-ssid: %w", err)
+		}
+	}
+	return nil
+}
+
+// extensionsOff refuses --isc=false and --symmetrical=false where the test s
+// could use the extension all the same.
+func (pf *pingFlags) extensionsOff(set func(string) bool, s *gotwampv1.TestSpec) error {
+	for _, e := range []struct {
+		flag string
+		on   bool
+		ext  gotwampv1.Extension
+	}{
+		{"isc", pf.isc, gotwampv1.Extension_EXTENSION_INDIVIDUAL_SESSION_CONTROL},
+		{"symmetrical", pf.symmetrical, gotwampv1.Extension_EXTENSION_SYMMETRICAL_SIZE},
+	} {
+		switch {
+		case e.on || !set(e.flag):
+		case slices.Contains(s.GetRequireExtensions(), e.ext):
+			return exitf(ExitUsage, "--%s=false excludes --require-extension %s", e.flag, enumName(e.ext, "EXTENSION_"))
+		case len(s.GetExtensions()) == 0 && !pf.ownDefaults:
+			// An empty list in the request stands for the default.
+			return exitf(ExitUsage, "--%s=false: gotwampd would use the extensions of its sender.defaults, as a request cannot ask for none. Leave out the flag, or change sender.defaults", e.flag)
 		}
 	}
 	return nil

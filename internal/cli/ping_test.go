@@ -447,6 +447,39 @@ func TestPingDeadlineFromResolvedSpec(t *testing.T) {
 	}
 }
 
+// TestExtensionOff: --isc=false and --symmetrical=false hold, or are refused.
+func TestExtensionOff(t *testing.T) {
+	h := newHarness(t)
+	const inherits = "gotwampd would use the extensions of its sender.defaults"
+	for _, tc := range []struct{ flags, errs string }{
+		{"--isc=false", "--isc=false: " + inherits},
+		{"--symmetrical=false", "--symmetrical=false: " + inherits},
+		{"--isc=false --symmetrical=false", "--isc=false: " + inherits},
+		{"--isc=false --symmetrical", ""},
+		{"--symmetrical=false --isc", ""},
+		{"--isc=false --symmetrical --require-extension individual_session_control", "--isc=false excludes --require-extension individual_session_control"},
+	} {
+		want := ExitOK
+		if tc.errs != "" {
+			want = ExitUsage
+		}
+		for _, command := range [][]string{{"ping", "192.0.2.10"}, {"session", "add", "a", "--target", "192.0.2.10"}} {
+			h.fake.events = scriptedRun()
+			code, _, errs := h.run(t.Context(), append(command, strings.Fields(tc.flags)...)...)
+			if code != want || !strings.Contains(errs, tc.errs) {
+				t.Errorf("%s %s: exit %d, want %d: %s", command[0], tc.flags, code, want, errs)
+			}
+		}
+	}
+	if got := h.fake.lastSpec().GetExtensions(); !slices.Equal(got, []gotwampv1.Extension{gotwampv1.Extension_EXTENSION_INDIVIDUAL_SESSION_CONTROL}) {
+		t.Errorf("--symmetrical=false --isc asks for %v", got)
+	}
+	// The built-in defaults have no extension.
+	if code, _, errs := h.run(t.Context(), "ping", "--direct", "--dry-run", "--isc=false", "--symmetrical=false", "192.0.2.10"); code != ExitOK {
+		t.Errorf("--direct: exit %d: %s", code, errs)
+	}
+}
+
 // TestPingControlFailureAfterSummary: a Full run whose control connection
 // failed after the summary exits 4 and marks the results invalid.
 func TestPingControlFailureAfterSummary(t *testing.T) {
