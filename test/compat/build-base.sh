@@ -24,6 +24,19 @@ if [[ "$dir" -ef test/compat ]]; then
 	exit 2
 fi
 
+# DIR can be the parent of the checkout itself, also named gotwamp.
+# Refuse a directory in place of an output file before removing anything.
+for file in gotwampd gotwamp accepted-differences.txt; do
+	if [[ -d "$dir/$file" ]]; then
+		echo "build-base.sh: $dir/$file is a directory: name another output directory" >&2
+		exit 2
+	fi
+done
+if [[ -L "$dir/examples" || ( -e "$dir/examples/deploy" && ! ( -x "$dir/gotwamp" && -x "$dir/gotwampd" ) ) ]]; then
+	echo "build-base.sh: $dir/examples is not from a previous build: name another output directory" >&2
+	exit 2
+fi
+
 if [[ -z "$ref" ]]; then
 	ref="$(git merge-base HEAD origin/main)" || {
 		echo "build-base.sh: no common commit with origin/main: fetch it (git fetch origin main), or name the commit to compare with" >&2
@@ -43,15 +56,17 @@ cleanup() {
 trap cleanup EXIT
 git worktree add --quiet --detach "$tmp/base" "$commit"
 
-# Not those of a build before, should this one fail.
-rm -rf "$dir/gotwampd" "$dir/gotwamp" "$dir/examples" "$dir/accepted-differences.txt"
-mkdir "$dir/examples"
+# Leave no old binaries if the build fails. Only examples/deploy belongs
+# to this build, not the rest of the examples directory.
+rm -f "$dir/gotwampd" "$dir/gotwamp" "$dir/accepted-differences.txt"
+rm -rf "$dir/examples/deploy"
+mkdir -p "$dir/examples"
 version="$(git rev-parse --short "$commit")"
 (
 	cd "$tmp/base"
 	CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -X main.version=$version -X main.commit=$version" \
 		-o "$dir/" ./cmd/gotwampd ./cmd/gotwamp
-	git ls-files -z 'deploy/*.yaml' | xargs -0 cp --parents -t "$dir/examples"
+	git ls-files -z 'deploy/*.yaml' | xargs -0 -r cp --parents -t "$dir/examples"
 	if [[ -f test/compat/accepted-differences.txt ]]; then
 		cp test/compat/accepted-differences.txt "$dir/"
 	fi

@@ -118,35 +118,41 @@ func TestMCPWrongArguments(t *testing.T) {
 func TestMCPPages(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)
-	h.fake.sessions, h.fake.lightFlows = 1000, 10_001 // the fake has pages of 400 and 10,000
-	for _, tc := range []struct{ tool, list, note string }{
-		{"list_sessions", "sessions", `This page has 400 of 1000 sessions. There are more: call list_sessions with page_token "400".`},
-		{"list_reflector_sessions", "light_flows", `This page has 0 of 0 full sessions and 1000 of 10001 light flows. There are more: call list_reflector_sessions with page_token "1000" and the same kind.`},
+	h.fake.sessions, h.fake.lightFlows = 1000, 10_001
+	if testing.Short() {
+		h.fake.sessions, h.fake.lightFlows = 201, 2001 // two full pages and a last entry
+	}
+	for _, tc := range []struct {
+		tool, list   string
+		limit, total int
+		note         string
+	}{
+		{"list_sessions", "sessions", 100, h.fake.sessions, fmt.Sprintf(`This page has 100 of %d sessions. There are more: call list_sessions with page_token "100".`, h.fake.sessions)},
+		{"list_reflector_sessions", "light_flows", 1000, h.fake.lightFlows, fmt.Sprintf(`This page has 0 of 0 full sessions and 1000 of %d light flows. There are more: call list_reflector_sessions with page_token "1000" and the same kind.`, h.fake.lightFlows)},
 	} {
-		args, seen := `{"limit":100}`, 0
-		if tc.list == "light_flows" {
-			args = `{"limit":1000}`
-		}
-		for page := 0; ; page++ {
+		args := fmt.Sprintf(`{"limit":%d}`, tc.limit)
+		for seen := 0; seen < tc.total; {
 			a := h.callMCP(t, tc.tool, args)
-			if page == 0 && a.notes() != tc.note {
+			if seen == 0 && a.notes() != tc.note {
 				t.Errorf("%s: notes %q", tc.tool, a.notes())
 			}
-			seen += len(a.Structured[tc.list].([]any))
-			token := a.Structured["next_page_token"].(string)
-			if token == "" {
-				if a.notes() != "" {
-					t.Errorf("%s: the last page has the notes %q", tc.tool, a.notes())
-				}
-				break
+			items, ok := a.Structured[tc.list].([]any)
+			if want := min(tc.limit, tc.total-seen); !ok || len(items) != want {
+				t.Fatalf("%s at %d: %d entries, want %d", tc.tool, seen, len(items), want)
 			}
-			args = fmt.Sprintf(`{"limit":1000,"page_token":%q}`, token)
-			if tc.list == "sessions" {
-				args = fmt.Sprintf(`{"limit":100,"page_token":%q}`, token)
+			seen += len(items)
+			token, ok := a.Structured["next_page_token"].(string)
+			wantToken := ""
+			if seen < tc.total {
+				wantToken = fmt.Sprint(seen) // the offset in the fake daemon
 			}
-		}
-		if want := map[string]int{"sessions": 1000, "light_flows": 10_001}[tc.list]; seen != want {
-			t.Errorf("%s: %d entries, want %d", tc.tool, seen, want)
+			if !ok || token != wantToken {
+				t.Fatalf("%s after %d entries: unexpected token %q", tc.tool, seen, token)
+			}
+			if token == "" && a.notes() != "" {
+				t.Errorf("%s: the last page has the notes %q", tc.tool, a.notes())
+			}
+			args = fmt.Sprintf(`{"limit":%d,"page_token":%q}`, tc.limit, token)
 		}
 	}
 }
@@ -176,7 +182,10 @@ func TestMCPStatsPages(t *testing.T) {
 	for _, want := range []int{40, 40, 20} {
 		a := call(args)
 		list := a.Structured["summaries"].([]any)
-		if len(list) != want || list[0].(map[string]any)["sent"] != float64(first) {
+		if len(list) != want {
+			t.Fatalf("%s: %d summaries, want %d", args, len(list), want)
+		}
+		if list[0].(map[string]any)["sent"] != float64(first) {
 			t.Fatalf("%s: %d summaries from %v, want %d from %d", args, len(list), list[0], want, first)
 		}
 		first += want

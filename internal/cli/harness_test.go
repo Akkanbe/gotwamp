@@ -204,7 +204,11 @@ func (f *fakeDaemon) ListSessions(_ context.Context, req *gotwampv1.ListSessions
 	if f.sessions > 0 {
 		resp := &gotwampv1.ListSessionsResponse{SessionsTotal: uint32(f.sessions)}
 		i, _ := strconv.Atoi(req.GetPageToken())
-		for ; i < f.sessions && len(resp.GetSessions()) < 400; i++ {
+		n := 400
+		if limit := int(req.GetLimit()); limit > 0 {
+			n = min(n, limit)
+		}
+		for ; i < f.sessions && len(resp.GetSessions()) < n; i++ {
 			resp.Sessions = append(resp.Sessions, fakeSession(fakeSpec(fmt.Sprintf("session-%05d", i))))
 		}
 		if i < f.sessions {
@@ -358,10 +362,10 @@ func newFakeDaemon() *fakeDaemon {
 // newHarness serves a fakeDaemon until the test ends.
 //
 //declscope:shared // the fixture of every cli test file
-func newHarness(t *testing.T) *harness {
+func newHarness(t *testing.T, opts ...grpc.ServerOption) *harness {
 	t.Helper()
 	lis := bufconn.Listen(1 << 20)
-	srv := grpc.NewServer()
+	srv := grpc.NewServer(opts...)
 	fake := newFakeDaemon()
 	gotwampv1.RegisterDaemonServiceServer(srv, fake)
 	gotwampv1.RegisterSenderServiceServer(srv, fake)

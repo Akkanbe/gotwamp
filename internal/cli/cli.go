@@ -422,6 +422,24 @@ func (g *globals) withPages(ctx context.Context, f func(context.Context, *grpc.C
 	return f(ctx, conn)
 }
 
+// pageTokens detects cycles even when each request meets its deadline.
+//
+//declscope:shared // the three commands that collect pages track the tokens of one answer
+type pageTokens map[string]bool
+
+// check rejects a token that already led to a page in this answer.
+//
+//declscope:shared // listSessions, listReflectorSessions and sessionStats
+func (seen pageTokens) check(token string) error {
+	if token != "" {
+		if seen[token] {
+			return status.Error(codes.FailedPrecondition, "gotwampd returned a repeated page token")
+		}
+		seen[token] = true
+	}
+	return nil
+}
+
 // page returns a context for one request of withPages, which ends after
 // --rpc-timeout.
 //

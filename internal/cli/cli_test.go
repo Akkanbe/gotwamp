@@ -2,6 +2,7 @@ package cli
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"io"
@@ -9,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -283,5 +285,40 @@ func BenchmarkPrintProto(b *testing.B) {
 				}
 			}
 		})
+	}
+}
+
+// Each individual RPC succeeds within its timeout. A cycle would otherwise
+// keep appending the same data indefinitely. End the fixture after four calls.
+func TestPageCycle(t *testing.T) {
+	for _, args := range [][]string{{"session", "list"}, {"reflector", "sessions", "--limit", "0"}, {"stats", "tokyo"}} {
+		var calls atomic.Int32
+		h := newHarness(t, grpc.UnaryInterceptor(func(ctx context.Context, req any, _ *grpc.UnaryServerInfo, handle grpc.UnaryHandler) (any, error) {
+			reply, err := handle(ctx, req)
+			if err != nil {
+				return nil, err
+			}
+			n := calls.Add(1)
+			if n > 3 {
+				return reply, nil
+			}
+			token := "a"
+			if n == 2 {
+				token = "b"
+			}
+			switch r := reply.(type) {
+			case *gotwampv1.ListSessionsResponse:
+				r.NextPageToken = token
+			case *gotwampv1.ListReflectorSessionsResponse:
+				r.NextPageToken = token
+			case *gotwampv1.GetSessionStatsResponse:
+				r.NextPageToken = &token
+			}
+			return reply, nil
+		}))
+		code, out, errs := h.run(t.Context(), args...)
+		if code != ExitFailure || out != "" || !strings.Contains(errs, "repeated page token") || calls.Load() != 3 {
+			t.Errorf("%v: exit %d after %d calls, %d output bytes, stderr %q", args, code, calls.Load(), len(out), errs)
+		}
 	}
 }

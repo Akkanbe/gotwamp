@@ -40,9 +40,11 @@ func TestSessionList(t *testing.T) {
 // TestSessionListPages: gotwamp session list follows the pages of gotwampd and
 // shows every session once, as one table or one JSON document.
 func TestSessionListPages(t *testing.T) {
-	slow(t, "10,000 sessions")
 	t.Parallel()
-	const sessions = 10_000
+	sessions := 10_000
+	if testing.Short() {
+		sessions = 401 // one more than the fake daemon returns in a page
+	}
 	h := newHarness(t)
 	h.fake.sessions = sessions
 	t.Run("table", func(t *testing.T) {
@@ -65,7 +67,7 @@ func TestSessionListPages(t *testing.T) {
 		if err := protojson.Unmarshal([]byte(out), &resp); code != ExitOK || err != nil {
 			t.Fatalf("exit %d (%s), %v", code, errs, err)
 		}
-		if len(resp.GetSessions()) != sessions || resp.GetSessionsTotal() != sessions || resp.GetNextPageToken() != "" {
+		if len(resp.GetSessions()) != sessions || int(resp.GetSessionsTotal()) != sessions || resp.GetNextPageToken() != "" {
 			t.Errorf("JSON of %d sessions, total %d, next page %q", len(resp.GetSessions()), resp.GetSessionsTotal(), resp.GetNextPageToken())
 		}
 	})

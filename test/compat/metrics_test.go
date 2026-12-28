@@ -53,13 +53,15 @@ func scrapeMetrics(t *testing.T, port string) metricSet {
 func compareMetrics(t *testing.T, accepted *acceptedDifferences, base, got metricSet) {
 	t.Helper()
 	if len(base) == 0 {
-		t.Skip("nothing to compare with: the base alone has no metrics")
+		t.Fatal("nothing to compare with: the base alone has no metrics")
 	}
 	missing := map[string]bool{}
 	for _, name := range slices.Sorted(maps.Keys(base)) {
 		metric, label, _ := strings.Cut(name, "{")
 		label, _, isValue := strings.Cut(label, "=")
-		if missing[metric] || isValue && missing[metric+"{"+label+"}"] {
+		// The value sorts before its label because '=' precedes '}'.
+		_, labelPresent := got[metric+"{"+label+"}"]
+		if missing[metric] || isValue && !labelPresent {
 			continue // reported as a whole
 		}
 		switch kind, ok := got[name]; {
@@ -84,7 +86,15 @@ func parseMetrics(text string) metricSet {
 		}
 	}
 	for _, m := range metricType.FindAllStringSubmatch(text, -1) {
-		set[m[1]] = m[2]
+		// A TYPE comment alone is not a sample. Histograms have
+		// only suffixed samples, including the count.
+		sample := m[1]
+		if m[2] == "histogram" {
+			sample += "_count"
+		}
+		if _, ok := set[sample]; ok {
+			set[m[1]] = m[2]
+		}
 	}
 	return set
 }
@@ -104,5 +114,17 @@ go_goroutines 7
 	}
 	if !maps.Equal(got, want) {
 		t.Errorf("%q, want %q", got, want)
+	}
+}
+
+func TestMetricWithoutSample(t *testing.T) {
+	got := parseMetrics(`# TYPE gotwamp_empty gauge
+# TYPE gotwamp_delay histogram
+gotwamp_delay_count 4
+gotwamp_delay_sum 1.3
+gotwamp_delay_bucket{le="+Inf"} 4
+`)
+	if _, ok := got["gotwamp_empty"]; ok || got["gotwamp_delay"] != "histogram" {
+		t.Errorf("metrics: %v", got)
 	}
 }

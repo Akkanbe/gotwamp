@@ -65,7 +65,9 @@ func (s shape) missing(got shape) []shapeDifference {
 		case gone(path):
 		case !ok:
 			list = append(list, shapeDifference{path, "the base has it, and here it is missing"})
-		case want.kind != "" && have.kind != "" && want.kind != have.kind:
+		case want.kind != "" && have.kind == "":
+			list = append(list, shapeDifference{path, "a " + want.kind + " with the base, and here always null"})
+		case want.kind != "" && want.kind != have.kind:
 			list = append(list, shapeDifference{path, fmt.Sprintf("a %s with the base, and here a %s", want.kind, have.kind)})
 		case want.set && !have.set && !shapeVolatile.MatchString(path):
 			list = append(list, shapeDifference{path, "filled in with the base, and here always zero, empty or unspecified"})
@@ -120,8 +122,11 @@ func (s shape) add(path string, v any) {
 	}
 	if old, ok := s[path]; ok {
 		set = set || old.set
-		if old.kind != "" {
+		// A later array element or record can introduce a different type.
+		if kind == "" {
 			kind = old.kind
+		} else if old.kind != "" && kind != old.kind {
+			kind = "mixture of types"
 		}
 	}
 	s[path] = shapeValue{kind, set}
@@ -158,6 +163,32 @@ func TestShapeMissing(t *testing.T) {
 	for _, bad := range []string{"", "usage", `{"a": 1`} {
 		if s, err := shapeOf([]byte(bad)); err == nil {
 			t.Errorf("%q has the shape %v", bad, s)
+		}
+	}
+}
+
+func TestShapeTypes(t *testing.T) {
+	for _, tt := range []struct {
+		base, head string
+		changed    bool
+	}{
+		{`{"n":0}`, `{"n":null}`, true},
+		{`{"n":false}`, `{"n":null}`, true},
+		{`{"n":[0,1]}`, `{"n":[0,"1"]}`, true},
+		{"{\"n\":1}\n{\"n\":2}", "{\"n\":1}\n{\"n\":\"2\"}", true},
+		{`{"n":null}`, `{"n":1}`, false},
+		{`{"n":[0,1]}`, `{"n":[1,0]}`, false},
+	} {
+		base, err := shapeOf([]byte(tt.base))
+		if err != nil {
+			t.Fatal(err)
+		}
+		head, err := shapeOf([]byte(tt.head))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if diff := base.missing(head); (len(diff) != 0) != tt.changed {
+			t.Errorf("%s to %s: differences %v, want change %t", tt.base, tt.head, diff, tt.changed)
 		}
 	}
 }
