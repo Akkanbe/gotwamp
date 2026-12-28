@@ -216,7 +216,7 @@ func (c *counts) session(info *store.SessionInfo, start time.Time) *sessionCount
 		}
 		t = &sessionCounts{since: since}
 		c.sessions[info.Name] = t
-	case t.info != info && (t.info.Target != info.Target || t.info.Mode != info.Mode || !maps.Equal(t.info.Labels, info.Labels)):
+	case !t.info.SameSeries(info):
 		t = &sessionCounts{since: start}
 		c.sessions[info.Name] = t
 	}

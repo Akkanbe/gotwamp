@@ -2200,6 +2200,8 @@ message DscpReceived {
 
 Labels: `session`, `target`, `mode` (+ user-defined labels). The results of ad hoc measurements are not included in metrics; those of delegated clients are counted (`gotwamp_delegated_*`), some with the label `client`. Its values are the entries of `delegated_names`, so the configuration bounds their number, and `(other)` for all other clients together: those of the UDS, and those with full access that ask for less.
 
+When the target, mode or labels of a session change, its metrics begin anew with the next result: the counters and histograms at zero, and the `last_run_*` values without those of the old definition. A session deleted and created again begins anew as well.
+
 | Name | Type | Description |
 |------|----|------|
 | `gotwamp_sender_packets_sent_total` | counter | Packets sent |

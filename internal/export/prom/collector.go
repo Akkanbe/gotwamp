@@ -236,9 +236,21 @@ func New(cfg Config) *Collector {
 	return &Collector{cfg: cfg, buckets: slices.Compact(b), sessions: make(map[string]*sessionMetrics)}
 }
 
+// session returns the metrics of the session info. It is on the receive path:
+// the packets of a run share one info.
 func (c *Collector) session(info *store.SessionInfo) *sessionMetrics {
+	if m := c.sessions[info.Name]; m != nil && m.info == info {
+		return m
+	}
+	return c.define(info)
+}
+
+// define makes info the description of its session. A session redefined with
+// other labels, the target among them, starts anew: the values of the old
+// definition are not those of the new series.
+func (c *Collector) define(info *store.SessionInfo) *sessionMetrics {
 	m := c.sessions[info.Name]
-	if m == nil {
+	if m == nil || !m.info.SameSeries(info) {
 		m = &sessionMetrics{runErrors: map[string]uint64{}}
 		c.sessions[info.Name] = m
 	}

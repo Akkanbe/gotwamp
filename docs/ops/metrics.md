@@ -40,6 +40,7 @@ The size and the time of a scrape grow with the number of monitoring sessions, a
 ## Labels
 
 - Sender metrics (`gotwamp_sender_*`) are per monitoring session. Their labels are `session` (session name), `target`, `mode` (`full` / `light`), and each session's `labels` (up to 8). A user label that a session does not define is set to the empty string (all sessions share one label set, the union of all sessions' label names).
+- A session whose target, mode or labels change begins anew with its next result: the counters and histograms start at zero, and the `last_run_*` values of the old definition go.
 - **Ad-hoc measurements (`gotwamp ping`) are not included in the metrics.**
 - Cardinality control: per-packet values go only into histograms, and labeled gauges are updated once per run or window.
 

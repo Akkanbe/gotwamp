@@ -8,6 +8,7 @@
 package store
 
 import (
+	"maps"
 	"time"
 
 	"github.com/Akkanbe/gotwamp/internal/sender"
@@ -86,6 +87,13 @@ type SessionInfo struct {
 	// SessionInfo, so the results of each run keep the definition they were
 	// measured with.
 	Definition any
+}
+
+// SameSeries reports whether the results of i and o belong to the same time
+// series: a session redefined with another target, mode or labels begins new
+// ones, whose counters start from zero (SPEC §9.6, §9.11).
+func (i *SessionInfo) SameSeries(o *SessionInfo) bool {
+	return i == o || i.Name == o.Name && i.Target == o.Target && i.Mode == o.Mode && maps.Equal(i.Labels, o.Labels)
 }
 
 // RunError describes a failed run (SPEC §9.5 RunError).
