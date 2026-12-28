@@ -539,7 +539,7 @@ Sends the results of the monitoring sessions as metrics to an OpenTelemetry Coll
 |------|------|------|------|
 | `enabled` | `false` | — | Export results over OTLP |
 | `protocol` | `grpc` | `grpc` / `http` | OTLP/gRPC, or OTLP/HTTP with protobuf bodies |
-| `endpoint` | (empty) | `host:port`. Required when `enabled` | The receiver. By convention port 4317 for gRPC and 4318 for HTTP |
+| `endpoint` | (empty) | `host:port`. Required when `enabled` | The receiver, such as `otel.example.net:4317` or `[fe80::1%eth0]:4317`. By convention port 4317 for gRPC and 4318 for HTTP |
 | `url_path` | `/v1/metrics` | Starts with `/` | Path of the metrics service; `http` only |
 | `compression` | `gzip` | `gzip` / `none` | Compression of the requests |
 | `tls.insecure` | `false` | Excludes the other `tls` keys | Plaintext, for a receiver on the same host or a trusted network |

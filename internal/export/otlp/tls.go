@@ -5,7 +5,9 @@ import (
 	"crypto/x509"
 	"errors"
 	"fmt"
+	"net"
 	"os"
+	"strings"
 
 	"github.com/Akkanbe/gotwamp/internal/control/keystore"
 )
@@ -26,14 +28,19 @@ type TLS struct {
 	ServerName string
 }
 
-// config returns the client configuration, or nil for plaintext.
+// config returns the client configuration for endpoint, or nil for plaintext.
 //
 //declscope:shared // New
-func (t TLS) config() (*tls.Config, error) {
+func (t TLS) config(endpoint string) (*tls.Config, error) {
 	if t.Insecure {
 		return nil, nil //nolint:nilnil // nil means plaintext
 	}
 	c := &tls.Config{MinVersion: tls.VersionTLS12, ServerName: t.ServerName}
+	if host, _, err := net.SplitHostPort(endpoint); err == nil && c.ServerName == "" {
+		if address, _, zoned := strings.Cut(host, "%"); zoned {
+			c.ServerName = address // no certificate names a zone
+		}
+	}
 	if t.CA != "" {
 		pem, err := os.ReadFile(t.CA)
 		if err != nil {

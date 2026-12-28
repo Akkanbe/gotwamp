@@ -4,16 +4,24 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"encoding/pem"
 	"errors"
 	"fmt"
 	"log/slog"
+	"net"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"testing/synctest"
 	"time"
 
 	colmetricspb "go.opentelemetry.io/proto/otlp/collector/metrics/v1"
+	"google.golang.org/grpc"
 
 	"github.com/Akkanbe/gotwamp/internal/store"
 )
@@ -411,5 +419,52 @@ func TestCleanLongText(t *testing.T) {
 	}
 	if got := x.clean("short " + token); got != "short ***" {
 		t.Errorf("short text: %s", got)
+	}
+}
+
+// TestZonedEndpoint: an endpoint can be an IPv6 address with a zone, with both
+// protocols, and the certificate is verified against the address without it.
+func TestZonedEndpoint(t *testing.T) {
+	for _, overHTTP := range []bool{false, true} {
+		x, err := New(Config{Endpoint: "[fe80::1%eth0]:4317", HTTP: overHTTP, TLS: TLS{Insecure: true}})
+		if err != nil {
+			t.Fatalf("HTTP %v: %v", overHTTP, err)
+		}
+		_ = stop(t, x, 0)
+	}
+
+	ln, err := net.Listen("tcp6", "[::1]:0")
+	if err != nil {
+		if os.Getenv("GOTWAMP_REQUIRE_IPV6") != "" {
+			t.Fatal(err)
+		}
+		t.Skipf("no IPv6: %v", err)
+	}
+	mux := http.NewServeMux()
+	r := &receiver{}
+	g := grpc.NewServer()
+	colmetricspb.RegisterMetricsServiceServer(g, r)
+	var posted atomic.Int32
+	mux.HandleFunc("/v1/metrics", func(http.ResponseWriter, *http.Request) { posted.Add(1) })
+	mux.Handle("/", g)
+	srv := httptest.NewUnstartedServer(mux)
+	_ = srv.Listener.Close()
+	srv.Listener, srv.EnableHTTP2 = ln, true
+	srv.StartTLS()
+	defer srv.Close()
+	ca := filepath.Join(t.TempDir(), "ca.pem")
+	if err := os.WriteFile(ca, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: srv.Certificate().Raw}), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	_, port, _ := net.SplitHostPort(ln.Addr().String())
+	for _, overHTTP := range []bool{false, true} {
+		x := newExporter(t, Config{Endpoint: "[::1%lo]:" + port, HTTP: overHTTP, URLPath: "/v1/metrics", TLS: TLS{CA: ca}})
+		publish(x, 1)
+		if err := stop(t, x, 10*time.Second); err != nil {
+			t.Errorf("HTTP %v: %v", overHTTP, err)
+		}
+	}
+	if posted.Load() != 1 || len(r.received()) != 1 {
+		t.Errorf("%d requests over HTTP and %d over gRPC, want 1 each", posted.Load(), len(r.received()))
 	}
 }
