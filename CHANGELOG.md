@@ -251,6 +251,11 @@ From the audit of the whole implementation (2026-12-27, SPEC 0.19). What a user 
 - A scrape of `/metrics` allocates less than half as much memory and is about a fifth faster with thousands of sessions: 10,000 sessions with 8 labels take 5.1 s instead of 6.0 s and allocate 0.54 GB instead of 1.3 GB. The output is the same, octet for octet. The peak memory of gotwampd during such a scrape is not lower.
 - API: `SESSION_STATE_CREATED` is deprecated. gotwampd never reported it: a session is scheduled when it is created. Its number stays reserved.
 - Every checkout in the workflows leaves no token in the git configuration (`persist-credentials: false`), and `make lint-actions` fails for a checkout without it. docs/ops/release.md lists the settings of the repository that a release relies on and that only its owner can set (PLAN §11 #52).
+- **Can refuse a configuration that was valid**: free text (the values of `labels`, `key_id`, paths, the names and values of `export.otlp.resource_attributes` and the other texts without a pattern) may not have bidirectional controls (U+061C, U+200E, U+200F, U+202A–U+202E, U+2066–U+2069), U+2028 or U+2029, in the file and in API requests. Like a control character, one is an error that names the code point: `sender.sessions[0].labels.site: holds the bidirectional control U+202E; remove it`. They are the characters that the outputs of the CLI escape (PLAN §11 #53).
+- The table output and stderr escape U+2028 and U+2029 too, as the JSON output does.
+- `gotwamp session list` and `gotwamp reflector sessions` give each page the time of `--rpc-timeout`, as `gotwamp stats` does. A list that took longer than 30 s in all ended with "did not answer".
+- The time that `gotwamp ping` waits for a run, and the 5 minutes that the `run_test` tool allows a test, no longer count `end_delay` for a TWAMP Light test, which does not wait for it.
+- The answer to a scrape of `/metrics` is written in pieces of 64 KiB. A scrape without compression takes about a third less time (10,000 sessions with 8 labels: 4.9 s → 3.4 s); with gzip, as Prometheus asks for it, the time is unchanged. The output is the same.
 
 ### Removed
 

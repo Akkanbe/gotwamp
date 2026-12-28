@@ -21,7 +21,7 @@ Every key and default value of the gotwampd configuration file, derived from the
 | Listen address | `IP:port`. IPv6 in square brackets. IPv4-mapped addresses are treated as IPv4 | `0.0.0.0:862`, `[::]:862` |
 | ACL | A CIDR prefix or a single host address. An empty list allows everything | `192.0.2.0/24`, `2001:db8::/32`, `198.51.100.7` |
 | Integer | Without a fraction or an exponent: `99.9`, `10.0` and `1e3` are errors | `100` |
-| Text | Names, labels and paths have no control characters (U+0000–U+001F, U+007F–U+009F), such as a tab, a newline or an escape sequence | `tokyo` |
+| Text | Names, labels and paths have no control characters (U+0000–U+001F, U+007F–U+009F), such as a tab, a newline or an escape sequence, no bidirectional controls (U+061C, U+200E, U+200F, U+202A–U+202E, U+2066–U+2069) and no U+2028 or U+2029 | `tokyo` |
 
 A `0` means a default only where the tables say so: `sender.read_buffer`, `reflector.read_buffer`, `export.jsonl.rotate.max_size` and `daemon.clock.userspace_error`, `kernel_error` and `hardware_error`.
 

@@ -34,7 +34,7 @@ The size and the time of a scrape grow with the number of monitoring sessions, a
 
 - 10,000 sessions with 8 labels, the most that the default of `daemon.limits.max_sessions` allows, have up to 534 MB (14 MB with gzip). A scrape of them takes about 5 s, and took 7 to 13 s while other programs used all CPUs.
 - Prometheus gives up after `scrape_timeout`, 10 s by default, and then has no data of that scrape (`up` is 0). With thousands of sessions, set it to several times what `scrape_duration_seconds` shows, or the table gives. It cannot be longer than `scrape_interval`, so raise that too. gotwampd itself allows 5 minutes for the answer.
-- Prometheus asks for gzip. That saves the network, not time: gotwampd writes the same text and compresses it.
+- Prometheus asks for gzip. That saves the network, not time: gotwampd writes the same text and compresses it. An answer without compression, as `curl` asks for, is not slower: on loopback 10,000 sessions with 8 labels take 3.4 s without and 4.3 s with gzip.
 - About half of the lines are histogram buckets. Fewer `daemon.metrics.rtt_buckets` and fewer or shorter labels make a scrape smaller: 4 instead of 14 buckets take a third off it.
 
 ## Labels
