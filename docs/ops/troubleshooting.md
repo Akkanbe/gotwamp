@@ -100,6 +100,8 @@ By default the reflector answers every packet of an accepted Full session, howev
 | Control connection drop | - | Sessions not yet started are released immediately; started sessions are released after the Timeout |
 | `reflector.light.flow_timeout` | 900s | Discards the state (Sequence Number) of an idle Light flow. The next packet starts again from 0. Setting the clock does not discard it |
 
+A client is not told that REFWAIT ended its session. gotwamp asks for a new one by itself: after the reflector has closed the connection (SERVWAIT), or, on the shared connection of a `control_group`, after 10 minutes without a reply, or as many whole windows as fit in them, at least one. With a `window` of more than 7 minutes this can take longer than the default REFWAIT, and the loss is reported until then although the path works again.
+
 Even if a client disappears without sending Stop-Sessions, its sessions are released after REFWAIT (default 15 minutes). To shorten this, lower `refwait` (keep it well above the measurement interval).
 
 ## 2. Privileges
@@ -290,6 +292,7 @@ When `gotwamp ping` exits with code 4 (or `gotwamp_sender_run_errors_total{stage
 | `request: server offered an alternate port` | `accept_alternate_port: false` and the peer returned a different port | Revert to the default (`true`), or set a port the peer accepts with `receiver_port` |
 | `... control timeout in STAGE (after 15s)` | The peer does not respond. Juniper ACX has a known bug where Start-Ack is delayed by about 10 seconds | Increase `control_timeout` |
 | `test: control connection lost` | The control connection dropped during the measurement (peer restart, NAT timeout) | The result is treated as invalid. Across NAT, check the keepalive interval. Sessions with the same `control_group` get it together: they share the connection |
+| `test: no reply for 10m0s, the server may have ended the session` | A continuous session with a `control_group` had only windows with 100% loss for 10 minutes, or for the whole windows that fit in them (at least one); the message tells the time. The next run, 5 seconds later, asks for a new session on the same connection, because a reflector ends a session that gets no packets (REFWAIT) without telling | Look for the cause of the loss, as below. The error comes back after the same time until the path works. The windows are valid results |
 | Total packet loss (exit code 1) | Test packets do not arrive, or replies do not come back | See "Total loss" below |
 
 ### TWAMP extensions (RFC 5938 / RFC 6038 / RFC 7750 / RFC 8186) and STAMP
@@ -300,6 +303,7 @@ When `gotwamp ping` exits with code 4 (or `gotwamp_sender_run_errors_total{stage
 - **A Light session with `timestamp_format: ptpv2` gets `ntp` replies**, or the other way round: Light negotiates nothing. The format of the replies is up to the reflector (`reflector.light.timestamp_format` on gotwampd), and gotwamp reads either.
 - **Stop with ISC**: in runs that use Individual Session Control, Stop-N-Sessions has no Accept field. So even if a socket fails during the measurement, gotwamp cannot send the peer a Stop that "invalidates the results" (gotwamp records that run as failed on its side).
 - **Sessions with a `control_group` do not share a connection**: `gotwamp session show NAME` says why in the row `control`, and gotwampd logs `session has a control connection of its own`. Either the peer does not offer Individual Session Control (on gotwampd, `reflector.control.extensions` must include `individual_session_control`), or the settings of the connection differ (the detail names them), or the peer refused one more session on the connection (`accept=4`; on gotwampd, raise `reflector.control.max_sessions_per_connection`). The measurement runs in all three cases. See [config.md](config.md#sharing-a-control-connection).
+- **A session of a `control_group` fails with `the shared control connection is busy`**: the peer was so slow over the commands of the other sessions that this one did not get its turn within `control_timeout`. The connection and the other sessions go on, and the session tries again with its next run. Raise `control_timeout` for the group, or split it.
 - **One session of a `control_group` fails with a control timeout, and then all do**: a command without an answer makes the connection unusable for all of its sessions. Each reconnects with its next run. If the peer often answers late, raise `control_timeout` for the whole group, or take the sessions out of the group.
 - **`reflected_mismatch` increases**: the peer accepted Reflect Octets but the reflected padding does not match the request. This is a defect in the peer's implementation; the measurement still runs.
 - **STAMP replies counted as `foreign_source`**: when sending with `stamp` and `ssid`, the SSID in the reply is neither your own SSID nor 0. These are replies for another sender sharing the same reflector, so pick non-overlapping `ssid` values.

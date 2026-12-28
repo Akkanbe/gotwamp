@@ -64,6 +64,15 @@ fails on its own connection with the same answer, as it would have without the g
 moment. Without the second attempt, a session that shares would fail where one with its own connection does not. After a control timeout there is
 no second attempt: it would double the time that a silent Server can hold a run.
 
+**A continuous run without a reply for 10 minutes ends, and the next one asks for a new session** (added 2026-12-28). REFWAIT ends a session at the
+Server without a word. A connection of its own then closes after SERVWAIT, by which the session recovers; a shared one stays open for the others, and
+the session lost every packet for good. The Server cannot tell the client, so the client has to act on what it sees. A run that ends is what happens
+on a connection of its own too, and needs nothing new in the scheduler, the store or the API. The windows are the clock, because they are there
+already: nothing is added to the path of a packet. The bound is that of an idle connection, for the same reason: it is below the default REFWAIT
+of 900 seconds, so that the session usually has not ended when the path comes back. It counts the whole windows that fit in 10 minutes, at least
+one, and does not round up: the last reply may be almost a window older than they tell. Windows of more than 7 minutes can still take longer
+than 900 seconds. It costs a run error every 10 minutes while a path is down, and more often with some windows: every 6 minutes with one of 6.
+
 ## Options considered
 
 | Option | Pros | Cons |
@@ -79,7 +88,7 @@ no second attempt: it would double the time that a silent Server can hold a run.
 - Eight sessions to one reflector need one connection, and periodic sessions save the set-up of every run.
 - Sessions of a group fail together when the connection does. The documentation says so next to the key.
 - The commands of a group wait for each other. A Server that answers slowly delays the starts of the other sessions, not their packets. A run whose
-  command waits longer than `control_timeout` fails, and the connection stays for the others.
+  request or start waits longer than `control_timeout` for its turn fails, and the connection stays for the others.
   A run that ends while the Server takes more than 2 seconds over the command of another session cannot tell in time that it
   was stopped, and its results are marked invalid, which a connection of its own would have spared it. The stop is still sent.
   Waiting longer would hold up the results of the run and the shutdown of gotwampd, which has 5 seconds.

@@ -285,7 +285,11 @@ func (c *comparison) runJoint(ctx context.Context, r *Runner, offer, put func(*g
 		return err
 	}
 	defer control.Close()
-	return c.runRows(ctx, r, control, offer, put)
+	err = c.runRows(ctx, r, control, offer, put)
+	if c.refusedSecond(err) {
+		control.HangUp(ctx)
+	}
+	return err
 }
 
 // runRows carries out all rows, on control if it is not nil, and otherwise

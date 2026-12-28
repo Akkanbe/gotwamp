@@ -37,6 +37,10 @@ Only Accept 3 is left out: it is about the request. A Server that closes the con
 before this decision, so a comparison works wherever it did. When the *first* session is refused, the number of sessions is not the reason, and
 nothing is tried again.
 
+For the second set-up the rows connect only after the Server has closed the first connection, for which the client waits a second at most (added
+2026-12-28). Limits per client that equal the number of rows refused them now and then, because the Server still counted that connection and its
+accepted session.
+
 **The result says how it was measured** (`control_connections`, `control_separate`), and `gotwamp ping` prints a line in the second case only. Both
 fields are additions in the sense of ADR 0022.
 

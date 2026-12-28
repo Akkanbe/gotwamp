@@ -7,6 +7,7 @@ import (
 	"net/netip"
 	"slices"
 	"sync"
+	"time"
 
 	"github.com/Akkanbe/gotwamp/internal/twamp/wire"
 )
@@ -102,7 +103,8 @@ func (s *Shared) Err() error {
 
 // Request asks for a session, as Client.Request. A refusal, by the server or
 // by r, concerns this session only. When ctx ends first, a session that the
-// server accepts later is stopped again.
+// server accepts later is stopped again. Request and Start fail with ErrTimeout
+// when their turn does not come within Config.Timeout.
 func (s *Shared) Request(ctx context.Context, r Request) (*Session, error) {
 	call := &sharedCall{kind: sharedRequest, req: r, done: make(chan struct{})}
 	if err := s.do(ctx, StageRequest, call); err != nil {
@@ -134,13 +136,34 @@ func (s *Shared) Close() {
 	<-s.done
 }
 
-// do queues call and waits for it, until ctx ends.
+// do queues call and waits for it, until ctx ends. A request and a start also
+// give up when their turn has not come within the control timeout: what they
+// are for would be late.
 func (s *Shared) do(ctx context.Context, stage Stage, call *sharedCall) error {
 	s.enqueue(call)
+	var overdue <-chan time.Time
+	if call.kind != sharedStop {
+		t := time.NewTimer(s.c.cfg.Timeout)
+		defer t.Stop()
+		overdue = t.C
+	}
+	busy := &Error{Stage: stage, Err: fmt.Errorf("%w in %v: the shared control connection is busy", ErrTimeout, stage)}
 	select {
 	case <-call.done:
 		return sharedError(stage, call.err)
 	case <-ctx.Done():
+	case <-overdue:
+		s.mu.Lock()
+		waiting := s.unqueue(call)
+		s.mu.Unlock()
+		if waiting {
+			return busy
+		}
+		select { // its exchange, which has a timeout of its own
+		case <-call.done:
+			return sharedError(stage, call.err)
+		case <-ctx.Done():
+		}
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -150,13 +173,24 @@ func (s *Shared) do(ctx context.Context, stage Stage, call *sharedCall) error {
 	default:
 	}
 	call.left = true
-	if i := slices.Index(s.queue[call.kind], call); i >= 0 && call.kind != sharedStop {
-		s.queue[call.kind] = slices.Delete(s.queue[call.kind], i, i+1)
+	if call.kind != sharedStop {
+		s.unqueue(call)
 	}
 	if errors.Is(ctx.Err(), context.DeadlineExceeded) {
-		return &Error{Stage: stage, Err: fmt.Errorf("%w in %v: the shared control connection is busy", ErrTimeout, stage)}
+		return busy
 	}
 	return &Error{Stage: stage, Err: ctx.Err()}
+}
+
+// unqueue takes call back, and reports whether it was still waiting. s.mu is
+// held.
+func (s *Shared) unqueue(call *sharedCall) bool {
+	i := slices.Index(s.queue[call.kind], call)
+	if i < 0 {
+		return false
+	}
+	s.queue[call.kind] = slices.Delete(s.queue[call.kind], i, i+1)
+	return true
 }
 
 // sharedError returns err, the outcome of a call in stage. The loss of the

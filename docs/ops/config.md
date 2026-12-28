@@ -455,6 +455,7 @@ sender:
 - These settings belong to the connection, and a difference within a group is an error: `target` (two IP addresses), `control_port`, `source`, `interface`, `security`, `key_id`, `control_timeout`, `max_pbkdf2_count`, `control_dscp`, `extensions`, `require_extensions`, `dscp_ecn_monitoring`, `timestamp_format`, and whether `octets_to_reflect` or `padding_to_reflect` is used while `reflect_octets` is not in `extensions`. All others can differ
 - A difference that shows only at run time (host names with different addresses), and one of a session added with `gotwamp session add`, gives that session a connection of its own, with a warning in the log
 - Each session starts, stops and reports for itself. But if the connection is lost, the runs of all its sessions end as invalid at that moment. Sessions that must not fail together should not share
+- A continuous session of a group that gets no reply for 10 minutes (counted in whole windows: as many as fit, at least one) ends its run with the error `test: no reply for 10m0s ...` and asks the reflector for a new session: the reflector may have ended the old one (its `refwait`) without telling. The windows of the outage report the loss, and the other sessions go on
 - The reflector's `max_sessions_per_connection` (default 16) bounds a group. It also counts the sessions of ended runs for their `timeout`. A run beyond it gets a connection of its own
 - The connection stays open between runs. It closes when none of its sessions is left, or 10 minutes after the last run
 

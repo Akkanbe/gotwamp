@@ -269,6 +269,13 @@ func TestFullOpen(t *testing.T) {
 		if s := h.full.Counters(); s.Received != 0 {
 			t.Errorf("counters = %+v", s)
 		}
+		// Package net would bind the wildcard address with SO_REUSEADDR.
+		for _, multicast := range []string{"224.0.0.1:20002", "[::ffff:239.1.2.3]:20002", "[ff02::1]:20002"} {
+			_, err := h.full.Open(server.SessionSpec{Local: netip.MustParseAddrPort(multicast)})
+			if !errors.Is(err, server.ErrAddressNotLocal) || len(h.conns) != 2 {
+				t.Errorf("%s: %v, %d sockets", multicast, err, len(h.conns))
+			}
+		}
 	})
 	inUse := func(string, netip.AddrPort, tstamp.Options) (tstamp.Conn, error) { return nil, syscall.EADDRINUSE }
 	f, err := reflector.NewFull(reflector.FullConfig{}, reflector.Deps{Listen: inUse})

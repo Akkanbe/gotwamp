@@ -180,7 +180,8 @@ type Session struct {
 // safe for concurrent use, except Lost and Err.
 type Client struct {
 	conn net.Conn
-	cfg  Config
+	//declscope:shared // a Shared bounds the wait for a turn by its Timeout
+	cfg Config
 	//declscope:shared // Shared.LocalAddr tells it
 	local       netip.AddrPort
 	remote      netip.AddrPort
@@ -197,6 +198,10 @@ type Client struct {
 	//declscope:shared // Shared starts and stops the ones that are there
 	pending, active []*Session
 	shared          bool // a Shared drives it (share)
+	// joint tells that a Joint drives it: a refusal leaves it open.
+	//
+	//declscope:shared // NewJoint sets it
+	joint bool
 
 	monitorDone chan struct{} // closed when the ACTIVE monitor returns
 	monitoring  bool          // a monitor runs
@@ -398,8 +403,8 @@ func (c *Client) Request(ctx context.Context, r Request) (*Session, error) {
 	}
 	if as.Accept != wire.AcceptOK {
 		err := rejected(StageRequest, "accept-session", as.Accept)
-		if c.isc() {
-			// The other sessions of the connection go on.
+		if c.isc() || c.joint {
+			// The other sessions of the connection go on, or the callers of the Joint close it.
 			return nil, err
 		}
 		return nil, c.fail(err)
@@ -664,6 +669,19 @@ func (c *Client) Close() error {
 		<-c.monitorDone
 	}
 	return err
+}
+
+// hangUp closes the connection after the server has closed its end, by which
+// time the server does not count it any more, or when ctx ends.
+//
+//declscope:shared // Joint.HangUp makes room for the connections that follow
+func (c *Client) hangUp(ctx context.Context) error {
+	if half, ok := c.conn.(interface{ CloseWrite() error }); ok && c.state == StateIdle && half.CloseWrite() == nil {
+		_ = c.conn.SetReadDeadline(time.Time{}) // ctx is the limit
+		defer context.AfterFunc(ctx, func() { _ = c.conn.SetReadDeadline(time.Unix(1, 0)) })()
+		_, _ = io.Copy(io.Discard, c.conn)
+	}
+	return c.Close()
 }
 
 // fail closes the connection after a protocol failure and returns err.
