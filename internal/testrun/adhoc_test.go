@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net"
 	"net/netip"
+	"strings"
 	"syscall"
 	"testing"
 	"time"
@@ -90,6 +91,51 @@ func TestAdHocNothingSent(t *testing.T) {
 	if e.GetStage() != gotwampv1.RunStage_RUN_STAGE_TEST || e.GetReason() != gotwampv1.RunErrorReason_RUN_ERROR_REASON_LOCAL_FAILURE || e.GetMessage() != "no packet could be sent: operation not permitted" {
 		t.Errorf("error = %v", e)
 	}
+}
+
+// TestAdHocNothingSentStopped: a test that is stopped while no packet could be
+// sent tells the cause as well, also in the error of the run, which gotwampd
+// logs. That is still the one of a stopped test.
+func TestAdHocNothingSentStopped(t *testing.T) {
+	const cause = "no packet could be sent: operation not permitted"
+	a := deadEnd(t, 100_000)
+	ctx, stop := context.WithCancel(t.Context())
+	defer stop()
+	r := &Runner{Listen: func(network string, local netip.AddrPort, o tstamp.Options, _ netip.Addr) (tstamp.Conn, error) {
+		c, err := tstamp.Listen(network, local, o)
+		return &stoppingConn{refusingConn: refusingConn{c}, stop: stop}, err
+	}}
+	go func() {
+		_, err := a.Run(ctx, r)
+		if !errors.Is(err, context.Canceled) || !strings.Contains(err.Error(), cause) {
+			t.Errorf("Run = %v", err)
+		}
+		a.End(err)
+	}()
+	var evs []*gotwampv1.TestEvent
+	if err := a.Deliver(func(ev *gotwampv1.TestEvent) error { evs = append(evs, ev); return nil }, func() { t.Error("stopped") }); err != nil {
+		t.Fatal(err)
+	}
+	if len(evs) != 3 || !evs[1].GetSummary().GetAborted() || evs[1].GetSummary().GetInvalid() {
+		t.Fatalf("events = %v", evs)
+	}
+	if e := evs[2].GetError(); e.GetMessage() != cause || e.GetStage() != gotwampv1.RunStage_RUN_STAGE_TEST || e.GetReason() != gotwampv1.RunErrorReason_RUN_ERROR_REASON_LOCAL_FAILURE {
+		t.Errorf("error = %v", e)
+	}
+}
+
+// stoppingConn stops the run at the third packet.
+type stoppingConn struct {
+	refusingConn
+	refused int
+	stop    func()
+}
+
+func (c *stoppingConn) WriteTo(b []byte, to netip.AddrPort, id int) (time.Time, error) {
+	if c.refused++; c.refused == 3 {
+		c.stop()
+	}
+	return c.refusingConn.WriteTo(b, to, id)
 }
 
 // refusingConn is a socket behind a packet filter that lets nothing out.

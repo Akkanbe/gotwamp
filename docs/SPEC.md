@@ -1245,7 +1245,7 @@ For T1, the kernel TX timestamp (T1') is used when available; otherwise the user
 | Item | Definition |
 |------|------|
 | `sent` | Number of packets for which sending was attempted (excluding send errors). Includes `not_sent_too_large` |
-| `send_errors` | Number of packets that were due and that the sending host could not send (§6.5). They are in no other count. With any of them, `loss` and `loss_split` are not usable, and a threshold on them can be breached but not passed (§7.7). A run of a monitoring session or a window with send errors and `sent` 0 is no success: its summary is `invalid`, and an error of the stage `test` with the reason `local_failure` and the cause of the first one follows. The run of a continuous session goes on. An ad hoc test ends with the same error (exit code 1), and its summary is not `invalid` |
+| `send_errors` | Number of packets that were due and that the sending host could not send (§6.5). They are in no other count. With any of them, `loss` and `loss_split` are not usable, and a threshold on them can be breached but not passed (§7.7). A run of a monitoring session or a window with send errors and `sent` 0 is no success: its summary is `invalid`, and an error of the stage `test` with the reason `local_failure` and the cause of the first one follows. The run of a continuous session goes on. An ad hoc test ends with the same error (exit code 1), and its summary is not `invalid`. One that is stopped before has that error as well, after its `aborted` summary, and keeps exit code 130 |
 | `received` | Number of unique Sender Sequence Numbers accepted |
 | `lost` | Number of sent packets not accepted by `T1 + timeout` (round-trip loss per RFC 6673) |
 | `pending` | Number of sent packets that have not yet reached `T1 + timeout` at aggregation time (window summaries, aborted runs). Counted as neither lost nor received |
@@ -2647,7 +2647,7 @@ These are the Sender Sequence Number; T1 and T2, each with its synchronized flag
 | 4 | Protocol/control error (Server refusal, timeout, Modes mismatch, a required extension that is not offered, no SSID in a reply with `--stamp-zero-ssid stop`, also when replies arrived) |
 | 5 | ping: a threshold (`--fail-on`, §7.7) was breached, also when all packets were lost |
 | 6 | ping: no threshold was breached, but at least one could not be evaluated |
-| 130 | Interrupted (SIGINT or SIGTERM). ping prints the summary up to the point of interruption |
+| 130 | Interrupted (SIGINT or SIGTERM). ping prints the summary up to the point of interruption, and the cause when no packet could be sent until then |
 
 The first SIGINT or SIGTERM stops a ping, which then prints its summary, and cancels any other command. The second ends the process within 1 s with code 130, also when it is stuck, such as in a write to a pipe that nobody reads or in the read of a pipe without data; what was not printed by then is lost.
 

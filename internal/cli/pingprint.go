@@ -173,6 +173,17 @@ func (p *pingPrinter) interrupted() error {
 	return p.printf("--- %s TWAMP statistics (interrupted) ---\n%d replies, %d lost so far\n", printable(p.target()), p.replies, p.lost)
 }
 
+// interruptedStatus is the status of an interrupted run that delivered its
+// summary, with the cause if it had failed until then.
+//
+//declscope:shared // runPing exits with it
+func (p *pingPrinter) interruptedStatus() error {
+	if p.runErr == nil || p.output == "table" { // the error line is already out
+		return exitf(ExitInterrupted, "")
+	}
+	return exitf(ExitInterrupted, "%s", errorText(p.runErr))
+}
+
 // runFailure gives the exit code and explanation of a failed run, even
 // when it delivered partial results. Invalid results mean a control failure
 // (§5.6), and a missing SSID is a protocol error even in the test stage.

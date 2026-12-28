@@ -45,6 +45,8 @@ type comparePath struct {
 	// mtu is that of the interface: a longer packet is refused when the test
 	// forbids to fragment it. 0 sets no limit.
 	mtu int
+	// refused are the DSCPs that a packet filter lets no packet out of.
+	refused []int
 
 	mu      sync.Mutex
 	sockets int
@@ -104,6 +106,9 @@ func (c *compareConn) WriteTo(b []byte, _ netip.AddrPort, _ int) (time.Time, err
 	now := time.Now()
 	if c.whole && c.path.mtu > 0 && 20+8+len(b) > c.path.mtu {
 		return now, syscall.EMSGSIZE
+	}
+	if slices.Contains(c.path.refused, c.tos>>2) {
+		return now, syscall.EPERM
 	}
 	var pkt wire.SenderPacket
 	if err := pkt.Decode(b); err != nil {
@@ -546,6 +551,31 @@ func TestComparisonCanceled(t *testing.T) {
 					t.Errorf("comparison %v", c)
 				}
 			})
+		})
+	}
+}
+
+// TestComparisonStoppedNothingSent: the row whose packets the host refuses has
+// the cause when the comparison is stopped, and so has the end of the test,
+// whichever row it is.
+func TestComparisonStoppedNothingSent(t *testing.T) {
+	for i, refused := range []int{0, 46} {
+		synctest.Test(t, func(t *testing.T) {
+			ctx, cancel := context.WithTimeoutCause(t.Context(), startLead+90*time.Millisecond, context.Canceled)
+			defer cancel()
+			evs, _, err := compared(ctx, t, &comparePath{refused: []int{refused}}, byDSCP(0, 46))
+			if !errors.Is(err, context.Canceled) {
+				t.Fatal(err)
+			}
+			last, c := evs[len(evs)-1], evs[len(evs)-2].GetComparison()
+			if last.GetRow() != uint32(i) || !strings.Contains(last.GetError().GetMessage(), "operation not permitted") || !c.GetAborted() {
+				t.Errorf("DSCP %d: at the end %v and %v", refused, c, last)
+			}
+			for j, r := range c.GetRows() {
+				if (r.Error != nil) != (i == j) {
+					t.Errorf("DSCP %d: row %d: %v", refused, j, r.GetError())
+				}
+			}
 		})
 	}
 }

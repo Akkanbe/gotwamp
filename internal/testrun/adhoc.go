@@ -176,7 +176,8 @@ func (s *stream) run(ctx context.Context, r *Runner, to streamEvents) (sender.Su
 }
 
 // End queues the error event of a run that failed with err and lets Deliver
-// return. A canceled run has no error event: its aborted summary says it.
+// return. A canceled run has one only when no packet of it could be sent: its
+// aborted summary says the rest.
 func (a *AdHoc) End(err error) {
 	defer close(a.ended)
 	ev := failureEvent(err)
@@ -190,10 +191,14 @@ func (a *AdHoc) End(err error) {
 }
 
 // failureEvent is the error event of a run that failed with err, nil for one
-// that did not fail or was canceled.
+// that did not fail or was canceled. What kept a canceled run from sending any
+// packet is a failure all the same.
 //
 //declscope:shared // a row of a comparison can fail by itself
 func failureEvent(err error) *gotwampv1.TestEvent {
+	if nothing, ok := errors.AsType[nothingSentError](err); ok {
+		err = nothing.cause
+	}
 	if err == nil || errors.Is(err, context.Canceled) {
 		return nil
 	}

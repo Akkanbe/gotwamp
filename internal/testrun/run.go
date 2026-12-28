@@ -122,13 +122,34 @@ func (r *Runner) Run(ctx context.Context, p *Plan, cfg sender.Config, hooks send
 }
 
 // unlessNothingSent makes a run without an error a failure when no packet of it
-// could be sent.
+// could be sent, and adds the cause to the error of one that was stopped.
 func unlessNothingSent(sum sender.Summary, err error) (sender.Summary, error) {
-	if err == nil {
+	switch {
+	case err == nil:
 		err = sum.NothingSent()
+	case errors.Is(err, context.Canceled):
+		s := sum
+		s.Aborted = false // NothingSent leaves out an aborted run
+		if cause := s.NothingSent(); cause != nil {
+			err = nothingSentError{err, cause}
+		}
 	}
 	return sum, err
 }
+
+// nothingSentError is that of a run which was stopped while the host could
+// send none of its packets. To errors.Is it is that of a stopped run.
+//
+//declscope:shared // the end of an ad hoc test tells the cause
+type nothingSentError struct {
+	//declscope:private
+	stopped error
+	cause   error
+}
+
+func (e nothingSentError) Error() string { return fmt.Sprintf("%v: %v", e.stopped, e.cause) }
+
+func (e nothingSentError) Unwrap() error { return e.stopped }
 
 func (r *Runner) runFull(ctx context.Context, p *Plan, cfg sender.Config, addr netip.Addr, opts []sender.Option, obs Observer) (sender.Summary, error) {
 	cfg, fc := fullSettings(p, cfg, addr)

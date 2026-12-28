@@ -370,6 +370,32 @@ func TestPingStopOnInterrupt(t *testing.T) {
 	}
 }
 
+// TestPingInterruptedFailure: an interrupted ping of which no packet could be
+// sent tells the cause in every output, and its exit status stays 130.
+func TestPingInterruptedFailure(t *testing.T) {
+	failed := &gotwampv1.TestEvent{Event: &gotwampv1.TestEvent_Error{Error: &gotwampv1.RunError{
+		Stage: gotwampv1.RunStage_RUN_STAGE_TEST, Message: "no packet could be sent: operation not permitted",
+	}}}
+	for _, output := range []string{"table", "json", "jsonl"} {
+		h := newHarness(t)
+		run := scriptedRun()
+		h.fake.events = run[:1]
+		aborted := proto.Clone(run[5]).(*gotwampv1.TestEvent)
+		aborted.GetSummary().Aborted = true
+		h.fake.stopEvents = []*gotwampv1.TestEvent{aborted, failed}
+		interrupts := make(chan struct{}, 2)
+		time.AfterFunc(200*time.Millisecond, func() { interrupts <- struct{}{} })
+		code, out, errOut := h.runInterrupted(t.Context(), interrupts, "ping", "--light", "--output", output, "192.0.2.10")
+		told := errOut
+		if output == "table" {
+			told = out
+		}
+		if code != ExitInterrupted || !strings.Contains(told, "test: no packet could be sent: operation not permitted") {
+			t.Errorf("%s: exit %d, stderr %q:\n%s", output, code, errOut, out)
+		}
+	}
+}
+
 // TestPingSecondInterrupt: when the run does not stop, a second interrupt
 // gives up on it.
 func TestPingSecondInterrupt(t *testing.T) {
