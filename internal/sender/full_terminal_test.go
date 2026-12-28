@@ -5,10 +5,12 @@ package sender
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"net"
 	"net/netip"
 	"reflect"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -550,7 +552,11 @@ func TestFullSilentSharedSession(t *testing.T) {
 		{"no reply after the first window", true, 0, time.Minute, func(seq uint32) bool { return seq < 6 }, 10, true},
 		{"no reply from the start", true, 0, time.Minute, never, 10, true},
 		{"one reply after nine minutes", true, 0, time.Minute, func(seq uint32) bool { return seq == 9*6 }, 10, true},
+		{"windows of four minutes", true, 0, 4 * time.Minute, func(seq uint32) bool { return seq == 0 }, 2, true},
+		{"windows of five minutes", true, 0, 5 * time.Minute, func(seq uint32) bool { return seq == 0 }, 2, true},
+		{"windows of nine minutes", true, 0, 9 * time.Minute, func(seq uint32) bool { return seq == 0 }, 1, true},
 		{"a long window", true, 0, 30 * time.Minute, never, 1, true},
+		{"a reply in each long window", true, 0, 30 * time.Minute, func(seq uint32) bool { return seq%180 == 0 }, 0, false},
 		{"a reply in each ten minutes", true, 0, time.Minute, func(seq uint32) bool { return seq%60 == 0 }, 0, false},
 		{"a connection of its own", false, 0, time.Minute, never, 0, false},
 		{"a number of packets", true, 180, 0, never, 0, false},
@@ -608,6 +614,9 @@ func TestFullSilentSharedSession(t *testing.T) {
 				var ce *client.Error
 				if !errors.Is(err, ErrNoReply) || !errors.As(err, &ce) || ce.Stage != client.StageTest || silent != tt.windows || !sum.Aborted {
 					t.Fatalf("after %d windows without a reply: %v; want ErrNoReply after %d", silent, err, tt.windows)
+				}
+				if want := fmt.Sprintf("no reply for %v, ", time.Duration(silent)*tt.window); !strings.Contains(err.Error(), want) {
+					t.Errorf("error %q, want %q in it", err, want)
 				}
 				if n := stops(); n != 1 {
 					t.Errorf("%d sessions stopped, want 1", n)

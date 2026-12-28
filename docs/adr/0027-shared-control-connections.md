@@ -69,7 +69,9 @@ Server without a word. A connection of its own then closes after SERVWAIT, by wh
 the session lost every packet for good. The Server cannot tell the client, so the client has to act on what it sees. A run that ends is what happens
 on a connection of its own too, and needs nothing new in the scheduler, the store or the API. The windows are the clock, because they are there
 already: nothing is added to the path of a packet. The bound is that of an idle connection, for the same reason: it is below the default REFWAIT
-of 900 seconds, so that the session usually has not ended when the path comes back. It costs a run error every 10 minutes while a path is down.
+of 900 seconds, so that the session usually has not ended when the path comes back. It counts the whole windows that fit in 10 minutes, at least
+one, and does not round up: the last reply may be almost a window older than they tell. Windows of more than 7 minutes can still take longer
+than 900 seconds. It costs a run error every 10 minutes while a path is down, and more often with some windows: every 6 minutes with one of 6.
 
 ## Options considered
 

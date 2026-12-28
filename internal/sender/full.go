@@ -34,15 +34,16 @@ const (
 // leaves room in the 5 s that gotwampd has to shut down (SPEC §9.1).
 const stopTimeout = 2 * time.Second
 
-// silenceLimit is how long a continuous run on a Shared connection goes on
-// without a reply (SPEC §5.6.1). It is below the 900 s after which a Server
-// ends a session that gets no packets, by default (REFWAIT).
+// silenceLimit bounds the windows without a reply after which a continuous run
+// on a Shared connection ends: as many as fit in it, but at least one (SPEC
+// §5.6.1). It is below the 900 s after which a Server ends a session that gets
+// no packets, by default (REFWAIT).
 const silenceLimit = 10 * time.Minute
 
 // ErrNoReply ends a continuous run on a Shared connection whose windows had no
-// reply for 10 minutes. The Server may have ended the session, which it does
-// not tell; the next run gets a new one.
-var ErrNoReply = fmt.Errorf("no reply for %v, the server may have ended the session", silenceLimit)
+// reply for up to 10 minutes. The Server may have ended the session, which it
+// does not tell; the next run gets a new one.
+var ErrNoReply = errors.New("the server may have ended the session")
 
 // PortRange is an inclusive range of UDP ports.
 type PortRange struct {
@@ -283,8 +284,9 @@ func RunFull(ctx context.Context, cfg Config, fc FullConfig, opts ...Option) (Su
 			if silent += cfg.Window; s.Received+s.Late+s.Stray+s.Malformed+s.AuthFailed > 0 {
 				silent = 0
 			}
-			if renews && silent >= silenceLimit {
-				cancel(&client.Error{Stage: client.StageTest, Err: ErrNoReply})
+			// The last reply may be almost a window older than silent tells.
+			if renews && silent > 0 && silent+cfg.Window > silenceLimit {
+				cancel(&client.Error{Stage: client.StageTest, Err: fmt.Errorf("no reply for %v, %w", silent, ErrNoReply)})
 			}
 			if report == nil {
 				return
