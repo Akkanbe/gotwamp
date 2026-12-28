@@ -39,7 +39,9 @@ concurrency:
 jobs:
   kernels:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    # Above what the guests of the default kernels take when all hang: run.sh
+    # stops each after 10 minutes.
+    timeout-minutes: 60
     env:
       KERNELS_DIR: ${{ github.workspace }}/.kernels
     steps:
@@ -63,12 +65,15 @@ jobs:
       - name: Kernels downloaded this week
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
+          # What to keep, one by one: the action packs a directory with all it
+          # holds, whatever "!" lines follow.
           path: |
-            ${{ env.KERNELS_DIR }}
-            !${{ env.KERNELS_DIR }}/tests
-            !${{ env.KERNELS_DIR }}/*/log
-            !${{ env.KERNELS_DIR }}/*/initramfs.gz
-          key: kernels-${{ hashFiles('test/kernels/run.sh') }}-${{ steps.week.outputs.week }}
+            ${{ env.KERNELS_DIR }}/index
+            ${{ env.KERNELS_DIR }}/*/vmlinuz
+            ${{ env.KERNELS_DIR }}/*/veth.ko
+          # A run by hand may name other kernels, and must not fill the cache of
+          # the others with these.
+          key: kernels-${{ hashFiles('test/kernels/run.sh') }}-${{ steps.week.outputs.week }}-${{ inputs.kernels || 'default' }}
       - name: Tests on other kernels
         env:
           KERNELS: ${{ inputs.kernels }}

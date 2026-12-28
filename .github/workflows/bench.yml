@@ -45,8 +45,11 @@ jobs:
       - name: Benchmarks, base and head in turns
         id: compare
         env:
-          BASE: ${{ github.event.pull_request.base.sha || inputs.base }}
+          BASE: ${{ inputs.base }}
         run: |
+          # A pull request is checked out merged into its base, the first parent.
+          # The event names an older commit of the base when that has moved.
+          [ "$GITHUB_EVENT_NAME" != pull_request ] || BASE="$(git rev-parse HEAD^1)"
           rc=0
           PATH="$(go env GOPATH)/bin:$PATH" .github/scripts/bench-compare.sh "$BASE" || rc=$?
           echo "status=$rc" >>"$GITHUB_OUTPUT"

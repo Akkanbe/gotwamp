@@ -148,12 +148,12 @@ jobs:
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
+      # The checkout is the pull request merged into its base, the first parent.
+      # The event names an older commit of the base when that has moved.
       - name: Base and head together
-        env:
-          BASE: ${{ github.event.pull_request.base.sha }}
         run: |
           set -o pipefail
-          make test-compat BASE="$BASE" 2>&1 | tee go-test.log
+          make test-compat BASE="$(git rev-parse HEAD^1)" 2>&1 | tee go-test.log
       - name: Publish the results
         if: ${{ !cancelled() }}
         run: |
@@ -214,6 +214,8 @@ jobs:
         run: make lint-declscope
       - name: Actions are pinned by commit
         run: make lint-actions
+      - name: The licenses of what the binaries contain
+        run: make lint-licenses
       - name: Scripts of the workflows
         run: make test-scripts
 
@@ -238,9 +240,8 @@ jobs:
           git diff --exit-code -- internal/api/gen
       - name: buf breaking
         if: github.event_name == 'pull_request'
-        env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: |
+          BASE_SHA="$(git rev-parse HEAD^1)" # as in the job compat
           if git cat-file -e "${BASE_SHA}:api/proto" 2>/dev/null; then
             buf breaking --against ".git#ref=${BASE_SHA}"
           else
