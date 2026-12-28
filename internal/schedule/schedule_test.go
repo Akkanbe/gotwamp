@@ -778,6 +778,51 @@ func TestRemovedHoldsUpItsName(t *testing.T) {
 	}
 }
 
+// TestCloseDuringStop: Close ends every run at once, also while an operation
+// waits for a run to end, and the operations that wait for that one fail.
+func TestCloseDuringStop(t *testing.T) {
+	started, ended, release := make(chan string, 2), make(chan string, 2), make(chan struct{})
+	r := newFakeRunner(func(ctx context.Context, spec *SessionSpec, _ sender.Hooks, _ int) (sender.Summary, error) {
+		started <- spec.Name
+		<-ctx.Done()
+		ended <- spec.Name
+		if spec.Name == "slow" {
+			<-release
+		}
+		return sender.Summary{}, ctx.Err()
+	})
+	s := New(Config{Runner: r, Logger: slog.New(slog.DiscardHandler)})
+	if _, err := s.Update([]SessionSpec{periodic("slow", time.Hour), periodic("other", time.Hour)}); err != nil {
+		t.Fatal(err)
+	}
+	<-started
+	<-started
+	stopped, queued, closed := make(chan error, 1), make(chan error, 1), make(chan struct{})
+	go func() { stopped <- s.Stop("slow") }()
+	if name := <-ended; name != "slow" {
+		t.Fatalf("%s ended first", name)
+	}
+	go func() { s.Close(); close(closed) }()
+	select {
+	case <-ended:
+	case <-time.After(2 * time.Second):
+		t.Error("the run of the other session goes on during Close")
+	}
+	go func() { queued <- s.Remove("other") }()
+	close(release)
+	if err := <-stopped; err != nil {
+		t.Errorf("the operation in progress: %v", err)
+	}
+	if err := <-queued; !errors.Is(err, ErrClosed) {
+		t.Errorf("an operation after Close was called: %v, want ErrClosed", err)
+	}
+	<-closed
+	// The sessions are still there to be seen.
+	if st, err := s.Get("other"); err != nil || st.Running || st.RunsFailed != 0 || s.Len() != 2 || len(s.List()) != 2 {
+		t.Errorf("after Close: %+v, %v, %d sessions", st, err, s.Len())
+	}
+}
+
 // TestFailureAfterSummary: a run whose runner fails after reporting its
 // summary counts once, as failed, and its summary is marked invalid.
 func TestFailureAfterSummary(t *testing.T) {

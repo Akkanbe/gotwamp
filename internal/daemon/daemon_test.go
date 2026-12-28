@@ -358,6 +358,46 @@ func TestReloadShuttingDown(t *testing.T) {
 	}
 }
 
+// TestSessionsShuttingDown: while gotwampd shuts down, its sessions are still
+// there: they are shown, and a change answers Aborted and not NotFound.
+func TestSessionsShuttingDown(t *testing.T) {
+	r := start(t, testConfig(t), Options{})
+	defer r.stop(t)
+	client := gotwampv1.NewSenderServiceClient(r.conn)
+	spec := &gotwampv1.SessionSpec{
+		Name: "s", Spec: &gotwampv1.TestSpec{Target: "127.0.0.1"},
+		Schedule: &gotwampv1.Schedule{Type: gotwampv1.ScheduleType_SCHEDULE_TYPE_PERIODIC, Frequency: durationpb.New(time.Hour), Jitter: durationpb.New(time.Minute)},
+	}
+	if _, err := client.CreateSession(t.Context(), &gotwampv1.CreateSessionRequest{Spec: spec}); err != nil {
+		t.Fatal(err)
+	}
+	r.d.sched.Close() // as the shutdown begins
+	if resp, err := client.ListSessions(t.Context(), &gotwampv1.ListSessionsRequest{}); err != nil || len(resp.GetSessions()) != 1 {
+		t.Errorf("ListSessions = %v, %v, want the session", resp, err)
+	}
+	if st, err := gotwampv1.NewDaemonServiceClient(r.conn).GetStatus(t.Context(), &gotwampv1.GetStatusRequest{}); err != nil || st.GetSessionCount() != 1 {
+		t.Errorf("GetStatus = %v, %v, want 1 session", st, err)
+	}
+	for name, change := range map[string]func() error{
+		"UpdateSession": func() error {
+			_, err := client.UpdateSession(t.Context(), &gotwampv1.UpdateSessionRequest{Spec: spec})
+			return err
+		},
+		"StopSession": func() error {
+			_, err := client.StopSession(t.Context(), &gotwampv1.StopSessionRequest{Name: "s"})
+			return err
+		},
+		"DeleteSession": func() error {
+			_, err := client.DeleteSession(t.Context(), &gotwampv1.DeleteSessionRequest{Name: "s"})
+			return err
+		},
+	} {
+		if err := change(); status.Code(err) != codes.Aborted {
+			t.Errorf("%s = %v, want Aborted", name, err)
+		}
+	}
+}
+
 func TestSocketConflicts(t *testing.T) {
 	t.Run("stale socket is replaced", func(t *testing.T) {
 		c := testConfig(t)

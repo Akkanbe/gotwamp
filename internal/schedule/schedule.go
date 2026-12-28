@@ -482,7 +482,8 @@ func (s *Scheduler) Replace(spec SessionSpec) error {
 	s.ended(spec.Name)
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	// Close waits for op: the scheduler is still open.
+	// If Close was called meanwhile, the session starts no run, and Close,
+	// which waits for op, stops it.
 	s.sessions[spec.Name] = s.launch(spec, old.state)
 	return nil
 }
@@ -598,19 +599,23 @@ func (s *Scheduler) List() []Status {
 }
 
 // Close stops every session and waits for their runs to end. Later
-// operations fail with ErrClosed.
+// operations, and those that wait for another one, fail with ErrClosed. Get,
+// Len and List still show the sessions.
 func (s *Scheduler) Close() {
+	// The runs are told to end before op is taken: an operation in progress
+	// may hold it until a run it has stopped has ended.
+	s.mu.Lock()
+	s.closed = true
+	s.mu.Unlock()
+	s.cancel()
 	s.op.Lock()
 	defer s.op.Unlock()
 	s.mu.Lock()
-	s.closed = true
 	all := make([]*entry, 0, len(s.sessions))
 	for _, e := range s.sessions {
 		all = append(all, e)
 	}
-	s.sessions = map[string]*entry{}
 	s.mu.Unlock()
-	s.cancel()
 	for _, e := range all {
 		e.s.stop()
 	}

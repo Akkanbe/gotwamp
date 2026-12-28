@@ -1506,7 +1506,7 @@ RFC 8186 lets the test packets carry truncated PTPv2 timestamps: 32 bits of seco
 | SIGTERM / SIGINT | Graceful shutdown: stop starting new runs, send Stop-Sessions for in-progress runs, close the reflector's control connections, flush the exporters, and exit within 5 seconds (NFR-05). A client that connects to the API and sends nothing can take all of that time, but no more; without a shutdown it is disconnected after 10 seconds |
 | SIGHUP | Configuration reload (§9.3). One that comes during the start is a reload once the start is over. Only in the first milliseconds of the process, before the program itself runs, does the signal end it as it does by default. With the systemd unit it cannot come then: gotwampd tells systemd when it has started (`Type=notify`, `NOTIFY_SOCKET`), and `systemctl reload` waits for that |
 | Exit code | 0 normal, 1 configuration error, 2 socket/permission error at startup, 3 a component (reflector, API, metrics, etc.) failed after startup |
-| RPCs during shutdown | RunTest and similar calls made after graceful shutdown has begun are rejected with gRPC `Aborted` (CLI exit code 1, §10.4) |
+| RPCs during shutdown | RunTest and similar calls made after graceful shutdown has begun are rejected with gRPC `Aborted` (CLI exit code 1, §10.4), and so are changes of monitoring sessions and a reload. The sessions are still shown |
 | User | Assumes running as the dedicated user `gotwamp` (§9.10) |
 
 ### 9.2 Configuration File (YAML)
