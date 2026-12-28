@@ -2,6 +2,9 @@ package otlp
 
 import (
 	"compress/gzip"
+	"context"
+	"crypto/tls"
+	"crypto/x509"
 	"encoding/pem"
 	"io"
 	"net/http"
@@ -9,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -95,6 +99,56 @@ func TestHTTPErrors(t *testing.T) {
 	srv.Close()
 	if _, err := tr.send(t.Context(), &colmetricspb.ExportMetricsServiceRequest{}); err == nil || !err.(*sendError).retry { //nolint:errorlint // as above
 		t.Errorf("connection refused: %v", err)
+	}
+}
+
+// TestHTTPReconnect: after a request without an answer the next one uses a new
+// connection, with HTTP/1.1 and with HTTP/2, whose connection outlives a failed
+// request. The old one may be dead: a firewall that lost its state answers
+// nothing.
+func TestHTTPReconnect(t *testing.T) {
+	for _, h2 := range []bool{false, true} {
+		var mu sync.Mutex
+		var dead string // the peer that gets no more answers
+		srv := httptest.NewUnstartedServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+			_, _ = io.Copy(io.Discard, r.Body)
+			if (r.ProtoMajor == 2) != h2 {
+				t.Errorf("%s, want HTTP/2: %v", r.Proto, h2)
+			}
+			mu.Lock()
+			if dead == "" {
+				dead = r.RemoteAddr
+				mu.Unlock()
+				return // the first request is answered
+			}
+			silent := r.RemoteAddr == dead
+			mu.Unlock()
+			if silent {
+				<-r.Context().Done()
+			}
+		}))
+		srv.EnableHTTP2 = h2
+		srv.StartTLS()
+		pool := x509.NewCertPool()
+		pool.AddCert(srv.Certificate())
+		tr := newHTTPTransport(Config{Endpoint: srv.Listener.Addr().String(), URLPath: "/"}, &tls.Config{MinVersion: tls.VersionTLS12, RootCAs: pool})
+		send := func(timeout time.Duration) error {
+			ctx, cancel := context.WithTimeout(t.Context(), timeout)
+			defer cancel()
+			_, err := tr.send(ctx, &colmetricspb.ExportMetricsServiceRequest{})
+			return err
+		}
+		if err := send(10 * time.Second); err != nil {
+			t.Fatalf("HTTP/2 %v: first request: %v", h2, err)
+		}
+		if err := send(50 * time.Millisecond); err == nil {
+			t.Errorf("HTTP/2 %v: a request without an answer succeeded", h2)
+		}
+		if err := send(10 * time.Second); err != nil {
+			t.Errorf("HTTP/2 %v: the request after a failed one: %v", h2, err)
+		}
+		_ = tr.close()
+		srv.Close()
 	}
 }
 
