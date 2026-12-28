@@ -10,6 +10,7 @@ import (
 	"maps"
 	"math"
 	"os"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -263,8 +264,9 @@ func (s *Store) Page(session string, q store.PageQuery) []store.PageEntry {
 const (
 	// pageQuery reads the summaries of a session after a position.
 	pageQuery = `SELECT ` + columns + ` FROM results WHERE session = ? AND kind IN (1, 2) AND (time_ns, id) > (?, ?) ORDER BY time_ns, id LIMIT ?`
-	// lastQuery finds the position of the last summary but some.
-	lastQuery = `SELECT time_ns, id FROM results WHERE session = ? AND kind IN (1, 2) AND time_ns >= ? ORDER BY time_ns DESC, id DESC LIMIT 1 OFFSET ?`
+	// lastQuery reads the summaries of a session since a time and before a
+	// position, the latest first.
+	lastQuery = `SELECT ` + columns + ` FROM results WHERE session = ? AND kind IN (1, 2) AND time_ns >= ? AND (time_ns, id) < (?, ?) ORDER BY time_ns DESC, id DESC LIMIT ?`
 )
 
 // page is Page from the database.
@@ -276,22 +278,13 @@ func (s *Store) page(session string, q store.PageQuery) ([]store.PageEntry, erro
 	if q.Since.Before(earliest) {
 		q.Since = earliest
 	}
+	if q.After == (store.Position{}) && q.Last > 0 {
+		return s.tail(session, q)
+	}
 	// IDs begin at 1: this is before every result of the time Since.
 	after := store.Position{Time: q.Since.UnixNano()}
-	switch {
-	case q.After != (store.Position{}):
-		if q.After.Time >= after.Time {
-			after = q.After
-		}
-	case q.Last > 0:
-		var first store.Position
-		err := s.db.QueryRow(lastQuery, session, after.Time, q.Last-1).Scan(&first.Time, &first.ID)
-		switch {
-		case err == nil:
-			after = store.Position{Time: first.Time, ID: first.ID - 1}
-		case !errors.Is(err, sql.ErrNoRows): // no rows: there are not that many
-			return nil, err
-		}
+	if q.After.Time >= after.Time {
+		after = q.After
 	}
 	var out []store.PageEntry
 	// More than one round only for results that cannot be decoded.
@@ -316,6 +309,40 @@ func (s *Store) page(session string, q store.PageQuery) ([]store.PageEntry, erro
 		}
 	}
 	return out, nil
+}
+
+// tail is the first page of the last q.Last summaries of session since
+// q.Since. They are counted as they are decoded, from the latest back: a
+// result that cannot be decoded is not one of them, so that an earlier one
+// takes its place.
+func (s *Store) tail(session string, q store.PageQuery) ([]store.PageEntry, error) {
+	var page []store.PageEntry // the latest first
+	before := store.Position{Time: math.MaxInt64, ID: math.MaxInt64}
+	for left := q.Last; left > 0 && q.Limit > 0; {
+		limit := min(left, q.Limit)
+		read, err := s.read(lastQuery, session, q.Since.UnixNano(), before.Time, before.ID, limit)
+		if err != nil {
+			return nil, err
+		}
+		for _, r := range read {
+			before = store.Position{Time: r.e.Time.UnixNano(), ID: r.id}
+			ok, err := s.decode(&r)
+			if err != nil {
+				return nil, err
+			}
+			if ok {
+				page = append(page, store.PageEntry{Event: r.e, Position: before})
+				left--
+			}
+		}
+		// The page is the earliest of them: those read last.
+		page = slices.Delete(page, 0, max(len(page)-q.Limit, 0))
+		if len(read) < limit {
+			break
+		}
+	}
+	slices.Reverse(page)
+	return page, nil
 }
 
 // Delete implements store.Store: the session's results go from memory at

@@ -479,6 +479,7 @@ func (r *run) receive(ctx context.Context, t0 time.Time) error {
 	period := min(r.cfg.Interval, maxExpirePeriod)
 	next := t0.Add(period) // a reply from then on retires packets
 	until := next          // how long to wait for one
+	mark := t0             // the packets are retired up to then
 	var armed time.Time
 	for ctx.Err() == nil && !r.finished() {
 		if !until.Equal(armed) {
@@ -502,6 +503,7 @@ func (r *run) receive(ctx context.Context, t0 time.Time) error {
 					until = now
 				}
 				r.expire(until)
+				mark = until
 				until = now.Add(period)
 				next = until
 			} else { // the deadline had passed: the socket was not looked at
@@ -515,8 +517,9 @@ func (r *run) receive(ctx context.Context, t0 time.Time) error {
 		}
 		due := !meta.At.Before(next)
 		if late || due { // a late one may decide its window, but the loss is to be reported first
-			arrived := arrival(meta.At, asked, until)
+			arrived := arrival(meta.At, asked, until, mark)
 			r.expire(arrived)
+			mark = arrived
 			if due {
 				next, until = arrived.Add(period), time.Now().Add(period)
 			}
@@ -528,18 +531,21 @@ func (r *run) receive(ctx context.Context, t0 time.Time) error {
 // arrival gives at, the wall-clock time a reply arrived, a monotonic reading,
 // from the clock as it was read at asked, right before the read that returned
 // the reply and that would have ended at until. Without a step of the wall
-// clock in between the result is at. A step back makes it earlier, which only
-// retires packets later. A step forward makes it later, but by no more than
-// what was left until until.
-func arrival(at, asked, until time.Time) time.Time {
+// clock in between the result is at.
+//
+// With a step it is not when the reply arrived. One that seems to have arrived
+// after until did not: the read had ended. The clock was set forward during
+// the read, or back while the reply waited in the socket, and then replies
+// that arrived before now may wait behind it. All that is known is that it
+// arrived after the reply before it, so that the packets stay retired up to
+// mark, where they are already. A result before mark, after a step the other
+// way, is of no more use.
+func arrival(at, asked, until, mark time.Time) time.Time {
 	arrived := asked.Add(at.Sub(asked))
-	if !arrived.After(until) {
-		return arrived
+	if arrived.After(until) || arrived.Before(mark) {
+		return mark
 	}
-	if now := time.Now(); now.Before(until) {
-		return now
-	}
-	return until
+	return arrived
 }
 
 func (r *run) finished() bool {

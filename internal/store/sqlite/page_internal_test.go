@@ -3,6 +3,7 @@
 package sqlite
 
 import (
+	"math"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -96,6 +97,30 @@ func TestPageUnreadable(t *testing.T) {
 	if got := pageOf(s, q); !slices.Equal(got, []uint64{0, 6, 7, 8, 9}) {
 		t.Errorf("all = %v", got)
 	}
+	// The last ones are those that can be decoded: an earlier result takes the
+	// place of one that cannot.
+	if _, err := s.db.Exec(`UPDATE results SET data = x'ff' WHERE id = 10`); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		last, limit int
+		since       time.Duration
+		want        []uint64
+	}{
+		{1, 20, 0, []uint64{8}},
+		{3, 20, 0, []uint64{6, 7, 8}},
+		{4, 20, 0, []uint64{0, 6, 7, 8}},
+		{9, 20, 0, []uint64{0, 6, 7, 8}},
+		{4, 2, 0, []uint64{0, 6}},
+		{3, 1, 0, []uint64{6}},
+		{4, 20, time.Second, []uint64{6, 7, 8}},
+		{1, 20, 9 * time.Second, nil},
+	} {
+		q := store.PageQuery{Since: pageStart.Add(tc.since), Last: tc.last, Limit: tc.limit}
+		if got := pageOf(s, q); !slices.Equal(got, tc.want) {
+			t.Errorf("last %d, limit %d, since %v = %v, want %v", tc.last, tc.limit, tc.since, got, tc.want)
+		}
+	}
 }
 
 // TestPageRestart: a page goes on where the one before ended when gotwampd has
@@ -125,7 +150,7 @@ func TestPageRestart(t *testing.T) {
 // whole table nor sort.
 func TestPagePlan(t *testing.T) {
 	s := pageStore(t, 1, 1)
-	for q, args := range map[string][]any{pageQuery: {"alpha", 0, 0, 10}, lastQuery: {"alpha", 0, 10}} {
+	for q, args := range map[string][]any{pageQuery: {"alpha", 0, 0, 10}, lastQuery: {"alpha", 0, math.MaxInt64, math.MaxInt64, 10}} {
 		rows, err := s.db.Query("EXPLAIN QUERY PLAN "+q, args...)
 		if err != nil {
 			t.Fatal(err)

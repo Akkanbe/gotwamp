@@ -1382,6 +1382,46 @@ func TestClockStep(t *testing.T) {
 	}
 }
 
+// TestClockStepWhileBehind: a reply whose arrival time is from another clock
+// than the one the receiver reads does not tell when it arrived, and the
+// replies behind it in the socket may be in time. The receiver is held up from
+// 10 ms to 405 ms. Packet 1 has until 400 ms and its reply arrived at 360 ms,
+// behind the reply to packet 2, whose arrival is stamped 10 s later.
+func TestClockStepWhileBehind(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		l := newLink()
+		l.behave = func(seq uint32) behavior {
+			switch seq {
+			case 1:
+				return behavior{fwd: 5 * time.Millisecond, rev: 255 * time.Millisecond}
+			case 2:
+				return behavior{fwd: 5 * time.Millisecond, rev: 45 * time.Millisecond, step: 10 * time.Second}
+			}
+			return behavior{fwd: 5 * time.Millisecond, rev: 5 * time.Millisecond}
+		}
+		cfg := testConfig(6)
+		cfg.Timeout = 300 * time.Millisecond
+		rec := &recorder{}
+		hooks := rec.hooks()
+		hooks.Packet = func(p PacketResult) {
+			if p.Record.SenderSeq == 0 {
+				time.Sleep(395 * time.Millisecond)
+			}
+		}
+		sum, _, err := startRun(t.Context(), t, cfg, l, WithHooks(hooks))
+		if err != nil {
+			t.Fatal(err)
+		}
+		var lost []uint32
+		for _, p := range rec.lost {
+			lost = append(lost, p.Seq)
+		}
+		if sum.Received != 5 || sum.Late != 1 || sum.Stray != 0 || !slices.Equal(lost, []uint32{2}) {
+			t.Errorf("received %d, late %d, stray %d, reported lost %v; want 5, 1, 0 and packet 2", sum.Received, sum.Late, sum.Stray, lost)
+		}
+	})
+}
+
 // TestClockStepWindows: the windows of a continuous session hold what they
 // held without a step, but for the packets in flight, and none ends before it
 // started.
