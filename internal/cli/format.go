@@ -4,6 +4,7 @@ package cli
 // tables and JSON lines.
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -30,8 +31,7 @@ func printJSONLine(w io.Writer, m proto.Message) error {
 	if err != nil {
 		return err
 	}
-	_, err = fmt.Fprintf(w, "%s\n", b)
-	return err
+	return printJSON(w, b)
 }
 
 // printReport writes v as one JSON document: indented for --output json, on
@@ -39,12 +39,16 @@ func printJSONLine(w io.Writer, m proto.Message) error {
 //
 //declscope:shared // the commands whose document is not a message of the API print it
 func printReport(g *globals, w io.Writer, v any) error {
-	enc := json.NewEncoder(w)
+	var b bytes.Buffer
+	enc := json.NewEncoder(&b)
 	enc.SetEscapeHTML(false)
 	if g.output == "json" {
 		enc.SetIndent("", "  ")
 	}
-	return enc.Encode(v)
+	if err := enc.Encode(v); err != nil {
+		return err
+	}
+	return printJSON(w, bytes.TrimSuffix(b.Bytes(), []byte("\n")))
 }
 
 // endpoint formats an address and port.

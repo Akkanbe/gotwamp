@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"crypto/tls"
 	"crypto/x509"
+	"errors"
+	"fmt"
 	"maps"
 	"net"
 	"os"
@@ -96,6 +98,67 @@ func TestRemoteServer(t *testing.T) {
 	}
 }
 
+// TestTLSKeyFile: the private key of the CLI is a file of secrets like the
+// others. One that others may read is refused before anything connects, wherever
+// its path comes from.
+func TestTLSKeyFile(t *testing.T) {
+	ca := testpki.NewCA(t, "test")
+	addr := remoteDaemon(t, ca, newFakeDaemon())
+	admin := ca.Client("admin")
+	env := map[string]string{"GOTWAMP_SERVER": addr, "GOTWAMP_TLS_CA": ca.Path, "GOTWAMP_TLS_CERT": admin.Cert, "GOTWAMP_TLS_KEY": admin.Key}
+	flags := []string{"--server", addr, "--tls-ca", ca.Path, "--tls-cert", admin.Cert, "--tls-key", admin.Key, "status"}
+	for mode, code := range map[os.FileMode]int{0o600: ExitOK, 0o400: ExitOK, 0o644: ExitUsage, 0o640: ExitUsage, 0o601: ExitUsage} {
+		if err := os.Chmod(admin.Key, mode); err != nil {
+			t.Fatal(err)
+		}
+		want := ""
+		if code != ExitOK {
+			want = "gotwamp: --tls-cert / --tls-key: " + admin.Key + " has mode " + mode.String() + "; a secret must be readable by its owner only (0600 or less)\n"
+		}
+		if got, _, errs := runRemote(t, nil, flags...); got != code || errs != want {
+			t.Errorf("--tls-key of mode %v: exit %d, want %d: %s", mode, got, code, errs)
+		}
+		if got, _, errs := runRemote(t, env, "status"); got != code || errs != want {
+			t.Errorf("GOTWAMP_TLS_KEY of mode %v: exit %d, want %d: %s", mode, got, code, errs)
+		}
+	}
+	// The certificate is no secret.
+	if err := errors.Join(os.Chmod(admin.Key, 0o600), os.Chmod(admin.Cert, 0o644)); err != nil {
+		t.Fatal(err)
+	}
+	if code, _, errs := runRemote(t, env, "status"); code != ExitOK || errs != "" {
+		t.Errorf("certificate of mode 0644: exit %d: %s", code, errs)
+	}
+	// --tls-key <(command) keeps the key off the disk.
+	pem, err := os.ReadFile(admin.Key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r, w, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer r.Close()
+	if _, err := w.Write(pem); err != nil {
+		t.Fatal(err)
+	}
+	_ = w.Close()
+	piped := maps.Clone(env)
+	piped["GOTWAMP_TLS_KEY"] = fmt.Sprintf("/dev/fd/%d", r.Fd())
+	if code, _, errs := runRemote(t, piped, "status"); code != ExitOK || errs != "" {
+		t.Errorf("key from a pipe: exit %d: %s", code, errs)
+	}
+	// A key of another user can be changed by them. It warns once, also from a
+	// command that connects more than once.
+	if err := os.Chown(admin.Key, os.Geteuid()+4321, -1); err != nil {
+		t.Skip(err)
+	}
+	args := []string{"session", "add", "a", "--target", "192.0.2.10", "--dont-fragment"}
+	if _, _, errs := runRemote(t, env, args...); strings.Count(errs, "gotwamp: warning: --tls-key: "+admin.Key+" is owned by uid ") != 1 {
+		t.Errorf("key of another user: %s", errs)
+	}
+}
+
 // TestLargeResponse: the summaries of a long time exceed the 4 MiB that gRPC
 // takes by default, over the socket as over TCP.
 func TestLargeResponse(t *testing.T) {
@@ -176,14 +239,20 @@ func TestWhereGotwampdIs(t *testing.T) {
 	}
 }
 
-// TestCommandsWithoutGotwampd: an incomplete GOTWAMP_SERVER stops the commands
-// that connect, and no others.
+// TestCommandsWithoutGotwampd: an incomplete GOTWAMP_SERVER, or a private key
+// that others may read, stops the commands that connect, and no others.
 func TestCommandsWithoutGotwampd(t *testing.T) {
 	file := filepath.Join(t.TempDir(), "gotwampd.yaml")
 	if err := os.WriteFile(file, []byte("version: 1\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	env := map[string]string{"GOTWAMP_SERVER": "gotwampd.example:9443"}
+	ca := testpki.NewCA(t, "test")
+	admin := ca.Client("admin")
+	if err := os.Chmod(admin.Key, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	openKey := map[string]string{"GOTWAMP_SERVER": "gotwampd.example:9443", "GOTWAMP_TLS_CA": ca.Path, "GOTWAMP_TLS_CERT": admin.Cert, "GOTWAMP_TLS_KEY": admin.Key}
 	for _, args := range [][]string{
 		{"version"},
 		{"--version"},
@@ -198,8 +267,10 @@ func TestCommandsWithoutGotwampd(t *testing.T) {
 		{"profile", "show", "junos"},
 		{"ping", "--direct", "--dry-run", "192.0.2.10"},
 	} {
-		if code, out, errs := runRemote(t, env, args...); code != ExitOK || out == "" || errs != "" {
-			t.Errorf("%v: exit %d: %s", args, code, errs)
+		for _, env := range []map[string]string{env, openKey} {
+			if code, out, errs := runRemote(t, env, args...); code != ExitOK || out == "" || errs != "" {
+				t.Errorf("%v: exit %d: %s", args, code, errs)
+			}
 		}
 	}
 	for _, args := range [][]string{
@@ -217,6 +288,9 @@ func TestCommandsWithoutGotwampd(t *testing.T) {
 	} {
 		if code, _, errs := runRemote(t, env, args...); code != ExitUsage || !strings.Contains(errs, "--server needs --tls-ca, --tls-cert and --tls-key") {
 			t.Errorf("%v: exit %d, want %d: %s", args, code, ExitUsage, errs)
+		}
+		if code, _, errs := runRemote(t, openKey, args...); code != ExitUsage || !strings.Contains(errs, "a secret must be readable by its owner only") {
+			t.Errorf("%v with an open key: exit %d, want %d: %s", args, code, ExitUsage, errs)
 		}
 	}
 	// Without --server the doctor connects to the socket, and checks the flags.

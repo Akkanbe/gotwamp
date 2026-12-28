@@ -103,8 +103,6 @@ func listSessions(ctx context.Context, c gotwampv1.SenderServiceClient) (*gotwam
 }
 
 // call runs f with a SenderService client and the RPC timeout.
-//
-//declscope:shared // the result commands talk to the SenderService too
 func (g *globals) call(cmd *cobra.Command, f func(context.Context, gotwampv1.SenderServiceClient) error) error {
 	return g.withConn(cmd.Context(), func(ctx context.Context, conn *grpc.ClientConn) error {
 		return f(ctx, gotwampv1.NewSenderServiceClient(conn))

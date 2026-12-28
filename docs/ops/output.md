@@ -44,7 +44,7 @@ Most documents are messages of the gRPC API in the JSON form of Protocol Buffers
 - Enum values are strings with the name of the value, such as `"MODE_FULL"`. The value that ends in `_UNSPECIFIED` means "not set" or "does not apply"
 - Bytes are in Base64. The only such fields are `sid` and `source_mac`, which the text output shows in hexadecimal
 - Zeros, `false`, empty strings and empty lists are printed. **An absent field is therefore not a zero**: it means that there is no value or that it is not known. [Fields that can be absent](#fields-that-can-be-absent) lists them
-- Strings hold text as gotwampd has it. U+0000–U+001F are escaped, as JSON requires, but the control characters U+007F–U+009F are not: escape them before you print a value to a terminal. The table output does so itself
+- Strings hold text as gotwampd has it. The characters that a terminal can act on are written as `\uXXXX`: the control characters U+0000–U+001F and U+007F–U+009F, and the bidirectional controls U+061C, U+200E, U+200F, U+202A–U+202E and U+2066–U+2069. So are U+2028 and U+2029, which end a line for some readers. A JSON reader turns them back, so escape them again before you print a value to a terminal (`jq -r` does not). The table output has such escapes too
 - White space, and the order of the fields, mean nothing. The white space differs between builds on purpose
 
 When `gotwamp` and gotwampd have different versions, a field that `gotwamp` does not know is left out, and an enum value that it does not know is printed as its number.

@@ -27,9 +27,9 @@ A `0` means a default only where the tables say so: `sender.read_buffer`, `refle
 
 ### Secret Files
 
-Private keys (`daemon.api.tcp.key`, `export.otlp.tls.key`), keys files (`sender.keys_file`, `reflector.control.keys_file`, `reflector.light.stamp_keys_file`, and `--keys-file` of `gotwamp ping --direct`) and `export.otlp.headers_file` have to pass these checks, else gotwampd does not start and `gotwamp config validate` reports the key:
+Private keys (`daemon.api.tcp.key`, `export.otlp.tls.key`), keys files (`sender.keys_file`, `reflector.control.keys_file`, `reflector.light.stamp_keys_file`, and `--keys-file` of `gotwamp ping --direct`) and `export.otlp.headers_file` have to pass these checks, else gotwampd does not start and `gotwamp config validate` reports the key. The private key that `gotwamp` itself uses for `--server` (`--tls-key`, `GOTWAMP_TLS_KEY`) has to pass them too, else the command that connects exits with 2:
 
-- The file exists and is a regular file. Symbolic links are followed, so secrets that Kubernetes mounts work: what counts is the file at the end. A directory or a FIFO is refused. Only `--keys-file` of `gotwamp ping --direct` takes a pipe, so that `--keys-file <(command)` works without a file on the disk
+- The file exists and is a regular file. Symbolic links are followed, so secrets that Kubernetes mounts work: what counts is the file at the end. A directory or a FIFO is refused. Only `--keys-file` of `gotwamp ping --direct` and `--tls-key` of `gotwamp` take a pipe, so that `--keys-file <(command)` works without a file on the disk
 - Nobody but its owner has any access to it: mode 0600 or stricter
 - It has at most 1MiB
 
@@ -245,7 +245,7 @@ sudo install -o root -g gotwamp -m 644 gotwampd.pem ca.pem /etc/gotwamp/tls/
 - Set the CLI's `--tls-ca` to **the CA that signed the gotwampd certificate**.
 - There is no certificate revocation mechanism (CRL / OCSP). For a leaked client certificate, remove its name from `allowed_names` / `delegated_names` / `read_only_names` and restart, or replace the whole CA. A reload is enough to shut out new connections of the old CA, but connections that are already open stay until gotwampd restarts.
 
-On the CLI side, specify `--server` and the three TLS files (the environment variables `GOTWAMP_SERVER`, `GOTWAMP_TLS_CA`, `GOTWAMP_TLS_CERT`, and `GOTWAMP_TLS_KEY` also work). With `GOTWAMP_SERVER` set, `--socket PATH` on the command line still leads to the local gotwampd. The gotwampd certificate is verified against the host name in `--server` (an IP SAN for an IP address); use `--tls-server-name` to verify against a different name.
+On the CLI side, specify `--server` and the three TLS files (the environment variables `GOTWAMP_SERVER`, `GOTWAMP_TLS_CA`, `GOTWAMP_TLS_CERT`, and `GOTWAMP_TLS_KEY` also work). With `GOTWAMP_SERVER` set, `--socket PATH` on the command line still leads to the local gotwampd. The gotwampd certificate is verified against the host name in `--server` (an IP SAN for an IP address); use `--tls-server-name` to verify against a different name. The private key of `--tls-key` has the rules of a [secret file](#secret-files): the CLI refuses one that group or others may access (`chmod 600 noc-admin-key.pem`).
 
 ```sh
 gotwamp --server 192.0.2.10:9443 --tls-ca ca.pem --tls-cert noc-admin.pem --tls-key noc-admin-key.pem status

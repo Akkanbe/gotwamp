@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -32,15 +33,27 @@ type statsDaemon struct {
 	//
 	//declscope:private
 	failAt int
+	// pause is what each request takes, and hangAt the one that gets no
+	// answer, 0 for none.
+	//
 	//declscope:private
-	calls int
+	pause time.Duration
+	//declscope:private
+	hangAt int
+	//declscope:private
+	calls atomic.Int32 // a request can be in progress when gotwamp has given up
 }
 
-func (d *statsDaemon) GetSessionStats(_ context.Context, req *gotwampv1.GetSessionStatsRequest) (*gotwampv1.GetSessionStatsResponse, error) {
-	d.calls++
-	if d.calls == d.failAt {
+func (d *statsDaemon) GetSessionStats(ctx context.Context, req *gotwampv1.GetSessionStatsRequest) (*gotwampv1.GetSessionStatsResponse, error) {
+	call := int(d.calls.Add(1))
+	if call == d.failAt {
 		return nil, status.Error(codes.NotFound, `no session "tokyo"`)
 	}
+	if call == d.hangAt {
+		<-ctx.Done()
+		return nil, ctx.Err()
+	}
+	time.Sleep(d.pause)
 	first, end := 0, d.n
 	if last := int(req.GetLast()); last > 0 {
 		first = max(d.n-last, 0)
@@ -92,7 +105,7 @@ func TestStatsPages(t *testing.T) {
 	for _, tc := range []struct {
 		args    string
 		n       int
-		calls   int
+		calls   int32
 		printed int
 	}{
 		{"--since 24h", 2500, 3, 2500},
@@ -110,8 +123,8 @@ func TestStatsPages(t *testing.T) {
 			if code != ExitOK || oldCode != ExitOK || errs+oldErrs != "" || got != want {
 				t.Errorf("%v of %d: exit %d and %d, %q, %q; %d octets, want %d", args, tc.n, code, oldCode, errs, oldErrs, len(got), len(want))
 			}
-			if paged.calls != tc.calls || whole.calls != 1 {
-				t.Errorf("%v of %d: %d requests, want %d; of an older gotwampd %d, want 1", args, tc.n, paged.calls, tc.calls, whole.calls)
+			if paged.calls.Load() != tc.calls || whole.calls.Load() != 1 {
+				t.Errorf("%v of %d: %d requests, want %d; of an older gotwampd %d, want 1", args, tc.n, paged.calls.Load(), tc.calls, whole.calls.Load())
 			}
 			printed := strings.Count(got, `"run_id"`)
 			if output == "table" {
@@ -128,6 +141,25 @@ func TestStatsPages(t *testing.T) {
 func TestStatsPagesFail(t *testing.T) {
 	if code, out, errs := (&statsDaemon{n: 2500, failAt: 2}).run(t, nil, "stats", "tokyo", "--since", "24h"); code != ExitFailure || out != "" || !strings.Contains(errs, "no session") {
 		t.Errorf("exit %d, %q, %q", code, out, errs)
+	}
+}
+
+// TestStatsPageTimeout: --rpc-timeout is for each page of the statistics and
+// not for all of them together.
+func TestStatsPageTimeout(t *testing.T) {
+	const pages, timeout, pause = 6, time.Second, 250 * time.Millisecond
+	slow := &statsDaemon{n: pages * 1000, pause: pause}
+	begin := time.Now()
+	code, out, errs := slow.run(t, nil, "stats", "tokyo", "--since", "24h", "--rpc-timeout", timeout.String())
+	if took := time.Since(begin); code != ExitOK || strings.Count(out, "\n") != pages*1000+1 || slow.calls.Load() != pages || took <= timeout {
+		t.Errorf("exit %d after %v and %d pages, %d lines: %s", code, took, slow.calls.Load(), strings.Count(out, "\n"), errs)
+	}
+	for _, at := range []int{1, 3} {
+		hangs := &statsDaemon{n: pages * 1000, hangAt: at}
+		if code, out, errs := hangs.run(t, nil, "stats", "tokyo", "--since", "24h", "--rpc-timeout", "500ms"); code != ExitFailure || out != "" ||
+			!strings.Contains(errs, "gotwampd did not answer within --rpc-timeout 500ms") || int(hangs.calls.Load()) != at {
+			t.Errorf("no answer to page %d: exit %d after %d pages, %q, %s", at, code, hangs.calls.Load(), out, errs)
+		}
 	}
 }
 

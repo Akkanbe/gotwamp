@@ -141,7 +141,7 @@ func TestPingFlags(t *testing.T) {
 	h.fake.events = scriptedRun()
 	code, _, errs := h.run(t.Context(), "ping", "--light", "-6", "-c", "10", "-i", "0.05", "-L", "500ms", "-s", "0",
 		"--padding-fill", "zero", "-D", "af41", "--ttl", "64", "-r", "8620", "--sender-port", "50001", "-S", "::1", "-B", "vrf-a",
-		"-Z", "--start-time", "now", "--control-timeout", "3", "--reflector-sequence", "copy_sender", "--dscp-ecn", "reflector.example")
+		"--reflector-sequence", "copy_sender", "--dscp-ecn", "reflector.example")
 	if code != ExitOK {
 		t.Fatalf("exit %d: %s", code, errs)
 	}
@@ -150,11 +150,14 @@ func TestPingFlags(t *testing.T) {
 		s.GetCount() == 10 && s.GetInterval().AsDuration() == 50*time.Millisecond && s.GetTimeout().AsDuration() == 500*time.Millisecond &&
 		s.Padding != nil && s.GetPadding() == 0 && s.GetPaddingFill() == gotwampv1.PaddingFill_PADDING_FILL_ZERO &&
 		s.GetDscp() == 34 && s.GetTtl() == 64 && s.GetReceiverPort() == 8620 && s.GetSenderPort() == 50001 &&
-		s.GetSourceAddress() == "::1" && s.GetInterface() == "vrf-a" && s.GetCompat().GetZeroAddresses() && s.GetCompat().GetStartTime() == gotwampv1.StartTime_START_TIME_NOW &&
-		s.GetControlTimeout().AsDuration() == 3*time.Second && s.GetDscpEcnMonitoring() &&
+		s.GetSourceAddress() == "::1" && s.GetInterface() == "vrf-a" && s.GetDscpEcnMonitoring() &&
 		s.GetCompat().GetReflectorSequence() == gotwampv1.ReflectorSequence_REFLECTOR_SEQUENCE_COPY_SENDER
 	if !ok {
 		t.Errorf("spec = %v", s)
+	}
+	if _, _, _ = h.run(t.Context(), "ping", "-Z", "--start-time", "now", "--control-timeout", "3", "x"); !h.fake.lastSpec().GetCompat().GetZeroAddresses() ||
+		h.fake.lastSpec().GetCompat().GetStartTime() != gotwampv1.StartTime_START_TIME_NOW || h.fake.lastSpec().GetControlTimeout().AsDuration() != 3*time.Second {
+		t.Errorf("flags of TWAMP-Control: %v", h.fake.lastSpec())
 	}
 	if code, _, errs := h.run(t.Context(), "ping", "--light", "-i", "0.05e", "x"); code != ExitOK ||
 		h.fake.lastSpec().GetIntervalDistribution() != gotwampv1.IntervalDistribution_INTERVAL_DISTRIBUTION_EXPONENTIAL {

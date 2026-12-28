@@ -5,10 +5,13 @@ import (
 	"crypto/x509"
 	"net"
 	"os"
+	"sync"
 
 	"github.com/spf13/pflag"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials"
+
+	"github.com/Akkanbe/gotwamp/internal/control/keystore"
 )
 
 // remoteFlags select gotwampd's API over TCP with mutual TLS instead of the
@@ -17,6 +20,11 @@ import (
 //declscope:shared // the global flags hold them
 type remoteFlags struct {
 	server, ca, cert, key, serverName string
+	// ownerOnce is for the warning of the owner of key: some commands connect
+	// more than once.
+	//
+	//declscope:private
+	ownerOnce sync.Once
 }
 
 // register adds the flags to f, with defaults from the environment.
@@ -27,7 +35,7 @@ func (r *remoteFlags) register(f *pflag.FlagSet, getenv func(string) string) {
 		"gotwampd API over TCP, host:port, with mutual TLS instead of the socket (env GOTWAMP_SERVER)")
 	f.StringVar(&r.ca, "tls-ca", getenv("GOTWAMP_TLS_CA"), "CA certificates (PEM) gotwampd's certificate must chain to (env GOTWAMP_TLS_CA)")
 	f.StringVar(&r.cert, "tls-cert", getenv("GOTWAMP_TLS_CERT"), "client certificate (PEM) for --server (env GOTWAMP_TLS_CERT)")
-	f.StringVar(&r.key, "tls-key", getenv("GOTWAMP_TLS_KEY"), "client private key (PEM) for --server (env GOTWAMP_TLS_KEY)")
+	f.StringVar(&r.key, "tls-key", getenv("GOTWAMP_TLS_KEY"), "client private key (PEM, mode 0600) for --server (env GOTWAMP_TLS_KEY)")
 	f.StringVar(&r.serverName, "tls-server-name", "", "name to verify gotwampd's certificate against (default: the --server host)")
 }
 
@@ -68,10 +76,12 @@ func (r *remoteFlags) check(changed func(string) bool) error {
 }
 
 // dial connects to gotwampd at --server. The connection is lazy, as over
-// the socket: an unreachable or refusing daemon shows in the first RPC.
+// the socket: an unreachable or refusing daemon shows in the first RPC. The
+// private key has to pass the checks of every file of secrets; warn gets what
+// they have to say about its owner.
 //
 //declscope:shared // conn dials the remote API through it
-func (r *remoteFlags) dial() (*grpc.ClientConn, error) {
+func (r *remoteFlags) dial(warn func(string)) (*grpc.ClientConn, error) {
 	pem, err := os.ReadFile(r.ca)
 	if err != nil {
 		return nil, exitf(ExitUsage, "--tls-ca: %w", err)
@@ -80,10 +90,17 @@ func (r *remoteFlags) dial() (*grpc.ClientConn, error) {
 	if !pool.AppendCertsFromPEM(pem) {
 		return nil, exitf(ExitUsage, "--tls-ca: no PEM certificate in %s", r.ca)
 	}
-	pair, err := tls.LoadX509KeyPair(r.cert, r.key)
+	pair, err := keystore.LoadKeyPair(r.cert, r.key)
 	if err != nil {
 		return nil, exitf(ExitUsage, "--tls-cert / --tls-key: %w", err)
 	}
+	r.ownerOnce.Do(func() {
+		// An error is about a pipe, --tls-key <(command), which has no owner to
+		// warn of: LoadKeyPair has refused every other file.
+		if warning, err := keystore.CheckSecretFile(r.key); err == nil && warning != "" {
+			warn("--tls-key: " + warning)
+		}
+	})
 	cfg := &tls.Config{MinVersion: tls.VersionTLS13, RootCAs: pool, Certificates: []tls.Certificate{pair}, ServerName: r.serverName}
 	c, err := grpc.NewClient(r.server, dialOptions(credentials.NewTLS(cfg))...)
 	if err != nil {

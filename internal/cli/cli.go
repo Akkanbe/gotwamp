@@ -324,12 +324,12 @@ func newRootCommand(g *globals) *cobra.Command {
 				}
 				g.output = "json"
 			}
-			if g.timeout < 0 {
+			if g.timeout <= 0 {
 				name := "timeout"
 				if changed("rpc-timeout") { // which ping needs for it
 					name = "rpc-timeout"
 				}
-				return exitf(ExitUsage, "--%s %v is negative: give how long gotwampd may take to answer, such as 30s", name, g.timeout)
+				return exitf(ExitUsage, "--%s %v leaves gotwampd no time to answer: give a positive duration, such as 30s", name, g.timeout)
 			}
 			return nil
 		},
@@ -361,7 +361,7 @@ func (g *globals) conn() (*grpc.ClientConn, error) {
 		return nil, g.connErr
 	}
 	if g.remote.server != "" {
-		return g.remote.dial()
+		return g.remote.dial(g.warn)
 	}
 	if g.env.Dial != nil {
 		return g.env.Dial(g.socket)
@@ -466,6 +466,5 @@ func (g *globals) printProto(m proto.Message) error {
 	if err != nil {
 		return exitf(ExitFailure, "encode %T: %w", m, err)
 	}
-	_, err = fmt.Fprintln(g.env.Stdout, string(b))
-	return err
+	return printJSON(g.env.Stdout, b)
 }

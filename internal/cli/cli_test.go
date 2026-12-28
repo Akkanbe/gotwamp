@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"io"
 	"net"
 	"os"
 	"path/filepath"
@@ -234,7 +235,7 @@ func TestBuiltinOutputFails(t *testing.T) {
 }
 
 // TestGlobalFlagRefusals: --json does not win over another --output, and an RPC
-// timeout is not negative.
+// timeout is positive.
 func TestGlobalFlagRefusals(t *testing.T) {
 	h := newHarness(t)
 	for _, tc := range []struct {
@@ -246,15 +247,40 @@ func TestGlobalFlagRefusals(t *testing.T) {
 		{[]string{"status", "--json", "--output", "table"}, ExitUsage, "excludes --output table"},
 		{[]string{"status", "--json", "--output", "json"}, ExitOK, ""},
 		{[]string{"status", "--json=false", "--output", "jsonl"}, ExitOK, ""},
-		{[]string{"status", "--rpc-timeout", "-5s"}, ExitUsage, "--rpc-timeout -5s is negative"},
-		{[]string{"status", "--timeout", "-5s"}, ExitUsage, "--timeout -5s is negative"},
-		{[]string{"ping", "192.0.2.10", "--rpc-timeout", "-1ns"}, ExitUsage, "--rpc-timeout -1ns is negative"},
+		{[]string{"status", "--rpc-timeout", "-5s"}, ExitUsage, "--rpc-timeout -5s leaves gotwampd no time to answer: give a positive duration"},
+		{[]string{"status", "--timeout", "-5s"}, ExitUsage, "--timeout -5s leaves gotwampd no time"},
+		{[]string{"ping", "192.0.2.10", "--rpc-timeout", "-1ns"}, ExitUsage, "--rpc-timeout -1ns leaves gotwampd no time"},
 		{[]string{"status", "--rpc-timeout", "5s"}, ExitOK, ""},
-		// Zero leaves no time for an answer.
-		{[]string{"status", "--rpc-timeout", "0"}, ExitFailure, "did not answer within --rpc-timeout 0s"},
+		{[]string{"status", "--rpc-timeout", "0"}, ExitUsage, "--rpc-timeout 0s leaves gotwampd no time to answer: give a positive duration"},
+		{[]string{"status", "--timeout", "0s"}, ExitUsage, "--timeout 0s leaves gotwampd no time"},
+		{[]string{"stats", "tokyo", "--timeout", "0"}, ExitUsage, "--timeout 0s leaves gotwampd no time"},
+		{[]string{"watch", "--rpc-timeout", "0"}, ExitUsage, "--rpc-timeout 0s leaves gotwampd no time"},
+		{[]string{"ping", "192.0.2.10", "--rpc-timeout", "0"}, ExitUsage, "--rpc-timeout 0s leaves gotwampd no time"},
+		{[]string{"status", "--rpc-timeout", "1m"}, ExitOK, ""},
 	} {
 		if code, _, errs := h.run(t.Context(), tc.args...); code != tc.code || !strings.Contains(errs, tc.errs) || tc.errs == "" && errs != "" {
 			t.Errorf("%v: exit %d, want %d: %s", tc.args, code, tc.code, errs)
 		}
+	}
+	// The --timeout of ping is the loss timeout, which gotwampd judges.
+	h.fake.events = scriptedRun()
+	if code, _, errs := h.run(t.Context(), "ping", "--timeout", "0", "192.0.2.10"); code != ExitOK || h.fake.lastSpec().Timeout == nil {
+		t.Errorf("ping --timeout 0: exit %d: %s", code, errs)
+	}
+}
+
+// BenchmarkPrintProto is the JSON output of a large answer.
+func BenchmarkPrintProto(b *testing.B) {
+	for name, text := range benchmarkTexts {
+		m := largeStats(2000, text)
+		g := &globals{output: "json", env: Env{Stdout: io.Discard}}
+		b.Run(name, func(b *testing.B) {
+			b.ReportAllocs()
+			for b.Loop() {
+				if err := g.printProto(m); err != nil {
+					b.Fatal(err)
+				}
+			}
+		})
 	}
 }

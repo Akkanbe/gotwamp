@@ -254,3 +254,46 @@ func TestMCPResolveWarnings(t *testing.T) {
 		t.Errorf("%+v", a)
 	}
 }
+
+// TestMCPHostileText: a client may show the texts of a result in a terminal. They
+// are escaped there as in the output of the other commands, and the JSON reads
+// back as it was.
+func TestMCPHostileText(t *testing.T) {
+	fake := newFakeDaemon()
+	fake.watch = []*gotwampv1.TestEvent{{Event: &gotwampv1.TestEvent_Summary{Summary: &gotwampv1.RunSummary{}}}}
+	answers, refuses := hostileDaemon(t, fake, false), hostileDaemon(t, fake, true)
+	raw := func(r rune) bool { return actsOnTerminal(r) && r != '\n' }
+	for tool, args := range map[string]string{
+		"get_status": `{}`, "get_session": `{"name":"tokyo"}`, "get_session_stats": `{"name":"tokyo"}`,
+		"watch_results": `{"max_events":1}`, "get_reflector_status": `{}`,
+	} {
+		for _, socket := range []string{answers, refuses} {
+			var line string
+			a := callMCP(t, func(input io.Reader) (int, string, string) {
+				var out, errb strings.Builder
+				code := Main(t.Context(), []string{"--socket", socket, "mcp"}, BuildInfo{}, Env{
+					Stdin: input, Stdout: &out, Stderr: &errb, Getenv: func(string) string { return "" },
+				})
+				line = out.String()
+				return code, line, errb.String()
+			}, tool, args)
+			text := a.Content[0].Text
+			if strings.ContainsFunc(line, raw) || strings.ContainsFunc(text, raw) {
+				t.Errorf("%s: %q", tool, line)
+			}
+			if a.IsError != (socket == refuses) {
+				t.Fatalf("%s: %+v", tool, a)
+			}
+			if a.IsError {
+				if !strings.Contains(text, `\u009b31m\t\x7f\u0085\u202egnp.exe`) {
+					t.Errorf("%s: the error is %q", tool, text)
+				}
+				continue
+			}
+			var doc any
+			if err := json.Unmarshal([]byte(text), &doc); err != nil || !hostileIn(doc) || !hostileIn(a.Structured) {
+				t.Errorf("%s: the text does not read back: %v in %q", tool, err, line)
+			}
+		}
+	}
+}
