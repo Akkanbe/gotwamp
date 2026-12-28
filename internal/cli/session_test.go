@@ -385,3 +385,31 @@ func compact(t *testing.T, s string) string {
 	}
 	return b.String()
 }
+
+// TestListPageTimeout: the commands that follow the pages of a list give each
+// page --rpc-timeout, as gotwamp stats does. A list that takes longer in all
+// is shown; a page that does not come ends the command.
+func TestListPageTimeout(t *testing.T) {
+	const pause, timeout = 300 * time.Millisecond, time.Second
+	for _, tc := range []struct {
+		args  []string
+		lines int
+	}{
+		{[]string{"session", "list"}, 2000 + 1},                         // 5 pages of 400
+		{[]string{"reflector", "sessions", "--limit", "0"}, 50_000 + 1}, // 5 pages of 10,000
+	} {
+		h := newHarness(t)
+		h.fake.sessions, h.fake.lightFlows, h.fake.pagePause = 2000, 50_000, pause
+		begin := time.Now()
+		code, out, errs := h.run(t.Context(), append(tc.args, "--rpc-timeout", timeout.String())...)
+		if took := time.Since(begin); code != ExitOK || strings.Count(out, "\n") < tc.lines || took <= timeout {
+			t.Errorf("%v: exit %d after %v, %d lines: %s", tc.args, code, took, strings.Count(out, "\n"), errs)
+		}
+
+		h.fake.pagePause = time.Second
+		code, out, errs = h.run(t.Context(), append(tc.args, "--rpc-timeout", "200ms")...)
+		if code != ExitFailure || out != "" || !strings.Contains(errs, "gotwampd did not answer within --rpc-timeout 200ms") {
+			t.Errorf("%v, a page that does not come: exit %d, %q, %s", tc.args, code, out, errs)
+		}
+	}
+}

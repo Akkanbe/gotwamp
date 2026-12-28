@@ -408,6 +408,28 @@ func (g *globals) withConn(ctx context.Context, f func(context.Context, *grpc.Cl
 	return f(ctx, conn)
 }
 
+// withPages is withConn for a command that follows the pages of an answer: how
+// many there are depends on what gotwampd holds, so the context of f has no
+// time limit of its own, and f gives each request the one of page.
+//
+//declscope:shared // the commands that list sessions, flows and summaries run in it
+func (g *globals) withPages(ctx context.Context, f func(context.Context, *grpc.ClientConn) error) error {
+	conn, err := g.conn()
+	if err != nil {
+		return err
+	}
+	defer conn.Close()
+	return f(ctx, conn)
+}
+
+// page returns a context for one request of withPages, which ends after
+// --rpc-timeout.
+//
+//declscope:shared // the commands that list sessions, flows and summaries ask it for each page
+func (g *globals) page(ctx context.Context) (context.Context, context.CancelFunc) {
+	return context.WithTimeout(ctx, g.timeout)
+}
+
 // localAPI returns the socket of gotwampd, or false when --server names an
 // API over TCP instead, whose settings are then not looked at.
 //

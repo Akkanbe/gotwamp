@@ -61,6 +61,9 @@ type fakeDaemon struct {
 	// sessions, when set, is the number of sessions that ListSessions pages
 	// through, at most 400 at a time.
 	sessions int
+	// pagePause is what each page of ListSessions and ListReflectorSessions
+	// takes.
+	pagePause time.Duration
 	// summaries, when set, is the number of summaries GetSessionStats has.
 	summaries int
 	// dropGroup makes UpdateSession forget control_group, like a gotwampd
@@ -184,6 +187,7 @@ func fakeSpec(name string) *gotwampv1.SessionSpec {
 
 func (f *fakeDaemon) ListSessions(_ context.Context, req *gotwampv1.ListSessionsRequest) (*gotwampv1.ListSessionsResponse, error) {
 	f.record("ListSessions", req)
+	time.Sleep(f.pagePause)
 	if f.sessions > 0 {
 		resp := &gotwampv1.ListSessionsResponse{SessionsTotal: uint32(f.sessions)}
 		i, _ := strconv.Atoi(req.GetPageToken())
@@ -284,6 +288,7 @@ func (f *fakeDaemon) GetReflectorStatus(context.Context, *gotwampv1.GetReflector
 
 func (f *fakeDaemon) ListReflectorSessions(_ context.Context, req *gotwampv1.ListReflectorSessionsRequest) (*gotwampv1.ListReflectorSessionsResponse, error) {
 	f.record("ListReflectorSessions", req)
+	time.Sleep(f.pagePause)
 	ep := func(a string, p uint32) *gotwampv1.Endpoint { return &gotwampv1.Endpoint{Address: a, Port: p} }
 	if f.lightFlows > 0 {
 		resp := &gotwampv1.ListReflectorSessionsResponse{LightFlowsTotal: uint32(f.lightFlows)}

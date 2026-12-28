@@ -30,8 +30,8 @@ func newSessionCommand(g *globals) *cobra.Command {
 			Short: "List the monitoring sessions",
 			Args:  cobra.NoArgs,
 			RunE: func(cmd *cobra.Command, _ []string) error {
-				return g.call(cmd, func(ctx context.Context, c gotwampv1.SenderServiceClient) error {
-					resp, err := listSessions(ctx, c)
+				return g.withPages(cmd.Context(), func(ctx context.Context, conn *grpc.ClientConn) error {
+					resp, err := g.listSessions(ctx, gotwampv1.NewSenderServiceClient(conn))
 					if err != nil {
 						return g.rpcError(err)
 					}
@@ -85,11 +85,13 @@ func newSessionCommand(g *globals) *cobra.Command {
 
 // listSessions returns every monitoring session as one response. gotwampd
 // answers in pages; the total is that of the last one.
-func listSessions(ctx context.Context, c gotwampv1.SenderServiceClient) (*gotwampv1.ListSessionsResponse, error) {
+func (g *globals) listSessions(ctx context.Context, c gotwampv1.SenderServiceClient) (*gotwampv1.ListSessionsResponse, error) {
 	req := &gotwampv1.ListSessionsRequest{}
 	var all []*gotwampv1.Session
 	for {
-		resp, err := c.ListSessions(ctx, req)
+		pageCtx, cancel := g.page(ctx)
+		resp, err := c.ListSessions(pageCtx, req)
+		cancel()
 		if err != nil {
 			return nil, err
 		}

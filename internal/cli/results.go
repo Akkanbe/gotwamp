@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/spf13/cobra"
+	"google.golang.org/grpc"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	gotwampv1 "github.com/Akkanbe/gotwamp/internal/api/gen/gotwamp/v1"
@@ -39,27 +40,24 @@ func newStatsCommand(g *globals) *cobra.Command {
 					req.Last = 0
 				}
 			}
-			conn, err := g.conn()
-			if err != nil {
-				return err
-			}
-			defer conn.Close()
-			resp, err := g.sessionStats(cmd.Context(), gotwampv1.NewSenderServiceClient(conn), req)
-			if err != nil {
-				return g.rpcError(err)
-			}
-			if g.output != "table" {
-				return g.printProto(resp)
-			}
-			tw := newTable(cmd.OutOrStdout(), "ENDED", "SENT", "LOST", "LOSS", "RTT MIN/MEDIAN/MAX (ms)", "IPDV (ms)", "NOTE")
-			for _, s := range resp.GetSummaries() {
-				rtt := s.GetRtt()
-				tw.row(s.GetEndedAt().AsTime().Local().Format(time.DateTime), fmt.Sprint(s.GetSent()), fmt.Sprint(s.GetLost()),
-					fmt.Sprintf("%.3f%%", 100*s.GetLossRatio()),
-					fmt.Sprintf("%s/%s/%s", msN(rtt.GetMin()), msN(rtt.GetMedian()), msN(rtt.GetMax())),
-					msN(s.GetJitter().GetIpdvRttMean()), strings.Join(summaryNotes(s), "; "))
-			}
-			return tw.flush()
+			return g.withPages(cmd.Context(), func(ctx context.Context, conn *grpc.ClientConn) error {
+				resp, err := g.sessionStats(ctx, gotwampv1.NewSenderServiceClient(conn), req)
+				if err != nil {
+					return g.rpcError(err)
+				}
+				if g.output != "table" {
+					return g.printProto(resp)
+				}
+				tw := newTable(cmd.OutOrStdout(), "ENDED", "SENT", "LOST", "LOSS", "RTT MIN/MEDIAN/MAX (ms)", "IPDV (ms)", "NOTE")
+				for _, s := range resp.GetSummaries() {
+					rtt := s.GetRtt()
+					tw.row(s.GetEndedAt().AsTime().Local().Format(time.DateTime), fmt.Sprint(s.GetSent()), fmt.Sprint(s.GetLost()),
+						fmt.Sprintf("%.3f%%", 100*s.GetLossRatio()),
+						fmt.Sprintf("%s/%s/%s", msN(rtt.GetMin()), msN(rtt.GetMedian()), msN(rtt.GetMax())),
+						msN(s.GetJitter().GetIpdvRttMean()), strings.Join(summaryNotes(s), "; "))
+				}
+				return tw.flush()
+			})
 		},
 	}
 	cmd.Flags().Uint32Var(&last, "last", 10, "number of summaries, the latest (0: all; with --since, all in the range unless given)")
@@ -76,7 +74,7 @@ func (g *globals) sessionStats(ctx context.Context, c gotwampv1.SenderServiceCli
 	req.PageSize = math.MaxUint32
 	all := &gotwampv1.GetSessionStatsResponse{}
 	for {
-		pageCtx, cancel := context.WithTimeout(ctx, g.timeout)
+		pageCtx, cancel := g.page(ctx)
 		resp, err := c.GetSessionStats(pageCtx, req)
 		cancel()
 		if err != nil {
