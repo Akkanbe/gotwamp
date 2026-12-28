@@ -64,6 +64,9 @@ func (g *globals) runTest(ctx context.Context, spec *gotwampv1.TestSpec) (eventS
 	})
 	if r.stream, err = r.client.RunTest(ctx, &gotwampv1.RunTestRequest{Spec: spec}); err != nil {
 		r.close()
+		if r.expired.Load() {
+			return nil, exitf(ExitFailure, "gotwampd did not answer within --rpc-timeout %v", g.timeout)
+		}
 		return nil, g.rpcError(err)
 	}
 	return r, nil

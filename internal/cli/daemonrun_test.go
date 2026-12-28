@@ -2,6 +2,8 @@ package cli
 
 import (
 	"fmt"
+	"net"
+	"path/filepath"
 	"strings"
 	"testing"
 	"testing/synctest"
@@ -96,5 +98,21 @@ func TestPingControlTimeout(t *testing.T) {
 				t.Errorf("exit %d, want %d: %s%s", o.code, ExitProtocol, o.stdout, o.stderr)
 			}
 		})
+	}
+}
+
+// TestPingHungDaemon: a gotwampd whose socket is there and that does not answer
+// is told as by any other command, not as a canceled test.
+func TestPingHungDaemon(t *testing.T) {
+	t.Parallel()
+	socket := filepath.Join(t.TempDir(), "s")
+	l, err := new(net.ListenConfig).Listen(t.Context(), "unix", socket)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer l.Close()
+	o := gotwamp(t.Context(), nil, nil, "--socket", socket, "--rpc-timeout", "100ms", "ping", "--light", "127.0.0.1")
+	if want := "gotwampd did not answer within --rpc-timeout 100ms"; o.code != ExitFailure || !strings.Contains(o.stderr, want) {
+		t.Errorf("exit %d, %q, want %d, %q", o.code, o.stderr, ExitFailure, want)
 	}
 }
