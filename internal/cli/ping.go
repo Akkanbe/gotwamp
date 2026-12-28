@@ -611,6 +611,9 @@ func runPing(ctx context.Context, g *globals, w io.Writer, open openRun, spec *g
 				}
 			}
 		}
+		if d := ev.GetDropped(); d != nil && g.output == "table" && !quiet && twping == nil {
+			warnDropped(g.warn, d) // JSON has the event, and twping's formats warn themselves
+		}
 		if err := out.event(ev); err != nil {
 			return err
 		}

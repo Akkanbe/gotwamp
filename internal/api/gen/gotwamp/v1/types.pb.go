@@ -5367,7 +5367,8 @@ type TestEvent_Error struct {
 }
 
 type TestEvent_Dropped struct {
-	// Events were dropped for a slow subscriber (WatchResults only).
+	// Events were dropped for a slow reader. In RunTest these are packet and
+	// lost events only.
 	Dropped *EventsDropped `protobuf:"bytes,6,opt,name=dropped,proto3,oneof"`
 }
 

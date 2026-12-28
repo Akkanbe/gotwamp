@@ -447,6 +447,20 @@ func TestPingDeadlineFromResolvedSpec(t *testing.T) {
 	}
 }
 
+// TestPingDropped: packet lines that the reader was too slow for are missing,
+// which a warning tells where there would have been lines.
+func TestPingDropped(t *testing.T) {
+	h := newHarness(t)
+	h.fake.events = slices.Insert(scriptedRun(), 1, &gotwampv1.TestEvent{Event: &gotwampv1.TestEvent_Dropped{Dropped: &gotwampv1.EventsDropped{Count: 7}}})
+	const warning = "gotwamp: warning: 7 packets are missing in the output: gotwamp was too slow to take them\n"
+	for flag, want := range map[string]string{"": warning, "-M": warning, "-R": warning, "-q": "", "--json": ""} {
+		code, _, errs := h.run(t.Context(), slices.DeleteFunc([]string{"ping", "--light", flag, "x"}, func(a string) bool { return a == "" })...)
+		if code != ExitOK || errs != want {
+			t.Errorf("%q: exit %d, %q, want %q", flag, code, errs, want)
+		}
+	}
+}
+
 // TestExtensionOff: --isc=false and --symmetrical=false hold, or are refused.
 func TestExtensionOff(t *testing.T) {
 	h := newHarness(t)

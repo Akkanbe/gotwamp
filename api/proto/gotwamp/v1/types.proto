@@ -1194,7 +1194,8 @@ message TestEvent {
     RunSummary summary = 4;
     // The run failed.
     RunError error = 5;
-    // Events were dropped for a slow subscriber (WatchResults only).
+    // Events were dropped for a slow reader. In RunTest these are packet and
+    // lost events only.
     EventsDropped dropped = 6;
     // All rows of a comparison ended. It takes the place of summary.
     ComparisonSummary comparison = 21;

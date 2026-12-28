@@ -2088,7 +2088,7 @@ message TestEvent {
     PacketLost lost = 3;             // seq, t1
     RunSummary summary = 4;
     RunError error = 5;              // stage (connect|greeting|setup|request|start|test|stop|internal), message, accept code, reason (4)
-    EventsDropped dropped = 6;       // WatchResults only: count (events dropped since the previous one delivered)
+    EventsDropped dropped = 6;       // For a slow reader: count (events dropped since the previous one delivered; in RunTest, packets)
     ComparisonSummary comparison = 21;  // In place of summary, at the end of a comparison
   }
   string session = 10;               // Empty for an ad hoc test
@@ -2552,7 +2552,7 @@ When one-way delay is invalid, both the forward and reverse lines get `(unsync: 
 - If `reflected_mismatch` is non-zero, the summary includes a `reflect octets: N replies did not return …` line
 - The CLI warns on stderr for test packets exceeding 1472 (IPv4) / 1452 (IPv6) octets. For ping, it decides based on the resolved padding received in RunStarted, the header size of the mode (Appendix B) and the peer's address family. `--symmetrical` counts as in use, although the server may not offer it. With `--dont-fragment` the warning says that the packets are dropped on such a path or not sent, instead of fragmented
 
-**twping's formats** (`-M`, `-R`) are for tools written for perfSONAR's twping. They exclude each other and `--output json` / `jsonl`; `-R` excludes `-q`, and `-M` prints the same with and without it. Errors and warnings go to stderr, as with JSON, and the exit codes are those of §10.4. When gotwampd dropped events because the CLI was too slow to take them, a warning says how many packets the output lacks. gotwamp computes the delay statistics of `-M` from the packets by twping's definitions, so they differ slightly from those of its own summary.
+**twping's formats** (`-M`, `-R`) are for tools written for perfSONAR's twping. They exclude each other and `--output json` / `jsonl`; `-R` excludes `-q`, and `-M` prints the same with and without it. Errors and warnings go to stderr, as with JSON, and the exit codes are those of §10.4. When events were dropped because the CLI, or what reads its output, was too slow to take them, a warning says how many packets the output lacks. The table output without `-q` has the same warning on stderr, and the JSON formats have the event `dropped`. gotwamp computes the delay statistics of `-M` from the packets by twping's definitions, so they differ slightly from those of its own summary.
 
 `-M` prints `KEY<TAB>VALUE` lines in twping's order, then an empty line; the table groups the keys by meaning. Delays and errors are in seconds, in C's `%g`; times are 64-bit NTP timestamps (seconds × 2^32) as decimal numbers. "Same" means the definition of twping (owamp `stats.c`).
 

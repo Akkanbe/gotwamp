@@ -124,7 +124,11 @@ func packetSizes(s *gotwampv1.RunSummary) (request, reply int) {
 	if spec.GetStamp() {
 		request = testrun.STAMPHeaderSize(spec)
 	}
-	return request, l.ReplySize(mode, 0)
+	reply = l.ReplySize(mode, 0)
+	if spec.GetStampAuthenticated() { // not in the negotiation, which a Light test does not have
+		reply = wire.STAMPAuthBaseSize
+	}
+	return request, reply
 }
 
 // wireSecurity is the mode whose packets a test in security mode m has. One

@@ -107,6 +107,9 @@ func printTwpingRaw(w io.Writer, warn func(string), ev *gotwampv1.TestEvent) err
 	return err
 }
 
+// warnDropped tells that d packets have no line, or no part in the summary.
+//
+//declscope:shared // the lines of ping's own table can be missing too
 func warnDropped(warn func(string), d *gotwampv1.EventsDropped) {
 	warn(fmt.Sprintf("%d packets are missing in the output: gotwamp was too slow to take them", d.GetCount()))
 }
@@ -212,8 +215,8 @@ func (s *twpingSummary) packet(p *gotwampv1.PacketResult) {
 		s.ttls[twpingTTL(p.GetSenderTtlAtReflector())][0]++
 		s.ttls[twpingTTL(p.GetReflectorTtlReceived())][1]++
 	}
-	if p.GetRtt() == nil {
-		return // timestamps no delay can be computed from
+	if p.GetRtt() == nil || p.GetRtt().AsDuration() < 0 {
+		return // timestamps no delay can be computed from, or a clock step
 	}
 	s.delays++
 	for i, d := range [...]time.Duration{

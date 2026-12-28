@@ -121,7 +121,7 @@ A test is a sequence of events. Each event has exactly one of `started`, `packet
 2. `packet` for each reply and `lost` for each packet without one. `-q` leaves both out
 3. `summary` at the end, or `error` when the run failed. A run that fails before it is set up has no `started`
 
-`dropped` occurs only in `watch`, when the reader is too slow. `comparison` occurs only with [`--compare`](#comparisons).
+`dropped` tells that `count` events are missing, because the reader was too slow for them. In `ping` these are `packet` and `lost` events only, and the `summary` counts their packets all the same; in `watch` they can be of any kind. `comparison` occurs only with [`--compare`](#comparisons).
 
 The output is the same with and without `--direct`.
 
