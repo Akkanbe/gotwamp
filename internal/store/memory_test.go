@@ -51,8 +51,8 @@ func TestHistory(t *testing.T) {
 	if got := sents(m.Recent("alpha", 10)); len(got) != 3 {
 		t.Errorf("Recent(10) = %v", got)
 	}
-	if got := sents(m.Range("alpha", t0.Add(3*time.Minute), t0.Add(4*time.Minute))); !slices.Equal(got, []uint64{3}) {
-		t.Errorf("Range = %v", got)
+	if got := m.Page("alpha", PageQuery{Since: t0.Add(3 * time.Minute), Limit: 1}); len(got) != 1 || got[0].Event.Summary.Sent != 3 {
+		t.Errorf("Page = %+v", got)
 	}
 	if got := m.Recent("beta", 0); len(got) != 1 || got[0].Error.Stage != "connect" {
 		t.Errorf("beta = %+v", got)
@@ -61,7 +61,7 @@ func TestHistory(t *testing.T) {
 		t.Errorf("Sessions = %v (ad hoc results are not kept)", got)
 	}
 	m.Delete("alpha")
-	if m.Recent("alpha", 0) != nil || m.Range("alpha", t0, t0.Add(time.Hour)) != nil || m.Packets("alpha") != nil {
+	if m.Recent("alpha", 0) != nil || m.Page("alpha", PageQuery{Since: t0, Limit: 1}) != nil || m.Packets("alpha") != nil {
 		t.Error("alpha still has results after Delete")
 	}
 

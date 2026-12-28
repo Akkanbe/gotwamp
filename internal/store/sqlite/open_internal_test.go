@@ -11,6 +11,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/Akkanbe/gotwamp/internal/store"
 )
 
 // written makes a database at path with n results ending at last.
@@ -75,7 +77,7 @@ func TestLockedDatabase(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer s.Close()
-	if n := len(s.Range("alpha", time.Time{}, now.Add(time.Hour))); n != 10 {
+	if n := len(s.Page("alpha", store.PageQuery{Since: now.Add(-time.Hour), Limit: 100})); n != 10 {
 		t.Errorf("%d results once unlocked, want 10", n)
 	}
 }
