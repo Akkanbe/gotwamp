@@ -33,7 +33,9 @@ RuntimeDirectory=gotwamp
 RuntimeDirectoryMode=0750
 StateDirectory=gotwamp
 StateDirectoryMode=0750
-ConfigurationDirectory=gotwamp
+# No ConfigurationDirectory=: the package creates /etc/gotwamp, 0750 root:gotwamp.
+# systemd would warn of that mode at every start; given it, systemd would create
+# a missing directory as root:root, which gotwampd cannot read.
 UMask=0007
 LimitNOFILE=65536
 
