@@ -29,3 +29,16 @@ func TestSummaryClockNotes(t *testing.T) {
 		t.Errorf("unknown error bound:\n%s", out)
 	}
 }
+
+// TestSummaryNotesInvalid: a run whose control connection failed after its
+// last packet has no other mark in stats.
+func TestSummaryNotesInvalid(t *testing.T) {
+	s := &gotwampv1.RunSummary{Sent: 5, Received: 5, Rtt: &gotwampv1.DelayStats{Samples: 5, Median: durationpb.New(time.Millisecond)}, Invalid: true}
+	if got := summaryLine(s); got != "5/5 received, loss 0.000%, rtt median 1.00 ms (invalid)" {
+		t.Error(got)
+	}
+	s.Aborted = true
+	if got := summaryLine(s); !strings.HasSuffix(got, " (invalid; aborted)") {
+		t.Error(got)
+	}
+}
