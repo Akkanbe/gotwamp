@@ -523,7 +523,7 @@ sender:
 | Key | Default | Validation | Description |
 |------|------|------|------|
 | `enabled` | `false` | — | Export results to JSON Lines |
-| `path` | `/var/lib/gotwamp/results.jsonl` | Required when `enabled` | Output file. A FIFO, a device, `/dev/stdout` and `/dev/stderr` work too, and are never rotated. While no process reads the FIFO, the records are dropped and counted |
+| `path` | `/var/lib/gotwamp/results.jsonl` | Required when `enabled` | Output file. A FIFO, a device, `/dev/stdout` and `/dev/stderr` work too, and are never rotated. While no process reads the FIFO, the records are dropped and counted. `/dev/stdout` and `/dev/stderr` are what gotwampd was started with: a file, a pipe or the systemd journal. The log goes to the standard error, so `/dev/stdout` keeps the records apart from it |
 | `records` | `[run_summary, window_summary, run_error]` | `run_summary` / `window_summary` / `run_error` / `packet` | Record types to export. Adding `packet` also exports per-packet records. `[]` means the default, with a warning: remove the key for the default, or set `enabled: false` to write nothing |
 | `rotate.max_size` | `100MiB` | Size. `0`: the default, 100MiB | Size at which the file is rotated |
 | `rotate.max_files` | `10` | 0–1,000,000 | Number of rotated files to keep. `0` keeps none: a rotation removes the full file, with its records, and begins a new one. Files that an earlier, higher value left behind are not removed |

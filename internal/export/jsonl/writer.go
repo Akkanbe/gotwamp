@@ -87,7 +87,7 @@ func (r Records) has(k store.EventKind) bool {
 type Config struct {
 	// Path is the file written to. Rotated files are Path.1 (the newest)
 	// to Path.MaxFiles. A FIFO, a device and the standard output or error of
-	// the process are written to as well, and never rotated.
+	// the process, whatever it is, are written to as well, and never rotated.
 	Path string
 	// Records selects what is written. Zero means DefaultRecords.
 	Records Records
@@ -231,15 +231,16 @@ func (w *Writer) Close() error {
 // Shutdown stops the Writer within ctx (SPEC §9.1: gotwampd stops within
 // its shutdown budget). It writes the queued records until ctx is done,
 // then drops the rest (counted in Dropped), closes the file at once, which
-// interrupts a write blocked on a pipe, a FIFO or a socket, and returns.
+// interrupts a write blocked on a pipe or a FIFO, and returns.
 // It returns nil when every queued record was written, ctx.Err (wrapped)
-// when the deadline cut it short, or else the last write error. Records
+// when the deadline cut it short, or else the last write error. A FIFO that
+// no process reads is no error when there was no record to lose. Records
 // published afterwards are dropped. It may be called more than once.
 //
 // The writer goroutine ends as soon as its blocked write fails. Only a
-// write the kernel does not interrupt (a regular file on a hung network
-// file system) keeps it until the system call returns; Shutdown waits for
-// it no longer than shutdownGrace.
+// write that closing does not interrupt (a regular file on a hung network
+// file system, a standard output that is a socket) keeps it until the system
+// call returns; Shutdown waits for it no longer than shutdownGrace.
 func (w *Writer) Shutdown(ctx context.Context) error {
 	w.mu.Lock()
 	if !w.closed {
@@ -249,7 +250,11 @@ func (w *Writer) Shutdown(ctx context.Context) error {
 	w.mu.Unlock()
 	select {
 	case <-w.done:
-		return w.Err()
+		err := w.Err()
+		if errors.Is(err, errNoReader) && w.Dropped() == 0 {
+			return nil
+		}
+		return err
 	case <-ctx.Done():
 	}
 	w.abortOnce.Do(func() { close(w.abort) })
@@ -439,6 +444,10 @@ func (w *Writer) today() time.Time {
 // reader is an error, for which O_NONBLOCK is there: open would wait for one.
 func (w *Writer) open() error {
 	f, err := openFile(w.cfg.Path, os.O_WRONLY|os.O_APPEND|os.O_CREATE|syscall.O_NONBLOCK, 0o640) //nolint:gosec // G302: log shippers in the daemon's group read the results
+	std := standardStream(w.cfg.Path)
+	if std != nil {
+		f, err = shareStream(std, f, err)
+	}
 	if err != nil {
 		// ENXIO is also the error for a socket, which no reader makes usable.
 		if errors.Is(err, syscall.ENXIO) {
@@ -454,7 +463,7 @@ func (w *Writer) open() error {
 		return fmt.Errorf("jsonl: open: %w", err)
 	}
 	w.f, w.size = f, st.Size()
-	w.rotates = st.Mode().IsRegular() && !standardStream(st)
+	w.rotates = st.Mode().IsRegular() && std == nil
 	w.cur.Store(f)
 	if w.size > 0 {
 		y, m, d := st.ModTime().In(w.cfg.Location).Date()
@@ -472,16 +481,40 @@ func (w *Writer) open() error {
 	return nil
 }
 
-// standardStream reports whether st is the file that the standard output or
-// error of the process goes to. Path is then likely /dev/stdout or
-// /dev/stderr, a link that a rotation would rename.
-func standardStream(st os.FileInfo) bool {
+// standardStream returns the standard output or error of the process when path
+// leads to it, and else nil. path is then likely /dev/stdout or /dev/stderr, a
+// link that a rotation would rename.
+func standardStream(path string) *os.File {
+	st, err := os.Stat(path)
+	if err != nil {
+		return nil
+	}
 	for _, f := range []*os.File{os.Stdout, os.Stderr} {
 		if s, err := f.Stat(); err == nil && os.SameFile(s, st) {
-			return true
+			return f
 		}
 	}
-	return false
+	return nil
+}
+
+// shareStream returns the descriptor to write to the standard stream std with,
+// given what opening its path returned. A pipe that opens keeps that one: a
+// write to it that blocks ends when Shutdown closes it. Anything else gets a
+// duplicate of std. A file would have a second offset, with which the log is
+// written over the records; the socket by which systemd connects the journal
+// does not open, nor does the pipe of another user.
+func shareStream(std, opened *os.File, err error) (*os.File, error) {
+	if err == nil {
+		if st, serr := opened.Stat(); serr == nil && st.Mode()&os.ModeNamedPipe != 0 {
+			return opened, nil
+		}
+		_ = opened.Close()
+	}
+	fd, err := syscall.Dup(int(std.Fd())) //nolint:gosec // G115: a descriptor
+	if err != nil {
+		return nil, os.NewSyscallError("dup", err)
+	}
+	return os.NewFile(uintptr(fd), std.Name()), nil //nolint:gosec // G115: a descriptor
 }
 
 // cutShort reports whether the file at path, of size octets, does not end

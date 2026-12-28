@@ -113,37 +113,103 @@ func TestFIFONotRotated(t *testing.T) {
 	}
 }
 
-// TestStandardOutputNotRotated: /dev/stdout is a link to the output of the
-// process. When that is a file, a rotation would rename the link.
-func TestStandardOutputNotRotated(t *testing.T) {
-	dir := t.TempDir()
-	out, err := os.Create(filepath.Join(dir, "out"))
+// TestFIFOWithoutReaderUnused: stopping without a reader is not a failure when
+// there was nothing to write, and is one when records were lost.
+func TestFIFOWithoutReaderUnused(t *testing.T) {
+	for records := range uint64(2) {
+		w, err := Open(Config{Path: newFIFO(t)})
+		if err != nil {
+			t.Fatal(err)
+		}
+		for range records {
+			w.Publish(failure(0))
+		}
+		if err := w.Close(); (err != nil) != (records > 0) || w.Dropped() != records {
+			t.Errorf("Close after %d records: %v, %d dropped", records, err, w.Dropped())
+		}
+	}
+}
+
+// setStdout makes f the standard output of the process and returns a link to
+// it, as /dev/stdout is one.
+func setStdout(t *testing.T, f *os.File) string {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "stdout")
+	if err := os.Symlink(fmt.Sprintf("/dev/fd/%d", f.Fd()), path); err != nil {
+		t.Fatal(err)
+	}
+	orig := os.Stdout
+	os.Stdout = f
+	t.Cleanup(func() { os.Stdout = orig })
+	return path
+}
+
+// TestStandardOutputFile: a rotation would rename the link, and a descriptor
+// of its own would let the process write over the records.
+func TestStandardOutputFile(t *testing.T) {
+	out, err := os.Create(filepath.Join(t.TempDir(), "out"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer out.Close()
-	path := filepath.Join(dir, "stdout")
-	if err := os.Symlink(fmt.Sprintf("/dev/fd/%d", out.Fd()), path); err != nil {
-		t.Fatal(err)
-	}
-	orig := os.Stdout
-	os.Stdout = out
-	t.Cleanup(func() { os.Stdout = orig })
+	path := setStdout(t, out)
 	w, err := Open(Config{Path: path, MaxSize: 150, MaxFiles: 2})
 	if err != nil {
 		t.Fatal(err)
 	}
 	for i := range 5 {
 		w.Publish(failure(i))
+		waitWritten(t, w, uint64(i+1))
+		if _, err := fmt.Fprintln(out, "log"); err != nil {
+			t.Fatal(err)
+		}
 	}
 	if err := w.Close(); err != nil {
 		t.Fatal(err)
 	}
-	if lines := readLines(t, out.Name()); len(lines) != 5 {
-		t.Errorf("%d records in the output, want 5", len(lines))
+	if _, err := fmt.Fprintln(out, "log"); err != nil {
+		t.Errorf("the standard output is closed: %v", err)
 	}
-	if files, err := os.ReadDir(dir); err != nil || len(files) != 2 {
-		t.Errorf("files %v, %v, want the output and the link", files, err)
+	records, logged := 0, 0
+	for _, line := range readLines(t, out.Name()) {
+		switch {
+		case len(line) == 129:
+			records++
+		case line == "log":
+			logged++
+		}
+	}
+	if records != 5 || logged != 6 {
+		t.Errorf("%d records and %d other lines in the output, want 5 and 6", records, logged)
+	}
+	if files, err := os.ReadDir(filepath.Dir(path)); err != nil || len(files) != 1 {
+		t.Errorf("files %v, %v, want the link alone", files, err)
+	}
+}
+
+// TestStandardOutputSocket: systemd connects the standard output to the
+// journal with a socket, which cannot be opened by its path.
+func TestStandardOutputSocket(t *testing.T) {
+	fds, err := syscall.Socketpair(syscall.AF_UNIX, syscall.SOCK_STREAM, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	out, journal := os.NewFile(uintptr(fds[0]), "out"), os.NewFile(uintptr(fds[1]), "journal")
+	defer out.Close()
+	defer journal.Close()
+	w, err := Open(Config{Path: setStdout(t, out)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	w.Publish(failure(0))
+	if err := w.Close(); err != nil {
+		t.Error(err)
+	}
+	if w.Written() != 1 {
+		t.Fatalf("%d records written, want 1", w.Written())
+	}
+	if line, err := bufio.NewReader(journal).ReadString('\n'); err != nil || len(line) != 130 {
+		t.Errorf("read %q, %v", line, err)
 	}
 }
 
