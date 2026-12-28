@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -115,6 +116,37 @@ func TestSessionAddWithFlags(t *testing.T) {
 		if code, _, _ := h.run(t.Context(), args...); code != ExitUsage {
 			t.Errorf("%v: exit %d, want %d", args, code, ExitUsage)
 		}
+	}
+}
+
+// TestSessionLabels: --label takes a value as it is, whatever is in it.
+func TestSessionLabels(t *testing.T) {
+	h := newHarness(t)
+	for _, tc := range []struct {
+		flags []string
+		want  map[string]string
+	}{
+		{[]string{"site=lab", "link=backup"}, map[string]string{"site": "lab", "link": "backup"}},
+		{[]string{`note="hi"`}, map[string]string{"note": `"hi"`}},
+		{[]string{"q=a,b=c"}, map[string]string{"q": "a,b=c"}},
+		{[]string{`q="x=y", z`}, map[string]string{"q": `"x=y", z`}},
+		{[]string{"empty="}, map[string]string{"empty": ""}},
+	} {
+		args := []string{"session", "add", "lab", "--target", "192.0.2.20"}
+		for _, l := range tc.flags {
+			args = append(args, "--label", l)
+		}
+		code, _, errs := h.run(t.Context(), args...)
+		if code != ExitOK {
+			t.Errorf("%q: exit %d: %s", tc.flags, code, errs)
+			continue
+		}
+		if got := h.fake.last("CreateSession").(*gotwampv1.CreateSessionRequest).GetSpec().GetLabels(); !maps.Equal(got, tc.want) {
+			t.Errorf("%q: labels %q, want %q", tc.flags, got, tc.want)
+		}
+	}
+	if code, _, errs := h.run(t.Context(), "session", "add", "lab", "--target", "192.0.2.20", "--label", "site"); code != ExitUsage || !strings.Contains(errs, `--label "site" is not KEY=VALUE`) {
+		t.Errorf("a label without a value: exit %d: %s", code, errs)
 	}
 }
 
@@ -267,6 +299,25 @@ func TestParseSessionFile(t *testing.T) {
 	for name, doc := range bad {
 		if _, err := parseSessionFile([]byte(doc)); err == nil {
 			t.Errorf("%s: accepted %q", name, doc)
+		}
+	}
+	// What the file says and the request to gotwampd cannot: an empty list,
+	// which would become that of sender.defaults, and a second session.
+	for doc, want := range map[string]string{
+		"extensions: []\n":                              "extensions: the API cannot ask for an empty list",
+		"require_extensions: []\n":                      "require_extensions: the API cannot ask for an empty list",
+		"stamp_tlvs: []\n":                              "stamp_tlvs: the API cannot ask for an empty list",
+		"name: a\ntarget: x\n---\nname: b\ntarget: x\n": "the file has more than one YAML document",
+		"name: a\ntarget: x\n---\n---\nname: b\n":       "the file has more than one YAML document",
+		"name: a\ntarget: x\n---\n}\n":                  "the file has more than one YAML document",
+	} {
+		if _, err := parseSessionFile([]byte(doc)); err == nil || !strings.HasPrefix(err.Error(), want) {
+			t.Errorf("%q: %v, want %q", doc, err, want)
+		}
+	}
+	for _, doc := range []string{"name: a\ntarget: x\nextensions:\n", "---\nname: a\ntarget: x\n---\n", "name: a\ntarget: x\n...\n"} {
+		if s, err := parseSessionFile([]byte(doc)); err != nil || s.GetName() != "a" {
+			t.Errorf("%q: %v, %v", doc, s, err)
 		}
 	}
 	s, err := parseSessionFile([]byte("name: a\ntarget: x\ncontrol_port: 8620\nttl: 64\ninterval: 1s\ncontrol_dscp: cs6\nzero_addresses: true\nend_delay: 1s\nmode: full\npadding_fill: random\n"))

@@ -93,8 +93,19 @@ func parseSessionFile(b []byte) (*gotwampv1.SessionSpec, error) {
 		}
 		return nil, err // which begins with "yaml: "
 	}
+	if err := onlyDocument(dec); err != nil {
+		return nil, err
+	}
 	if err := config.CheckIntegers(b, &f); err != nil {
 		return nil, err
+	}
+	for _, l := range []struct {
+		key   string
+		names []string
+	}{{"extensions", f.Extensions}, {"require_extensions", f.RequireExtensions}, {"stamp_tlvs", f.STAMPTLVs}} {
+		if l.names != nil && len(l.names) == 0 { // the API would take it for the default
+			return nil, fmt.Errorf("%s: the API cannot ask for an empty list. Leave the key out to take the one of sender.defaults, or define the session in the configuration file of gotwampd", l.key)
+		}
 	}
 	t := &gotwampv1.TestSpec{
 		Target:        f.Target,
@@ -254,6 +265,21 @@ func parseSessionFile(b []byte) (*gotwampv1.SessionSpec, error) {
 		return nil, fmt.Errorf("schedule.type %q is not periodic or continuous", f.Schedule.Type)
 	}
 	return &gotwampv1.SessionSpec{Name: f.Name, Spec: t, Schedule: s, Labels: f.Labels, ControlGroup: f.ControlGroup}, nil
+}
+
+// onlyDocument returns an error if dec has anything after the document it has
+// read: the file has one session, and another would go unnoticed. A "---" with
+// nothing behind it does not count.
+func onlyDocument(dec *yaml.Decoder) error {
+	for {
+		var more any
+		switch err := dec.Decode(&more); {
+		case errors.Is(err, io.EOF):
+			return nil
+		case err != nil || more != nil:
+			return errors.New("the file has more than one YAML document (after \"---\"): give one session per file")
+		}
+	}
 }
 
 func optDuration(d *time.Duration) *durationpb.Duration {

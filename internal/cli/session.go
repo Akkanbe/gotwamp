@@ -183,11 +183,15 @@ func newSessionEditCommand(g *globals, verb string, aliases []string) *cobra.Com
 				if err := sf.check(cmd.Flags().Changed); err != nil {
 					return err
 				}
+				labels, err := parseLabels(sf.labels)
+				if err != nil {
+					return err
+				}
 				test, err := pf.spec(cmd.Flags(), target)
 				if err != nil {
 					return err
 				}
-				spec = &gotwampv1.SessionSpec{Name: args[0], Spec: test, Schedule: sf.schedule(), Labels: sf.labels, ControlGroup: group}
+				spec = &gotwampv1.SessionSpec{Name: args[0], Spec: test, Schedule: sf.schedule(), Labels: labels, ControlGroup: group}
 			default:
 				return exitf(ExitUsage, "give -f FILE.yaml, or NAME and --target")
 			}
@@ -250,7 +254,7 @@ type scheduleFlags struct {
 	frequency  time.Duration
 	jitter     time.Duration
 	window     time.Duration
-	labels     map[string]string
+	labels     []string
 }
 
 func (sf *scheduleFlags) register(cmd *cobra.Command) {
@@ -259,7 +263,21 @@ func (sf *scheduleFlags) register(cmd *cobra.Command) {
 	f.DurationVar(&sf.frequency, "frequency", 60*time.Second, "interval between periodic runs")
 	f.DurationVar(&sf.jitter, "jitter", 0, "random delay before the first run")
 	f.DurationVar(&sf.window, "window", 60*time.Second, "summary window of a continuous session")
-	f.StringToStringVar(&sf.labels, "label", nil, "Prometheus label KEY=VALUE (repeatable)")
+	f.StringArrayVar(&sf.labels, "label", nil, "Prometheus label `KEY=VALUE` (repeatable)")
+}
+
+// parseLabels reads the values of --label, one label each. pflag has a flag
+// for that, but it takes quotes and commas out of the values.
+func parseLabels(flags []string) (map[string]string, error) {
+	labels := make(map[string]string, len(flags))
+	for _, l := range flags {
+		key, value, ok := strings.Cut(l, "=")
+		if !ok {
+			return nil, exitf(ExitUsage, "--label %q is not KEY=VALUE", l)
+		}
+		labels[key] = value
+	}
+	return labels, nil
 }
 
 // check refuses the flags of the other kind of schedule, and the count, which a
