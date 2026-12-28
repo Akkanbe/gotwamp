@@ -124,10 +124,11 @@ Even if a client disappears without sending Stop-Sessions, its sessions are rele
   - `bind to interface "vrf-a" needs CAP_NET_RAW before Linux 5.7: operation not permitted` -> grant it as above.
   - `bind to interface "vrf-a": no such device` -> the interface does not exist in the network namespace of the process (`ip link show`; for VRFs `ip vrf show`). A run fails and the next one tries again; gotwampd does not start when it is the interface of a listener. If the VRF is created at boot, order gotwampd after it.
   - A listener stops receiving after its interface or VRF was deleted and created again -> restart gotwampd: the socket belongs to the old device.
+  - `the interface a0 that the socket is bound to was removed or replaced` -> a continuous session could send nothing in a whole window. It tries again every 5 seconds and goes on when the interface is there: nothing to do.
   - `cannot assign requested address` with `source` -> the address is not in that VRF.
-  - `link-local address fe80::1 cannot be measured in a VRF` -> use a global or unique local address of the target. On an interface outside VRFs, link-local addresses work.
   - `link-local address fe80::1 needs the interface it is on` -> write the target as `fe80::1%eth0`, or set `interface` (`--interface`). `link-local address fe80::1%eth9: interface "eth9": no such device` -> the zone names no interface of this host.
   - `fe80::1 is a link-local address, which no run can use without its interface` with `source`, or `bind: invalid argument` -> set `interface` too, also when the target has a zone. `source` itself has none.
+  - `link-local address fe80::1 cannot be measured in a VRF` -> use a global or unique local address of the target. On an interface outside VRFs, link-local addresses work.
   - No replies in a VRF although the interface is right -> name the VRF, not a physical port of it that the return path does not use, and look at the routes of the VRF (`ip route show vrf vrf-a`).
 - Symptoms: `bind: permission denied` in the startup log -> do one of the above. `bind: address already in use` -> another process (twampd, for example) is using the same port (`ss -lntup | grep 862`).
 

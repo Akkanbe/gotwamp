@@ -221,6 +221,16 @@ type MTUReporter interface {
 	RefusingMTU(to netip.AddrPort, from netip.Addr, tos, size int) (int, error)
 }
 
+// BindingReporter is implemented by every Conn of Listen. It is separate from
+// Conn so that other implementations of Conn need not provide it.
+type BindingReporter interface {
+	// BindingLost reports that the interface the socket is bound to
+	// (Options.BindInterface) no longer exists. The socket does not follow
+	// one that was created again under the same name: it has to be opened
+	// again.
+	BindingLost() bool
+}
+
 // ReadBufferReporter is implemented by every Conn of Listen. It is separate
 // from Conn so that other implementations of Conn need not provide it.
 type ReadBufferReporter interface {

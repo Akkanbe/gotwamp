@@ -474,6 +474,42 @@ func TestSendToMissingZone(t *testing.T) {
 	}
 }
 
+// TestBindingLost: a socket stays with its interface, and not with one that was
+// created again under the same name.
+func TestBindingLost(t *testing.T) {
+	n := ownNetwork(t)
+	open := func(ifname string) BindingReporter {
+		c, err := Listen("udp4", netip.AddrPort{}, Options{BindInterface: ifname})
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = c.Close() })
+		return c.(BindingReporter)
+	}
+	bound, unbound := open("v0"), open("")
+	for _, step := range []struct {
+		name string
+		ip   []string
+		lost bool
+	}{
+		{"nothing changed", nil, false},
+		{"set down", []string{"link", "set", "v0", "down"}, false},
+		{"renamed", []string{"link", "set", "v0", "name", "w0"}, false},
+		{"deleted", []string{"link", "del", "w0"}, true},
+		{"created again", []string{"link", "add", "v0", "type", "veth", "peer", "name", "v1"}, true},
+	} {
+		if step.ip != nil {
+			n.run("ip", step.ip...)
+		}
+		if got := bound.BindingLost(); got != step.lost || unbound.BindingLost() {
+			t.Errorf("%s: BindingLost() = %v, want %v, and never without a binding", step.name, got, step.lost)
+		}
+	}
+	if open("v0").BindingLost() {
+		t.Error("a new socket lost its interface too")
+	}
+}
+
 // TestAlternativeName: SO_BINDTODEVICE takes an alternative name of an
 // interface, and the zones of the replies are its own name.
 func TestAlternativeName(t *testing.T) {

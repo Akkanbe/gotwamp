@@ -210,7 +210,7 @@ type run struct {
 	lostEvents []LostPacket
 	done       []*window
 	last       Summary
-	// failure ends the run once handle has set it.
+	// failure ends the run once handle or closeDecided has set it.
 	failure error
 }
 
@@ -508,6 +508,9 @@ func (r *run) receive(ctx context.Context, t0 time.Time) error {
 					until = now
 				}
 				r.expire(until)
+				if r.failure != nil {
+					return r.failure
+				}
 				mark = until
 				until = now.Add(period)
 				next = until
@@ -781,9 +784,20 @@ func (r *run) closeDecided(now time.Time) {
 			}
 		}
 		r.emit(w, now, false)
+		if r.cfg.Count == 0 && r.last.NothingSent() != nil && r.bindingLost() {
+			r.failure = fmt.Errorf("sender: the interface %s that the socket is bound to was removed or replaced", r.cfg.Interface)
+		}
 	}
 	// A later batch may be smaller. Release all completed windows now.
 	clear(r.done)
+}
+
+// bindingLost reports whether the interface that the socket is bound to is gone.
+// The socket would send nothing for as long as a continuous run goes on, also
+// once there is an interface of that name again (SPEC §6.1.1).
+func (r *run) bindingLost() bool {
+	b, ok := r.conn.(tstamp.BindingReporter)
+	return ok && b.BindingLost()
 }
 
 func (r *run) emit(w *window, now time.Time, aborted bool) {
