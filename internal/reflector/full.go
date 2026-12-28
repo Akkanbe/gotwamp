@@ -179,6 +179,10 @@ func (f *Full) Open(spec server.SessionSpec) (server.Session, error) {
 			spec.Layout.ReflectLength, size, f.cfg.MaxPacketSize, server.ErrUnsupportedRequest)
 	}
 	local := netip.AddrPortFrom(spec.Local.Addr().Unmap(), spec.Local.Port())
+	if local.Addr().IsMulticast() {
+		// Package net would bind the wildcard address with SO_REUSEADDR instead.
+		return nil, fmt.Errorf("full reflector: %v is a multicast address: %w", local.Addr(), server.ErrAddressNotLocal)
+	}
 	network := "udp6"
 	if local.Addr().Is4() {
 		network = "udp4"
