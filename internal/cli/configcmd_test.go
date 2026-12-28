@@ -57,6 +57,7 @@ func TestConfigValidate(t *testing.T) {
 // TestConfigSchema: the schema needs no gotwampd, is the one the
 // documentation holds, and takes one line with jsonl.
 func TestConfigSchema(t *testing.T) {
+	t.Parallel()
 	want, err := os.ReadFile("../../docs/ops/gotwampd.schema.json")
 	if err != nil {
 		t.Fatal(err)

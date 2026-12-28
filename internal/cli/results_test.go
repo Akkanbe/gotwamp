@@ -2,6 +2,7 @@ package cli
 
 import (
 	"context"
+	"fmt"
 	"io"
 	"net"
 	"path/filepath"
@@ -102,6 +103,7 @@ func (d *statsDaemon) run(t *testing.T, input io.Reader, args ...string) (code i
 // TestStatsPages: stats prints the same, octet for octet, whether gotwampd
 // answers in pages or, an older one, with everything at once.
 func TestStatsPages(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		args    string
 		n       int
@@ -116,23 +118,26 @@ func TestStatsPages(t *testing.T) {
 		{"", 2500, 1, 10},
 	} {
 		for _, output := range []string{"table", "json", "jsonl"} {
-			args := append(strings.Fields("stats tokyo "+tc.args), "--output", output)
-			paged, whole := &statsDaemon{n: tc.n}, &statsDaemon{n: tc.n, older: true}
-			code, got, errs := paged.run(t, nil, args...)
-			oldCode, want, oldErrs := whole.run(t, nil, args...)
-			if code != ExitOK || oldCode != ExitOK || errs+oldErrs != "" || got != want {
-				t.Errorf("%v of %d: exit %d and %d, %q, %q; %d octets, want %d", args, tc.n, code, oldCode, errs, oldErrs, len(got), len(want))
-			}
-			if paged.calls.Load() != tc.calls || whole.calls.Load() != 1 {
-				t.Errorf("%v of %d: %d requests, want %d; of an older gotwampd %d, want 1", args, tc.n, paged.calls.Load(), tc.calls, whole.calls.Load())
-			}
-			printed := strings.Count(got, `"run_id"`)
-			if output == "table" {
-				printed = strings.Count(got, "\n") - 1
-			}
-			if printed != tc.printed || strings.Contains(got, "page_token") {
-				t.Errorf("%v of %d: %d summaries, want %d, or the page token is shown", args, tc.n, printed, tc.printed)
-			}
+			t.Run(fmt.Sprintf("%s of %d, %s", tc.args, tc.n, output), func(t *testing.T) {
+				t.Parallel()
+				args := append(strings.Fields("stats tokyo "+tc.args), "--output", output)
+				paged, whole := &statsDaemon{n: tc.n}, &statsDaemon{n: tc.n, older: true}
+				code, got, errs := paged.run(t, nil, args...)
+				oldCode, want, oldErrs := whole.run(t, nil, args...)
+				if code != ExitOK || oldCode != ExitOK || errs+oldErrs != "" || got != want {
+					t.Errorf("%v of %d: exit %d and %d, %q, %q; %d octets, want %d", args, tc.n, code, oldCode, errs, oldErrs, len(got), len(want))
+				}
+				if paged.calls.Load() != tc.calls || whole.calls.Load() != 1 {
+					t.Errorf("%v of %d: %d requests, want %d; of an older gotwampd %d, want 1", args, tc.n, paged.calls.Load(), tc.calls, whole.calls.Load())
+				}
+				printed := strings.Count(got, `"run_id"`)
+				if output == "table" {
+					printed = strings.Count(got, "\n") - 1
+				}
+				if printed != tc.printed || strings.Contains(got, "page_token") {
+					t.Errorf("%v of %d: %d summaries, want %d, or the page token is shown", args, tc.n, printed, tc.printed)
+				}
+			})
 		}
 	}
 }
@@ -147,6 +152,7 @@ func TestStatsPagesFail(t *testing.T) {
 // TestStatsPageTimeout: --rpc-timeout is for each page of the statistics and
 // not for all of them together.
 func TestStatsPageTimeout(t *testing.T) {
+	slow(t, "the pages take longer than a time limit of a second")
 	const pages, timeout, pause = 6, time.Second, 250 * time.Millisecond
 	slow := &statsDaemon{n: pages * 1000, pause: pause}
 	begin := time.Now()

@@ -20,6 +20,7 @@ import (
 // from the JSON of both encoders as it was, and the output has none that acts on
 // a terminal.
 func TestPrintJSONReadsBack(t *testing.T) {
+	t.Parallel()
 	var all strings.Builder
 	for r := rune(0); r <= 0x10FFFF; r++ {
 		if r < 0xD800 || r > 0xDFFF { // no surrogates

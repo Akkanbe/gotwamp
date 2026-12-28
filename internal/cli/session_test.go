@@ -40,28 +40,35 @@ func TestSessionList(t *testing.T) {
 // TestSessionListPages: gotwamp session list follows the pages of gotwampd and
 // shows every session once, as one table or one JSON document.
 func TestSessionListPages(t *testing.T) {
+	slow(t, "10,000 sessions")
+	t.Parallel()
 	const sessions = 10_000
 	h := newHarness(t)
 	h.fake.sessions = sessions
-	code, out, errs := h.run(t.Context(), "session", "list")
-	lines := strings.Split(strings.TrimSpace(out), "\n")
-	if code != ExitOK || errs != "" || len(lines) != sessions+1 {
-		t.Fatalf("exit %d (%s), %d lines, want a header and %d sessions", code, errs, len(lines), sessions)
-	}
-	for i, l := range lines[1:] {
-		if want := fmt.Sprintf("session-%05d ", i); !strings.HasPrefix(l, want) {
-			t.Fatalf("line %d is %q, want %s", i+1, l, want)
+	t.Run("table", func(t *testing.T) {
+		t.Parallel()
+		code, out, errs := h.run(t.Context(), "session", "list")
+		lines := strings.Split(strings.TrimSpace(out), "\n")
+		if code != ExitOK || errs != "" || len(lines) != sessions+1 {
+			t.Fatalf("exit %d (%s), %d lines, want a header and %d sessions", code, errs, len(lines), sessions)
 		}
-	}
-
-	code, out, errs = h.run(t.Context(), "session", "list", "--output", "jsonl")
-	var resp gotwampv1.ListSessionsResponse
-	if err := protojson.Unmarshal([]byte(out), &resp); code != ExitOK || err != nil {
-		t.Fatalf("exit %d (%s), %v", code, errs, err)
-	}
-	if len(resp.GetSessions()) != sessions || resp.GetSessionsTotal() != sessions || resp.GetNextPageToken() != "" {
-		t.Errorf("JSON of %d sessions, total %d, next page %q", len(resp.GetSessions()), resp.GetSessionsTotal(), resp.GetNextPageToken())
-	}
+		for i, l := range lines[1:] {
+			if want := fmt.Sprintf("session-%05d ", i); !strings.HasPrefix(l, want) {
+				t.Fatalf("line %d is %q, want %s", i+1, l, want)
+			}
+		}
+	})
+	t.Run("jsonl", func(t *testing.T) {
+		t.Parallel()
+		code, out, errs := h.run(t.Context(), "session", "list", "--output", "jsonl")
+		var resp gotwampv1.ListSessionsResponse
+		if err := protojson.Unmarshal([]byte(out), &resp); code != ExitOK || err != nil {
+			t.Fatalf("exit %d (%s), %v", code, errs, err)
+		}
+		if len(resp.GetSessions()) != sessions || resp.GetSessionsTotal() != sessions || resp.GetNextPageToken() != "" {
+			t.Errorf("JSON of %d sessions, total %d, next page %q", len(resp.GetSessions()), resp.GetSessionsTotal(), resp.GetNextPageToken())
+		}
+	})
 }
 
 func TestSessionShow(t *testing.T) {
@@ -390,6 +397,7 @@ func compact(t *testing.T, s string) string {
 // page --rpc-timeout, as gotwamp stats does. A list that takes longer in all
 // is shown; a page that does not come ends the command.
 func TestListPageTimeout(t *testing.T) {
+	slow(t, "the pages take longer than a time limit of a second")
 	const pause, timeout = 300 * time.Millisecond, time.Second
 	for _, tc := range []struct {
 		args  []string

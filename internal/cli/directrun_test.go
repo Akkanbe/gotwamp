@@ -216,7 +216,8 @@ func silent(t *testing.T) netip.AddrPort {
 	return c.LocalAddr().(*net.UDPAddr).AddrPort()
 }
 
-// refused is a TCP port nobody listens on.
+// refused is a TCP port nobody listens on, which no other socket gets before
+// the test ends: it is the local port of a connection.
 //
 //declscope:shared // the tests of the doctor and of the output document probe one
 func refused(t *testing.T) string {
@@ -225,14 +226,20 @@ func refused(t *testing.T) string {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer l.Close()
-	return fmt.Sprint(l.Addr().(*net.TCPAddr).Port)
+	t.Cleanup(func() { _ = l.Close() })
+	c, err := net.Dial("tcp4", l.Addr().String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = c.Close() })
+	return fmt.Sprint(c.LocalAddr().(*net.TCPAddr).Port)
 }
 
 // TestDirectMatchesDaemon: ping --direct prints what ping prints through
 // gotwampd and exits with the same status, whatever the measurement and its
 // outcome (PLAN N5).
 func TestDirectMatchesDaemon(t *testing.T) {
+	t.Parallel()
 	p := startPeer(t, nil)
 	other := startPeer(t, func(c *config.Config) { // no keys, STAMP
 		c.Reflector.Control.KeysFile = ""
@@ -240,8 +247,9 @@ func TestDirectMatchesDaemon(t *testing.T) {
 		c.Reflector.Light.DSCPECNMonitoring = false
 	})
 	port := func(a netip.AddrPort) string { return fmt.Sprint(a.Port()) }
-	light := []string{"--light", "-r", port(p.light), "-c", "4", "-i", "10ms", "-L", "300ms", "127.0.0.1"}
-	full := []string{"-p", port(p.control), "-c", "4", "-i", "10ms", "-L", "300ms", "127.0.0.1"}
+	// Every packet is answered: the timeout only gives a busy machine time.
+	light := []string{"--light", "-r", port(p.light), "-c", "4", "-i", "10ms", "-L", "5s", "127.0.0.1"}
+	full := []string{"-p", port(p.control), "-c", "4", "-i", "10ms", "-L", "5s", "127.0.0.1"}
 	with := func(base []string, more ...string) []string { return append(slices.Clone(base), more...) }
 	for _, tc := range []struct {
 		name string
@@ -263,7 +271,7 @@ func TestDirectMatchesDaemon(t *testing.T) {
 		{"extensions", with(full, "--isc", "--symmetrical", "--reflect-octets", "0xbeef", "--padding-to-reflect", "8", "-s", "100"), ExitOK, "4 sent, 0 lost"},
 		{
 			"stamp",
-			[]string{"--light", "--stamp", "--ssid", "7", "-r", port(other.light), "-c", "4", "-i", "10ms", "-L", "300ms", "127.0.0.1"},
+			[]string{"--light", "--stamp", "--ssid", "7", "-r", port(other.light), "-c", "4", "-i", "10ms", "-L", "5s", "127.0.0.1"},
 			ExitOK, "4 sent, 0 lost",
 		},
 		{"oversized", with(light, "-s", "2000"), ExitOK, "4 sent, 0 lost"},
@@ -320,6 +328,7 @@ func TestDirectMatchesDaemon(t *testing.T) {
 // TestDirectInterrupted: the first interrupt ends the run with its aborted
 // summary, as through gotwampd.
 func TestDirectInterrupted(t *testing.T) {
+	t.Parallel()
 	p := startPeer(t, nil)
 	for name, args := range map[string][]string{
 		"light": {"--light", "-r", fmt.Sprint(p.light.Port())},

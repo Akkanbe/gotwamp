@@ -163,6 +163,7 @@ func (fullDisk) Write([]byte) (int, error) { return 0, errFullDisk }
 // TestOutputFails: a result that cannot be written is a failure, not a usage
 // error, whatever command had it.
 func TestOutputFails(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	h.fake.events = scriptedRun()
 	h.fake.watch = scriptedRun()

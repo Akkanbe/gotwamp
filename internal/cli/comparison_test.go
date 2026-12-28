@@ -19,6 +19,7 @@ import (
 // that could not be compared. The path loses every packet of more than 1000
 // octets, and every other one of more than 400.
 func TestPingComparison(t *testing.T) {
+	t.Parallel()
 	p := startPeer(t, nil)
 	single := startPeer(t, func(c *config.Config) { c.Reflector.Control.MaxSessionsPerConnection = 1 })
 	path := lossy(t, p.light, func(b []byte) bool {

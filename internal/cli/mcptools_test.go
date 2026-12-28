@@ -116,6 +116,7 @@ func TestMCPWrongArguments(t *testing.T) {
 // TestMCPPages: a page says that there are more, and its token leads to the
 // next one.
 func TestMCPPages(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	h.fake.sessions, h.fake.lightFlows = 1000, 10_001 // the fake has pages of 400 and 10,000
 	for _, tc := range []struct{ tool, list, note string }{
