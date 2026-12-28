@@ -13,6 +13,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"maps"
 	"reflect"
 	"slices"
 	"sync"
@@ -194,7 +195,9 @@ type Config struct {
 	Ended func(session string)
 	// Removed, when set, is told that a session was removed, once its run has
 	// ended and before the name can be used again: what it frees by name is
-	// not yet that of a new session. It must not call the Scheduler.
+	// not yet that of a new session. It may take long: only an operation that
+	// gives this name to a session waits for it. It must not call the
+	// Scheduler.
 	Removed func(session string)
 	// retryDelay is the pause before a failed continuous run restarts.
 	// Zero means 5 s. Tests set it.
@@ -217,6 +220,10 @@ type Scheduler struct {
 	mu       sync.Mutex
 	sessions map[string]*entry
 	closed   bool
+	// freeing holds the names of the removed sessions that Config.Removed is
+	// still to free, and freed tells that it got shorter; op guards both.
+	freeing map[string]bool
+	freed   *sync.Cond
 }
 
 type entry struct {
@@ -251,7 +258,31 @@ func New(cfg Config) *Scheduler {
 		removed = func(string) {}
 	}
 	ctx, cancel := context.WithCancel(context.Background())
-	return &Scheduler{deps: d, max: cfg.MaxSessions, ended: ended, removed: removed, ctx: ctx, cancel: cancel, sessions: make(map[string]*entry)}
+	s := &Scheduler{deps: d, max: cfg.MaxSessions, ended: ended, removed: removed, ctx: ctx, cancel: cancel, freeing: make(map[string]bool), sessions: make(map[string]*entry)}
+	s.freed = sync.NewCond(&s.op)
+	return s
+}
+
+// lockFor takes op for an operation that may give names to sessions, once
+// nothing is left to free under any of them.
+func (s *Scheduler) lockFor(names ...string) {
+	s.op.Lock()
+	for slices.ContainsFunc(names, func(name string) bool { return s.freeing[name] }) {
+		s.freed.Wait()
+	}
+}
+
+// free has Config.Removed free what the removed sessions names leave. The
+// caller put them in freeing and has released op, which the other operations
+// and Close need meanwhile.
+func (s *Scheduler) free(names ...string) {
+	for _, name := range names {
+		s.removed(name)
+		s.op.Lock()
+		delete(s.freeing, name)
+		s.op.Unlock()
+		s.freed.Broadcast()
+	}
 }
 
 // ErrClosed is returned by operations on a closed Scheduler.
@@ -306,8 +337,15 @@ func (s *Scheduler) UpdateWith(specs []SessionSpec, commit func()) (Changes, err
 		}
 		want[spec.Name] = spec
 	}
+	ch, err := s.update(want, commit)
+	s.free(ch.Removed...)
+	return ch, err
+}
 
-	s.op.Lock()
+// update is UpdateWith for valid specs by name. It leaves the names of the
+// removed sessions in freeing.
+func (s *Scheduler) update(want map[string]SessionSpec, commit func()) (Changes, error) {
+	s.lockFor(slices.Collect(maps.Keys(want))...)
 	defer s.op.Unlock()
 	s.mu.Lock()
 	if s.closed {
@@ -381,7 +419,7 @@ func (s *Scheduler) UpdateWith(specs []SessionSpec, commit func()) (Changes, err
 		slices.Sort(l)
 	}
 	for _, name := range ch.Removed {
-		s.removed(name)
+		s.freeing[name] = true
 	}
 	return ch, nil
 }
@@ -402,7 +440,7 @@ func (s *Scheduler) Add(spec SessionSpec) error {
 	if err := validate(&spec); err != nil {
 		return err
 	}
-	s.op.Lock()
+	s.lockFor(spec.Name)
 	defer s.op.Unlock()
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -451,6 +489,15 @@ func (s *Scheduler) Replace(spec SessionSpec) error {
 
 // Remove stops a session and forgets it, whatever its source.
 func (s *Scheduler) Remove(name string) error {
+	if err := s.remove(name); err != nil {
+		return err
+	}
+	s.free(name)
+	return nil
+}
+
+// remove is Remove without the freeing. It leaves name in freeing.
+func (s *Scheduler) remove(name string) error {
 	s.op.Lock()
 	defer s.op.Unlock()
 	s.mu.Lock()
@@ -466,7 +513,7 @@ func (s *Scheduler) Remove(name string) error {
 	}
 	e.s.stop()
 	s.ended(name)
-	s.removed(name)
+	s.freeing[name] = true
 	return nil
 }
 

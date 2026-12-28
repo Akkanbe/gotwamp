@@ -657,8 +657,7 @@ func TestUpdateWith(t *testing.T) {
 
 // TestEnded: Config.Ended is told of every session that was stopped, removed
 // or redefined, after its run and before a session of the same operation
-// starts, and of no other. Config.Removed is told of those that are gone,
-// while the operation goes on: no other one takes the name before that.
+// starts, and of no other. Config.Removed is told of those that are gone.
 func TestEnded(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		var mu sync.Mutex
@@ -668,19 +667,12 @@ func TestEnded(t *testing.T) {
 			defer mu.Unlock()
 			steps = append(steps, s)
 		}
-		var s *Scheduler
-		s = New(Config{Runner: newFakeRunner(func(ctx context.Context, spec *SessionSpec, _ sender.Hooks, _ int) (sender.Summary, error) {
+		s := New(Config{Runner: newFakeRunner(func(ctx context.Context, spec *SessionSpec, _ sender.Hooks, _ int) (sender.Summary, error) {
 			step("start " + spec.Name)
 			<-ctx.Done()
 			step("stop " + spec.Name)
 			return sender.Summary{}, ctx.Err()
-		}), Ended: func(name string) { step("ended " + name) }, Removed: func(name string) {
-			step("removed " + name)
-			if s.op.TryLock() {
-				s.op.Unlock()
-				t.Errorf("another operation can use the name %s before it is freed", name)
-			}
-		}, Logger: slog.New(slog.DiscardHandler)})
+		}), Ended: func(name string) { step("ended " + name) }, Removed: func(name string) { step("removed " + name) }, Logger: slog.New(slog.DiscardHandler)})
 		for _, tc := range []struct {
 			name string
 			do   func() error
@@ -711,6 +703,79 @@ func TestEnded(t *testing.T) {
 		}
 		s.Close()
 	})
+}
+
+// TestRemovedHoldsUpItsName: while Config.Removed frees what a session leaves,
+// an operation that gives its name to another one waits, and no other does:
+// freeing the results of a database can take seconds.
+func TestRemovedHoldsUpItsName(t *testing.T) {
+	a, keep := periodic("a", time.Hour), periodic("keep", time.Hour)
+	for _, tc := range []struct {
+		name         string
+		remove, give func(*Scheduler) error
+	}{
+		{
+			"remove, then add",
+			func(s *Scheduler) error { return s.Remove("a") },
+			func(s *Scheduler) error { return s.Add(a) },
+		},
+		{
+			"remove, then reload",
+			func(s *Scheduler) error { return s.Remove("a") },
+			func(s *Scheduler) error { _, err := s.Update([]SessionSpec{a}); return err },
+		},
+		{
+			"reload, then add",
+			func(s *Scheduler) error { _, err := s.Update(nil); return err },
+			func(s *Scheduler) error { return s.Add(a) },
+		},
+	} {
+		for _, closed := range []bool{false, true} {
+			synctest.Test(t, func(t *testing.T) {
+				freed := make(chan struct{})
+				s := New(Config{Runner: newFakeRunner(lasting(time.Second)), Removed: func(string) { <-freed }, Logger: slog.New(slog.DiscardHandler)})
+				defer s.Close()
+				if _, err := s.Update([]SessionSpec{a}); err != nil {
+					t.Fatal(err)
+				}
+				if err := s.Add(keep); err != nil {
+					t.Fatal(err)
+				}
+				removed, given := make(chan error, 1), make(chan error, 1)
+				go func() { removed <- tc.remove(s) }()
+				synctest.Wait()
+				if !s.op.TryLock() {
+					close(freed)
+					t.Fatalf("%s: every operation waits until a is freed", tc.name)
+				}
+				s.op.Unlock()
+				go func() { given <- tc.give(s) }()
+				synctest.Wait()
+				if err := s.Stop("keep"); err != nil {
+					t.Errorf("%s: stop of another session: %v", tc.name, err)
+				}
+				var want error
+				if closed {
+					s.Close()
+					want = ErrClosed
+				}
+				select {
+				case err := <-given:
+					t.Errorf("%s: the name was given before it was freed (%v)", tc.name, err)
+				case err := <-removed:
+					t.Errorf("%s: removed before it was freed (%v)", tc.name, err)
+				default:
+				}
+				close(freed)
+				if err := <-removed; err != nil {
+					t.Errorf("%s: %v", tc.name, err)
+				}
+				if err := <-given; !errors.Is(err, want) {
+					t.Errorf("%s, closed %v: %v, want %v", tc.name, closed, err, want)
+				}
+			})
+		}
+	}
 }
 
 // TestFailureAfterSummary: a run whose runner fails after reporting its
