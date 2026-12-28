@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"maps"
 	"math"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"slices"
@@ -27,6 +28,19 @@ func TestRunSummaryInvalid(t *testing.T) {
 	s.Invalid, s.Aborted = true, true
 	if p := SummaryProto(s, "", "r", nil, nil, gotwampv1.SummaryKind_SUMMARY_KIND_RUN); !p.GetInvalid() || !p.GetAborted() {
 		t.Errorf("SummaryProto dropped Invalid: %v", p)
+	}
+}
+
+// TestRunSummaryControlPort: the remote end of a Full test has the port of the
+// Server, and that of a Light one, which has none, 0.
+func TestRunSummaryControlPort(t *testing.T) {
+	s := sender.Summary{Remote: netip.MustParseAddrPort("192.0.2.10:50000")}
+	for mode, want := range map[gotwampv1.Mode]uint32{gotwampv1.Mode_MODE_FULL: 8620, gotwampv1.Mode_MODE_LIGHT: 0} {
+		spec := &gotwampv1.TestSpec{Mode: mode, ControlPort: 8620}
+		p := SummaryProto(s, "", "r", spec, nil, gotwampv1.SummaryKind_SUMMARY_KIND_RUN)
+		if p.GetRemote().GetControlPort() != want || p.GetRemote().GetPort() != 50000 || p.GetLocal().GetControlPort() != 0 {
+			t.Errorf("%v: local %v, remote %v, want control port %d", mode, p.GetLocal(), p.GetRemote(), want)
+		}
 	}
 }
 
@@ -56,6 +70,11 @@ func TestRunSummaryCounters(t *testing.T) {
 	// None is 0, not unknown.
 	if p := SummaryProto(sender.Summary{}, "", "r", nil, nil, gotwampv1.SummaryKind_SUMMARY_KIND_RUN); p.RepliesDiscarded == nil {
 		t.Error("a summary without discards does not say so")
+	}
+	// So are the hops: 0 with a count, and unset without one (SPEC §7.1).
+	h := SummaryProto(sender.Summary{Summary: stats.Summary{ReverseHops: stats.Hops{Count: 3, Max: 2}}}, "", "r", nil, nil, gotwampv1.SummaryKind_SUMMARY_KIND_RUN).GetHops()
+	if h.FwdMin != nil || h.FwdMax != nil || h.Fwd != nil || h.RevMin == nil || h.Rev == nil || h.GetRevMin() != 0 || h.GetRevMax() != 2 || h.GetRev() != 0 {
+		t.Errorf("hops = %v", h)
 	}
 	if ev := ErrorEvent(store.RunError{Stage: "internal", Message: "panic"}); ev.GetError().GetStage() != gotwampv1.RunStage_RUN_STAGE_INTERNAL {
 		t.Errorf("stage internal = %v", ev.GetError().GetStage())

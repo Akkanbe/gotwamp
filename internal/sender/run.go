@@ -764,6 +764,14 @@ func (r *run) closeDecided(now time.Time) {
 				r.windows[i+1].acc.SetReflectorBase(base)
 			}
 		}
+		// Windows can end out of order: each pair is compared when the
+		// first of the two does.
+		for _, earlier := range open {
+			earlier.acc.LaterReflections(w.acc)
+		}
+		for _, later := range r.windows[i+1:] {
+			w.acc.LaterReflections(later.acc)
+		}
 		r.done = append(r.done, w)
 	}
 	clear(r.windows[len(open):])

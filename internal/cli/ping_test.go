@@ -72,7 +72,7 @@ func scriptedRun() []*gotwampv1.TestEvent {
 			ReflectorDelay: delays(9*time.Microsecond, 10*time.Microsecond, 10*time.Microsecond, 15*time.Microsecond),
 			OwdValid:       true,
 			Jitter:         &gotwampv1.JitterStats{IpdvRttMean: dur(40 * time.Microsecond), IpdvRttMax: dur(310 * time.Microsecond), PdvRttP95: dur(490 * time.Microsecond), JitterRfc3550: dur(50 * time.Microsecond)},
-			Hops:           &gotwampv1.HopStats{Fwd: 4, Rev: 4},
+			Hops:           &gotwampv1.HopStats{Fwd: proto.Uint32(4), Rev: proto.Uint32(4)},
 			Clock:          &gotwampv1.ClockInfo{ReflectorSynced: true, MaxClockError: dur(210 * time.Microsecond), TimestampingMode: gotwampv1.TimestampingMode_TIMESTAMPING_MODE_USERSPACE},
 			Negotiation:    configured,
 		}),
@@ -367,6 +367,32 @@ func TestPingStopOnInterrupt(t *testing.T) {
 	}
 	if req := h.fake.last("StopTest").(*gotwampv1.StopTestRequest); req.GetRunId() != "01RUN" {
 		t.Errorf("StopTest request = %v", req)
+	}
+}
+
+// TestPingInterruptedFailure: an interrupted ping of which no packet could be
+// sent tells the cause in every output, and its exit status stays 130.
+func TestPingInterruptedFailure(t *testing.T) {
+	failed := &gotwampv1.TestEvent{Event: &gotwampv1.TestEvent_Error{Error: &gotwampv1.RunError{
+		Stage: gotwampv1.RunStage_RUN_STAGE_TEST, Message: "no packet could be sent: operation not permitted",
+	}}}
+	for _, output := range []string{"table", "json", "jsonl"} {
+		h := newHarness(t)
+		run := scriptedRun()
+		h.fake.events = run[:1]
+		aborted := proto.Clone(run[5]).(*gotwampv1.TestEvent)
+		aborted.GetSummary().Aborted = true
+		h.fake.stopEvents = []*gotwampv1.TestEvent{aborted, failed}
+		interrupts := make(chan struct{}, 2)
+		time.AfterFunc(200*time.Millisecond, func() { interrupts <- struct{}{} })
+		code, out, errOut := h.runInterrupted(t.Context(), interrupts, "ping", "--light", "--output", output, "192.0.2.10")
+		told := errOut
+		if output == "table" {
+			told = out
+		}
+		if code != ExitInterrupted || !strings.Contains(told, "test: no packet could be sent: operation not permitted") {
+			t.Errorf("%s: exit %d, stderr %q:\n%s", output, code, errOut, out)
+		}
 	}
 }
 

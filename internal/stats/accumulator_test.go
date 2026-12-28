@@ -1093,6 +1093,37 @@ func TestForeignReflection(t *testing.T) {
 	}
 }
 
+// TestLaterReflections: a number of this window that a packet of a later one
+// took leaves the direction of loss unknown. One behind the window is the rule,
+// and one before it is of a reflector that has restarted.
+func TestLaterReflections(t *testing.T) {
+	for _, tc := range []struct {
+		later []uint32
+		split bool
+	}{{nil, true}, {[]uint32{14, 13}, true}, {[]uint32{14, 12}, false}, {[]uint32{10}, false}, {[]uint32{0}, true}} {
+		a, later, idle := NewAccumulator(Config{}), NewAccumulator(Config{}), NewAccumulator(Config{})
+		a.SetReflectorBase(10)
+		sendAll(t, a, 4) // S1 is lost forward
+		a.Add(reply(0, 10, 0, 10, 1, 10))
+		a.Add(reply(2, 11, 200, 10, 1, 10))
+		if tc.split {
+			a.Add(reply(3, 12, 300, 10, 1, 10))
+		} else {
+			a.Add(reply(3, 13, 300, 10, 1, 10)) // after the packet of the later window
+		}
+		for i, r := range tc.later {
+			later.Sent(uint32(4+i), t0.Add(ms(400)))
+			later.Add(reply(uint32(4+i), r, 400, 10, 1, 10))
+		}
+		a.LaterReflections(later)
+		a.LaterReflections(idle)
+		a.Expire(t0.Add(ms(300)+DefaultTimeout), nil)
+		if s := a.Summary(); s.LossSplitValid != tc.split || s.LostReverse != 0 || tc.split && s.LostForward != 1 {
+			t.Errorf("%v: %+v", tc.later, s)
+		}
+	}
+}
+
 func TestUnsentSequenceReused(t *testing.T) {
 	a := NewAccumulator(Config{})
 	if !a.Sent(7, t0) || !a.Unsent(7) || !a.Sent(7, t0.Add(ms(100))) {

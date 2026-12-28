@@ -143,7 +143,7 @@ func New(cfg Config) (*Exporter, error) {
 	if cfg.Endpoint == "" {
 		return nil, errors.New("otlp: endpoint is empty")
 	}
-	tc, err := cfg.TLS.config()
+	tc, err := cfg.TLS.config(cfg.Endpoint)
 	if err != nil {
 		return nil, fmt.Errorf("otlp: %w", err)
 	}

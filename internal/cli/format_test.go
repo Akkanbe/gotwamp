@@ -10,23 +10,61 @@ import (
 	gotwampv1 "github.com/Akkanbe/gotwamp/internal/api/gen/gotwamp/v1"
 )
 
-// TestSummaryClockNotes: an unsynchronized run marks both one-way delay
-// lines (SPEC §10.3), and an unknown error bound is not shown as a number.
+// TestSummaryClockNotes: one-way delays that are not valid have the reason on
+// both lines (SPEC §10.3), and an error bound that is not known is not shown as
+// a number.
 func TestSummaryClockNotes(t *testing.T) {
-	s := &gotwampv1.RunSummary{
-		Sent: 1, Received: 1,
-		Rtt:   &gotwampv1.DelayStats{Samples: 1, Min: durationpb.New(time.Millisecond)},
-		Clock: &gotwampv1.ClockInfo{MaxClockError: durationpb.New(time.Millisecond)},
+	const (
+		ntp   = gotwampv1.TimestampFormat_TIMESTAMP_FORMAT_NTP
+		ptpv2 = gotwampv1.TimestampFormat_TIMESTAMP_FORMAT_PTPV2
+	)
+	synced := func(c *gotwampv1.ClockInfo) *gotwampv1.ClockInfo {
+		c.SenderSynced, c.ReflectorSynced = true, true
+		return c
 	}
-	out := summaryText("x", s)
-	for _, line := range strings.Split(out, "\n") {
-		if (strings.HasPrefix(line, "forward") || strings.HasPrefix(line, "reverse")) && !strings.HasSuffix(line, "(unsync: clocks not synchronized)") {
-			t.Errorf("unsync run: %q", line)
+	for _, tc := range []struct {
+		sum      *gotwampv1.RunSummary
+		fwd, rev string
+	}{
+		{&gotwampv1.RunSummary{OwdValid: true, Clock: synced(&gotwampv1.ClockInfo{MaxClockError: durationpb.New(time.Millisecond)})}, "(clocks synchronized, max error 1.00 ms)", ""},
+		// A reply without usable timestamps told no error, the others did.
+		{&gotwampv1.RunSummary{OwdValid: true, Clock: synced(&gotwampv1.ClockInfo{MaxClockErrorUnknown: true})}, "(clocks synchronized, max error unknown)", ""},
+		{&gotwampv1.RunSummary{Clock: &gotwampv1.ClockInfo{SenderSynced: true, MaxClockErrorUnknown: true}}, "(unsync: clocks not synchronized)", "same"},
+		{&gotwampv1.RunSummary{Clock: &gotwampv1.ClockInfo{ReflectorSynced: true}}, "(unsync: clocks not synchronized)", "same"},
+		{&gotwampv1.RunSummary{Clock: synced(&gotwampv1.ClockInfo{MaxClockErrorUnknown: true})}, "(not valid: clocks synchronized, max error unknown)", "same"},
+		{&gotwampv1.RunSummary{NegativeOwd: 1, Clock: synced(&gotwampv1.ClockInfo{})}, "(not valid: clocks synchronized, but a delay is negative)", "same"},
+		// Without the TAI offset of the sender, T2 and T3 in TAI are 37 s ahead,
+		// and a sender that writes PTPv2 clears its S bit.
+		{&gotwampv1.RunSummary{NegativeOwd: 1, Clock: synced(&gotwampv1.ClockInfo{}), Timestamps: &gotwampv1.TimestampInfo{Sender: ntp, Reflector: ptpv2}}, "(not valid: TAI offset unknown)", "same"},
+		{&gotwampv1.RunSummary{NegativeOwd: 1, Clock: &gotwampv1.ClockInfo{ReflectorSynced: true}, Timestamps: &gotwampv1.TimestampInfo{Sender: ptpv2, Reflector: ptpv2}}, "(not valid: TAI offset unknown)", "same"},
+		{&gotwampv1.RunSummary{NegativeOwd: 1, Clock: synced(&gotwampv1.ClockInfo{}), Timestamps: &gotwampv1.TimestampInfo{Sender: ntp, Reflector: ptpv2, TaiOffset: durationpb.New(0)}}, "(not valid: clocks synchronized, but a delay is negative)", "same"},
+		{&gotwampv1.RunSummary{Clock: &gotwampv1.ClockInfo{}, Timestamps: &gotwampv1.TimestampInfo{Sender: ntp, Reflector: ntp}}, "(unsync: clocks not synchronized)", "same"},
+	} {
+		if tc.rev == "same" {
+			tc.rev = tc.fwd
+		}
+		tc.sum.Rtt = &gotwampv1.DelayStats{Samples: 1, Min: durationpb.New(time.Millisecond)}
+		for _, line := range strings.Split(summaryText("x", tc.sum), "\n") {
+			for start, want := range map[string]string{"forward": tc.fwd, "reverse": tc.rev} {
+				if got, ok := strings.CutPrefix(line, start+"  min/median/max = -/-/- ms"); strings.HasPrefix(line, start) && (!ok || strings.TrimSpace(got) != want) {
+					t.Errorf("%q, want %q", line, want)
+				}
+			}
 		}
 	}
-	s.OwdValid, s.Clock.MaxClockErrorUnknown = true, true
-	if out := summaryText("x", s); !strings.Contains(out, "(clocks synchronized, max error unknown)") || strings.Contains(out, "unsync") {
-		t.Errorf("unknown error bound:\n%s", out)
+}
+
+// TestSummaryHops: a hop count that is not known is not 0.
+func TestSummaryHops(t *testing.T) {
+	for want, hops := range map[string]*gotwampv1.HopStats{
+		"forward unknown, reverse 0":       {Rev: new(uint32(0))},
+		"forward 3, reverse unknown":       {Fwd: new(uint32(3))},
+		"forward unknown, reverse unknown": nil,
+	} {
+		s := &gotwampv1.RunSummary{Hops: hops, Rtt: &gotwampv1.DelayStats{Samples: 1}}
+		if out := summaryText("x", s); !strings.Contains(out, "\nhops     "+want+"\n") {
+			t.Errorf("want %q:\n%s", want, out)
+		}
 	}
 }
 

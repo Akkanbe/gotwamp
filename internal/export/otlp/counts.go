@@ -151,7 +151,7 @@ func (c *counts) add(e store.Event) result {
 		// A failure is an instant, but a data point covers a time range.
 		r.start = r.end.Add(-time.Nanosecond)
 	}
-	t := c.session(e.Session, r.start)
+	t := c.session(e.Session, r.start, r.end)
 
 	kind := runOK
 	switch e.Kind {
@@ -210,10 +210,11 @@ func (c *counts) add(e store.Event) result {
 	return r
 }
 
-// session returns the totals of the session info, whose latest event began
-// at start. A session whose target, mode or labels changed is another series
-// and starts from zero.
-func (c *counts) session(info *store.SessionInfo, start time.Time) *sessionCounts {
+// session returns the totals of the session info, whose latest event lasted
+// from start to end. A session whose target, mode or labels changed is another
+// series and starts from zero. So does one whose clock was set back to before
+// the start of its counters: a sum that starts after its own time is not valid.
+func (c *counts) session(info *store.SessionInfo, start, end time.Time) *sessionCounts {
 	t := c.sessions[info.Name]
 	switch {
 	case t == nil:
@@ -223,7 +224,7 @@ func (c *counts) session(info *store.SessionInfo, start time.Time) *sessionCount
 		}
 		t = &sessionCounts{since: since}
 		c.sessions[info.Name] = t
-	case !t.info.SameSeries(info):
+	case !t.info.SameSeries(info), !c.delta && end.Before(t.since):
 		t = &sessionCounts{since: start}
 		c.sessions[info.Name] = t
 	}

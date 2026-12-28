@@ -554,7 +554,9 @@ message Endpoint {
   string address = 1;
   // UDP port of the test stream.
   uint32 port = 2;
-  // TCP port of the control connection (Full only).
+  // TCP port of the TWAMP-Control server, for the remote end of a Full test
+  // (RunStarted.remote, RunSummary.remote). Zero in every other endpoint: the
+  // port that this host has on the control connection is not reported.
   uint32 control_port = 3;
 }
 
@@ -761,20 +763,23 @@ message JitterStats {
   google.protobuf.Duration ipdv_rev_p95 = 15;
 }
 
-// HopStats summarizes the hop counts derived from TTLs.
+// HopStats summarizes the hop counts derived from TTLs. Those of a direction are
+// unset when they are not known: no reply arrived, the kernel did not tell the
+// TTL of the replies (reverse), or the reflector reported a TTL larger than the
+// one sent, such as 255 for one that it cannot read (forward).
 message HopStats {
   // Minimum forward hop count.
-  uint32 fwd_min = 1;
+  optional uint32 fwd_min = 1;
   // Maximum forward hop count.
-  uint32 fwd_max = 2;
+  optional uint32 fwd_max = 2;
   // Minimum reverse hop count.
-  uint32 rev_min = 3;
+  optional uint32 rev_min = 3;
   // Maximum reverse hop count.
-  uint32 rev_max = 4;
+  optional uint32 rev_max = 4;
   // Most frequent forward hop count.
-  uint32 fwd = 5;
+  optional uint32 fwd = 5;
   // Most frequent reverse hop count.
-  uint32 rev = 6;
+  optional uint32 rev = 6;
 }
 
 // ClockInfo records the clock state both ends reported during a run.
@@ -1068,7 +1073,9 @@ message RunSummary {
   uint32 received = 10;
   // Packets not received within the timeout.
   uint32 lost = 11;
-  // lost / sent.
+  // lost / (sent - pending). The pending packets are those of an aborted run
+  // that were still within their timeout: sent - received - lost. A run that
+  // came to its end has none.
   double loss_ratio = 12;
   // Test packets that the sending host refused to send because they exceed
   // the MTU of the outgoing interface, with TestSpec.dont_fragment only. They

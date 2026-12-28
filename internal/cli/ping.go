@@ -622,7 +622,7 @@ func runPing(ctx context.Context, g *globals, w io.Writer, open openRun, spec *g
 		return err
 	}
 	if stopped.Load() {
-		return exitf(ExitInterrupted, "")
+		return out.interruptedStatus()
 	}
 	return out.exitStatus(spec)
 }

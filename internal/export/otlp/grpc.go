@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/tls"
 	"fmt"
+	"strings"
 	"time"
 
 	colmetricspb "go.opentelemetry.io/proto/otlp/collector/metrics/v1"
@@ -41,7 +42,8 @@ func newGRPCTransport(cfg Config, tc *tls.Config) (transport, error) {
 		creds = credentials.NewTLS(tc)
 	}
 	t := &grpcTransport{
-		endpoint: cfg.Endpoint,
+		// gRPC reads a URL, where the "%" of an IPv6 zone has to be escaped.
+		endpoint: strings.ReplaceAll(cfg.Endpoint, "%", "%25"),
 		headers:  metadata.New(cfg.Headers),
 		opts: []grpc.DialOption{
 			grpc.WithTransportCredentials(creds),

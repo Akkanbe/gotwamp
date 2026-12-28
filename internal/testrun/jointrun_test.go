@@ -79,6 +79,9 @@ func (p *sharedPeer) compare(ctx context.Context, t *testing.T, dimension gotwam
 				t.Errorf("row %d started twice", ev.GetRow())
 			}
 			res.started[ev.GetRow()] = string(ev.GetStarted().GetSid())
+			if got := ev.GetStarted().GetRemote().GetControlPort(); got != uint32(p.port) {
+				t.Errorf("row %d started with the control port %d, want %d", ev.GetRow(), got, p.port)
+			}
 		case ev.GetComparison() != nil:
 			res.comparison = ev.GetComparison()
 		case ev.GetError() != nil:

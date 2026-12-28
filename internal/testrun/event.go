@@ -113,7 +113,7 @@ func summaryFields(s sender.Summary, session, runID string, spec *gotwampv1.Test
 		Spec:             spec,
 		Sid:              sid,
 		Local:            Endpoint(s.Local),
-		Remote:           Endpoint(s.Remote),
+		Remote:           remoteEndpoint(s.Remote, spec),
 		StartedAt:        timestamppb.New(s.StartedAt),
 		EndedAt:          timestamppb.New(s.EndedAt),
 		Sent:             clamp32(s.Sent),
@@ -153,10 +153,7 @@ func summaryFields(s sender.Summary, session, runID string, spec *gotwampv1.Test
 			RttStddev:     optDuration(s.RTT.Count, s.RTT.StdDev),
 			JitterP95P50:  optDuration(s.RTT.Count, j.P95P50),
 		},
-		Hops: &gotwampv1.HopStats{
-			FwdMin: hop(s.ForwardHops.Min), FwdMax: hop(s.ForwardHops.Max), Fwd: hop(s.ForwardHops.Mode),
-			RevMin: hop(s.ReverseHops.Min), RevMax: hop(s.ReverseHops.Max), Rev: hop(s.ReverseHops.Mode),
-		},
+		Hops: hopStats(s.ForwardHops, s.ReverseHops),
 		Clock: &gotwampv1.ClockInfo{
 			SenderSynced:     s.SenderSynced,
 			ReflectorSynced:  s.ReflectorSynced,
@@ -240,10 +237,32 @@ func TimestampingProto(m tstamp.Mode) gotwampv1.TimestampingMode {
 
 func clamp63(v uint64) int64 { return int64(min(v, math.MaxInt64)) }
 
-// hop converts a hop count, of which negative means unknown.
-func hop(v int) uint32 { return uint32(min(max(v, 0), 255)) } //nolint:gosec // G115: clamped to 0-255
+// hopStats converts the hop counts; those of a direction without any are unset.
+func hopStats(forward, reverse stats.Hops) *gotwampv1.HopStats {
+	hop := func(v int) *uint32 { return ptr(uint32(min(max(v, 0), 255))) } //nolint:gosec // G115: clamped to 0-255
+	h := &gotwampv1.HopStats{}
+	if forward.Count > 0 {
+		h.FwdMin, h.FwdMax, h.Fwd = hop(forward.Min), hop(forward.Max), hop(forward.Mode)
+	}
+	if reverse.Count > 0 {
+		h.RevMin, h.RevMax, h.Rev = hop(reverse.Min), hop(reverse.Max), hop(reverse.Mode)
+	}
+	return h
+}
 
 // Endpoint converts an address and UDP port.
 func Endpoint(ap netip.AddrPort) *gotwampv1.Endpoint {
 	return &gotwampv1.Endpoint{Address: ap.Addr().String(), Port: uint32(ap.Port())}
+}
+
+// remoteEndpoint is the reflector of a test of the resolved spec, with the
+// TWAMP-Control port of its Server.
+//
+//declscope:shared // the started event has it too
+func remoteEndpoint(ap netip.AddrPort, spec *gotwampv1.TestSpec) *gotwampv1.Endpoint {
+	e := Endpoint(ap)
+	if spec.GetMode() == gotwampv1.Mode_MODE_FULL {
+		e.ControlPort = spec.GetControlPort()
+	}
+	return e
 }
