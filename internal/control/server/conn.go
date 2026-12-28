@@ -46,6 +46,9 @@ type conn struct {
 	features     wire.Modes           // the extension bits negotiated with it
 	keys         wire.SessionKeys     // of the authenticated, encrypted and mixed modes
 	expired      int                  // sessions REFWAIT ended since the last Stop-Sessions
+	// expiredSIDs are the latest of them that Stop-N-Sessions has not named,
+	// at most as many as the connection can have sessions.
+	expiredSIDs []wire.SID
 	// buf holds one message: the largest is a Set-Up-Response, or an RFC
 	// 5938 message listing every session the connection may have.
 	buf []byte
@@ -546,6 +549,8 @@ func (c *conn) onTimer(now time.Time) error {
 				c.s.log.Info("control server: refwait expired", "sid", ss.info.SID)
 				c.s.release(ss)
 				c.expired++
+				c.expiredSIDs = append(c.expiredSIDs, ss.info.SID)
+				c.expiredSIDs = c.expiredSIDs[max(0, len(c.expiredSIDs)-c.s.cfg.MaxSessionsPerConnection):]
 			} else {
 				active++
 			}

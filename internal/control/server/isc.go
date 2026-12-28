@@ -4,6 +4,7 @@ package server
 
 import (
 	"fmt"
+	"slices"
 
 	"github.com/Akkanbe/gotwamp/internal/twamp/wire"
 )
@@ -60,8 +61,9 @@ func (c *conn) handleStartN(b []byte) error {
 
 // handleStopN answers Stop-N-Sessions (RFC 5938 §3.4, §3.5): the listed
 // started sessions drain for their Timeout, accepted ones are released, and
-// unknown or already stopped ones are refused with Accept 1. SERVWAIT
-// resumes once no session of the connection runs.
+// unknown or already stopped ones are refused with Accept 1. One that REFWAIT
+// ended, of which nothing told the client, has its first stop acknowledged like
+// a running one. SERVWAIT resumes once no session of the connection runs.
 func (c *conn) handleStopN(b []byte) error {
 	sids, err := c.sessionList(b)
 	if err != nil {
@@ -71,6 +73,8 @@ func (c *conn) handleStopN(b []byte) error {
 	var ok, failed []wire.SID
 	for _, sid := range sids {
 		switch ss := c.find(sid); {
+		case ss == nil && slices.Contains(c.expiredSIDs, sid):
+			c.expiredSIDs = slices.DeleteFunc(c.expiredSIDs, func(s wire.SID) bool { return s == sid })
 		case ss == nil, ss.info.State == SessionDraining:
 			failed = append(failed, sid)
 			continue

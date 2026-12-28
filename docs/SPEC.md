@@ -809,7 +809,7 @@ Server behavior on connections that have negotiated Individual Session Control (
 |------|------|------|
 | REQUEST_WAIT / ACTIVE | cmd 5 | Accepted even while ACTIVE (reflection of other sessions continues) |
 | REQUEST_WAIT / ACTIVE | cmd 7 (Start-N-Sessions) | Start the accepted-but-not-started sessions and send Start-N-Ack Accept=0. Unknown SIDs and already-started sessions get Accept=1 in a separate Start-N-Ack (split by Accept value). If even one session is started, stop SERVWAIT |
-| REQUEST_WAIT / ACTIVE | cmd 9 (Stop-N-Sessions) | Move started sessions to DRAINING (reflecting for Timeout), release accepted-but-not-started sessions, and send Stop-N-Ack Accept=0. Unknown or already-stopped ones get Accept=1. Once all sessions have stopped, resume SERVWAIT |
+| REQUEST_WAIT / ACTIVE | cmd 9 (Stop-N-Sessions) | Move started sessions to DRAINING (reflecting for Timeout), release accepted-but-not-started sessions, and send Stop-N-Ack Accept=0. Unknown or already-stopped ones get Accept=1, but for the first stop of a session that REFWAIT ended, which gets Accept=0: as with Stop-Sessions above, the client is not told, and its results are as valid as without the extension. Of these the Server remembers the last `max_sessions_per_connection` of the connection. Once all sessions have stopped, resume SERVWAIT |
 | any | cmd 7 / 9 with N = 0, or N > `max_sessions_per_connection` | Protocol violation → close |
 | any | cmd 2 / 3 | Unexpected here (RFC 5938 §3.1): send Accept-Session Accept=3, then close |
 
