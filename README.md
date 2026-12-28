@@ -28,7 +28,8 @@ and reflects the test packets of other TWAMP implementations.
   DSCP / ECN monitoring (RFC 7750), PTPv2 timestamps (RFC 8186), and STAMP with the SSID and the TLVs
   of RFC 8972 (RFC 8762, unauthenticated and authenticated; Light).
 - **Accurate timestamps**: kernel timestamps (SO_TIMESTAMPING, the transmit time T1' included) by default, and
-  hardware timestamps on NICs that support them (with the PHC synchronized to CLOCK_REALTIME).
+  hardware timestamps on NICs that support them (with the PHC synchronized to CLOCK_REALTIME; not yet verified on
+  such a NIC).
 - **Interfaces and VRFs**: senders and reflector listeners can be bound to an interface or a VRF
   (`--interface`, `interface` keys).
 - **For scripts and agents**: JSON on every command ([docs/ops/output.md](docs/ops/output.md)), reason codes on
@@ -637,9 +638,12 @@ to the file" and "shared within the package", and checks them. gotwamp requires 
 
 gotwamp is at v0.x. TWAMP Full / Light measurement, the reflector, monitoring sessions, the Prometheus / JSON
 Lines / OTLP / SQLite outputs, the Authenticated / Encrypted / Mixed modes (TWAMP Full), the RFC 5938 / RFC 6038
-extensions, the STAMP compatible mode, hardware timestamping and remote management over TCP + mTLS work.
-Open items are listed under TODO in [CHANGELOG.md](CHANGELOG.md).
+extensions, the STAMP compatible mode and remote management over TCP + mTLS work and are tested, most of them against
+other implementations as well ([docs/ops/interop.md](docs/ops/interop.md)). Hardware timestamping is implemented, but
+not yet verified on a NIC with a PTP hardware clock. The same holds for measurements with routers of vendors: the peer
+profiles come from their documents. Reports are welcome. What is planned is in [docs/PLAN.md](docs/PLAN.md) §11.
 
 ## License
 
-[Apache License 2.0](LICENSE)
+[Apache License 2.0](LICENSE). The binaries contain the Go library and other modules, whose licenses and notices are in
+[THIRD_PARTY_LICENSES](THIRD_PARTY_LICENSES).

@@ -37,7 +37,7 @@ By default the Light reflector listens on `0.0.0.0:862` and `[::]:862`. Even on 
 - **When listing specific addresses is better**:
   - To restrict the addresses you listen on (reduce exposure).
   - To pin the NIC for `timestamping: hardware` (a wildcard listener needs `hardware_interface`).
-- **When replies come from a different address**: in environments where the socket does not report the destination, the kernel picks the reply's source address from the route (the old behavior). If a multihomed host shows total loss and the sender counts replies from another address as `foreign`, list specific addresses in `reflector.light.listeners`.
+- **When replies come from a different address**: in environments where the socket does not report the destination, the kernel picks the reply's source address from the route (the old behavior). If a multihomed host shows total loss and the sender counts replies from another address as `foreign_source`, list specific addresses in `reflector.light.listeners`.
 
 ### Loops between reflectors
 
@@ -139,6 +139,8 @@ Even if a client disappears without sending Stop-Sessions, its sessions are rele
 - User-space timestamps are affected by CPU load and scheduling. If you need µs-level precision, make sure the method is kernel, and consider `realtime.lock_os_thread: true`.
 
 ### Hardware timestamping (`timestamping: hardware`)
+
+**Not yet verified on a NIC.** The mode is tested with a simulated driver and on loopback only, where it falls back to kernel timestamps. Compare its results with `timestamping: kernel` before you rely on them, and please [report](https://github.com/Akkanbe/gotwamp/issues) what you find, with the NIC and its driver.
 
 The NIC stamps receive (and transmit) times with its PTP hardware clock (PHC). This is more precise than kernel software timestamps by the amount of interrupt and driver latency.
 
@@ -300,11 +302,11 @@ When `gotwamp ping` exits with code 4 (or `gotwamp_sender_run_errors_total{stage
 - **Sessions with a `control_group` do not share a connection**: `gotwamp session show NAME` says why in the row `control`, and gotwampd logs `session has a control connection of its own`. Either the peer does not offer Individual Session Control (on gotwampd, `reflector.control.extensions` must include `individual_session_control`), or the settings of the connection differ (the detail names them), or the peer refused one more session on the connection (`accept=4`; on gotwampd, raise `reflector.control.max_sessions_per_connection`). The measurement runs in all three cases. See [config.md](config.md#sharing-a-control-connection).
 - **One session of a `control_group` fails with a control timeout, and then all do**: a command without an answer makes the connection unusable for all of its sessions. Each reconnects with its next run. If the peer often answers late, raise `control_timeout` for the whole group, or take the sessions out of the group.
 - **`reflected_mismatch` increases**: the peer accepted Reflect Octets but the reflected padding does not match the request. This is a defect in the peer's implementation; the measurement still runs.
-- **STAMP replies counted as "foreign"**: when sending with `stamp` and `ssid`, the SSID in the reply is neither your own SSID nor 0. These are replies for another sender sharing the same reflector, so pick non-overlapping `ssid` values.
+- **STAMP replies counted as `foreign_source`**: when sending with `stamp` and `ssid`, the SSID in the reply is neither your own SSID nor 0. These are replies for another sender sharing the same reflector, so pick non-overlapping `ssid` values.
 - **Reply length of a reflector in STAMP mode**: with `reflector.light.stamp: true`, a 41-octet TWAMP request also gets a 44-octet reply (the STAMP base packet). For senders that compare reply lengths strictly, use a request padding of 30 or more.
 - **`stamp …: … not understood`** in the summary: the reflector does not know that TLV of `stamp_tlvs`, or gotwampd has no room in its flow table (Direct Measurement) or no key for a packet with an HMAC TLV (`reflector.light.stamp_keys_file`). RTT and loss are not affected. `missing` means that the reply does not hold the TLV.
 - **`stamp …: … not verified`**: the two ends have different keys for the HMAC TLV (`key_id` here, the line of the SSID or `default` in `reflector.light.stamp_keys_file` there), or the TLVs were changed on the way. The delays do not depend on the TLVs, but nothing else of them is used.
-- **STAMP in the authenticated mode gets no reply** (100% loss): nothing is negotiated, and a reflector drops what it cannot verify. On gotwampd, `reflector.light.stamp_authenticated` and `stamp_keys_file` must be set, and the drops with reason `auth` (`gotwamp reflector status`, `gotwamp_reflector_packets_dropped_total`) tell that packets arrive with another key or from another mode. If instead `replies_discarded.auth` counts on the sender, the replies arrive and it is they that cannot be verified: another key, or a reflector in the unauthenticated mode. A test with `security: authenticated` is TWAMP Full and never works with a STAMP reflector.
+- **STAMP in the authenticated mode gets no reply** (100% loss): nothing is negotiated, and a reflector drops what it cannot verify. On gotwampd, `reflector.light.stamp_authenticated` and `stamp_keys_file` must be set, and the drops with reason `auth` (`gotwamp reflector status`, `gotwamp_reflector_packets_dropped_total`) tell that packets arrive with another key or from another mode. Packets of another mode under 112 octets count as `malformed` instead. If instead `replies_discarded.auth` counts on the sender, the replies arrive and it is they that cannot be verified: another key, or a reflector in the unauthenticated mode. A test with `security: authenticated` is TWAMP Full and never works with a STAMP reflector.
 - **`ssid_not_returned`**: the reflector returns SSID 0. It is a TWAMP Light or RFC 8762 reflector that knows no SSID. The test goes on, unless `stamp_zero_ssid` is `stop`.
 - **`stamp location` differs from the sender's own address**: there is a NAT on the way. Changes during a run mean that its mapping changed.
 

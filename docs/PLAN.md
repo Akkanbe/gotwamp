@@ -48,8 +48,8 @@ artifact locally, with binaries that report the tag and the commit, and the stag
 reflector session list, capped the monitoring sessions (§11 #22, #23), and reviewed the fixes of the third pass: four low-severity
 defects, fixed (CHANGELOG). A fifth pass paged the session list, added a read-only level and certificate reload to the API over TCP,
 and signing to the release workflow (§11 #7, #17, #24; the signing is unverified until a tag is pushed). The result-store change
-merged as #13 was reviewed after the merge, with no medium or high finding (§11 #25 held what it left open; decided and fixed on 2026-12-26). v0.1.0 has not been
-released: the release workflow has not run on a tag. N3 (real devices), the real-NIC part of N6 and the 24-hour soak of N7 are not
+merged as #13 was reviewed after the merge, with no medium or high finding (§11 #25 held what it left open; decided and fixed on 2026-12-26). Nothing had been
+released: the release workflow had not run on a tag. N3 (real devices), the real-NIC part of N6 and the 24-hour soak of N7 are not
 done. The Status block of each item in §6 "Next phase" says what is done, what is unverified and what remains. What comes after is
 planned in §6 "Value phase" (P1–P5). See [Delivery order](#delivery-order) for the next work and its dependencies. A first pass
 over the value phase on 2026-12-26 did the parts of P1, P2 and P3 that need no decision of §11 and no release: their Status blocks
@@ -335,7 +335,7 @@ N1–N7 closed DoD clauses that the table above lists as not met. Their tasks an
 
 | Item | State on 2026-12-26 | Carried by |
 |------|---------------------|------------|
-| N1: Preparing the v0.1.0 release | The release workflow, the packages and the documents are written; no tag has been pushed | P1, §11 #26 |
+| N1: Preparing the first release | The release workflow, the packages and the documents are written; no tag has been pushed | P1, §11 #26 |
 | N2: Stabilizing CI | `ci.yml` and `interop.yml` pass on `main` every night; the strict component run is the remaining proof | P1 |
 | N3: Interoperability with real devices | Not done: SR Linux does not start in the development container, no vJunos image | P2 |
 | N4: OTLP export | Done (ADR 0018, SPEC §9.11) | – |
@@ -352,7 +352,7 @@ open; the Status blocks of those items stay the record of what was done.
 
 #### Delivery order
 
-P1–P5 group work by purpose. Only P1 sets the scope of v0.1.0. Commands and fields below are proposals until specified in SPEC.
+P1–P5 group work by purpose. Only P1 sets the scope of the first release. Commands and fields below are proposals until specified in SPEC.
 
 | When | Work | Evidence of completion |
 |------|------|------------------------|
@@ -405,14 +405,14 @@ The JSON retained the requested features in `spec`. It gave no explicit list of 
 successful RTT measurement for evidence that the reflector reported DSCP. P3 makes that distinction visible, and P2 uses it
 to decide whether a peer passed an extension test.
 
-#### P1: Release v0.1.0 and the public face
+#### P1: Release v0.9.0 and the public face
 
 Takes over the open clauses of N1 and N2 and the 24-hour soak of N7. P2 and P3 can use local builds while the release is prepared.
 
 - **Tasks**:
-  - Push `v0.1.0-rc.1` (the maintainer's action, §11 #26); the first run of `release.yml`; check the signatures as in
-    docs/ops/release.md and the `sigstore/cosign-installer` pin (§11 #17); make the ghcr.io package public. Then tag v0.1.0 and move
-    the CHANGELOG "Unreleased" section to `[0.1.0]`
+  - Push `v0.9.0-rc.1` (the maintainer's action, §11 #26); the first run of `release.yml`; check the signatures as in
+    docs/ops/release.md and the `sigstore/cosign-installer` pin (§11 #17); make the ghcr.io package public. Then tag
+    v0.9.0, whose section of the CHANGELOG is written
   - A ruleset that restricts who can create `v*` tags (§11 #17)
   - The first run of `fuzz.yml`: 10 minutes for each target (N2)
   - The 24-hour soak, with the SQLite store, on a host without other load (N7)
@@ -425,7 +425,7 @@ Takes over the open clauses of N1 and N2 and the 24-hour soak of N7. P2 and P3 c
     vulnerability; the exposure of a reflector is in docs/ops/troubleshooting.md), issue and pull-request templates, and automatic
     updates of the Go modules and of the pinned Actions
 - **DoD**:
-  - v0.1.0 is released with the tar.gz, deb, rpm, signed checksums and the signed image, and the DoD of N1 and N2 is met
+  - v0.9.0 is released with the tar.gz, deb, rpm, signed checksums and the signed image, and the DoD of N1 and N2 is met
   - Each documented installation method has been tried on a clean host or in CI. The one-host example works without root,
     an external peer or a pre-existing daemon
   - The 24-hour soak is recorded in docs/ops/performance.md and meets the DoD of M5
@@ -441,8 +441,7 @@ Takes over the open clauses of N1 and N2 and the 24-hour soak of N7. P2 and P3 c
     a network namespace; Docker itself was not available. docs/ops/troubleshooting.md has the case
   - Open: everything that needs a tag (the release, the clean-install checks, the ghcr.io package), the tag ruleset, the first run
     of `fuzz.yml`, the 24-hour soak, and the settings only the maintainer can change (description, topics, private vulnerability
-    reporting, which SECURITY.md relies on). The README's "Nothing has been released yet" note and the matching sentence of
-    SECURITY.md are to be deleted at the release
+    reporting, which SECURITY.md relies on)
   - Reported, not decided: gotwampd does not start with its default listeners on a kernel without IPv6 (`[::]:862` cannot be bound)
 
 #### P2: Proof of interoperability
@@ -534,8 +533,8 @@ equipment, that table decides whether to try gotwamp.
     §9.5): emirica has no cryptography, and halacs/twamp_nc derives the Token key wrongly and lacks RFC 7750. Do not repeat
     the search until a new project appears or that defect is fixed. Found on the way: teaparty's reflector panics on a
     Location TLV over IPv6, where the STAMP suite expected an answer; the suite now asserts what the peer does
-  - Unverified: the nightly jobs at any commit after `7f53d23` (STAMP TLVs and authenticated mode, shared control connections,
-    comparisons, `dont_fragment`); the Docker image and the nightly job of the emirica suite; RFC 6038 and RFC 7750 with a
+  - The jobs of all five peers, emirica included, passed on 2026-12-27 on `main` and run for every pull request since (§11 #54)
+  - Unverified: RFC 6038 and RFC 7750 with a
     security mode (no peer), RFC 7750 over IPv6 and RFC 6038 over IPv6 as Server (defects of emirica); teaparty's
     reflector over IPv6 (in the guest it failed over IPv4 too: it reads one datagram per wake-up)
   - Open: SR Linux in CI; vJunos; captures of the perfSONAR runs
@@ -961,7 +960,7 @@ and rows 30–33 in v0.9.
 | 23 | Number of sessions created through the API | `daemon.limits.max_sessions`, default 10,000 (1–100,000), counts configured and API-created sessions together: `CreateSession` beyond it gets ResourceExhausted, and a configuration or reload beyond it is refused. It was 5,000 for a few hours, until row 24 was decided. With 10,000 sessions the real binary started in 0.97s and the answer to a reload replacing them all is 2.5MB; above the default, that answer can pass gRPC's 4MiB, and more than 8,192 test sockets at once need a wider `sender_port_range` (read from the code, not tested). An API client that fills the limit blocks a reload that adds sessions | Decided (2026-12-26) |
 | 24 | Size of the `ListSessions` response | Paged, by name: at most 400 sessions a page (6,312 octets per session with every field at its longest), and a page ends before it exceeds 3MiB, because label names and error texts have no length limit; `sessions_total`. `gotwamp session list` follows the pages and shows every session. A gRPC client that does not follow the pages sees the first 400 | Decided (2026-12-26) |
 | 25 | The per-packet records when no reply arrives | The store keeps the records of "the latest run or window", but three cases disagree: a run that fails before sending keeps the records of the run before, a run that loses every packet leaves none, and a continuous run aborted just after a window opened discards the records of the window before. Nothing reads them through the API today (the store's `Packets` has no caller outside the tests and the SQLite store). Found by the review of #13 | Decided and implemented 2026-12-26 (SPEC §9.4): the records are always those of the run or window of the latest summary in the history. A run that fails before it sends has a run_error and no summary, so it changes nothing. Records are not persisted: after a restart a session has none until its next summary, which an API that exposes them must tell apart from "nothing sent" |
-| 26 | When to push `v0.1.0-rc.1` | Proposed: now, before P2. The release workflow, the signing and the ghcr.io package can only be verified by running them on a tag, and a release candidate promises nothing about interoperability. The alternative is to wait for the compatibility table of P2, so that the first release carries it | Open; the maintainer (P1) |
+| 26 | When to push the first release candidate | Proposed: now, before P2. The release workflow, the signing and the ghcr.io package can only be verified by running them on a tag, and a release candidate promises nothing about interoperability. The alternative is to wait for the compatibility table of P2, so that the first release carries it | Decided 2026-12-28: the first release is v0.9.0, with the compatibility table, and the maintainer makes it |
 | 27 | The scope of a public Go library | Proposed: the protocol layer first (`wire`, `ntptime`, `errest`, `stats`), which uses the standard library only and does no I/O; the sender and the reflector stay internal until their interfaces have settled, because a public API of them has to be kept stable through every refactoring of the daemon | Deferred (2026-12-27); the proposal stands for when a user of the library appears |
 | 28 | STAMP beyond the base packet | ADR 0012 limits STAMP to the base packet and the SSID. P4 proposes TLV processing, the authenticated mode and sessions by SSID, which reverses that decision and needs a new ADR. The reason to reconsider: STAMP is what SR Linux and Junos OS Evolved implement beside TWAMP, and where most new extensions go | Decided 2026-12-26 (ADR 0024): TLV processing and sessions by SSID. Decided 2026-12-27 (ADR 0025): the authenticated mode and the HMAC TLV, with the keys of the keys files and the reflector's key chosen by the SSID. The rule that tells TLVs from TWAMP padding by the U flag stays |
 | 29 | Other OSes | A non-goal since v0.1 (§1.3). For macOS and Windows, decide whether to start with remote access to Linux or also support local `ping --direct` with user-space timestamps | Open on demand (P5) |
@@ -973,7 +972,7 @@ and rows 30–33 in v0.9.
 | 35 | A newline in a passphrase | Since the RFC inventory, a keys file with a text passphrase that contains CR or LF stops gotwampd at startup (RFC 5357 §3.1, MUST NOT). Such a file, shared with perfSONAR, worked before. The alternative is a warning | Decided 2026-12-26: it stays an error |
 | 36 | The Reflect Octets bound with nothing to reflect | A session with `extensions: [reflect_octets]` and an explicit padding below the bound of RFC 6038 §4.2 (27; 64 in authenticated and encrypted mode) now fails; the defaults are not affected | Decided 2026-12-26: it stays as implemented |
 | 37 | The maximum Count | RFC 5357 §6: "SHOULD have a configuration control to limit the maximum Count value". It is fixed at 32768, the default the RFC recommends; a key would meet the requirement | Decided 2026-12-26: `max_pbkdf2_count` (sender defaults, sessions, `ping --max-pbkdf2-count`), default 32768. Implemented |
-| 38 | Stability of the JSON output | docs/ops/output.md describes the output and promises only what the CHANGELOG does (breaking changes are allowed in v0.x and listed). Proposed for v0.1.0: fields are added, not renamed or removed, between minor versions | Decided 2026-12-26: additive between releases from v0.1.0 on; a rename or removal is announced one minor version ahead (ADR 0022) |
+| 38 | Stability of the JSON output | docs/ops/output.md describes the output and promises only what the CHANGELOG does (breaking changes are allowed in v0.x and listed). Proposed for the first release: fields are added, not renamed or removed, between minor versions | Decided 2026-12-26: additive between releases from the first one (v0.9.0) on; a rename or removal is announced one minor version ahead (ADR 0022) |
 | 39 | 862/udp and concurrent Full sessions | RFC 8545 §5.3 expects that the reallocated port does not hinder concurrent test sessions between the same test points. gotwampd opens one socket per Full session, so one session at a time gets 862/udp at an address, and none where a Light listener holds it; the others get an alternate port, which RFC 8545 §5.1 permits. Sharing one socket by the 4-tuple would be a new feature | Decided 2026-12-27: kept as it is, described in SPEC §5.8. A firewall in front of a Full reflector lets `test_port_range` through as well |
 | 40 | Defaults of the bounds of delegated measurements | ADR 0030 adds bounds per client and by port. Restrictive defaults change what an existing delegation allows; permissive ones leave the gap open | Decided 2026-12-27: `control_ports` and `light_ports` are 862 only; `sender_ports` is 1024-65535; the limits per client are off by default, with a warning when two or more `delegated_names` have none; the ports of `sender.defaults` get no exemption; the test port a Full server names is not bounded |
 | 41 | A comparison in Full on one control connection | ADR 0031: when to fall back to a connection per row, and what a failed row does | Decided 2026-12-27: fall back after any refusal but Accept 3 (perfSONAR answers 1, gotwampd 4, emirica 5 at their limits); a failed row keeps its session until the common stop; no flag forces separate connections; requests go one at a time; `ping` names the connections only when they were separate |

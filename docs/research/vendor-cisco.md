@@ -2,7 +2,7 @@
 
 # Cisco TWAMP / TWAMP Light implementation survey (for gotwamp design + interop test plan)
 
-Scope: IOS-XE, IOS-XR (incl. XRd/XRv9000), NX-OS (incl. N9Kv), plus lab-image availability. ~60 pages fetched (list at the end). Facts carry the URL they came from; anything not confirmed from a primary source is marked **UNVERIFIED**. Note: Cisco Community threads are behind Cloudflare (HTTP 403 for WebFetch/curl/r.jina.ai; web.archive.org is blocked by the tool), so community content is only cited from search snippets and marked UNVERIFIED. Web search budget was exhausted near the end, so a few secondary items (NX-OS command-reference ranges, XR "source address filtering" CLI) could not be chased further.
+Scope: IOS-XE, IOS-XR (incl. XRd/XRv9000), NX-OS (incl. N9Kv), plus lab-image availability. ~60 pages fetched (list at the end). Facts carry the URL they came from; anything not confirmed from a primary source is marked **UNVERIFIED**. Note: Cisco Community threads are behind Cloudflare (HTTP 403), so community content is only cited from search snippets and marked UNVERIFIED. A few secondary items (NX-OS command-reference ranges, XR "source address filtering" CLI) were not followed up.
 
 ---
 
