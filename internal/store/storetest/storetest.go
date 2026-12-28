@@ -424,10 +424,23 @@ func packetsWindows(t *testing.T, newStore Factory) {
 	s.Publish(summaryOf("r1", 3))
 	checkRecords(t, s, "window 3 last", 30, -32)
 
-	// The run breaks off with window 5 open; the next one starts at 0.
+	// A window can fail while the run goes on (SPEC §7.2): the windows before
+	// and after it keep theirs.
 	s.Publish(packetEvent("r1", 5, 50))
+	s.Publish(packetEvent("r1", 7, 70))
+	s.Publish(summaryOf("r1", 6))
 	s.Publish(runError("r1"))
-	checkRecords(t, s, "ended without a summary of window 5", 30, -32)
+	s.Publish(lostEvent("r1", 5, 51))
+	s.Publish(summaryOf("r1", 5))
+	checkRecords(t, s, "window 5 after window 6 failed", 50, -52)
+	s.Publish(packetEvent("r1", 7, 71))
+	s.Publish(summaryOf("r1", 7))
+	checkRecords(t, s, "window 7 after window 6 failed", 70, 71)
+
+	// The run breaks off with window 8 open; the next one starts at 0.
+	s.Publish(packetEvent("r1", 8, 80))
+	s.Publish(runError("r1"))
+	checkRecords(t, s, "ended without a summary of window 8", 70, 71)
 	s.Publish(packetEvent("r2", 0, 0))
 	s.Publish(summaryOf("r2", 0))
 	checkRecords(t, s, "new run at a lower window index", 0)

@@ -159,6 +159,87 @@ func TestKernelT1NoWait(t *testing.T) {
 	})
 }
 
+// TestKernelT1Never: where no T1' ever comes, as with a driver that gives none,
+// the replies do not wait for one after another: that would put the receiver
+// further behind with each reply, until the socket overflows.
+func TestKernelT1Never(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		l := newTxLink()
+		l.stampOf = func(uint32) txBehavior { return txBehavior{never: true} }
+		cfg := testConfig(200)
+		cfg.Interval, cfg.TxTimestampWait = 10*time.Millisecond, 20*time.Millisecond
+		var behind time.Duration
+		sum, _, err := startRun(t.Context(), t, cfg, l.link, WithConn(l), WithHooks(Hooks{
+			Packet: func(p PacketResult) { behind = max(behind, time.Since(p.Record.T4)) },
+		}))
+		if err != nil || sum.Received != 200 || sum.TxMissing != 200 {
+			t.Errorf("received %d, missing %d, %v", sum.Received, sum.TxMissing, err)
+		}
+		if limit := cfg.TxTimestampWait + txPollInterval; behind > limit {
+			t.Errorf("a reply was handled %v after it arrived, want at most %v", behind, limit)
+		}
+	})
+}
+
+// TestKernelT1Ended: a socket whose transmit timestamps have ended is not
+// waited for.
+func TestKernelT1Ended(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		l := &endedTxLink{txLink: newTxLink()}
+		l.stampOf = func(uint32) txBehavior { return txBehavior{never: true} }
+		var behind time.Duration
+		sum, _, err := startRun(t.Context(), t, testConfig(5), l.link, WithConn(l), WithHooks(Hooks{
+			Packet: func(p PacketResult) { behind = max(behind, time.Since(p.Record.T4)) },
+		}))
+		if err != nil || !sum.TxTimestamps || sum.TxMissing != 5 || behind != 0 {
+			t.Errorf("T1' %v, missing %d, handled after up to %v, %v", sum.TxTimestamps, sum.TxMissing, behind, err)
+		}
+	})
+}
+
+// endedTxLink is a txLink whose transmit timestamps end once the run has begun.
+type endedTxLink struct {
+	*txLink
+	begun bool
+}
+
+func (l *endedTxLink) TxTimestamps() bool {
+	on := !l.begun
+	l.begun = true
+	return on
+}
+
+// rejectingLink is a txLink on a network card whose clock is off: the receive
+// times are the software ones that tstamp put in place of the card's.
+type rejectingLink struct{ *txLink }
+
+func (rejectingLink) Mode() tstamp.Mode { return tstamp.ModeHardware }
+
+func (l rejectingLink) ReadFrom(b []byte) (int, netip.AddrPort, tstamp.RxMeta, error) {
+	n, from, meta, err := l.txLink.ReadFrom(b)
+	meta.HardwareRejected = true
+	return n, from, meta, err
+}
+
+// TestCardClockAhead: a card whose clock is ahead by less than the round trip
+// takes T1' between T1 and T4, where nothing shows that it is wrong but the
+// receive times. T1' is not used then.
+func TestCardClockAhead(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		l := newTxLink()
+		l.stampOf = func(uint32) txBehavior { return txBehavior{offset: 5 * time.Millisecond} }
+		sum, rec, err := startRun(t.Context(), t, testConfig(5), l.link, WithConn(rejectingLink{l}))
+		if err != nil || sum.TxInvalid != 5 || sum.TxMissing != 0 || sum.RTT.Median != 10*time.Millisecond {
+			t.Errorf("invalid %d, missing %d, RTT %+v, %v", sum.TxInvalid, sum.TxMissing, sum.RTT, err)
+		}
+		for _, p := range rec.packets {
+			if p.T1FromKernel {
+				t.Errorf("seq %d used T1'", p.Record.SenderSeq)
+			}
+		}
+	})
+}
+
 func TestTxTracker(t *testing.T) {
 	l := newTxLink()
 	if newTxTracker(l.link, 0, 1) != nil {
@@ -186,7 +267,7 @@ func TestTxTracker(t *testing.T) {
 		t.Error("seq 1024 has no T1'")
 	}
 	tr.stamp(77, time.Now()) // an identifier never handed out
-	if _, outcome := tr.t1(5, time.Now(), time.Now()); outcome != txMissing {
+	if _, outcome := tr.t1(5, time.Now(), tstamp.RxMeta{At: time.Now()}); outcome != txMissing {
 		t.Errorf("unknown seq: %v", outcome)
 	}
 

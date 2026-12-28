@@ -1055,6 +1055,46 @@ func TestForwardDuplicateExtendsWindow(t *testing.T) {
 	}
 }
 
+// TestForeignReflection: a number that the reflector gave to a packet of
+// another window leaves the direction of loss unknown when it is in the range
+// of this one, and the base of the next window when it is behind it.
+func TestForeignReflection(t *testing.T) {
+	for _, tc := range []struct {
+		foreign        uint32
+		stateless      bool
+		lose           bool
+		split, hasNext bool
+	}{
+		{foreign: 9, lose: true, split: true}, // of the window before
+		{foreign: 10, lose: true},
+		{foreign: 11, lose: true},
+		{foreign: 9, split: true, hasNext: true},
+		{foreign: 13, split: true}, // nothing is lost, but R 13 is taken
+		{foreign: 10, stateless: true, lose: true},
+	} {
+		a := NewAccumulator(Config{StatelessReflector: tc.stateless})
+		a.SetReflectorBase(10)
+		sendAll(t, a, 3)
+		r := uint32(10)
+		for i := range uint32(3) {
+			if tc.lose && i == 1 {
+				continue
+			}
+			a.Add(reply(i, r, float64(100*i), 10, 1, 10))
+			r++
+		}
+		a.ForeignReflection(tc.foreign)
+		a.ForeignReflection(3)
+		a.Expire(t0.Add(ms(200)+DefaultTimeout), nil)
+		if s := a.Summary(); s.LossSplitValid != tc.split || s.LostReverse != 0 {
+			t.Errorf("%+v: split %v, reverse %d", tc, s.LossSplitValid, s.LostReverse)
+		}
+		if base, ok := a.NextReflectorBase(); ok != tc.hasNext {
+			t.Errorf("%+v: next base %d, %v", tc, base, ok)
+		}
+	}
+}
+
 func TestUnsentSequenceReused(t *testing.T) {
 	a := NewAccumulator(Config{})
 	if !a.Sent(7, t0) || !a.Unsent(7) || !a.Sent(7, t0.Add(ms(100))) {

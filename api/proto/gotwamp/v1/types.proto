@@ -877,6 +877,9 @@ enum QualityReason {
   // The first row of a comparison has no usable value to compare with. For
   // thresholds only.
   QUALITY_REASON_BASELINE_UNUSABLE = 23;
+  // The sending host could not send some of the packets (send_errors), so that
+  // the loss is not that of the test that was asked for.
+  QUALITY_REASON_SEND_ERRORS = 24;
 }
 
 // MetricQuality says whether a metric of a RunSummary can be used.
@@ -1057,6 +1060,10 @@ message RunSummary {
   google.protobuf.Timestamp ended_at = 8;
   // Packets sent, excluding send errors.
   uint32 sent = 9;
+  // Packets that were due and that the sending host could not send, for
+  // example for want of a route or because a packet filter of its own refused
+  // them. They are in no other count.
+  uint32 send_errors = 56;
   // Unique Sender Sequence Numbers received.
   uint32 received = 10;
   // Packets not received within the timeout.
@@ -1105,7 +1112,9 @@ message RunSummary {
   ClockInfo clock = 27;
   // The run was interrupted before completion.
   bool aborted = 28;
-  // The results are unreliable (for example, the control connection was lost).
+  // The results are unreliable (for example, the control connection was lost),
+  // or there are none, as the sending host could send no packet of a
+  // monitoring session.
   bool invalid = 29;
   // Whether this summarizes a run or a window.
   SummaryKind kind = 30;
@@ -1117,7 +1126,8 @@ message RunSummary {
   // used instead).
   uint64 tx_timestamp_missing = 33;
   // Replies whose kernel TX timestamp was more than 100us before the
-  // user-space T1 or after T4 (user-space T1 used instead).
+  // user-space T1 or after T4, or that of a network card whose receive
+  // timestamp was not used (user-space T1 used instead).
   uint64 tx_timestamp_invalid = 34;
   // DSCP and ECN at the reflector, as the replies reported them; unset when
   // none did (RFC 7750, or the Class of Service TLV of RFC 8972). Whether they

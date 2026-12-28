@@ -282,7 +282,7 @@ func (u *udpConn) WriteToFrom(b []byte, to netip.AddrPort, from netip.Addr, tos 
 	return at, err
 }
 
-func (u *udpConn) TxTimestamps() bool { return u.tx.txq != nil }
+func (u *udpConn) TxTimestamps() bool { return u.tx.txq != nil && !u.tx.txq.stopped.Load() }
 
 func (u *udpConn) WriteToID(b []byte, to netip.AddrPort, tos int) (time.Time, uint32, error) {
 	if u.tx.txq == nil {

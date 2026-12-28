@@ -72,7 +72,8 @@ func (r *Runner) listen(network string, local netip.AddrPort, opts tstamp.Option
 
 // Run carries out one run of p with the test parameters cfg (the plan's, or
 // the scheduler's for a continuous session). Control protocol failures come
-// back as *schedule.StageError.
+// back as *schedule.StageError. A run with a Count of which no packet could be
+// sent fails too, after its summary.
 func (r *Runner) Run(ctx context.Context, p *Plan, cfg sender.Config, hooks sender.Hooks, obs Observer) (sender.Summary, error) {
 	if obs.Started == nil {
 		obs.Started = func(Start) {}
@@ -99,7 +100,7 @@ func (r *Runner) Run(ctx context.Context, p *Plan, cfg sender.Config, hooks send
 		return sender.Summary{}, &schedule.StageError{Stage: "connect", Err: err}
 	}
 	if p.Full {
-		return r.runFull(ctx, p, cfg, addr, opts, obs)
+		return unlessNothingSent(r.runFull(ctx, p, cfg, addr, opts, obs))
 	}
 
 	target := netip.AddrPortFrom(addr, p.receiverPort)
@@ -117,7 +118,16 @@ func (r *Runner) Run(ctx context.Context, p *Plan, cfg sender.Config, hooks send
 	}
 	defer snd.Close()
 	obs.Started(Start{Local: displayLocal(conn.LocalAddr(), target, cfg.Interface), Remote: target, Negotiation: snd.Negotiation()})
-	return snd.Run(ctx)
+	return unlessNothingSent(snd.Run(ctx))
+}
+
+// unlessNothingSent makes a run without an error a failure when no packet of it
+// could be sent.
+func unlessNothingSent(sum sender.Summary, err error) (sender.Summary, error) {
+	if err == nil {
+		err = sum.NothingSent()
+	}
+	return sum, err
 }
 
 func (r *Runner) runFull(ctx context.Context, p *Plan, cfg sender.Config, addr netip.Addr, opts []sender.Option, obs Observer) (sender.Summary, error) {

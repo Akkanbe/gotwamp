@@ -149,6 +149,8 @@ type window struct {
 	// they are read after that or after the transmitter has ended.
 	notSentTooLarge uint64
 	notSentMTU      int
+	// sendError is Summary.SendError, written and read like them.
+	sendError string
 	// The other counters are used by the receiver only.
 	malformed, foreign   uint64
 	authFailed           uint64
@@ -392,8 +394,11 @@ func (r *run) send(w *window, seq uint32) {
 		r.refused(w, len(b))
 	default:
 		r.mu.Lock()
-		w.acc.Unsent(seq)
+		unsent := w.acc.Unsent(seq)
 		r.mu.Unlock()
+		if unsent && w.sendError == "" {
+			w.sendError = err.Error()
+		}
 	}
 	if r.tx != nil {
 		// Collect T1' every iteration (SPEC §8.2), which also keeps the
@@ -621,11 +626,16 @@ func (r *run) handle(n int, from netip.AddrPort, meta tstamp.RxMeta) bool {
 	// A T1 that could not be read cannot be compared with T1'.
 	paired := r.tx != nil && !rec.SenderClock.UnsupportedFormat
 	if paired {
-		rec.T1, outcome = r.tx.t1(p.SenderSeq, rec.T1, rec.T4)
+		rec.T1, outcome = r.tx.t1(p.SenderSeq, rec.T1, meta)
 	}
 
 	r.mu.Lock()
 	res := w.acc.Add(rec)
+	if p.SenderSeq-w.first >= r.perWindow { // of a window that has been summarized
+		for _, open := range r.windows {
+			open.acc.ForeignReflection(p.Seq)
+		}
+	}
 	r.mu.Unlock()
 	if res.Kind == stats.KindAccepted {
 		w.format.accepted(p.ErrorEstimate)
@@ -795,6 +805,7 @@ func (r *run) emit(w *window, now time.Time, aborted bool) {
 		Aborted:           aborted,
 		NotSentTooLarge:   w.notSentTooLarge,
 		NotSentMTU:        w.notSentMTU,
+		SendError:         w.sendError,
 		Malformed:         w.malformed,
 		AuthFailed:        w.authFailed,
 		ReflectedMismatch: w.reflectedMismatch,

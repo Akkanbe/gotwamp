@@ -120,6 +120,7 @@ func summaryFields(s sender.Summary, session, runID string, spec *gotwampv1.Test
 		Received:         clamp32(s.Received),
 		Lost:             clamp32(s.Lost),
 		LossRatio:        s.LossRatio,
+		SendErrors:       clamp32(s.SendErrors),
 		NotSentTooLarge:  clamp32(s.NotSentTooLarge),
 		NotSentMtu:       u32(s.NotSentMTU),
 		RepliesDiscarded: discardsProto(s),

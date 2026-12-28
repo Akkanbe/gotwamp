@@ -1408,6 +1408,9 @@ const (
 	// The first row of a comparison has no usable value to compare with. For
 	// thresholds only.
 	QualityReason_QUALITY_REASON_BASELINE_UNUSABLE QualityReason = 23
+	// The sending host could not send some of the packets (send_errors), so that
+	// the loss is not that of the test that was asked for.
+	QualityReason_QUALITY_REASON_SEND_ERRORS QualityReason = 24
 )
 
 // Enum value maps for QualityReason.
@@ -1428,6 +1431,7 @@ var (
 		12: "QUALITY_REASON_ABORTED_RUN",
 		13: "QUALITY_REASON_INVALID_RUN",
 		23: "QUALITY_REASON_BASELINE_UNUSABLE",
+		24: "QUALITY_REASON_SEND_ERRORS",
 	}
 	QualityReason_value = map[string]int32{
 		"QUALITY_REASON_UNSPECIFIED":                 0,
@@ -1445,6 +1449,7 @@ var (
 		"QUALITY_REASON_ABORTED_RUN":                 12,
 		"QUALITY_REASON_INVALID_RUN":                 13,
 		"QUALITY_REASON_BASELINE_UNUSABLE":           23,
+		"QUALITY_REASON_SEND_ERRORS":                 24,
 	}
 )
 
@@ -4544,6 +4549,10 @@ type RunSummary struct {
 	EndedAt *timestamppb.Timestamp `protobuf:"bytes,8,opt,name=ended_at,json=endedAt,proto3" json:"ended_at,omitempty"`
 	// Packets sent, excluding send errors.
 	Sent uint32 `protobuf:"varint,9,opt,name=sent,proto3" json:"sent,omitempty"`
+	// Packets that were due and that the sending host could not send, for
+	// example for want of a route or because a packet filter of its own refused
+	// them. They are in no other count.
+	SendErrors uint32 `protobuf:"varint,56,opt,name=send_errors,json=sendErrors,proto3" json:"send_errors,omitempty"`
 	// Unique Sender Sequence Numbers received.
 	Received uint32 `protobuf:"varint,10,opt,name=received,proto3" json:"received,omitempty"`
 	// Packets not received within the timeout.
@@ -4592,7 +4601,9 @@ type RunSummary struct {
 	Clock *ClockInfo `protobuf:"bytes,27,opt,name=clock,proto3" json:"clock,omitempty"`
 	// The run was interrupted before completion.
 	Aborted bool `protobuf:"varint,28,opt,name=aborted,proto3" json:"aborted,omitempty"`
-	// The results are unreliable (for example, the control connection was lost).
+	// The results are unreliable (for example, the control connection was lost),
+	// or there are none, as the sending host could send no packet of a
+	// monitoring session.
 	Invalid bool `protobuf:"varint,29,opt,name=invalid,proto3" json:"invalid,omitempty"`
 	// Whether this summarizes a run or a window.
 	Kind SummaryKind `protobuf:"varint,30,opt,name=kind,proto3,enum=gotwamp.v1.SummaryKind" json:"kind,omitempty"`
@@ -4604,7 +4615,8 @@ type RunSummary struct {
 	// used instead).
 	TxTimestampMissing uint64 `protobuf:"varint,33,opt,name=tx_timestamp_missing,json=txTimestampMissing,proto3" json:"tx_timestamp_missing,omitempty"`
 	// Replies whose kernel TX timestamp was more than 100us before the
-	// user-space T1 or after T4 (user-space T1 used instead).
+	// user-space T1 or after T4, or that of a network card whose receive
+	// timestamp was not used (user-space T1 used instead).
 	TxTimestampInvalid uint64 `protobuf:"varint,34,opt,name=tx_timestamp_invalid,json=txTimestampInvalid,proto3" json:"tx_timestamp_invalid,omitempty"`
 	// DSCP and ECN at the reflector, as the replies reported them; unset when
 	// none did (RFC 7750, or the Class of Service TLV of RFC 8972). Whether they
@@ -4723,6 +4735,13 @@ func (x *RunSummary) GetEndedAt() *timestamppb.Timestamp {
 func (x *RunSummary) GetSent() uint32 {
 	if x != nil {
 		return x.Sent
+	}
+	return 0
+}
+
+func (x *RunSummary) GetSendErrors() uint32 {
+	if x != nil {
+		return x.SendErrors
 	}
 	return 0
 }
@@ -6111,7 +6130,7 @@ const file_gotwamp_v1_types_proto_rawDesc = "" +
 	"\x0enot_understood\x18\x03 \x01(\x04R\rnotUnderstood\x12\x1c\n" +
 	"\tmalformed\x18\x04 \x01(\x04R\tmalformed\x12!\n" +
 	"\fnot_verified\x18\x05 \x01(\x04R\vnotVerified\x12\x18\n" +
-	"\amissing\x18\x06 \x01(\x04R\amissing\"\x9c\x0f\n" +
+	"\amissing\x18\x06 \x01(\x04R\amissing\"\xbd\x0f\n" +
 	"\n" +
 	"RunSummary\x12\x18\n" +
 	"\asession\x18\x01 \x01(\tR\asession\x12\x15\n" +
@@ -6123,7 +6142,9 @@ const file_gotwamp_v1_types_proto_rawDesc = "" +
 	"\n" +
 	"started_at\x18\a \x01(\v2\x1a.google.protobuf.TimestampR\tstartedAt\x125\n" +
 	"\bended_at\x18\b \x01(\v2\x1a.google.protobuf.TimestampR\aendedAt\x12\x12\n" +
-	"\x04sent\x18\t \x01(\rR\x04sent\x12\x1a\n" +
+	"\x04sent\x18\t \x01(\rR\x04sent\x12\x1f\n" +
+	"\vsend_errors\x188 \x01(\rR\n" +
+	"sendErrors\x12\x1a\n" +
 	"\breceived\x18\n" +
 	" \x01(\rR\breceived\x12\x12\n" +
 	"\x04lost\x18\v \x01(\rR\x04lost\x12\x1d\n" +
@@ -6351,7 +6372,7 @@ const file_gotwamp_v1_types_proto_rawDesc = "" +
 	"Assumption\x12\x1a\n" +
 	"\x16ASSUMPTION_UNSPECIFIED\x10\x00\x12\"\n" +
 	"\x1eASSUMPTION_DSCP_ECN_MONITORING\x10\x01\x12\x14\n" +
-	"\x10ASSUMPTION_STAMP\x10\x02*\xc9\x04\n" +
+	"\x10ASSUMPTION_STAMP\x10\x02*\xe9\x04\n" +
 	"\rQualityReason\x12\x1e\n" +
 	"\x1aQUALITY_REASON_UNSPECIFIED\x10\x00\x12\x1d\n" +
 	"\x19QUALITY_REASON_NO_PACKETS\x10\x01\x12\x1d\n" +
@@ -6368,7 +6389,8 @@ const file_gotwamp_v1_types_proto_rawDesc = "" +
 	"*QUALITY_REASON_REFLECTOR_SEQUENCE_UNUSABLE\x10\v\x12\x1e\n" +
 	"\x1aQUALITY_REASON_ABORTED_RUN\x10\f\x12\x1e\n" +
 	"\x1aQUALITY_REASON_INVALID_RUN\x10\r\x12$\n" +
-	" QUALITY_REASON_BASELINE_UNUSABLE\x10\x17*\x98\x01\n" +
+	" QUALITY_REASON_BASELINE_UNUSABLE\x10\x17\x12\x1e\n" +
+	"\x1aQUALITY_REASON_SEND_ERRORS\x10\x18*\x98\x01\n" +
 	"\x10ThresholdOutcome\x12!\n" +
 	"\x1dTHRESHOLD_OUTCOME_UNSPECIFIED\x10\x00\x12\x1c\n" +
 	"\x18THRESHOLD_OUTCOME_PASSED\x10\x01\x12\x1e\n" +

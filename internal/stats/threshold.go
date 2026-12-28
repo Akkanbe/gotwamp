@@ -170,6 +170,14 @@ func (t Threshold) evaluate(row, base measured) ThresholdResult {
 	r := ThresholdResult{Condition: t.text, Metric: t.metric.name, Outcome: OutcomeNotEvaluated, Unit: t.metric.unit}
 	r.Limit, _ = t.limit.Float64()
 	value, reasons := t.metric.valueIn(row)
+	least := value
+	if slices.Equal(reasons, []Reason{ReasonSendErrors}) {
+		// The loss is at least what it would be with an answer to every packet
+		// that the host could not send.
+		answered := *row.summary
+		answered.Sent += answered.SendErrors
+		value, least = t.metric.value(row.summary), t.metric.value(&answered)
+	}
 	r.Reasons = reasons
 	if t.relative {
 		var below *big.Rat
@@ -183,17 +191,22 @@ func (t Threshold) evaluate(row, base measured) ThresholdResult {
 		f, _ := below.Float64()
 		r.Baseline = &f
 		if value != nil {
-			value = new(big.Rat).Sub(value, below)
+			value, least = new(big.Rat).Sub(value, below), new(big.Rat).Sub(least, below)
 		}
 	}
 	if value == nil {
 		return r
 	}
-	r.Value, _ = value.Float64()
-	r.Outcome = OutcomePassed
-	if cmp := value.Cmp(t.limit); cmp > 0 || cmp == 0 && t.inclusive {
-		r.Outcome = OutcomeBreached
+	cmp := least.Cmp(t.limit)
+	switch {
+	case cmp > 0 || cmp == 0 && t.inclusive:
+		r.Outcome, r.Reasons = OutcomeBreached, nil
+	case len(reasons) > 0:
+		return r
+	default:
+		r.Outcome = OutcomePassed
 	}
+	r.Value, _ = value.Float64()
 	return r
 }
 

@@ -133,6 +133,9 @@ type Accumulator struct {
 	rMinSet      bool
 	knownBase    uint32
 	knownBaseSet bool
+	// foreignMax is the largest number given to ForeignReflection.
+	foreignMax uint32
+	foreignSet bool
 	// seqDiffer is set once a reply carries a Reflector Sequence Number
 	// other than its Sender Sequence Number.
 	seqDiffer bool
@@ -608,19 +611,28 @@ func (a *Accumulator) SetReflectorBase(base uint32) {
 	a.knownBase, a.knownBaseSet = base, true
 }
 
+// ForeignReflection records that a reply to a packet of another window had the
+// Reflector Sequence Number rseq: a copy, made on the forward path, that came
+// after its window was summarized. The number is missing in this window or in
+// the next one, and looks like a reflection whose reply was lost.
+func (a *Accumulator) ForeignReflection(rseq uint32) {
+	a.foreignMax, a.foreignSet = max(a.foreignMax, rseq), true
+}
+
 // NextReflectorBase returns the number the reflector gives the first
 // reflection after this run or window: R_max + 1. It is certain only when
 // every reflection of the window was seen: a known base, no packet lost or
 // pending, and numbers without a gap from the base to R_max, forward
 // duplicates included. A lost packet could have been reflected after
-// R_max, its reply lost too, and taken the next number. It is never known
-// for a stateless reflector or a counter that rewound.
+// R_max, its reply lost too, and taken the next number. So has a packet of
+// another window (ForeignReflection). It is never known for a stateless
+// reflector or a counter that rewound.
 func (a *Accumulator) NextReflectorBase() (uint32, bool) {
 	if !a.rMaxSet || a.lost != 0 || a.pending != 0 || a.rewound || a.cfg.StatelessReflector {
 		return 0, false
 	}
 	base, ok := a.reflectorBase()
-	if !ok || a.rMin < base || uint64(a.rMax-base)+1 != a.received+a.dupForward {
+	if !ok || a.rMin < base || uint64(a.rMax-base)+1 != a.received+a.dupForward || a.foreignSet && a.foreignMax > a.rMax {
 		return 0, false
 	}
 	return a.rMax + 1, true
@@ -653,6 +665,11 @@ func (a *Accumulator) splitLoss(s *Summary) {
 	// A number below the base means a packet of the previous window was
 	// overtaken across the boundary, and the windows cannot be told apart.
 	if !ok || a.rMin < base {
+		return
+	}
+	// A number of this window that a packet of another one took would count
+	// as a reply lost.
+	if s.Lost > 0 && a.foreignSet && a.foreignMax >= base {
 		return
 	}
 	// rMax ≥ rMin ≥ base. Every forward duplicate seen took a number of

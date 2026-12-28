@@ -104,22 +104,25 @@ func summaryText(target string, s *gotwampv1.RunSummary) string {
 		if s.GetSpec().GetMode() == gotwampv1.Mode_MODE_LIGHT { // it has none
 			cause = "the run failed"
 		}
+		if nothingSent(s) {
+			cause = "no packet could be sent"
+		}
 		title += " (invalid: " + cause + ")"
 	}
 	fmt.Fprintf(&b, "--- %s %s ---\n", printable(target), title)
-	fmt.Fprintf(&b, "%d sent, %d lost (%.3f%%), %d dup (fwd %d / rev %d), %d reordered\n",
+	fmt.Fprintf(&b, "%d sent, %d lost (%.3f%%), %d dup (fwd %d / rev %d), %d reordered",
 		s.GetSent(), s.GetLost(), 100*s.GetLossRatio(), s.GetDupForward()+s.GetDupReverse(),
 		s.GetDupForward(), s.GetDupReverse(), s.GetReordered())
+	if n := sendErrorNote(s); n != "" {
+		b.WriteString(", " + n)
+	}
+	b.WriteString("\n")
 	b.WriteString(notSentText(s))
 	discarded := discardText(s)
 	b.WriteString(discarded)
 	rtt := s.GetRtt()
 	if rtt.GetSamples() == 0 {
-		none := "no replies"
-		if discarded != "" {
-			none = "no reply could be used"
-		}
-		fmt.Fprintf(&b, "rtt      %s\n", none)
+		fmt.Fprintf(&b, "rtt      %s\n", noDelayText(s, discarded != ""))
 		b.WriteString(featuresText(s) + stampText(s))
 		b.WriteString(thresholdsText(s))
 		return b.String()
@@ -155,6 +158,31 @@ func summaryText(target string, s *gotwampv1.RunSummary) string {
 	b.WriteString(timestampFormatText(s.GetTimestamps()))
 	b.WriteString(thresholdsText(s))
 	return b.String()
+}
+
+// noDelayText tells why a summary has no delays; discarded says that datagrams
+// arrived that were not measured.
+func noDelayText(s *gotwampv1.RunSummary, discarded bool) string {
+	switch {
+	case s.GetReceived() > 0:
+		var why []string
+		if n := s.GetInvalidRtt(); n > 0 {
+			why = append(why, fmt.Sprintf("%d with a negative round trip", n))
+		}
+		if n := s.GetUnsupportedTimestampFormat(); n > 0 {
+			why = append(why, fmt.Sprintf("%d with an inconsistent format", n))
+		}
+		text := "the timestamps gave no usable delay"
+		if len(why) > 0 {
+			text += ": " + strings.Join(why, ", ")
+		}
+		return text
+	case nothingSent(s):
+		return "no packet could be sent"
+	case discarded:
+		return "no reply could be used"
+	}
+	return "no replies"
 }
 
 // errorText renders a run error as "stage: message [reason]", without the

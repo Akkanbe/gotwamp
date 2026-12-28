@@ -12,8 +12,8 @@ import (
 
 // Kernel transmit timestamps (T1', SPEC §8.2).
 const (
-	// defaultTxTimestampWait is tx_timestamp_wait: how long a reply waits
-	// for the T1' of its packet.
+	// defaultTxTimestampWait is tx_timestamp_wait: how long after its
+	// arrival a reply waits for the T1' of its packet.
 	defaultTxTimestampWait = time.Millisecond
 	// txTimestampSlack is how much earlier than the user-space T1 a T1' may
 	// be before it is taken for a mismatch.
@@ -31,7 +31,8 @@ const (
 	txKernel txOutcome = iota
 	// txMissing: no T1' arrived in time; the user-space T1 is used.
 	txMissing
-	// txInvalid: T1' contradicted the user-space T1 or T4; T1 is used.
+	// txInvalid: T1' contradicted the user-space T1 or T4, or the clock of
+	// the network card is off; T1 is used.
 	txInvalid
 )
 
@@ -121,12 +122,20 @@ func (t *txTracker) lookup(seq uint32) (kernel time.Time, stamped, pending bool)
 }
 
 // t1 returns the T1 of a reply to packet seq whose user-space T1 is user and
-// whose T4 is t4: T1' when it arrives within the wait and agrees with both
-// (SPEC §8.2), user otherwise.
-func (t *txTracker) t1(seq uint32, user, t4 time.Time) (time.Time, txOutcome) {
+// which arrived as meta says: T1' when it comes within the wait and agrees with
+// T1 and T4 (SPEC §8.2), user otherwise. The clock of a network card may be
+// ahead by less than the round trip, which T1 and T4 do not show: as long as
+// its receive times are rejected, no T1' is used.
+//
+// The wait counts from T4, so that the replies behind this one wait at the
+// same time and not in turn: where no T1' ever comes, the receiver is at most
+// the wait behind.
+func (t *txTracker) t1(seq uint32, user time.Time, meta tstamp.RxMeta) (time.Time, txOutcome) {
 	kernel, stamped, pending := t.lookup(seq)
-	if pending {
-		deadline := time.Now().Add(t.wait)
+	if pending && t.tt.TxTimestamps() { // they may have ended
+		now := time.Now()
+		// After a step of the wall clock T4 can be ahead of now.
+		deadline := now.Add(t.wait - max(now.Sub(meta.At), 0))
 		for {
 			t.drain()
 			if kernel, stamped, pending = t.lookup(seq); !pending || !time.Now().Before(deadline) {
@@ -138,7 +147,7 @@ func (t *txTracker) t1(seq uint32, user, t4 time.Time) (time.Time, txOutcome) {
 	switch {
 	case !stamped:
 		return user, txMissing
-	case kernel.Before(user.Add(-txTimestampSlack)) || kernel.After(t4):
+	case kernel.Before(user.Add(-txTimestampSlack)) || kernel.After(meta.At) || meta.HardwareRejected:
 		return user, txInvalid
 	}
 	return kernel, txKernel
