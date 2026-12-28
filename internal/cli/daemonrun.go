@@ -246,9 +246,10 @@ func (e overdueError) Error() string {
 }
 
 // runDeadline is how long a run of the resolved spec may take from its
-// start: count × interval + timeout + end_delay, plus slack for the
-// summary and the Stop-Sessions exchange. An exponential schedule may take
-// longer than count × interval, and more so the few packets of a row of a
+// start: count × interval + timeout, and end_delay unless the test is a
+// TWAMP Light one, which does not wait for it, plus slack for the summary
+// and the Stop-Sessions exchange. An exponential schedule may take longer
+// than count × interval, and more so the few packets of a row of a
 // comparison.
 //
 //declscope:shared // run_test of "gotwamp mcp" bounds its runs with it
@@ -260,7 +261,9 @@ func runDeadline(spec *gotwampv1.TestSpec, slack time.Duration) time.Duration {
 			sending = max(sending, deviate.Budget((int(spec.GetCount())+n-1)/n, time.Duration(n)*spec.GetInterval().AsDuration()))
 		}
 	}
-	run := sending +
-		spec.GetTimeout().AsDuration() + spec.GetCompat().GetEndDelay().AsDuration()
+	run := sending + spec.GetTimeout().AsDuration()
+	if spec.GetMode() != gotwampv1.Mode_MODE_LIGHT {
+		run += spec.GetCompat().GetEndDelay().AsDuration()
+	}
 	return max(run, 0) + slack
 }
