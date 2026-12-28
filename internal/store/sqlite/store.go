@@ -58,8 +58,8 @@ type Store struct {
 	undeleted map[string]time.Time
 	// infos maps rows back to shared descriptions for the readers, weakly
 	// too: it shares a description while events hold it and never keeps
-	// one alive (Codex M11). infosMu is never held while waiting for the
-	// database, whose one connection the writer may hold (Codex M10).
+	// one alive. infosMu is never held while waiting for the
+	// database, whose one connection the writer may hold.
 	infosMu sync.Mutex
 	infos   map[int64]weak.Pointer[store.SessionInfo]
 
@@ -444,7 +444,7 @@ func (s *Store) apply(ops []op) (int, error) {
 		written uint64
 		errs    []error
 		// The descriptions this transaction writes are known to the
-		// caches only once it commits (Codex M12).
+		// caches only once it commits.
 		pending = map[weak.Pointer[store.SessionInfo]]int64{}
 	)
 	for i, o := range ops {
@@ -674,7 +674,7 @@ func (s *Store) decode(r *row) (bool, error) {
 
 // info returns the shared description of row id, reading it while no one
 // holds it. The database is read without infosMu: the writer, holding the
-// one connection, may need it (Codex M10).
+// one connection, may need it.
 func (s *Store) info(id int64) (*store.SessionInfo, error) {
 	if info := s.cached(id); info != nil {
 		return info, nil

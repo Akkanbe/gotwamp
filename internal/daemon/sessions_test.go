@@ -381,7 +381,7 @@ func TestCreateSessionRace(t *testing.T) {
 }
 
 // TestResultsKeepTheirSpec: a result carries the TestSpec it was measured
-// with, not the session's definition of the moment (Codex M4), in
+// with, not the session's definition of the moment, in
 // GetSessionStats as in a watch opened before the update.
 func TestResultsKeepTheirSpec(t *testing.T) {
 	lp, cp := fixedPort(t), fixedPort(t)
@@ -442,7 +442,7 @@ func TestResultsKeepTheirSpec(t *testing.T) {
 }
 
 // TestReloadFreesRemovedSessions: a session a reload removes loses its
-// results and its metrics, as one DeleteSession removes does (Codex M7).
+// results and its metrics, as one DeleteSession removes does.
 func TestReloadFreesRemovedSessions(t *testing.T) {
 	lp, cp := fixedPort(t), fixedPort(t)
 	r, path := sessionDaemonMetrics(t, fmt.Sprintf("127.0.0.1:%d", fixedPort(t)), "sender:\n  enabled: true\n  sessions:\n"+sessionYAML("old", "light", lp, ""), lp, cp)

@@ -202,8 +202,8 @@ func TestShutdownStopsFullSessions(t *testing.T) {
 
 // TestStalledFullRunStops: a Full ad-hoc test whose client has stopped
 // reading still ends, sends Stop-Sessions and frees its slot, whether
-// StopTest, the client going away or the daemon's shutdown ends it (Codex
-// M1, SPEC §4.4).
+// StopTest, the client going away or the daemon's shutdown ends it
+// (SPEC §4.4).
 func TestStalledFullRunStops(t *testing.T) {
 	slow(t, "the connection fills for seconds")
 	t.Parallel()

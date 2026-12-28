@@ -365,7 +365,7 @@ func TestLossSplitBaseline(t *testing.T) {
 	}
 }
 
-// TestHiddenTailReflection is the first case of the Codex re-review M5:
+// TestHiddenTailReflection:
 // S1 overtook S0 and took R0; S0 took R1 and its reply was lost. The reply
 // to the last packet came, yet R1 is unseen, so the next window's base is
 // unknown and its split is not claimed.
@@ -389,8 +389,7 @@ func TestHiddenTailReflection(t *testing.T) {
 	}
 }
 
-// TestUnknownBaseReorderedFirst is the second case of the Codex re-review
-// M5: in a window whose true base is R10, S11 overtook S10, took R10 and
+// TestUnknownBaseReorderedFirst: in a window whose true base is R10, S11 overtook S10, took R10 and
 // its reply was lost. The replies cannot rule that out, so with a loss and
 // no given base the split is not claimed.
 func TestUnknownBaseReorderedFirst(t *testing.T) {
@@ -809,7 +808,7 @@ func TestLateIsReportedLost(t *testing.T) {
 
 // TestHeadForwardLoss: when the first packet is lost forward, nothing in
 // the replies tells where the reflector started, so the direction of loss
-// is only given when the session tells the base (Codex review M5).
+// is only given when the session tells the base.
 func TestHeadForwardLoss(t *testing.T) {
 	run := func(base *uint32) Summary {
 		a := NewAccumulator(Config{})
@@ -887,9 +886,8 @@ func TestKnownReflectorBase(t *testing.T) {
 	}
 }
 
-// TestWindowBoundary covers the boundary between two windows of a session
-// (Codex review M5): a known base, the last reply of the previous window
-// missing, and a packet overtaken across the boundary.
+// TestWindowBoundary covers the boundary between two windows of a
+// session: a known base, the last reply of the previous window missing, and a packet overtaken across the boundary.
 func TestWindowBoundary(t *testing.T) {
 	window := func(first uint32, replies [][2]uint32) *Accumulator {
 		a := NewAccumulator(Config{})

@@ -24,7 +24,7 @@ import (
 
 // TestShutdownWithStalledJSONL: with the JSON Lines output a FIFO whose
 // reader never reads, gotwampd still stops within 5 s (NFR-05), drops the
-// records left and says so (Codex re-review M9).
+// records left and says so.
 func TestShutdownWithStalledJSONL(t *testing.T) {
 	slow(t, "the shutdown takes its whole time limit")
 	path := filepath.Join(t.TempDir(), "results.jsonl")

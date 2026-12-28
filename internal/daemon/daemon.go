@@ -394,7 +394,7 @@ func (d *Daemon) shutdown() {
 	if d.jsonl != nil {
 		// The file gets what is left of the budget; a sink that does not
 		// take the records (a stalled pipe, FIFO or network file system)
-		// loses the rest instead of holding up the exit (Codex M9).
+		// loses the rest instead of holding up the exit.
 		ctx, cancel := context.WithDeadline(context.Background(), deadline)
 		err := d.jsonl.Shutdown(ctx)
 		cancel()

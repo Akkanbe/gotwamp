@@ -215,7 +215,7 @@ func TestStandardOutputSocket(t *testing.T) {
 
 // TestShutdownBlockedOutput: with a reader that never reads, writes to a
 // FIFO block; Shutdown still returns by its deadline, drops what was left
-// and ends the writer goroutine (Codex re-review M9).
+// and ends the writer goroutine.
 func TestShutdownBlockedOutput(t *testing.T) {
 	path := newFIFO(t)
 	openReader(t, path)

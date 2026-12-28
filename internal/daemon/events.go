@@ -57,7 +57,7 @@ func storeEvent(e store.Event) *gotwampv1.TestEvent {
 
 // eventSpec returns the TestSpec a session's result was measured with:
 // that of the session definition it was published under, not the current
-// one (Codex M4). It is built for each summary; summaries are few.
+// one. It is built for each summary; summaries are few.
 func eventSpec(info *store.SessionInfo) *gotwampv1.TestSpec {
 	def, ok := info.Definition.(config.Session)
 	if !ok {

@@ -99,7 +99,7 @@ func (s *senderService) runID(t *testing.T) string {
 
 // TestStoppedHandlersEnd: RunTest, never read, StopTest, again and again:
 // each RPC ends within the delivery wait, so neither handlers nor their
-// senders pile up beyond max_concurrent_tests (Codex re-review M1).
+// senders pile up beyond max_concurrent_tests.
 func TestStoppedHandlersEnd(t *testing.T) {
 	r := start(t, testConfig(t), Options{})
 	defer r.stop(t)
@@ -176,7 +176,7 @@ func TestDeliveryCap(t *testing.T) {
 
 // TestWatchKeepsNoDefinitions: a watch that sees generation after
 // generation of a session, each deleted after its result, keeps none of
-// them (Codex re-review M8).
+// them.
 func TestWatchKeepsNoDefinitions(t *testing.T) {
 	s, memory := testService(t)
 	ctx, cancel := context.WithCancel(t.Context())

@@ -1175,7 +1175,7 @@ func TestSequenceWrap(t *testing.T) {
 
 // TestWindowsOfOneSession: the windows of a continuous run are parts of one
 // reflected session, and the direction of loss holds across their
-// boundaries (Codex review M5).
+// boundaries.
 func TestWindowsOfOneSession(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		l := newLink()
@@ -1279,7 +1279,7 @@ func TestCopyAfterWindow(t *testing.T) {
 
 // TestBlockingHook: hooks run on the receive path, so a hook that blocks
 // holds the run, cancellation included, until it returns; then the run
-// ends at once (Codex review M1: the daemon must queue its stream sends).
+// ends at once: the daemon must queue its stream sends.
 func TestBlockingHook(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		l := newLink()

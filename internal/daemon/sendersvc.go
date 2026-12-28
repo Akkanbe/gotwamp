@@ -201,7 +201,7 @@ const finalDeliveryWait = 5 * time.Second
 // deliver waits for the sender of a finished run to deliver its last
 // events. A client that does not take them within deliveryWait, or one
 // beyond the maxTests RPCs already waiting so, has its RPC ended, which
-// releases the blocked Send and everything the RPC holds (Codex M1).
+// releases the blocked Send and everything the RPC holds.
 func (s *senderService) deliver(sent <-chan error, log *slog.Logger) error {
 	select {
 	case err := <-sent:
@@ -569,7 +569,7 @@ func (s *senderService) WatchResults(req *gotwampv1.WatchResultsRequest, stream 
 				dropped = d
 			}
 			// Nothing of the event outlives its delivery: a watch keeps no
-			// session definition, deleted or not (Codex M8).
+			// session definition, deleted or not.
 			if ev := storeEvent(e); ev != nil {
 				if err := stream.Send(ev); err != nil {
 					return err
