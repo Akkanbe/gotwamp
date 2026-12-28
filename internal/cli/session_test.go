@@ -305,6 +305,8 @@ func TestParseSessionFile(t *testing.T) {
 	// which would become that of sender.defaults, and a second session.
 	for doc, want := range map[string]string{
 		"extensions: []\n":                              "extensions: the API cannot ask for an empty list",
+		"mode: full\nextensions: []\n":                  "extensions: the API cannot ask for an empty list",
+		"mode: light\nstamp_tlvs: []\n":                 "stamp_tlvs: the API cannot ask for an empty list",
 		"require_extensions: []\n":                      "require_extensions: the API cannot ask for an empty list",
 		"stamp_tlvs: []\n":                              "stamp_tlvs: the API cannot ask for an empty list",
 		"name: a\ntarget: x\n---\nname: b\ntarget: x\n": "the file has more than one YAML document",
@@ -315,7 +317,14 @@ func TestParseSessionFile(t *testing.T) {
 			t.Errorf("%q: %v, want %q", doc, err, want)
 		}
 	}
-	for _, doc := range []string{"name: a\ntarget: x\nextensions:\n", "---\nname: a\ntarget: x\n---\n", "name: a\ntarget: x\n...\n"} {
+	for _, doc := range []string{
+		"name: a\ntarget: x\nextensions:\n",
+		// Those of the other mode are not taken from sender.defaults.
+		"name: a\ntarget: x\nmode: light\nextensions: []\nrequire_extensions: []\n",
+		"name: a\ntarget: x\nmode: full\nstamp_tlvs: []\n",
+		"name: a\ntarget: x\nstamp: false\nstamp_tlvs: []\n",
+		"---\nname: a\ntarget: x\n---\n", "name: a\ntarget: x\n...\n",
+	} {
 		if s, err := parseSessionFile([]byte(doc)); err != nil || s.GetName() != "a" {
 			t.Errorf("%q: %v, %v", doc, s, err)
 		}

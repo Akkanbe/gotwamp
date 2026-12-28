@@ -464,7 +464,7 @@ func TestPingDropped(t *testing.T) {
 // TestExtensionOff: --isc=false and --symmetrical=false hold, or are refused.
 func TestExtensionOff(t *testing.T) {
 	h := newHarness(t)
-	const inherits = "gotwampd would use the extensions of its sender.defaults"
+	const inherits = "a request to gotwampd cannot ask for no extension, and a TWAMP Full test then uses those of sender.defaults"
 	for _, tc := range []struct{ flags, errs string }{
 		{"--isc=false", "--isc=false: " + inherits},
 		{"--symmetrical=false", "--symmetrical=false: " + inherits},

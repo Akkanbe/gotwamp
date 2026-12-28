@@ -515,7 +515,7 @@ func (pf *pingFlags) extensionsOff(set func(string) bool, s *gotwampv1.TestSpec)
 			return exitf(ExitUsage, "--%s=false excludes --require-extension %s", e.flag, enumName(e.ext, "EXTENSION_"))
 		case len(s.GetExtensions()) == 0 && !pf.ownDefaults:
 			// An empty list in the request stands for the default.
-			return exitf(ExitUsage, "--%s=false: gotwampd would use the extensions of its sender.defaults, as a request cannot ask for none. Leave out the flag, or change sender.defaults", e.flag)
+			return exitf(ExitUsage, "--%s=false: a request to gotwampd cannot ask for no extension, and a TWAMP Full test then uses those of sender.defaults. Leave out the flag (a TWAMP Light test has no extension), or change sender.defaults", e.flag)
 		}
 	}
 	return nil

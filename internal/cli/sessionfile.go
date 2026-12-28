@@ -99,14 +99,6 @@ func parseSessionFile(b []byte) (*gotwampv1.SessionSpec, error) {
 	if err := config.CheckIntegers(b, &f); err != nil {
 		return nil, err
 	}
-	for _, l := range []struct {
-		key   string
-		names []string
-	}{{"extensions", f.Extensions}, {"require_extensions", f.RequireExtensions}, {"stamp_tlvs", f.STAMPTLVs}} {
-		if l.names != nil && len(l.names) == 0 { // the API would take it for the default
-			return nil, fmt.Errorf("%s: the API cannot ask for an empty list. Leave the key out to take the one of sender.defaults, or define the session in the configuration file of gotwampd", l.key)
-		}
-	}
 	t := &gotwampv1.TestSpec{
 		Target:        f.Target,
 		SourceAddress: f.Source,
@@ -132,6 +124,18 @@ func parseSessionFile(b []byte) (*gotwampv1.SessionSpec, error) {
 			return nil, fmt.Errorf("mode %q is not full or light", *f.Mode)
 		}
 		t.Mode = gotwampv1.Mode(m)
+	}
+	// The API would take an empty list for the one of sender.defaults, which
+	// a test leaves aside if it asks for the other mode itself.
+	light, noSTAMP := t.Mode == gotwampv1.Mode_MODE_LIGHT, t.Mode == gotwampv1.Mode_MODE_FULL || f.STAMP != nil && !*f.STAMP
+	for _, l := range []struct {
+		key    string
+		names  []string
+		unused bool
+	}{{"extensions", f.Extensions, light}, {"require_extensions", f.RequireExtensions, light}, {"stamp_tlvs", f.STAMPTLVs, noSTAMP}} {
+		if l.names != nil && len(l.names) == 0 && !l.unused {
+			return nil, fmt.Errorf("%s: the API cannot ask for an empty list, which stands for the one of sender.defaults. Leave the key out, or define the session in the configuration file of gotwampd", l.key)
+		}
 	}
 	if f.ControlPort != nil {
 		if *f.ControlPort == 0 { // the API would take it for the default
