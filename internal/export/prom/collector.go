@@ -602,7 +602,7 @@ func (c *Collector) collectDaemon(sess emitter) {
 		for _, k := range sortedKeys(snap.SessionsActive) {
 			e.value(active, gauge, float64(snap.SessionsActive[k]), k)
 		}
-		e.value(e.desc("gotwamp_reflector_light_flows_overflow_total", "Packets of new Light flows handled statelessly because the flow table was full."),
+		e.value(e.desc("gotwamp_reflector_light_flows_overflow_total", "Packets of new Light flows handled statelessly because the flow table, or the share of their source, was full."),
 			counter, float64(snap.LightFlowsOverflow))
 	}
 	if src := c.cfg.Clock; src != nil {
@@ -643,7 +643,7 @@ func (c *Collector) collectDaemon(sess emitter) {
 		}
 	}
 	if c.cfg.JSONLDropped != nil {
-		e.value(e.desc("gotwamp_jsonl_dropped_total", "JSON Lines records dropped because the writer fell behind."),
+		e.value(e.desc("gotwamp_jsonl_dropped_total", "JSON Lines records dropped: the writer fell behind, could not write, or was stopped with records waiting."),
 			counter, float64(c.cfg.JSONLDropped()))
 	}
 	if c.cfg.OTLP != nil {

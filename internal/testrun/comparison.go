@@ -141,6 +141,16 @@ func newComparison(cfg *config.Config, keys keystore.Store, spec *gotwampv1.Test
 	if params.Count < n {
 		return fail("%d packets are too few for %d values", params.Count, n)
 	}
+	// A row is a test with n times the interval and an nth of the packets,
+	// which the validation of the rows below would name.
+	if cycle := time.Duration(n) * params.Interval; cycle > config.MaxInterval {
+		return fail("%d rows with an interval of %v make a cycle of %v, above the limit of %v; the interval can be at most %v",
+			n, params.Interval, cycle, config.MaxInterval, (config.MaxInterval / time.Duration(n)).Truncate(time.Second))
+	}
+	if least := params.Count / n; len(c.thresholds) > 0 && params.MinSamples > least {
+		return fail("%d packets for %d rows leave %d for a row, below min_samples %d: no threshold could be evaluated; it takes at least %d packets",
+			params.Count, n, least, params.MinSamples, n*params.MinSamples)
+	}
 	for i, v := range values {
 		p := params
 		set(&p, v)

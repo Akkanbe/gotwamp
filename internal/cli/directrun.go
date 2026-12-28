@@ -95,10 +95,7 @@ func (d *directFlags) keys(spec *gotwampv1.TestSpec) (keystore.Store, error) {
 	if d.keysFile == "" {
 		return nil, exitf(ExitUsage, "%s with --direct needs --keys-file (or GOTWAMP_KEYS_FILE)", user)
 	}
-	// gotwampd refuses a file that others may read as well.
-	if err := config.CheckSecretFile(d.keysFile); err != nil {
-		return nil, exitf(ExitUsage, "--keys-file: %w", err)
-	}
+	// It refuses a file that others may read, as in gotwampd.
 	m, err := keystore.LoadPFS(d.keysFile)
 	if err != nil {
 		return nil, exitf(ExitUsage, "--keys-file: %w", err)

@@ -170,7 +170,7 @@ func (p *pingPrinter) interrupted() error {
 	if p.output != "table" {
 		return nil
 	}
-	return p.printf("--- %s TWAMP statistics (interrupted) ---\n%d replies, %d lost so far\n", p.target(), p.replies, p.lost)
+	return p.printf("--- %s TWAMP statistics (interrupted) ---\n%d replies, %d lost so far\n", printable(p.target()), p.replies, p.lost)
 }
 
 // runFailure gives the exit code and explanation of a failed run, even
@@ -260,7 +260,7 @@ func startLine(s *gotwampv1.RunStarted) string {
 //
 //declscope:shared // the first line of a comparison has it too
 func controlEndpoint(spec *gotwampv1.TestSpec) string {
-	host := spec.GetTarget()
+	host := printable(spec.GetTarget())
 	if strings.Contains(host, ":") {
 		host = "[" + host + "]"
 	}

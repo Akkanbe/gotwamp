@@ -61,7 +61,7 @@ The user that runs the client must be allowed to open the socket (`daemon.api.so
 
 gotwampd then refuses everything else to this certificate, whatever program uses it. To read from several gotwampd, add an entry with a name of its own for each.
 
-The environment variables of the CLI (`GOTWAMP_SOCKET`, `GOTWAMP_SERVER`, `GOTWAMP_TLS_*`) work too, but some clients do not pass their environment on.
+The environment variables of the CLI (`GOTWAMP_SOCKET`, `GOTWAMP_SERVER`, `GOTWAMP_TLS_*`) work too, but some clients do not pass their environment on. A `--socket` or `--server` among the arguments goes before them.
 
 <a id="letting-the-agent-run-tests"></a>
 ### Letting the Agent Run Tests
@@ -107,7 +107,7 @@ echo '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"get_status
 | `get_capabilities` | What this gotwampd supports and has enabled | |
 | `list_sessions` | The monitoring sessions with their latest result, by name, in pages | `limit` (5), `page_token` |
 | `get_session` | One monitoring session, with its latest result and error | `name` |
-| `get_session_stats` | The stored results of a session, oldest first | `name`, `last` (5), `since` |
+| `get_session_stats` | The stored results of a session, oldest first, at most 100 | `name`, `last` (5), `since`, `page_size`, `page_token` |
 | `watch_results` | The next results, as they come | `sessions` (all), `max_events` (5), `max_seconds` (30) |
 | `resolve_test` | What a test would run with, all defaults filled in. Nothing is sent | `target` and any other parameter of a test |
 | `get_reflector_status` | Listeners, connections and packet counters of the reflector | |
@@ -115,7 +115,7 @@ echo '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"get_status
 | `run_test` (only with `--allow-tests`) | The summary of a test that gotwampd runs now, or the bound that it exceeds. With `compare`, a summary for each value | `target` and any other parameter of a test |
 
 - The results have the shapes of [output.md](output.md). The client gets them as structured content and as text
-- When a page is not the last one, `next_page_token` is not empty and a second text says how to go on
+- When a page is not the last one, `next_page_token` is there and not empty, and a second text says how to go on
 - The defaults keep a result short, since a model reads all of it: a session with its latest result takes about 6 KB, and more with thresholds. The model can ask for more, up to the limits of [SPEC §10.8](../SPEC.md#108-gotwamp-mcp)
 - `compare` in `resolve_test` and `run_test` measures 2 to 8 DSCPs or packet sizes in one test, as [`gotwamp ping --compare`](troubleshooting.md#comparing-traffic-classes-and-packet-sizes) does. The bounds of `daemon.delegation` hold for all values together, so a comparison needs a `max_packets` that leaves enough for each. Its result has a summary per value, about 5 KB each
 - `dont_fragment` keeps the test packets whole, so that a comparison over `padding` [finds the path MTU](troubleshooting.md#finding-the-path-mtu). `not_sent_too_large` and `not_sent_mtu` in a summary tell what the host of gotwampd itself did not send. `daemon.delegation.max_padding` is 1400 by default: larger sizes need a higher bound

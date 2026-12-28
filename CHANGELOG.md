@@ -149,6 +149,13 @@ Work in progress toward the first release (v0.1.0).
 - `reflector.control.rate_limit_pps` limits the test packets per second that each TWAMP Full session reflects (RFC 4656 §6.5). Off by default. Excess packets are dropped and counted as `rate_limit` with `kind="full"`.
 - `max_pbkdf2_count` (`sender.defaults`, sessions, session files, `TestSpec`, `gotwamp ping --max-pbkdf2-count`) sets the largest Count of a Server Greeting to accept (RFC 5357 §6). The default stays 32768.
 
+- `reflector.control.max_sessions_per_source` (default 0, no limit) caps the TWAMP Full test sessions of one client address over all its control connections, those that still reflect after Stop-Sessions or a lost connection included. A request beyond it gets Accept 5, as for `max_sessions`, and the log names the source (PLAN §11 #42).
+- `reflector.light.max_flows_per_source` (default 0, no limit) caps the Light flows with state of one source. New flows beyond it are answered statelessly and counted in `gotwamp_reflector_light_flows_overflow_total`, as beyond `max_flows`.
+- `reflector.ipv6_source_prefix` (default 64, 32–128): the length of the prefix by which the limits per source count an IPv6 address. See "Changed".
+- `GetSessionStats` answers in pages: `page_size` (at most 1,000 summaries) and `page_token` in the request, `next_page_token` in the response. `gotwamp stats` follows the pages, so that a long `--since` works whatever the number of results, and the tool `get_session_stats` of `gotwamp mcp` takes `page_size` and `page_token` and returns at most 100 summaries (PLAN §11 #45).
+- Warnings of the configuration for an empty `export.jsonl.records`, for label names that begin with `__`, and for files of secrets that belong to another user than root, the user of the process or `gotwamp`.
+- Fuzz targets for the keys file, the stored results of the SQLite store and the value of `--compare`; tests for the scripts of the workflows (`make test-scripts`).
+
 ### Changed
 
 - A Light test that sets a `key_id` and has no `stamp_authenticated` or `stamp_hmac_tlv` to use it is refused (`key_id: a TWAMP Light test uses a key only with …`), in `sender.sessions` and in requests. It was accepted and ran unprotected; only `gotwamp ping --light --key-id` was refused, on the command line, also where `sender.defaults` protected the test.
@@ -219,6 +226,20 @@ From the audit of the whole implementation (2026-12-27, SPEC 0.19). What a user 
 - Full reflector: a packet from another source than the session's counts as `unknown_session` also when it would not authenticate; it counted as `auth` or `malformed`.
 - Faster, with the same results: percentiles by selection (a summary of 100,000 packets in 19 ms, was 79 ms); copies of one packet in a set (100,000 copies of one packet: 0.5 µs each, was 27 µs); the SQLite writer (18,600 summaries a second, was 4,500) and its hourly sweep (0.08 ms for 100,000 rows, was 74 ms; a new index, the schema version is unchanged); `GetSession` and `GetSessionStats` no longer copy the whole history; scrapes and readers of per-packet records no longer hold up the publication of results.
 - **CI**: `make cover` fails below the coverage limits (90% for `internal/twamp` and `internal/stats`, 70% overall); the nightly interoperability run fails where a peer is missing (`GOTWAMP_INTEROP_STRICT=1`) and runs the perfSONAR release-binary script; every pull request runs a short load test; the fuzz corpus is kept between nightly runs.
+
+- The limits per source of the reflector count an IPv6 address by its /64, not one by one (`reflector.ipv6_source_prefix`). This changes only configurations that set `reflector.light.rate_limit_pps` or `reflector.control.max_connections_per_source`: all hosts of one IPv6 /64 then share the limit, and all link-local hosts of one link. Raise the limit for the subnet, or set `ipv6_source_prefix: 128` for the old behaviour. IPv4 is unchanged; an IPv4-mapped address counts as its IPv4 address.
+- `GetSessionStats` without `page_size` refuses an answer of more than 4 MiB (about 7,000 summaries) with `ResourceExhausted` and says to ask in pages; before, gotwampd built an answer of any size, which most clients then refused. A `gotwamp` older than `gotwampd` gets this error for such a `gotwamp stats --since`: update it, or use a shorter `--since` or `--last`.
+- `export.jsonl.rotate.max_files: 0` keeps no rotated file: a rotation removes the full file. It meant 10 before, against the documented range; remove the key for the default.
+- A number with a fraction or an exponent (`99.9`, `10.0`, `1e3`) for an integer key of the configuration file or of a session file is an error. It was cut to an integer before (`count: 99.9` ran as 99).
+- Control characters (U+0000–U+001F, U+007F–U+009F) in label values, `key_id`, interface names, paths and the other free text are refused, in the configuration file and in the sessions and tests of API clients.
+- Files of secrets (keys files, private keys, `export.otlp.headers_file`) must be regular files of at most 1MiB. A FIFO or a directory is refused at the validation; `gotwamp ping --direct --keys-file` still takes a pipe, as in `--keys-file <(command)`.
+- `gotwamp session add|update -f FILE` refuses the flags that describe a session. They were ignored: put the values in the file.
+- `gotwamp session add|update` refuses `--continuous` together with `--frequency`, `--jitter` or `--count`, and `--window` without `--continuous`. The flag without effect was ignored.
+- `gotwamp ping` and `session add|update` refuse `--port` together with `--receiver-port`, and `--key-id` with `--full --security unauthenticated`, which measured without the key.
+- `gotwamp` refuses `--json` together with another `--output`, `--socket` together with `--server`, and a negative `--rpc-timeout` or `--timeout` (exit code 2; it was "did not answer", exit code 1).
+- A comparison that is refused for its interval or for `min_samples` names what was asked for: `compare: 2 rows with an interval of 40m0s make a cycle of 1h20m0s, above the limit of 1h0m0s; the interval can be at most 30m0s`. SPEC §7.7.1 lists the limits of a comparison with their reasons (PLAN §11 #47).
+- The release workflow refuses a tag on a commit on which CI has not passed: push the commit to `main`, wait for CI, then tag; after a transient failure rerun CI and then the release (docs/ops/release.md). The workflows pin every GitHub Action by commit, which `make lint` checks, and a release is built without the shared build cache. CI fails when the race detector cannot start on its runner, instead of testing without it (PLAN §11 #48).
+- The help of `gotwamp_jsonl_dropped_total` and of `gotwamp_reflector_light_flows_overflow_total` names every cause. The text of exit code 130 names SIGTERM as well.
 
 ### Removed
 
@@ -319,6 +340,18 @@ Found by the audit of the whole implementation (2026-12-27). Each has a test tha
 - **CLI**: responses above 4 MiB failed (`stats --since 720h` of a busy session); `gotwamp mcp` could not be stopped once its client stopped reading; `config validate` ended with code 0 when its verdict could not be written; `ping` interrupted before the run began printed a statistics header without a target; `doctor` named one of two wrong ports at random.
 - **Tests**: two STAMP interoperability tests and `TestGRPCTimeout` (a data race in the test) failed now and then; the component tests failed instead of skipping where the kernel has no netem.
 
+- The sender gives up packets without a reply by the monotonic clock. A step of the wall clock no longer retires the packets in flight at once, and one that is soon undone loses only the packets whose replies arrived in between. Replies that cross a step forward by more than the timeout are still `late`, as their timestamps say, and their packets lost; before, most of them were counted as `stray` (PLAN §11 #49). A reply whose arrival time is from the other side of a step gives up no packet, so that the replies that wait behind it in the socket are not lost.
+- After a step of the wall clock, `started_at` and `ended_at` of the runs and windows that follow, and of the one with the step in it, are told by the clock as it reads now. Before, `started_at` of a continuous session stayed on the old clock until the session ended, a leap second included, and after a step back it was equal to `ended_at`.
+- Setting the clock no longer restarts the Reflector Sequence Numbers of Light flows, nor keeps idle flows: the idle time of a flow is measured on the monotonic clock.
+- The metrics server closes the connection of a client that stops sending or reading: 10s for a request, 5 minutes for an answer, 2 minutes between two requests. Before, only the request header had a limit.
+- `gotwamp watch` escapes the name of the session like the other text output.
+- `--socket` on the command line is used also when `GOTWAMP_SERVER` is set: a flag goes before the environment (PLAN §11 #43).
+- Commands that do not connect to gotwampd (`version`, `help`, `completion`, `selftest`, `config validate`, `config resolve`, `config schema`, `profile`, and `doctor` with a server set) no longer fail when `GOTWAMP_SERVER` is set without the TLS files.
+- gotwampd no longer hangs at its start, deaf to SIGTERM, when a keys file is a FIFO, and `gotwamp config validate` no longer calls a configuration valid whose keys file is a directory.
+- Two tests that failed now and then: `TestDamagedIndex` wrote a fixed value over one octet of a stored time and failed when the octet had that value already (1 run in 256); `TestShutdownWithStalledWatch` failed under load when gotwampd stopped before the watch had sent its event.
+- A YAML error of the configuration or of a session file no longer reads `yaml: yaml: line 19: …`.
+- Documents corrected against the code, with no change of behaviour: the flow key of the Light reflector, what a closed control connection releases, Receiver Ports below 1024, the conditions for a valid one-way delay, the percentile method, `session start` and `stop` (which were described the wrong way round), a `count` of 0 (refused, not the default), the levels of the log records, fields missing from the proto listing and the JSON Lines records, defaults missing from Appendix A, a metric name that does not exist (`gotwamp_reflector_drops_total`), and the state of PLAN §3 to §9. Tests now check every metric name in `docs/ops` and the README.
+
 ### Security
 
 - Go 1.26.9 (`go` directive) and golang.org/x/net v0.61.0: fixes GO-2026-6607 (crypto/tls), GO-2026-6608 (net/textproto), GO-2026-6611 / 6612 / 6613 / 6617 (net/http and the HTTP/2 framer that gRPC uses).
@@ -336,11 +369,16 @@ Found by the audit of the whole implementation (2026-12-27). Each has a test tha
 - Many copies of one test packet cost the sender time that grew with their square (100,000 copies: 2.3 s), which a peer or someone forging its replies could use to slow a measurement. The copies are kept in a set.
 - New tests bound the amplification of the Light and Full reflectors over every format, extension, TLV set and length: one reply at most, and never longer than the larger of the request and the header, except where SPEC §6.4 says so (DSCP and ECN Monitoring with Reflect Octets, without Symmetrical Size).
 
+- Keys files, `export.otlp.headers_file`, the OTLP client key and the key of the API's certificate are checked on the open descriptor they are read from. Before, the mode was checked by path and the file opened again, so that a file exchanged in between was read unchecked (PLAN §11 #46).
+- The text output of `gotwamp` escapes control characters and octets that are not UTF-8 in labels, names, addresses and messages (`\x1b`, `\u009b`), so that text from gotwampd, a peer or a file cannot act on the terminal or pass for lines of the output. The JSON output escapes U+0000–U+001F as JSON requires, and leaves U+007F–U+009F as they are (docs/ops/output.md).
+- One client can no longer take every session slot of a Full reflector or every flow of a Light reflector, where the new limits per source are set, and a host with an IPv6 /64 no longer passes a limit per source by changing its address.
+- SQLite store: a corrupt result row that would unpack to more than 1MiB is skipped with a warning. A row of 65 kB could be made to unpack to 64 MiB.
+
 ### TODO
 
 - Check interoperability of STAMP / RFC 6038 / RFC 7750 with real devices (SR Linux and others), and of RFC 5938 with any other implementation; perfSONAR does not support them
 - Verify hardware timestamping on a NIC with a PHC (ADR 0014); it has run only against a fake ioctl and on loopback
 - Run the 24-hour soak (`make soak SOAK_SESSIONS=100 SOAK_DURATION=24h`, docs/ops/performance.md)
-- Check the RFC 7750 packet layouts against another implementation (docs/PLAN.md §11 #18, #19). They agree with the RFC Editor's text, which has no errata; accepting a padding of 27 + L with Reflect Octets and answering with a longer reply is our interpretation, since neither RFC defines the combination The unauthenticated layouts ran with emirica/twamp-protocol on 2026-12-27; the authenticated and encrypted ones have not, and that peer accepts the longer reply without checking it.
+- Check the RFC 7750 packet layouts against another implementation (docs/PLAN.md §11 #18, #19). They agree with the RFC Editor's text, which has no errata; accepting a padding of 27 + L with Reflect Octets and answering with a longer reply is our interpretation, since neither RFC defines the combination. The unauthenticated layouts ran with emirica/twamp-protocol on 2026-12-27; the authenticated and encrypted ones have not, and that peer accepts the longer reply without checking it.
 - Decide what "the latest per-packet records" are when a run or a window gets no reply (a failed run keeps those of the run before, a run that loses every packet has none, an aborted window discards those of the window before), before the API exposes them (docs/PLAN.md §11 #25)
-- Check the signatures of the first tagged release (docs/ops/release.md "Verifying a release"): the signing steps have never run. Check the pin `sigstore/cosign-installer@v4.0.0` in `release.yml` before that
+- Check the signatures of the first tagged release (docs/ops/release.md "Verifying a release"): the signing steps have never run. Check the pin of `sigstore/cosign-installer` in `release.yml` (v4.1.4, by commit) before that

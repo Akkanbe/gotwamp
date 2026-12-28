@@ -475,9 +475,201 @@ func TestFlowExpiryBeforeSweep(t *testing.T) {
 		meta := tstamp.RxMeta{TTL: 64, TOS: -1}
 		h.reflect(0, senderPacket(0, 41), senderA, meta)
 		// The sweep runs every minute; arrive between two sweeps.
-		meta.At = time.Now().Add(time.Hour + time.Second)
+		time.Sleep(time.Hour + time.Second)
 		if p, _ := h.reflect(0, senderPacket(1, 41), senderA, meta); p.Seq != 0 {
 			t.Errorf("seq = %d, want 0 after the flow timed out", p.Seq)
+		}
+	})
+}
+
+// TestFlowClockStep: receive times are wall-clock times without a monotonic
+// reading. A clock that is set by more than flow_timeout does not restart the
+// sequence of a flow in use, at the step or at a later sweep, and a flow that is
+// idle after it still ends.
+func TestFlowClockStep(t *testing.T) {
+	for _, step := range []time.Duration{2 * time.Hour, -2 * time.Hour} {
+		t.Run(step.String(), func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				const timeout = 15 * time.Minute // swept every minute
+				h := start(t, reflector.Config{FlowTimeout: timeout}, reflector.Deps{})
+				send := func(offset time.Duration) uint32 {
+					p, _ := h.reflect(0, senderPacket(1000, 41), senderA, tstamp.RxMeta{At: time.Now().Round(0).Add(offset), TTL: 64, TOS: -1})
+					return p.Seq
+				}
+				seq := uint32(0)
+				for ; seq < 3; seq++ {
+					if got := send(0); got != seq {
+						t.Fatalf("sequence %d before the step, want %d", got, seq)
+					}
+				}
+				for ; seq < 23; seq++ { // through 20 sweeps
+					if got := send(step); got != seq {
+						t.Fatalf("sequence %d after the step, want %d", got, seq)
+					}
+					time.Sleep(time.Minute)
+				}
+				want := time.Now().Add(step - time.Minute)
+				if f := h.light.Flows(); len(f) != 1 || !f[0].LastReceived.Equal(want) {
+					t.Errorf("flows %+v, want one last received at %v", f, want)
+				}
+				time.Sleep(timeout + time.Minute)
+				synctest.Wait()
+				if st := h.light.Status(); st.FlowsActive != 0 {
+					t.Error("the idle flow is still there after the timeout and a sweep")
+				}
+				if got := send(step); got != 0 {
+					t.Errorf("sequence %d after the flow was idle, want 0", got)
+				}
+			})
+		})
+	}
+}
+
+// TestFlowClockStepWhileIdle: a clock set back does not keep a flow that was
+// idle for the timeout, even when its next packet comes before a sweep.
+func TestFlowClockStepWhileIdle(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		h := start(t, reflector.Config{FlowTimeout: time.Hour}, reflector.Deps{})
+		meta := tstamp.RxMeta{TTL: 64, TOS: -1}
+		h.reflect(0, senderPacket(0, 41), senderA, meta)
+		time.Sleep(time.Hour + time.Second) // the sweep runs every minute
+		meta.At = time.Now().Round(0).Add(-2 * time.Hour)
+		if p, _ := h.reflect(0, senderPacket(1, 41), senderA, meta); p.Seq != 0 {
+			t.Errorf("seq = %d, want 0 after the flow timed out", p.Seq)
+		}
+	})
+}
+
+// TestFlowWithoutReplies: a flow whose packets get no reply is in use all the
+// same: it ends when no more packets come, not before.
+func TestFlowWithoutReplies(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		hook reflector.Hook
+		err  error
+	}{
+		{"hook drops", &stampHook{drop: true}, nil},
+		{"send fails", nil, syscall.EPERM},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				h := start(t, reflector.Config{FlowTimeout: 10 * time.Second}, reflector.Deps{Hook: tc.hook})
+				for range 6 {
+					if tc.err != nil {
+						h.conns[0].writeErrs = []error{tc.err}
+					}
+					if out := h.send(0, senderPacket(0, 41), senderA, tstamp.RxMeta{TTL: 64, TOS: -1}); len(out) != 0 {
+						t.Fatal("got a reply")
+					}
+					time.Sleep(4 * time.Second)
+				}
+				if f := h.light.Flows(); len(f) != 1 || f[0].Received != 6 || f[0].Reflected != 0 {
+					t.Errorf("flows = %+v, want one with 6 packets", f)
+				}
+				time.Sleep(10 * time.Second)
+				synctest.Wait()
+				if st := h.light.Status(); st.FlowsActive != 0 {
+					t.Error("the idle flow is still there")
+				}
+			})
+		})
+	}
+}
+
+// TestMaxFlowsPerSource: a source with its share of the flow table gets
+// stateless replies for new flows, and keeps the flows it has. The others are
+// not affected. The IPv6 addresses are those of the packets; no IPv6 socket is
+// involved.
+func TestMaxFlowsPerSource(t *testing.T) {
+	type packet struct {
+		from     string
+		stateful bool
+	}
+	for _, tc := range []struct {
+		name    string
+		cfg     reflector.Config
+		packets []packet
+	}{
+		{"no limit by default", reflector.Config{}, []packet{
+			{"192.0.2.1:1", true}, {"192.0.2.1:2", true}, {"192.0.2.1:3", true}, {"[2001:db8::1]:1", true}, {"[2001:db8::2]:1", true}, {"[2001:db8::3]:1", true},
+		}},
+		{"ipv4 by address", reflector.Config{MaxFlowsPerSource: 2}, []packet{
+			{"192.0.2.1:1", true},
+			{"192.0.2.1:2", true},
+			{"192.0.2.1:3", false},
+			{"192.0.2.1:1", true},
+			{"192.0.2.2:1", true},
+			{"192.0.2.2:2", true},
+			{"192.0.2.2:3", false},
+		}},
+		{"ipv4-mapped is ipv4", reflector.Config{MaxFlowsPerSource: 2}, []packet{
+			{"[::ffff:192.0.2.1]:1", true}, {"192.0.2.1:2", true}, {"[::ffff:192.0.2.1]:3", false}, {"[::ffff:192.0.2.2]:1", true},
+		}},
+		{"ipv6 by /64", reflector.Config{MaxFlowsPerSource: 2}, []packet{
+			{"[2001:db8::1]:1", true},
+			{"[2001:db8::ffff:0:0:1]:1", true},
+			{"[2001:db8::3]:1", false},
+			{"[2001:db8::1]:1", true},
+			{"[2001:db8:0:1::1]:1", true},
+			{"[2001:db8:0:1::2]:1", true},
+			{"[2001:db8:0:1::3]:1", false},
+		}},
+		{"ipv6 by /48", reflector.Config{MaxFlowsPerSource: 2, IPv6SourcePrefix: 48}, []packet{
+			{"[2001:db8::1]:1", true}, {"[2001:db8:0:1::1]:1", true}, {"[2001:db8:0:2::1]:1", false}, {"[2001:db8:1::1]:1", true},
+		}},
+		{"ipv6 by address", reflector.Config{MaxFlowsPerSource: 2, IPv6SourcePrefix: 128}, []packet{
+			{"[2001:db8::1]:1", true}, {"[2001:db8::1]:2", true}, {"[2001:db8::1]:3", false}, {"[2001:db8::2]:1", true},
+		}},
+		{"max_flows still applies", reflector.Config{MaxFlowsPerSource: 2, MaxFlows: 3}, []packet{
+			{"192.0.2.1:1", true}, {"192.0.2.1:2", true}, {"192.0.2.2:1", true}, {"192.0.2.2:2", false},
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				h := start(t, tc.cfg, reflector.Deps{})
+				flows, overflow := map[string]bool{}, uint64(0)
+				for i, p := range tc.packets {
+					const senderSeq = 1000 // copied into a stateless reply
+					r, _ := h.reflect(0, senderPacket(senderSeq, 41), netip.MustParseAddrPort(p.from), tstamp.RxMeta{TTL: 64, TOS: -1})
+					if got := r.Seq != senderSeq; got != p.stateful {
+						t.Errorf("packet %d from %s: sequence %d, want stateful %v", i, p.from, r.Seq, p.stateful)
+					}
+					if p.stateful {
+						flows[p.from] = true
+					} else {
+						overflow++
+					}
+				}
+				if st := h.light.Status(); st.FlowsActive != len(flows) || st.FlowsOverflow != overflow {
+					t.Errorf("%d flows and %d overflows, want %d and %d", st.FlowsActive, st.FlowsOverflow, len(flows), overflow)
+				}
+			})
+		})
+	}
+}
+
+// TestMaxFlowsPerSourceComesBack: a flow that ends makes room for another of its
+// source.
+func TestMaxFlowsPerSourceComesBack(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		h := start(t, reflector.Config{MaxFlowsPerSource: 2, FlowTimeout: time.Hour}, reflector.Deps{})
+		stateful := func(port uint16) bool {
+			p, _ := h.reflect(0, senderPacket(1000, 41), netip.AddrPortFrom(senderA.Addr(), port), tstamp.RxMeta{TTL: 64, TOS: -1})
+			return p.Seq != 1000
+		}
+		if !stateful(1) || !stateful(2) || stateful(3) {
+			t.Fatal("want state for two flows, not for the third")
+		}
+		time.Sleep(time.Hour / 2)
+		stateful(1)
+		time.Sleep(time.Hour/2 + 2*time.Minute) // ports 2 ends at a sweep, port 1 does not
+		if !stateful(3) || stateful(4) {
+			t.Error("want state for one flow in place of the one that ended")
+		}
+		// Port 1 is idle too long, but no sweep has come: it takes its own place.
+		time.Sleep(time.Hour/2 - 2*time.Minute + time.Second)
+		if !stateful(1) || stateful(4) {
+			t.Error("a flow that starts again counts twice, or not at all")
 		}
 	})
 }
@@ -581,6 +773,39 @@ func TestRateLimit(t *testing.T) {
 			t.Errorf("after idling: %d reflected, want 3", got)
 		}
 	})
+}
+
+// TestRateLimitIPv6 checks which IPv6 sources share a bucket. The addresses are
+// those of the packets; no IPv6 socket is involved.
+func TestRateLimitIPv6(t *testing.T) {
+	const first = "[2001:db8::1]:1"
+	for _, tc := range []struct {
+		prefix int // 0 for the default
+		from   string
+		shares bool
+	}{
+		{0, "[2001:db8::1]:2", true},
+		{0, "[2001:db8::ffff:ffff:ffff:ffff]:1", true},
+		{0, "[2001:db8:0:1::1]:1", false},
+		{128, "[2001:db8::1]:2", true},
+		{128, "[2001:db8::2]:1", false},
+		{127, "[2001:db8::]:1", true},
+		{127, "[2001:db8::2]:1", false},
+		{32, "[2001:db8:ffff::1]:1", true},
+		{32, "[2001:db9::1]:1", false},
+	} {
+		t.Run(fmt.Sprintf("%s by %d", tc.from, tc.prefix), func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				h := start(t, reflector.Config{Listeners: []netip.AddrPort{listenerB}, RateLimitPPS: 1, IPv6SourcePrefix: tc.prefix}, reflector.Deps{})
+				meta := tstamp.RxMeta{TTL: 64, TOS: -1}
+				h.reflect(0, senderPacket(0, 41), netip.MustParseAddrPort(first), meta)
+				dropped := len(h.send(0, senderPacket(1, 41), netip.MustParseAddrPort(tc.from), meta)) == 0
+				if dropped != tc.shares || (h.dropped(reflector.DropRateLimit) == 1) != tc.shares {
+					t.Errorf("dropped %v, want %v; counters %+v", dropped, tc.shares, h.light.Status().Counters)
+				}
+			})
+		})
+	}
 }
 
 func TestSendRetry(t *testing.T) {
@@ -894,6 +1119,9 @@ func TestConfigValidation(t *testing.T) {
 		{ACL: []netip.Prefix{{}}},
 		{Sequence: 2},
 		{FlowTimeout: -time.Second},
+		{MaxFlowsPerSource: -1},
+		{IPv6SourcePrefix: 31},
+		{IPv6SourcePrefix: 129},
 		{MaxFlows: -1},
 		{RateLimitPPS: -1},
 		{DSCPPolicy: 2},
@@ -922,7 +1150,7 @@ func TestConfigValidation(t *testing.T) {
 		t.Errorf("defaults do not validate: %v", err)
 	}
 	d := reflector.Config{}.WithDefaults()
-	if d.FlowTimeout != 900*time.Second || d.MaxFlows != 65536 || d.TTL != 255 || d.MaxPacketSize != 9000 ||
+	if d.FlowTimeout != 900*time.Second || d.MaxFlows != 65536 || d.MaxFlowsPerSource != 0 || d.IPv6SourcePrefix != 64 || d.TTL != 255 || d.MaxPacketSize != 9000 ||
 		d.UserspaceError != 50*time.Microsecond || d.KernelError != 5*time.Microsecond || len(d.Listeners) != 2 {
 		t.Errorf("defaults = %+v", d)
 	}

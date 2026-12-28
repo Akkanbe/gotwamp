@@ -1,5 +1,6 @@
 // Command gotwampd is the gotwamp daemon: a TWAMP (RFC 5357) sender and
-// reflector serving a gRPC API on a Unix domain socket (SPEC §9).
+// reflector serving a gRPC API on a Unix domain socket and, if configured,
+// over TCP (SPEC §9).
 //
 // Exit statuses (SPEC §9.1): 0 normal, 1 configuration error, 2 socket or
 // permission error at startup, 3 a part of the daemon failed while running.

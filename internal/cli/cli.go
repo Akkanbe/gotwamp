@@ -2,8 +2,8 @@
 
 // Package cli implements the gotwamp command (SPEC §10): a thin gRPC client
 // of gotwampd over its Unix domain socket, or over TCP with mutual TLS
-// (--server, ADR 0010). Only "ping --direct" does without gotwampd: it
-// measures in its own process, with package testrun (ADR 0019).
+// (--server, ADR 0010). Only "ping --direct", "selftest" and "doctor" measure
+// without gotwampd, in their own process and with package testrun (ADR 0019).
 package cli
 
 import (
@@ -42,7 +42,7 @@ const (
 	// its thresholds (--fail-on, SPEC §7.7).
 	ExitBreached     = 5
 	ExitNotEvaluated = 6
-	ExitInterrupted  = 130 // SIGINT
+	ExitInterrupted  = 130 // SIGINT or SIGTERM
 )
 
 // exitStatuses explains the exit statuses for "gotwamp capabilities".
@@ -60,7 +60,7 @@ var exitStatuses = []struct {
 	{ExitProtocol, "protocol", "protocol or control error: refused, timed out, no common mode, a required extension not offered, no SSID returned with --stamp-zero-ssid stop"},
 	{ExitBreached, "threshold_breached", "a threshold of a ping (--fail-on) was breached"},
 	{ExitNotEvaluated, "threshold_not_evaluated", "no threshold of a ping (--fail-on) was breached, and at least one could not be evaluated"},
-	{ExitInterrupted, "interrupted", "interrupted (SIGINT)"},
+	{ExitInterrupted, "interrupted", "interrupted (SIGINT or SIGTERM)"},
 }
 
 // outputFormats are the values of --output.
@@ -146,6 +146,10 @@ type globals struct {
 	//
 	//declscope:private
 	remote remoteFlags
+	// connErr is why remote names no gotwampd to connect to.
+	//
+	//declscope:private
+	connErr error
 	//declscope:private
 	json bool
 	//declscope:private
@@ -257,11 +261,11 @@ func Main(ctx context.Context, args []string, info BuildInfo, env Env) int {
 	var ee *exitError
 	if errors.As(err, &ee) {
 		if ee.err != nil && ee.err.Error() != "" {
-			_, _ = fmt.Fprintln(env.Stderr, "gotwamp:", ee.err)
+			_, _ = fmt.Fprintln(env.Stderr, "gotwamp:", printableLines(ee.err.Error()))
 		}
 		return ee.code
 	}
-	_, _ = fmt.Fprintln(env.Stderr, "gotwamp:", err)
+	_, _ = fmt.Fprintln(env.Stderr, "gotwamp:", printableLines(err.Error()))
 	if g.started {
 		return ExitFailure // such as an output that cannot be written
 	}
@@ -304,18 +308,28 @@ func newRootCommand(g *globals) *cobra.Command {
 		SilenceUsage:  true,
 		SilenceErrors: true,
 		PersistentPreRunE: func(cmd *cobra.Command, _ []string) error {
-			// ping --direct has no gotwampd to connect to: it refuses the
-			// flags itself and ignores their environment.
-			if d := cmd.Flags().Lookup("direct"); d == nil || d.Value.String() != "true" {
-				if err := g.remote.check(cmd.Flags().Changed); err != nil {
-					return err
-				}
+			changed := cmd.Flags().Changed
+			if err := g.remote.choose(changed); err != nil {
+				return err
 			}
-			if g.json {
-				g.output = "json"
-			}
+			// Many commands need no gotwampd: only connecting reports that the
+			// flags or their environment lead to none.
+			g.connErr = g.remote.check(changed)
 			if !slices.Contains(outputFormats, g.output) {
 				return exitf(ExitUsage, "--output %q is not table, json or jsonl", g.output)
+			}
+			if g.json {
+				if changed("output") && g.output != "json" {
+					return exitf(ExitUsage, "--json is short for --output json and excludes --output %s: give one of them", g.output)
+				}
+				g.output = "json"
+			}
+			if g.timeout < 0 {
+				name := "timeout"
+				if changed("rpc-timeout") { // which ping needs for it
+					name = "rpc-timeout"
+				}
+				return exitf(ExitUsage, "--%s %v is negative: give how long gotwampd may take to answer, such as 30s", name, g.timeout)
 			}
 			return nil
 		},
@@ -343,6 +357,9 @@ func newRootCommand(g *globals) *cobra.Command {
 //
 //declscope:shared // every subcommand that talks to gotwampd connects through it
 func (g *globals) conn() (*grpc.ClientConn, error) {
+	if g.connErr != nil {
+		return nil, g.connErr
+	}
 	if g.remote.server != "" {
 		return g.remote.dial()
 	}
@@ -364,8 +381,9 @@ func (g *globals) conn() (*grpc.ClientConn, error) {
 }
 
 // dialOptions are those of every connection to gotwampd. It is the operator's
-// own, and the results of a long time (stats --since) pass the 4 MiB that
-// gRPC takes by default.
+// own, and a gotwampd that knows no pages answers with the results of a long
+// time (stats --since) in one message, beyond the 4 MiB that gRPC takes by
+// default.
 //
 //declscope:shared // --server connects with them too
 func dialOptions(creds credentials.TransportCredentials) []grpc.DialOption {
@@ -391,18 +409,21 @@ func (g *globals) withConn(ctx context.Context, f func(context.Context, *grpc.Cl
 }
 
 // localAPI returns the socket of gotwampd, or false when --server names an
-// API over TCP instead.
+// API over TCP instead, whose settings are then not looked at.
 //
 //declscope:shared // the doctor checks the socket, and does not connect to other hosts
-func (g *globals) localAPI() (socket string, ok bool) {
-	return g.socket, g.remote.server == ""
+func (g *globals) localAPI() (socket string, ok bool, err error) {
+	if g.remote.server != "" {
+		return "", false, nil
+	}
+	return g.socket, true, g.connErr
 }
 
 // warn prints a warning on the standard error.
 //
 //declscope:shared // ping warns of oversized packets
 func (g *globals) warn(msg string) {
-	_, _ = fmt.Fprintln(g.env.Stderr, "gotwamp: warning:", msg)
+	_, _ = fmt.Fprintln(g.env.Stderr, "gotwamp: warning:", printable(msg))
 }
 
 // rpcError maps a failed RPC to an exit status.

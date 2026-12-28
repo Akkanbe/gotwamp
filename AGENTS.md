@@ -24,7 +24,7 @@ make tools                               # once: installs the pinned tools into 
 make build                               # bin/gotwampd, bin/gotwamp
 go test -race ./internal/<package>/...   # while you work
 make test                                # before you finish: every test, with the race detector
-make lint                                # before you finish: gofumpt, vet, golangci-lint, declscope, buf
+make lint                                # before you finish: gofumpt, vet, golangci-lint, declscope, buf, pinned actions
 ```
 
 The Makefile finds the tools in GOBIN by itself. To call them directly:
@@ -45,11 +45,11 @@ come after it.
 | Change | SPEC | Code | Documents | Tests |
 |--------|------|------|-----------|-------|
 | A flag of `gotwamp ping` | §10.3, §10.5 | `internal/cli/ping.go` (flags to `TestSpec`; `session add` shares them), `daemonrun.go` and `directrun.go` for what differs with `--direct` | README | `go test -race ./internal/cli/` |
-| Another command or its output | §10.1, §10.2, §10.4 | `internal/cli/` (one file per command; shared rendering in `format.go`, ping in `pingprint.go`) | README | `go test -race ./internal/cli/` |
+| Another command or its output | §10.1, §10.2, §10.4, §10.6 to §10.8 | `internal/cli/` (one file per command; shared rendering in `format.go`, ping in `pingprint.go`) | README | `go test -race ./internal/cli/` |
 | A configuration key | §9.2, §9.3 (reload), Appendix A | `internal/config/` (`config.go` type and default, `validate.go`, `diff.go` for reload or restart), then its use in `internal/daemon/` | `docs/ops/config.md` | `go test -race ./internal/config/ ./internal/daemon/` |
 | A test parameter or a compatibility knob of the sender (`CMP-xx`) | §5.9 or §6.5, §9.2, §9.5, §10.3, §11.2, Appendix A | `TestParams` in `internal/config/config.go`; `TestSpec` or `CompatOptions` in `api/proto/gotwamp/v1/types.proto`; `internal/testrun/spec.go` and `plan.go`; `internal/sender/` or `internal/control/client/`; `internal/cli/ping.go` and `sessionfile.go` | `docs/ops/config.md` | `go test -race ./internal/config/ ./internal/testrun/ ./internal/sender/ ./internal/control/client/ ./internal/cli/` |
 | A compatibility knob of the reflector | §6.4 or §5.8, §9.2, §11.2, Appendix A | `internal/config/`, `internal/daemon/reflectors.go`, `internal/reflector/` or `internal/control/server/` | `docs/ops/config.md` | `go test -race ./internal/config/ ./internal/daemon/ ./internal/reflector/ ./internal/control/server/` |
-| A gRPC field or RPC | §9.5 | `api/proto/gotwamp/v1/`, `make proto`, then `internal/daemon/` (`requests.go` checks requests, `access.go` classifies every RPC as read-only or full) and `internal/cli/`; test parameters go through `internal/testrun/` | ADR 0005 for unset fields | `make lint-proto proto-breaking`, `go test -race ./internal/daemon/ ./internal/testrun/ ./internal/cli/` |
+| A gRPC field or RPC | §9.5 | `api/proto/gotwamp/v1/`, `make proto`, then `internal/daemon/` (`requests.go` checks requests, `access.go` classifies every RPC as read-only, delegated or full) and `internal/cli/`; test parameters go through `internal/testrun/` | ADR 0005 for unset fields | `make lint-proto proto-breaking`, `go test -race ./internal/daemon/ ./internal/testrun/ ./internal/cli/` |
 | A peer profile | §11.4 | `internal/profile/data/*.yaml` (raise `version` when settings change) | `docs/ops/interop.md`; a profile says "verified" only through evidence records | `go test ./internal/profile ./internal/config` |
 | A tool of `gotwamp mcp` | §10.8, §9.5 (read-only RPCs; active tools: RPCs of the delegated level) | `internal/cli/mcptools.go`, `mcprun.go`, `mcpschema.go` (a new field of `TestSpec` needs a description there); the protocol is `internal/mcp` | `docs/ops/mcp.md` | `go test ./internal/mcp ./internal/cli ./test/mcp` (`arguments()` in `test/mcp/readonly_test.go` names every tool; `test/mcp/delegated_test.go` for active tools) |
 | A parameter of `TestSpec` that sends packets elsewhere, or more or larger ones | §9.5 (delegated tests), ADR 0026 | a check in `check` of `internal/daemon/delegation.go` | `docs/ops/config.md` (`daemon.delegation`) | `go test ./internal/daemon -run Delegat` |

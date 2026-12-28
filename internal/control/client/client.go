@@ -6,7 +6,8 @@
 // Greeting and completes the mode negotiation; the client is then IDLE and
 // may request any number of sessions before Start. After Stop it is IDLE
 // again, so one connection can carry several runs. A Shared carries the
-// sessions of independent callers on one connection (SPEC §5.6.1).
+// sessions of independent callers on one connection (SPEC §5.6.1), a Joint
+// those of callers that start and stop together (SPEC §5.6.2).
 package client
 
 import (
@@ -594,9 +595,9 @@ func (c *Client) pause() error {
 	return nil
 }
 
-// monitor reads the connection while ACTIVE. The server sends nothing in
-// this state, so any outcome other than the deadline set by Stop means the
-// control connection is lost.
+// monitor reads the connection while ACTIVE, and while IDLE on a shared one.
+// The server sends nothing then, so any outcome other than the deadline set by
+// pause means the control connection is lost.
 func (c *Client) monitor() {
 	defer close(c.monitorDone)
 	var b [1]byte
@@ -653,8 +654,9 @@ func (c *Client) Stop(ctx context.Context, accept wire.Accept) error {
 	return nil
 }
 
-// Close closes the control connection. Close it after Stop; closing while
-// ACTIVE ends the sessions only when their REFWAIT expires on the server.
+// Close closes the control connection. Close it after Stop: closing while
+// ACTIVE leaves the end of the sessions to the server, which may reflect until
+// their REFWAIT expires (gotwampd ends them after their Timeout).
 func (c *Client) Close() error {
 	c.state = StateClosed
 	err := c.conn.Close()

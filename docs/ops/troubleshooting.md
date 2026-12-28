@@ -12,18 +12,18 @@ A reflector sends a reply to every packet it accepts. Understand the design limi
 |--------|------|------|-----------|
 | Light | UDP payload of 14 octets or more | `max(received length, 41)` octets | 41 / 14 ≈ **2.9x** (only for 14-40 octet packets; 1x at 41 or more) |
 | Full | Same as above | Same as above (replies only to the source of a negotiated session) | Same as above, but replies go only to the Sender negotiated over TWAMP-Control (`verify_sender`) |
-| Light (`stamp: true`) | 14 octets or more | `max(received length, 44)` octets | 44 / 14 ≈ **3.1x** (only for 14-43 octet packets) |
+| Light (`stamp: true` or `dscp_ecn_monitoring: true`), and Full with DSCP and ECN Monitoring | 14 octets or more | `max(received length, 44)` octets | 44 / 14 ≈ **3.1x** (only for 14-43 octet packets) |
 | Full (Authenticated / Encrypted) | 48 octets or more, with a valid HMAC | `max(received length, 112)` octets | 112 / 48 ≈ 2.3x. Only packets from a Sender holding the key pass the HMAC check, so it cannot be abused with spoofed sources |
 
-- The reply is never longer than the received packet (it grows to 41 only when the received length is below 41). Padding is truncated from the end to keep the same length (RFC 5357 §4.2.1).
-- A Light reflector cannot verify the source (UDP sources can be spoofed). **Do not expose a Light reflector with an allow-all ACL on an Internet-facing address.** It can be used as a reflection-attack amplifier that sends replies up to 2.9x larger to a spoofed source.
+- The reply is never longer than the received packet (it grows to the minimum of the table only when the received length is below that). Padding is truncated from the end to keep the same length (RFC 5357 §4.2.1).
+- A Light reflector cannot verify the source (UDP sources can be spoofed). **Do not expose a Light reflector with an allow-all ACL on an Internet-facing address.** It can be used as a reflection-attack amplifier that sends replies up to 2.9x larger (3.1x with `stamp` or `dscp_ecn_monitoring`) to a spoofed source.
 
 ### Recommended settings
 
 | Setting | Recommendation | Reason |
 |------|------|------|
 | `reflector.light.acl` | Allow only the prefixes of the measuring hosts | The default allows all. Stops reflection attacks and unrelated traffic (dropped as `acl`) |
-| `reflector.light.rate_limit_pps` | A few times the expected measurement rate (e.g. 500 for a 100pps measurement) | Token bucket per source address. Excess is dropped as `rate_limit` |
+| `reflector.light.rate_limit_pps` | A few times the expected measurement rate (e.g. 500 for a 100pps measurement) | Token bucket per source address (IPv6: per /64, `reflector.ipv6_source_prefix`). Excess is dropped as `rate_limit` |
 | `reflector.control.acl` | Allow only the prefixes of the Control-Clients | Connections that do not match get a Greeting with Modes=0 and are closed |
 | `reflector.control.rate_limit_pps` | A few times the fastest expected measurement rate | Token bucket per Full test session. Off by default. See [Limiting the packet rate](#limiting-the-packet-rate) |
 | `reflector.light.listeners` | Listen only on the addresses you need | Default is `0.0.0.0:862` and `[::]:862` |
@@ -63,7 +63,7 @@ By default the reflector answers every packet of an accepted Full session, howev
 | Setting | Limits | Dropped packets |
 |------|------|------|
 | `reflector.control.rate_limit_pps` | Each Full test session | `rate_limit` with `kind="full"` |
-| `reflector.light.rate_limit_pps` | Each source address of the Light listeners | `rate_limit` with `kind="light"` |
+| `reflector.light.rate_limit_pps` | Each source of the Light listeners: an IPv4 address, or an IPv6 /64 (`reflector.ipv6_source_prefix`), whose hosts share the limit | `rate_limit` with `kind="light"` |
 
 - Both are token buckets that hold one second of the rate: with 500, a session can send 500 packets at once, and 500 per second after that.
 - **Dropped packets look like loss of the network to the sender**, in Full on the forward path. Before you set a limit, find the fastest measurement (1 / `interval`), and leave room: twice the rate for low rates and for `interval_distribution: exponential`, whose packets bunch. After setting it, `gotwamp_reflector_packets_dropped_total{reason="rate_limit"}` has to stay at 0 for your own measurements.
@@ -75,13 +75,15 @@ By default the reflector answers every packet of an accepted Full session, howev
 | Setting | Default | When exceeded |
 |------|------|-----------|
 | `reflector.control.max_connections` | 64 | Rejected with a Modes=0 Greeting (`gotwamp_reflector_control_connections_total{result="rejected"}`) |
-| `reflector.control.max_connections_per_source` | 0 (no limit) | Rejected in the same way; the log line `control server: connection refused` has `reason=max_connections_per_source`. Set it (for example to 8) when one host must not be able to take every slot of `max_connections` |
+| `reflector.control.max_connections_per_source` | 0 (no limit) | Rejected in the same way; the log line `control server: connection refused` has `reason=max_connections_per_source`. Set it (for example to 8) when one host must not be able to take every slot of `max_connections`. The clients of one IPv6 /64 share the limit (`reflector.ipv6_source_prefix`, 128 to count each address) |
 | `reflector.control.max_sessions_per_connection` | 16 | Accept=4 (permanent resource limitation) in Accept-Session |
 | `reflector.control.max_sessions` | 1024 | Accept=5 (temporary resource limitation) |
+| `reflector.control.max_sessions_per_source` | 0 (no limit) | Accept=5 as well; the log line `control server: request refused` has `sessions per source limit` and the address or IPv6 prefix in `err`. Sessions left behind count until their Timeout or REFWAIT is over, so the refusals end by themselves. Set it when one host must not be able to take every slot of `max_sessions` |
 | `reflector.control.rate_limit_pps` | 0 (no limit) | Test packets of a Full session are dropped (`rate_limit`) |
 | `reflector.control.test_port_range` | 20000-29999 | Accept=5 if no port is free. A requested Receiver Port below 1024 (except 862 and ports inside this range) is not honored; a port is chosen from this range instead (because the daemon holds CAP_NET_BIND_SERVICE) |
 | `reflector.control.max_padding` | 9000 | Accept=3 (not supported) |
 | `reflector.light.max_flows` | 65536 | New flows are reflected statelessly (the Sender Sequence Number is copied). `gotwamp_reflector_light_flows_overflow_total` increases |
+| `reflector.light.max_flows_per_source` | 0 (no limit) | The same, for new flows of a source (IPv4 address or IPv6 /64) that has this many. Other sources are not affected |
 | `reflector.max_packet_size` | 9000 | Dropped (`malformed`) |
 | `daemon.limits.max_sessions` | 10000 | Monitoring sessions of the sender, configured and API-created together. `gotwamp session add` fails with `too many sessions`, and so does a reload that would exceed it ([config.md](config.md)) |
 
@@ -95,7 +97,7 @@ By default the reflector answers every packet of an accepted Full session, howev
 | Timeout in the Request | Set by the client (gotwamp uses `timeout`, default 2s) | After Stop-Sessions (or after the control connection drops), reflection continues for this long; later packets are dropped as `drained`. **Capped at REFWAIT** (so a huge Timeout cannot hold sessions and sockets indefinitely) |
 | `partial_message_timeout` | 60s | Closes the connection if the rest of a partially received control message does not arrive within this time |
 | Control connection drop | - | Sessions not yet started are released immediately; started sessions are released after the Timeout |
-| `reflector.light.flow_timeout` | 900s | Discards the state (Sequence Number) of an idle Light flow. The next packet starts again from 0 |
+| `reflector.light.flow_timeout` | 900s | Discards the state (Sequence Number) of an idle Light flow. The next packet starts again from 0. Setting the clock does not discard it |
 
 Even if a client disappears without sending Stop-Sessions, its sessions are released after REFWAIT (default 15 minutes). To shorten this, lower `refwait` (keep it well above the measurement interval).
 
@@ -143,7 +145,7 @@ The NIC stamps receive (and transmit) times with its PTP hardware clock (PHC). T
 
 - Hosts whose system clock is set by NTP: sync the PHC to the system clock with `phc2sys -s CLOCK_REALTIME -c <interface> -O 0`.
 - Hosts where ptp4l syncs the PHC to a grandmaster: the PHC runs on TAI (37 seconds ahead of UTC), and gotwamp (v0.x) does not correct for this. The protection below only makes receive times fall back to software, so use `kernel`. Measuring and correcting the PHC/CLOCK_REALTIME offset with PTP_SYS_OFFSET is a possible future extension.
-- Protection: if a received packet's NIC time differs from the kernel software time of the same packet by 1ms or more, the NIC time is discarded and the software time is used (the PHC is not synchronized, or is still on TAI). These are counted in `gotwamp_timestamping_hardware_rejected_total` and the `timestamping` line of `gotwamp status`, and logged at Warn (`hardware receive timestamp rejected`) at most once a minute. The transmit time T1' is discarded by the sender's sanity check (SPEC §8.2) and counted as `tx_timestamp_invalid`. If one-way delay is off by tens of seconds, or either count keeps increasing, check the PHC synchronization.
+- Protection: if a received packet's NIC time differs from the kernel software time of the same packet by more than 1ms, the NIC time is discarded and the software time is used (the PHC is not synchronized, or is still on TAI). These are counted in `gotwamp_timestamping_hardware_rejected_total` and the `timestamping` line of `gotwamp status`, and logged at Warn (`hardware receive timestamp rejected`) at most once a minute. The transmit time T1' is discarded by the sender's sanity check (SPEC §8.2) and counted as `tx_timestamp_invalid`. If one-way delay is off by tens of seconds, or either count keeps increasing, check the PHC synchronization.
 
 **Checking NIC support** (`ethtool -T <interface>`):
 
@@ -252,6 +254,8 @@ CPUSchedulingPriority=10
 
 If a clock step (ntpdate, chrony makestep, a leap second) happens during a run, RTT can become negative. Negative values are excluded from delay statistics and only counted as invalid RTTs. If this happens often, configure the clock to slew instead of step.
 
+A step forward has the opposite effect: the packets that were in flight have an RTT that is too long by the step. If that makes it longer than the timeout, their replies are counted as `late` and the packets as lost, once, at the time of the step. Packets sent after the step are not affected.
+
 ## 4. Cannot connect / measurement fails (sender side)
 
 Start with `gotwamp selftest`, which measures on loopback and shows whether gotwamp works on this host, and `gotwamp doctor TARGET`, which shows how far a measurement of the target comes and what to look at next.
@@ -281,7 +285,7 @@ When `gotwamp ping` exits with code 4 (or `gotwamp_sender_run_errors_total{stage
 | `request: rejected by server: accept-session accept=3` against a gotwampd behind published container ports or destination NAT | The Receiver Address in the request is the address the client connected to, which is not local to the reflector, so it cannot bind it (its log says `cannot assign requested address`) | Send zero addresses: `gotwamp ping -Z` or `zero_addresses: true`, `twping -Z`. The negotiated UDP port must be reachable too: see "TWAMP Full behind published ports" in the [README](../../README.md#twamp-full-behind-published-ports) |
 | `accept=4` / `accept=5` | Peer resource limits | Reduce concurrent sessions, or raise the peer's limits |
 | `request: server offered an alternate port` | `accept_alternate_port: false` and the peer returned a different port | Revert to the default (`true`), or set a port the peer accepts with `receiver_port` |
-| `... control timeout after 15s` | The peer does not respond. Juniper ACX has a known bug where Start-Ack is delayed by about 10 seconds | Increase `control_timeout` |
+| `... control timeout in STAGE (after 15s)` | The peer does not respond. Juniper ACX has a known bug where Start-Ack is delayed by about 10 seconds | Increase `control_timeout` |
 | `test: control connection lost` | The control connection dropped during the measurement (peer restart, NAT timeout) | The result is treated as invalid. Across NAT, check the keepalive interval. Sessions with the same `control_group` get it together: they share the connection |
 | Total packet loss (exit code 1) | Test packets do not arrive, or replies do not come back | See "Total loss" below |
 
@@ -299,7 +303,7 @@ When `gotwamp ping` exits with code 4 (or `gotwamp_sender_run_errors_total{stage
 - **Reply length of a reflector in STAMP mode**: with `reflector.light.stamp: true`, a 41-octet TWAMP request also gets a 44-octet reply (the STAMP base packet). For senders that compare reply lengths strictly, use a request padding of 30 or more.
 - **`stamp …: … not understood`** in the summary: the reflector does not know that TLV of `stamp_tlvs`, or gotwampd has no room in its flow table (Direct Measurement) or no key for a packet with an HMAC TLV (`reflector.light.stamp_keys_file`). RTT and loss are not affected. `missing` means that the reply does not hold the TLV.
 - **`stamp …: … not verified`**: the two ends have different keys for the HMAC TLV (`key_id` here, the line of the SSID or `default` in `reflector.light.stamp_keys_file` there), or the TLVs were changed on the way. The delays do not depend on the TLVs, but nothing else of them is used.
-- **STAMP in the authenticated mode gets no reply** (100% loss): nothing is negotiated, and a reflector drops what it cannot verify. On gotwampd, `reflector.light.stamp_authenticated` and `stamp_keys_file` must be set, and the drops with reason `auth` (`gotwamp status`, `gotwamp_reflector_drops_total`) tell that packets arrive with another key or from another mode. If instead `replies_discarded.auth` counts on the sender, the replies arrive and it is they that cannot be verified: another key, or a reflector in the unauthenticated mode. A test with `security: authenticated` is TWAMP Full and never works with a STAMP reflector.
+- **STAMP in the authenticated mode gets no reply** (100% loss): nothing is negotiated, and a reflector drops what it cannot verify. On gotwampd, `reflector.light.stamp_authenticated` and `stamp_keys_file` must be set, and the drops with reason `auth` (`gotwamp reflector status`, `gotwamp_reflector_packets_dropped_total`) tell that packets arrive with another key or from another mode. If instead `replies_discarded.auth` counts on the sender, the replies arrive and it is they that cannot be verified: another key, or a reflector in the unauthenticated mode. A test with `security: authenticated` is TWAMP Full and never works with a STAMP reflector.
 - **`ssid_not_returned`**: the reflector returns SSID 0. It is a TWAMP Light or RFC 8762 reflector that knows no SSID. The test goes on, unless `stamp_zero_ssid` is `stop`.
 - **`stamp location` differs from the sender's own address**: there is a NAT on the way. Changes during a run mean that its mapping changed.
 
@@ -339,6 +343,7 @@ Exit status 5 means that a value is worse than allowed, 6 that none is but one c
 
 - **Fragments**: unless told otherwise, gotwamp lets its test packets be fragmented, and all sizes pass where fragments do. `--dont-fragment` forbids it. `gotwamp ping` warns when a packet exceeds 1500 octets with its headers
 - **Enough packets**: each value gets `-c` divided by the number of values. Set `--min-samples` so that a p95 over a handful of packets does not decide
+- **`N rows with an interval of … make a cycle of …`**: each value is measured once per cycle of all of them, and a cycle takes at most 1 hour. Use a shorter `-i` or fewer values ([the limits](../SPEC.md#771-comparisons))
 - **One replies, the others do not, in Light**: a peer that accepts one source port only cannot be compared against, since each value has a source port of its own
 - **`N control connections, one for each value` in Full**: the values normally share one control connection. This server took a first session and then refused another one or closed the connection, so each value got its own; the results are as good. If the message of a failed comparison has `before, on one control connection`, the server allows neither: raise its limit of sessions by connection or of connections by client, or compare fewer values
 - **One value loses everything in Full, and alone it does not**: a server may accept several sessions on one control connection and answer only one. Run the values as separate tests to tell
@@ -397,16 +402,16 @@ Check `gotwamp_reflector_packets_dropped_total{reason}`.
 |--------|------|------|
 | `acl` | Rejected by the Light ACL | Add the source to `reflector.light.acl` |
 | `rate_limit` | A rate limit exceeded: per source for Light (`kind="light"`), per test session for Full (`kind="full"`) | Raise `reflector.light.rate_limit_pps` or `reflector.control.rate_limit_pps`. Check the measurement rate ([Limiting the packet rate](#limiting-the-packet-rate)) |
-| `malformed` | Under 14 octets, or over `max_packet_size` (under 48 octets for Full Authenticated / Encrypted) | Check the sender's padding |
+| `malformed` | Under 14 octets, or over `max_packet_size` (under 48 octets for Full Authenticated / Encrypted, under 112 with `light.stamp_authenticated`) | Check the sender's padding |
 | `unknown_session` | Full: the source does not match the session's Sender | Behind NAT / PAT use `verify_sender: none`; if only the source port changes, use `address` (default) |
 | `not_started` | Full: arrived before Start-Sessions (and, when Start Time is enforced, before the Start Time) | The sender is sending without waiting for Start-Ack. If Start Time is enforced, the first packets are dropped when the sender's clock is ahead (during an NTP adjustment, for example), so stop enforcing it (default) |
 | `drained` | Full: arrived after Stop-Sessions + Timeout | Increase the sender's Timeout |
-| `auth` | Full Authenticated / Encrypted: an HMAC mismatch | The test packet key (derived from the control connection key and the SID) does not match, or packets are changed or forged on the way. If every packet of a session is dropped, suspect an interoperability problem in the peer's implementation |
+| `auth` | Full Authenticated / Encrypted: an HMAC mismatch. With `light.stamp_authenticated` also a packet without a key for its SSID | Light: see [STAMP](#twamp-extensions-rfc-5938--rfc-6038--rfc-7750--rfc-8186-and-stamp). Full: the test packet key (derived from the control connection key and the SID) does not match, or packets are changed or forged on the way. If every packet of a session is dropped, suspect an interoperability problem in the peer's implementation |
 | `reply_too_large` | `reflector.dont_fragment` is set, and the reply exceeds the MTU of the outgoing interface. The log has the size and the MTU | Expected while the path MTU is tested. Otherwise unset the key, or use a smaller `padding` |
 
 On the sender side, replies that arrive but are not measured are counted in `gotwamp_sender_replies_discarded_total{reason}` ([metrics.md](metrics.md)): `late` means the `timeout` is shorter than the round trip, `auth` a key mismatch or tampering, `foreign_source` that replies come from another address or port than the target (NAT, or a reflector answering from another address).
 
-If the Light Sequence Number resets to 0 mid-run, the sender is sending at intervals longer than `flow_timeout` (default 900s), or `max_flows` has been exceeded.
+If the Light Sequence Number resets to 0 mid-run, the sender is sending at intervals longer than `flow_timeout` (default 900s), or `max_flows` has been exceeded. If the replies copy the Sender Sequence Number although `sequence` is `per_flow`, `max_flows` or `max_flows_per_source` has been reached.
 
 ### Reflector in authenticated modes (`reflector.control.modes`)
 
@@ -424,9 +429,10 @@ If the Light Sequence Number resets to 0 mid-run, the sender is sending at inter
   - `jsonl` line: `dropped` growing means that the disk is slow, full or not writable; `last error` says which.
   - No line means that the exporter is off (`export.otlp.enabled`, `export.jsonl.enabled`).
 - `gotwamp session list`: every monitoring session with its latest result, by name. A gRPC client of its own gets at most 400 sessions per `ListSessions` response and has to follow `next_page_token` for the rest; `sessions_total` tells how many there are.
+- `gotwamp stats NAME`: the results of one session. `the summaries take more than the 4 MiB that gRPC clients accept by default` comes from a client that does not ask in pages: a gotwamp older than gotwampd, which needs an update, a shorter `--since` or a `--last`, or a gRPC client of its own that does not set `page_size` ([config.md](config.md#store)).
 - `gotwamp reflector`: reflector listeners, counters, and the list of Full sessions and Light flows (`ListReflectorSessions`).
   - `gotwamp reflector sessions` lists the oldest entries first and stops at 1,000; a last line such as `2 of 2 Full sessions and 998 of 65536 Light flows shown` says that there are more. `--limit N` shows more, `--limit 0` all of them.
-  - Far more Light flows than measuring hosts means that spoofed or unwanted sources fill the flow table (`reflector.light.max_flows`). The flows of measurements that ran before the flood are at the top of the list. Set `reflector.light.acl` (§1).
+  - Far more Light flows than measuring hosts means that spoofed or unwanted sources fill the flow table (`reflector.light.max_flows`). The flows of measurements that ran before the flood are at the top of the list. Set `reflector.light.acl` (§1). `reflector.light.max_flows_per_source` keeps one source from filling it.
 - `journalctl -u gotwampd`: bind errors at startup, configuration warnings, reasons for run failures. `daemon.log.level: debug` logs details such as send failures (applied on reload).
 - `thresholds breached` or `thresholds not evaluated` in the log: a monitoring session meets one of its `thresholds`, or has one without a usable value ([config.md](config.md#thresholds)). `breached` has the values and `not_evaluated` the reasons, by condition. The record comes when the outcome changes and then once per hour, with the number of runs or windows since the record before in `results`; `thresholds passed` (Info) ends it. For the outcome of every run or window, see `gotwamp stats` or `gotwamp_sender_threshold_results_total`.
 - `/healthz`: 200 while the daemon is running.

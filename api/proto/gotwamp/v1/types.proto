@@ -15,7 +15,7 @@ import "google/protobuf/timestamp.proto";
 
 // Mode selects TWAMP Full (negotiated through TWAMP-Control) or TWAMP Light.
 enum Mode {
-  // Inherit the default (full).
+  // Take that of the peer profile, else of sender.defaults, else full.
   MODE_UNSPECIFIED = 0;
   // TWAMP with TWAMP-Control negotiation (RFC 5357).
   MODE_FULL = 1;
@@ -253,13 +253,15 @@ message TestSpec {
   // and the test socket are bound to (SO_BINDTODEVICE). Unset takes that of
   // sender.defaults, empty binds to none.
   optional string interface = 30;
-  // TWAMP-Control TCP port (Full). Zero means the default, 862.
+  // TWAMP-Control TCP port (Full). Zero means that of
+  // sender.defaults, 862 unless configured.
   uint32 control_port = 5;
   // Reflector UDP port. Zero means the Sender Port (Full) or 862 (Light).
   optional uint32 receiver_port = 6;
   // Sender UDP port. Zero picks one from sender_port_range.
   optional uint32 sender_port = 7;
-  // Number of packets per run. Zero means continuous (not allowed in RunTest).
+  // Number of packets per run, at least 1 and in RunTest at most 100,000. A
+  // continuous session does not use it.
   optional uint32 count = 8;
   // Interval between packets; their mean interval where
   // interval_distribution is exponential.
@@ -274,7 +276,8 @@ message TestSpec {
   PaddingFill padding_fill = 12;
   // DSCP of test packets, 0-63.
   optional uint32 dscp = 13;
-  // TTL / Hop Limit of test packets, 1-255. Zero means the default, 255.
+  // TTL / Hop Limit of test packets, 1-255. Zero means that of
+  // sender.defaults, 255 unless configured.
   uint32 ttl = 14;
   // Never fragment the test packets: they leave with the DF bit (IPv4), and
   // the sending host does not fragment them either (IPv4 and IPv6). One that
@@ -289,7 +292,8 @@ message TestSpec {
   // Read timeout of each TWAMP-Control exchange.
   google.protobuf.Duration control_timeout = 16;
   // Largest Count (PBKDF2 iterations) of a Server Greeting that a Full test
-  // accepts, 1024-4194304 (RFC 5357 §6). Zero means the default, 32768.
+  // accepts, 1024-4194304 (RFC 5357 §6). Zero means that of
+  // sender.defaults, 32768 unless configured.
   uint32 max_pbkdf2_count = 34;
   // Interoperability knobs.
   CompatOptions compat = 17;

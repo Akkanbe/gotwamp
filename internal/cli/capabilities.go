@@ -181,7 +181,9 @@ func printCapabilities(cmd *cobra.Command, local, remote *gotwampv1.Capabilities
 	return err
 }
 
-func capabilityRow(b *strings.Builder, key, value string) { fmt.Fprintf(b, "  %-13s %s\n", key, value) }
+func capabilityRow(b *strings.Builder, key, value string) {
+	fmt.Fprintf(b, "  %-13s %s\n", key, printable(value))
+}
 
 // capabilityRows renders what one program supports. "(off)" marks what the
 // configuration of gotwampd does not enable or offer.

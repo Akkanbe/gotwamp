@@ -25,6 +25,12 @@ import (
 // (SPEC §6.5: the shorter of interval and 100 ms).
 const maxExpirePeriod = 100 * time.Millisecond
 
+// minClockStep is the difference between the wall clock and the monotonic one
+// that is taken for a step of the wall clock. Slewing is no difference, as it
+// changes the rate of both, and between its two readings time.Now is rarely
+// interrupted for as long; time daemons step by more (ntpd from 128 ms).
+const minClockStep = 100 * time.Millisecond
+
 // maxReply is the receive buffer size. A reflector reply is never longer
 // than the largest UDP payload.
 const maxReply = 65535
@@ -135,6 +141,9 @@ type window struct {
 	// sendDone is set once the last packet of the window is sent. Until
 	// then the transmitter calls acc too, under run.mu.
 	sendDone bool
+	// late is set once a reply was late. The loss of its packet is counted
+	// then, but may not be reported yet: see closeDecided.
+	late bool
 	// notSentTooLarge and notSentMTU are Summary.NotSentTooLarge and
 	// NotSentMTU. The transmitter writes them until sendDone is set, and
 	// they are read after that or after the transmitter has ended.
@@ -459,7 +468,9 @@ func (r *run) estimate(w *window) errest.Estimate {
 // canceled, or the socket fails. Timed-out packets are retired every
 // min(interval, 100 ms), up to a time by which every reply that had arrived
 // has been handled: the receiver may be behind, after a slow hook or a stall of
-// the host, and what waits in the socket has the time it arrived.
+// the host, and what waits in the socket has the time it arrived. That time gets
+// a monotonic reading like all others here, by which the packets are retired: a
+// step of the wall clock does not decide it (SPEC §6.5).
 func (r *run) receive(ctx context.Context, t0 time.Time) error {
 	if r.cfg.LockOSThread {
 		runtime.LockOSThread()
@@ -468,6 +479,7 @@ func (r *run) receive(ctx context.Context, t0 time.Time) error {
 	period := min(r.cfg.Interval, maxExpirePeriod)
 	next := t0.Add(period) // a reply from then on retires packets
 	until := next          // how long to wait for one
+	mark := t0             // the packets are retired up to then
 	var armed time.Time
 	for ctx.Err() == nil && !r.finished() {
 		if !until.Equal(armed) {
@@ -491,6 +503,7 @@ func (r *run) receive(ctx context.Context, t0 time.Time) error {
 					until = now
 				}
 				r.expire(until)
+				mark = until
 				until = now.Add(period)
 				next = until
 			} else { // the deadline had passed: the socket was not looked at
@@ -498,16 +511,41 @@ func (r *run) receive(ctx context.Context, t0 time.Time) error {
 			}
 			continue
 		}
-		r.handle(n, from, meta)
+		late := r.handle(n, from, meta)
 		if r.failure != nil {
 			return r.failure
 		}
-		if !meta.At.Before(next) {
-			r.expire(meta.At)
-			next, until = meta.At.Add(period), time.Now().Add(period)
+		due := !meta.At.Before(next)
+		if late || due { // a late one may decide its window, but the loss is to be reported first
+			arrived := arrival(meta.At, asked, until, mark)
+			r.expire(arrived)
+			mark = arrived
+			if due {
+				next, until = arrived.Add(period), time.Now().Add(period)
+			}
 		}
 	}
 	return nil
+}
+
+// arrival gives at, the wall-clock time a reply arrived, a monotonic reading,
+// from the clock as it was read at asked, right before the read that returned
+// the reply and that would have ended at until. Without a step of the wall
+// clock in between the result is at.
+//
+// With a step it is not when the reply arrived. One that seems to have arrived
+// after until did not: the read had ended. The clock was set forward during
+// the read, or back while the reply waited in the socket, and then replies
+// that arrived before now may wait behind it. All that is known is that it
+// arrived after the reply before it, so that the packets stay retired up to
+// mark, where they are already. A result before mark, after a step the other
+// way, is of no more use.
+func arrival(at, asked, until, mark time.Time) time.Time {
+	arrived := asked.Add(at.Sub(asked))
+	if arrived.After(until) || arrived.Before(mark) {
+		return mark
+	}
+	return arrived
 }
 
 func (r *run) finished() bool {
@@ -517,34 +555,35 @@ func (r *run) finished() bool {
 }
 
 // handle validates one datagram and passes it to the window of its Sender
-// Sequence Number (SPEC §6.5 receive steps 2–5).
-func (r *run) handle(n int, from netip.AddrPort, meta tstamp.RxMeta) {
+// Sequence Number (SPEC §6.5 receive steps 2–5). It reports whether the reply
+// was late.
+func (r *run) handle(n int, from netip.AddrPort, meta tstamp.RxMeta) bool {
 	r.mu.Lock()
 	if len(r.windows) == 0 {
 		r.mu.Unlock()
-		return
+		return false
 	}
 	newest := r.windows[len(r.windows)-1]
 	r.mu.Unlock()
 	if netip.AddrPortFrom(from.Addr().Unmap(), from.Port()) != r.cfg.Target {
 		newest.foreign++
-		return
+		return false
 	}
 	// A STAMP reply carrying another session's SSID is not ours (RFC 8972
 	// §3); a TWAMP reflector returns zero there.
 	ssid := replySSID(r.cfg, r.rbuf[:n])
 	if r.cfg.SSID != 0 && ssid != 0 && ssid != r.cfg.SSID {
 		newest.foreign++
-		return
+		return false
 	}
 	p, err := r.decodeReply(r.rbuf[:n])
 	if errors.Is(err, wire.ErrIntegrity) {
 		newest.authFailed++
-		return
+		return false
 	}
 	if err != nil || r.cfg.DropZeroMultiplier && !p.ErrorEstimate.Valid() {
 		newest.malformed++
-		return
+		return false
 	}
 	// Only this goroutine closes windows: w stays open meanwhile.
 	r.mu.Lock()
@@ -617,9 +656,10 @@ func (r *run) handle(n int, from netip.AddrPort, meta tstamp.RxMeta) {
 	switch res.Kind {
 	case stats.KindAccepted:
 		r.closeDecided(meta.At)
-	case stats.KindLate: // which may decide the window, but the loss is to be reported first
-		r.expire(meta.At)
+	case stats.KindLate:
+		w.late = true
 	}
+	return res.Kind == stats.KindLate
 }
 
 // decodeReply decodes a reply, which in the authenticated and encrypted
@@ -713,6 +753,17 @@ func (r *run) closeDecided(now time.Time) {
 	// The transmitter no longer touches a window once sendDone is set, so
 	// the summaries can be built without holding the lock.
 	for _, w := range r.done {
+		if w.late {
+			// After a step of the wall clock a reply can be late before its
+			// packet is retired, which reports the loss. Every packet of w
+			// is decided: retire them all.
+			r.lost = w.acc.Expire(time.Now().Add(r.cfg.Timeout), r.lost[:0])
+			for _, l := range r.lost {
+				if r.hooks.Lost != nil {
+					r.hooks.Lost(LostPacket{Window: w.index, Seq: l.Seq, T1: l.T1})
+				}
+			}
+		}
 		r.emit(w, now, false)
 	}
 	// A later batch may be smaller. Release all completed windows now.
@@ -720,17 +771,21 @@ func (r *run) closeDecided(now time.Time) {
 }
 
 func (r *run) emit(w *window, now time.Time, aborted bool) {
+	// The clock is read here, once a window: any earlier reading may be from
+	// before a step that the window ended with.
+	read := time.Now()
+	started, ended := onWallClock(w.started, read), onWallClock(now, read)
 	// A run may be canceled ahead of the first packet, whose time an
-	// exponential schedule puts after the start.
-	started := w.started
-	if started.After(now) {
-		started = now
+	// exponential schedule puts after the start. The two are compared as the
+	// wall-clock times they are reported as.
+	if started.After(ended.Round(0)) {
+		started = ended
 	}
 	r.last = Summary{
 		Summary:           w.acc.Summary(),
 		Window:            w.index,
 		StartedAt:         started,
-		EndedAt:           now,
+		EndedAt:           ended,
 		Aborted:           aborted,
 		NotSentTooLarge:   w.notSentTooLarge,
 		NotSentMTU:        w.notSentMTU,
@@ -751,4 +806,16 @@ func (r *run) emit(w *window, now time.Time, aborted bool) {
 	if r.hooks.Summary != nil {
 		r.hooks.Summary(r.last)
 	}
+}
+
+// onWallClock returns the instant t in the time of the wall clock at read, a
+// reading of the clock. They differ if the wall clock was stepped after the
+// reading that t derives from, such as the start of the session. Without a
+// step, or without a monotonic reading in t, the result is t itself.
+func onWallClock(t, read time.Time) time.Time {
+	step := read.Round(0).Sub(t.Round(0)) - read.Sub(t)
+	if step.Abs() < minClockStep {
+		return t
+	}
+	return t.Round(0).Add(step)
 }

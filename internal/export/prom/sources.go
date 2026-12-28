@@ -34,7 +34,7 @@ type ReflectorSnapshot struct {
 	// flows ("light").
 	SessionsActive map[string]int
 	// LightFlowsOverflow counts packets of new Light flows handled
-	// statelessly because the flow table was full.
+	// statelessly because the flow table, or the share of their source, was full.
 	LightFlowsOverflow uint64
 }
 
@@ -55,7 +55,7 @@ type ReflectorDrops struct {
 	// Kind is "full" or "light".
 	Kind string
 	// Reason is acl, malformed, unknown_session, rate_limit, not_started,
-	// drained or auth.
+	// drained, auth or reply_too_large.
 	Reason string
 	// Count is the number of packets.
 	Count uint64

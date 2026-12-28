@@ -348,6 +348,9 @@ type Reflector struct {
 	// the test sockets of Full sessions ask for; 0 is the built-in 1 MiB.
 	// The kernel grants at most net.core.rmem_max.
 	ReadBuffer Size `yaml:"read_buffer"`
+	// IPv6SourcePrefix is the length of the prefix that the limits per source
+	// of Full and Light count an IPv6 address by; 128 counts each address.
+	IPv6SourcePrefix int `yaml:"ipv6_source_prefix"`
 }
 
 // ControlServer configures the TWAMP-Control server (Full mode).
@@ -359,7 +362,8 @@ type ControlServer struct {
 	MaxConnectionsPerSource  int           `yaml:"max_connections_per_source"` // 0 = no limit
 	MaxSessionsPerConnection int           `yaml:"max_sessions_per_connection"`
 	MaxSessions              int           `yaml:"max_sessions"`
-	RateLimitPPS             int           `yaml:"rate_limit_pps"` // test packets of each session; 0 = unlimited
+	MaxSessionsPerSource     int           `yaml:"max_sessions_per_source"` // 0 = no limit
+	RateLimitPPS             int           `yaml:"rate_limit_pps"`          // test packets of each session; 0 = unlimited
 	SetupTimeout             time.Duration `yaml:"setup_timeout"`
 	ServWait                 time.Duration `yaml:"servwait"`
 	RefWait                  time.Duration `yaml:"refwait"`
@@ -378,9 +382,10 @@ type ControlServer struct {
 	// when KeysFile is set (see OfferedModes).
 	Modes []string `yaml:"modes"`
 	// Extensions are the TWAMP extensions offered: individual_session_control
-	// (RFC 5938), reflect_octets and symmetrical_size (RFC 6038), and
-	// dscp_ecn_monitoring (RFC 7750). The client picks among them, so
-	// offering costs nothing; all four by default.
+	// (RFC 5938), reflect_octets and symmetrical_size (RFC 6038),
+	// dscp_ecn_monitoring (RFC 7750) and ptpv2_timestamp (RFC 8186). The
+	// client picks among them, so offering costs nothing; all five by
+	// default.
 	Extensions []string `yaml:"extensions"`
 	// EnforceStartTime drops the test packets that arrive before the Start
 	// Time of their Request-TW-Session, by the reflector's clock (CMP-26).
@@ -389,14 +394,15 @@ type ControlServer struct {
 
 // LightReflector configures the TWAMP Light reflector.
 type LightReflector struct {
-	Listeners    []LightListener `yaml:"listeners"`
-	ACL          []string        `yaml:"acl"`
-	Sequence     string          `yaml:"sequence"` // per_flow | copy_sender
-	FlowTimeout  time.Duration   `yaml:"flow_timeout"`
-	MaxFlows     int             `yaml:"max_flows"`
-	RateLimitPPS int             `yaml:"rate_limit_pps"`
-	DSCPPolicy   string          `yaml:"dscp_policy"` // copy | fixed
-	DSCPFixed    DSCP            `yaml:"dscp_fixed"`
+	Listeners         []LightListener `yaml:"listeners"`
+	ACL               []string        `yaml:"acl"`
+	Sequence          string          `yaml:"sequence"` // per_flow | copy_sender
+	FlowTimeout       time.Duration   `yaml:"flow_timeout"`
+	MaxFlows          int             `yaml:"max_flows"`
+	MaxFlowsPerSource int             `yaml:"max_flows_per_source"` // 0 = no limit
+	RateLimitPPS      int             `yaml:"rate_limit_pps"`
+	DSCPPolicy        string          `yaml:"dscp_policy"` // copy | fixed
+	DSCPFixed         DSCP            `yaml:"dscp_fixed"`
 	// DSCPECNMonitoring answers in the RFC 7750 layout, reporting the DSCP
 	// and ECN each test packet arrived with; Senders must expect it.
 	DSCPECNMonitoring bool `yaml:"dscp_ecn_monitoring"`
@@ -466,8 +472,10 @@ type JSONL struct {
 
 // Rotate configures the rotation of the JSON Lines file.
 type Rotate struct {
-	MaxSize  Size `yaml:"max_size"`
-	MaxFiles int  `yaml:"max_files"`
+	// MaxSize is the size at which a new file begins; 0 is the default.
+	MaxSize Size `yaml:"max_size"`
+	// MaxFiles is how many rotated files are kept; 0 keeps none.
+	MaxFiles int `yaml:"max_files"`
 	// Daily also starts a new file at the first record of each day.
 	Daily bool `yaml:"daily"`
 }
@@ -601,8 +609,9 @@ func Default() *Config {
 				STAMPLocation:   true,
 				TimestampFormat: "match_sender",
 			},
-			TTL:           255,
-			MaxPacketSize: 9000,
+			TTL:              255,
+			MaxPacketSize:    9000,
+			IPv6SourcePrefix: 64,
 		},
 		Store: Store{
 			Backend: "memory",
@@ -650,7 +659,7 @@ func Load(path string) (*Config, error) {
 
 // Parse decodes, defaults and validates a configuration document. An empty
 // document yields Default. A validation failure is an *Error listing every
-// problem.
+// problem, and so is an integer written with a fraction (CheckIntegers).
 //
 // The document is decoded twice: strictly into Default, which reports
 // unknown keys with their lines, and then each session again on top of a
@@ -662,7 +671,10 @@ func Parse(b []byte) (*Config, error) {
 	dec := yaml.NewDecoder(bytes.NewReader(b))
 	dec.KnownFields(true)
 	if err := dec.Decode(c); err != nil && !errors.Is(err, io.EOF) {
-		return nil, fmt.Errorf("yaml: %w", err)
+		return nil, err // which begins with "yaml: "
+	}
+	if err := CheckIntegers(b, c); err != nil {
+		return nil, err
 	}
 	more := furtherDocument(dec)
 	var raw struct {
@@ -672,7 +684,7 @@ func Parse(b []byte) (*Config, error) {
 		} `yaml:"sender"`
 	}
 	if err := yaml.Unmarshal(b, &raw); err != nil {
-		return nil, fmt.Errorf("yaml: %w", err)
+		return nil, err
 	}
 	for i := range raw.Sender.Sessions {
 		// The strict decoding dropped an item without a value ("- "), so

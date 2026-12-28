@@ -1,8 +1,9 @@
 name: release
 
 # A pushed v* tag publishes a release (docs/ops/release.md): tar.gz, deb, rpm
-# and checksums on GitHub Releases, and the container image on ghcr.io. The
-# release stays a draft until its binaries and the image are verified.
+# and checksums on GitHub Releases, and the container image on ghcr.io. It
+# starts only if ci.yml has passed on the tagged commit, and the release stays
+# a draft until its binaries and the image are verified.
 # checksums.txt and the image are signed with cosign, keyless: the certificate
 # names this workflow and the tag. Renaming this file changes that identity.
 on:
@@ -17,21 +18,40 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  ci-passed:
+    # The other jobs wait for this one, image and publish through artifacts.
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read # list the runs of ci.yml
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # HEAD is the commit, also behind an annotated tag.
+      - name: CI has passed on the tagged commit
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: .github/scripts/ci-passed.sh "$(git rev-parse HEAD)"
+
   artifacts:
+    needs: ci-passed
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
       contents: write # create the draft release
       id-token: write # sign checksums.txt as this workflow
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0 # goreleaser reads the tags and the history
-      - uses: actions/setup-go@v7
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
+          # Every workflow on main can write the cache that a tag reads, also
+          # after it ran the code of others (interop.yml): build without it.
+          cache: false
       - name: Build the artifacts and draft the release
-        uses: goreleaser/goreleaser-action@v7
+        uses: goreleaser/goreleaser-action@a4f02ab5355a589de60d917a659ce617ed19b3de # v7.3.0
         with:
           version: v2.20.7
           args: release --clean
@@ -60,7 +80,7 @@ jobs:
           check verify/gotwamp version
       # Not goreleaser's "signs": it also runs for snapshots, which would then
       # need cosign (docs/adr/0017-release-and-image-publication.md).
-      - uses: sigstore/cosign-installer@v4.1.4
+      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
       - name: Sign the checksums and add the signature to the draft
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -85,8 +105,8 @@ jobs:
       packages: write # push to ghcr.io, the image and its signature
       id-token: write # sign the image as this workflow
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-go@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         id: go
         with:
           go-version-file: go.mod
@@ -95,17 +115,17 @@ jobs:
         id: commit
         run: echo "short=$(git rev-parse --short HEAD)" >>"$GITHUB_OUTPUT"
       # Tags: the version without "v", and "latest" unless it is a pre-release.
-      - uses: docker/metadata-action@v6
+      - uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
         id: meta
         with:
           images: ghcr.io/akkanbe/gotwamp
           tags: type=semver,pattern={{version}}
           flavor: latest=auto
-      - uses: docker/setup-buildx-action@v4
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
       # No QEMU: the Dockerfile cross-compiles on the build platform, and its
       # final stage runs nothing.
       - name: Build the amd64 image for verification
-        uses: docker/build-push-action@v7
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
           file: deploy/docker/Dockerfile
@@ -132,15 +152,15 @@ jobs:
           docker logs gotwampd
           echo "::error::gotwampd in the image does not answer gotwamp status"
           exit 1
-      - uses: docker/login-action@v4
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
-      - uses: sigstore/cosign-installer@v4.1.4
+      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
       - name: Build and push the multi-arch image
         id: push
-        uses: docker/build-push-action@v7
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
           file: deploy/docker/Dockerfile

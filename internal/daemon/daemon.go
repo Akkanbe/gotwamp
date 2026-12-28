@@ -4,8 +4,8 @@
 // configuration it starts the reflector role (Light reflector, TWAMP-Control
 // server and Full reflector), the clock monitor, the monitoring sessions with
 // their result store and exporters, and the gRPC API on a Unix domain
-// socket. It reloads on SIGHUP and shuts down gracefully when its context
-// ends.
+// socket and, if configured, over TCP with mutual TLS. It reloads on SIGHUP
+// and shuts down gracefully when its context ends.
 package daemon
 
 import (

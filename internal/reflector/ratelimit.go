@@ -18,8 +18,9 @@ const maxBuckets = 65536
 // per packet of every new source.
 const fullSweepInterval = time.Second
 
-// sourceKey is a source address on the interface its listener is bound to: two
-// VRFs may use the same addresses for different hosts.
+// sourceKey is a source, an address or an IPv6 prefix (server.Source), on the
+// interface its listener is bound to: two VRFs may use the same addresses for
+// different hosts.
 type sourceKey struct {
 	addr   netip.Addr
 	ifname string
@@ -32,7 +33,7 @@ type bucket struct {
 }
 
 // rateLimiter applies a token bucket of rate packets per second, with a burst
-// of one second, to each source address. A source idle long enough to refill
+// of one second, to each source. A source idle long enough to refill
 // its bucket is forgotten, since a fresh bucket behaves the same.
 type rateLimiter struct {
 	mu        sync.Mutex
@@ -45,8 +46,8 @@ func newRateLimiter(pps int) *rateLimiter {
 	return &rateLimiter{rate: float64(pps), buckets: make(map[sourceKey]*bucket)}
 }
 
-// allow takes one token for addr on ifname at now and reports whether there was
-// one.
+// allow takes one token for the source addr on ifname at now and reports whether
+// there was one.
 // When the table is full and a sweep (at most one per fullSweepInterval)
 // frees nothing, new sources are refused: the limit was configured for
 // protection, so it fails closed.

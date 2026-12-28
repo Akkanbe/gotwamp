@@ -38,7 +38,8 @@ enum DropReason {
   DROP_REASON_UNKNOWN_SESSION = 3;
   // Rate limit exceeded: that of the source (Light) or of the session (Full).
   DROP_REASON_RATE_LIMIT = 4;
-  // Arrived before Start-Sessions.
+  // Arrived before Start-Sessions, or before the Start Time where
+  // reflector.control.enforce_start_time is set.
   DROP_REASON_NOT_STARTED = 5;
   // Arrived after Stop-Sessions plus Timeout.
   DROP_REASON_DRAINED = 6;
@@ -117,7 +118,8 @@ message GetReflectorStatusResponse {
   uint32 full_sessions_active = 6;
   // Light flows with per-flow state.
   uint32 light_flows_active = 7;
-  // New Light flows handled statelessly because max_flows was reached.
+  // New Light flows handled statelessly because max_flows, or
+  // max_flows_per_source for their source, was reached.
   uint64 light_flows_overflow = 8;
   // Packet counters, one entry per kind.
   repeated ReflectorCounters counters = 9;

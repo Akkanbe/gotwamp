@@ -1617,7 +1617,7 @@ type StampCapability struct {
 	SenderTlvs []StampTlv `protobuf:"varint,14,rep,packed,name=sender_tlvs,json=senderTlvs,proto3,enum=gotwamp.v1.StampTlv" json:"sender_tlvs,omitempty"`
 	// The TLVs that the Session-Reflector answers; it returns the others as not
 	// understood. The HMAC TLV is among them when the Light reflector has keys
-	// for it. Empty in local, which has no reflector.
+	// for it. Empty for gotwamp itself, which has no reflector.
 	ReflectorTlvs []StampTlv `protobuf:"varint,15,rep,packed,name=reflector_tlvs,json=reflectorTlvs,proto3,enum=gotwamp.v1.StampTlv" json:"reflector_tlvs,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache

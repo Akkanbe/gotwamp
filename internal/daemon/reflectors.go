@@ -93,7 +93,7 @@ func startReflectors(cfg *config.Config, keys keyStores, open *socketOpener, clk
 		r.close()
 		return nil, err
 	}
-	scfg, err := controlConfig(c, keys.reflector)
+	scfg, err := controlConfig(cfg.Reflector, keys.reflector)
 	if err != nil {
 		r.close()
 		return nil, err
@@ -139,9 +139,10 @@ func listenControl(network string, ap netip.AddrPort, ifname string) (net.Listen
 	return lc.Listen(context.Background(), network, ap.String())
 }
 
-// controlConfig translates reflector.control; keys are its keys file, nil
-// without one.
-func controlConfig(c config.ControlServer, keys keystore.Store) (server.Config, error) {
+// controlConfig translates reflector.control and what the reflector section r
+// has for both reflectors; keys are its keys file, nil without one.
+func controlConfig(r config.Reflector, keys keystore.Store) (server.Config, error) {
+	c := r.Control
 	ports, err := config.ParsePortRange(c.TestPortRange)
 	if err != nil {
 		return server.Config{}, err
@@ -151,6 +152,8 @@ func controlConfig(c config.ControlServer, keys keystore.Store) (server.Config, 
 		MaxConnectionsPerSource:  c.MaxConnectionsPerSource,
 		MaxSessionsPerConnection: c.MaxSessionsPerConnection,
 		MaxSessions:              c.MaxSessions,
+		MaxSessionsPerSource:     c.MaxSessionsPerSource,
+		IPv6SourcePrefix:         r.IPv6SourcePrefix,
 		SetupTimeout:             c.SetupTimeout,
 		ServWait:                 c.ServWait,
 		RefWait:                  c.RefWait,
@@ -181,17 +184,19 @@ func controlConfig(c config.ControlServer, keys keystore.Store) (server.Config, 
 func lightConfig(cfg *config.Config, keys reflector.STAMPKeys) (reflector.Config, error) {
 	r := cfg.Reflector
 	out := reflector.Config{
-		FlowTimeout:    r.Light.FlowTimeout,
-		MaxFlows:       r.Light.MaxFlows,
-		RateLimitPPS:   r.Light.RateLimitPPS,
-		DSCPFixed:      uint8(r.Light.DSCPFixed),
-		TTL:            r.TTL,
-		MaxPacketSize:  r.MaxPacketSize,
-		DontFragment:   r.DontFragment,
-		ReadBuffer:     int(r.ReadBuffer),
-		Timestamping:   testrun.TimestampingMode(cfg.Daemon.Timestamping),
-		UserspaceError: cfg.Daemon.Clock.UserspaceError,
-		KernelError:    cfg.Daemon.Clock.KernelError,
+		FlowTimeout:       r.Light.FlowTimeout,
+		MaxFlows:          r.Light.MaxFlows,
+		MaxFlowsPerSource: r.Light.MaxFlowsPerSource,
+		RateLimitPPS:      r.Light.RateLimitPPS,
+		IPv6SourcePrefix:  r.IPv6SourcePrefix,
+		DSCPFixed:         uint8(r.Light.DSCPFixed),
+		TTL:               r.TTL,
+		MaxPacketSize:     r.MaxPacketSize,
+		DontFragment:      r.DontFragment,
+		ReadBuffer:        int(r.ReadBuffer),
+		Timestamping:      testrun.TimestampingMode(cfg.Daemon.Timestamping),
+		UserspaceError:    cfg.Daemon.Clock.UserspaceError,
+		KernelError:       cfg.Daemon.Clock.KernelError,
 		// Light takes RFC 7750 from configuration (RFC 7750 §2.2.3).
 		DSCPECNMonitoring:  r.Light.DSCPECNMonitoring,
 		STAMP:              r.Light.STAMP,

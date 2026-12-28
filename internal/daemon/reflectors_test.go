@@ -98,21 +98,47 @@ func TestEnforceStartTime(t *testing.T) {
 // TestControlConfigProtection: setup_timeout, max_connections_per_source and
 // sender_address reach the control server.
 func TestControlConfigProtection(t *testing.T) {
-	c := config.Default().Reflector.Control
-	got, err := controlConfig(c, nil)
+	r := config.Default().Reflector
+	got, err := controlConfig(r, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if got.SetupTimeout != 30*time.Second || got.MaxConnectionsPerSource != 0 || got.RequirePeerSender {
 		t.Errorf("defaults: %+v", got)
 	}
-	c.SetupTimeout, c.MaxConnectionsPerSource, c.SenderAddress = 5*time.Second, 8, "peer"
-	if got, err = controlConfig(c, nil); err != nil {
+	r.Control.SetupTimeout, r.Control.MaxConnectionsPerSource, r.Control.SenderAddress = 5*time.Second, 8, "peer"
+	if got, err = controlConfig(r, nil); err != nil {
 		t.Fatal(err)
 	}
 	if got.SetupTimeout != 5*time.Second || got.MaxConnectionsPerSource != 8 || !got.RequirePeerSender {
 		t.Errorf("set: %+v", got)
 	}
+}
+
+// TestReflectorSourceLimits: the limits per source, and how they count IPv6,
+// reach the control server and the Light reflector.
+func TestReflectorSourceLimits(t *testing.T) {
+	c := config.Default()
+	check := func(sessions, flows, prefix int) {
+		t.Helper()
+		control, err := controlConfig(c.Reflector, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		light, err := lightConfig(c, reflector.STAMPKeys{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if control.MaxSessionsPerSource != sessions || control.IPv6SourcePrefix != prefix {
+			t.Errorf("control: %d sessions by /%d, want %d by /%d", control.MaxSessionsPerSource, control.IPv6SourcePrefix, sessions, prefix)
+		}
+		if light.MaxFlowsPerSource != flows || light.IPv6SourcePrefix != prefix {
+			t.Errorf("light: %d flows by /%d, want %d by /%d", light.MaxFlowsPerSource, light.IPv6SourcePrefix, flows, prefix)
+		}
+	}
+	check(0, 0, 64)
+	c.Reflector.Control.MaxSessionsPerSource, c.Reflector.Light.MaxFlowsPerSource, c.Reflector.IPv6SourcePrefix = 7, 9, 128
+	check(7, 9, 128)
 }
 
 // floodConn is a socket that receives one packet from each of the sources and

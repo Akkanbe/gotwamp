@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"strings"
 	"time"
 
@@ -39,7 +40,7 @@ func newStatsCommand(g *globals) *cobra.Command {
 				}
 			}
 			return g.call(cmd, func(ctx context.Context, c gotwampv1.SenderServiceClient) error {
-				resp, err := c.GetSessionStats(ctx, req)
+				resp, err := sessionStats(ctx, c, req)
 				if err != nil {
 					return g.rpcError(err)
 				}
@@ -62,6 +63,25 @@ func newStatsCommand(g *globals) *cobra.Command {
 	cmd.Flags().DurationVar(&since, "since", 0,
 		"summaries of the last DURATION: from the database with store.backend sqlite (as far back as its retention), else from the history in memory")
 	return cmd
+}
+
+// sessionStats returns every summary that req asks for as one response. It asks
+// for the largest pages there are; a gotwampd that does not know pages answers
+// with everything at once.
+func sessionStats(ctx context.Context, c gotwampv1.SenderServiceClient, req *gotwampv1.GetSessionStatsRequest) (*gotwampv1.GetSessionStatsResponse, error) {
+	req.PageSize = math.MaxUint32
+	all := &gotwampv1.GetSessionStatsResponse{}
+	for {
+		resp, err := c.GetSessionStats(ctx, req)
+		if err != nil {
+			return nil, err
+		}
+		all.Summaries = append(all.Summaries, resp.GetSummaries()...)
+		if resp.GetNextPageToken() == "" {
+			return all, nil
+		}
+		req.PageToken = resp.GetNextPageToken()
+	}
 }
 
 // newWatchCommand returns "gotwamp watch [NAME ...]".
@@ -112,7 +132,7 @@ func newWatchCommand(g *globals) *cobra.Command {
 
 // watchLine renders one event of a watch.
 func watchLine(ev *gotwampv1.TestEvent) string {
-	head := fmt.Sprintf("%s %-16s", time.Now().Format("15:04:05"), ev.GetSession())
+	head := fmt.Sprintf("%s %-16s", time.Now().Format("15:04:05"), printable(ev.GetSession()))
 	switch e := ev.GetEvent().(type) {
 	case *gotwampv1.TestEvent_Summary:
 		kind := "run"

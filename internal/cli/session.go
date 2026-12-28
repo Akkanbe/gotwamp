@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/spf13/cobra"
+	"github.com/spf13/pflag"
 	"google.golang.org/grpc"
 	"google.golang.org/protobuf/types/known/durationpb"
 
@@ -162,6 +163,9 @@ func newSessionEditCommand(g *globals, verb string, aliases []string) *cobra.Com
 			var err error
 			switch {
 			case file != "":
+				if err := checkSessionFileFlags(cmd); err != nil {
+					return err
+				}
 				if spec, err = readSessionFile(file); err != nil {
 					return exitf(ExitUsage, "%s: %w", file, err)
 				}
@@ -172,6 +176,9 @@ func newSessionEditCommand(g *globals, verb string, aliases []string) *cobra.Com
 					spec.Name = args[0]
 				}
 			case target != "" && len(args) == 1:
+				if err := sf.check(cmd.Flags().Changed); err != nil {
+					return err
+				}
 				test, err := pf.spec(cmd.Flags(), target)
 				if err != nil {
 					return err
@@ -214,6 +221,21 @@ func newSessionEditCommand(g *globals, verb string, aliases []string) *cobra.Com
 	return cmd
 }
 
+// checkSessionFileFlags refuses the flags that describe a session next to -f,
+// whose file describes all of it: every flag of cmd itself.
+func checkSessionFileFlags(cmd *cobra.Command) error {
+	var given []string
+	cmd.LocalFlags().VisitAll(func(f *pflag.Flag) {
+		if f.Changed && f.Name != "file" {
+			given = append(given, "--"+f.Name)
+		}
+	})
+	if len(given) > 0 {
+		return exitf(ExitUsage, "-f excludes %s: the file describes the whole session. Set the value in the file, or give every value as a flag, without -f", strings.Join(given, ", "))
+	}
+	return nil
+}
+
 // scheduleFlags are the schedule and labels of a session given as flags.
 type scheduleFlags struct {
 	continuous bool
@@ -230,6 +252,24 @@ func (sf *scheduleFlags) register(cmd *cobra.Command) {
 	f.DurationVar(&sf.jitter, "jitter", 0, "random delay before the first run")
 	f.DurationVar(&sf.window, "window", 60*time.Second, "summary window of a continuous session")
 	f.StringToStringVar(&sf.labels, "label", nil, "Prometheus label KEY=VALUE (repeatable)")
+}
+
+// check refuses the flags of the other kind of schedule, and the count, which a
+// continuous session has none of.
+func (sf *scheduleFlags) check(changed func(string) bool) error {
+	switch {
+	case !sf.continuous && changed("window"):
+		return exitf(ExitUsage, "--window applies to a --continuous session: add --continuous, or give the time between the runs with --frequency")
+	case !sf.continuous:
+		return nil
+	case changed("frequency"):
+		return exitf(ExitUsage, "--continuous excludes --frequency, the time between periodic runs: leave out one of them (--window sets how often a continuous session has a summary)")
+	case changed("jitter"):
+		return exitf(ExitUsage, "--continuous excludes --jitter, the delay before the first of periodic runs: leave out one of them")
+	case changed("count"):
+		return exitf(ExitUsage, "--continuous excludes --count (-c), the packets of a periodic run: leave out one of them (--window and --interval set the packets of a summary)")
+	}
+	return nil
 }
 
 func (sf *scheduleFlags) schedule() *gotwampv1.Schedule {
@@ -259,7 +299,9 @@ func (g *globals) printSession(w io.Writer, s *gotwampv1.Session) error {
 	spec := s.GetSpec()
 	t := spec.GetSpec()
 	var b strings.Builder
-	row := func(k, format string, args ...any) { fmt.Fprintf(&b, "%-10s %s\n", k, fmt.Sprintf(format, args...)) }
+	row := func(k, format string, args ...any) {
+		fmt.Fprintf(&b, "%-10s %s\n", k, printable(fmt.Sprintf(format, args...)))
+	}
 	row("name", "%s", spec.GetName())
 	row("target", "%s (%s)", t.GetTarget(), modeName(t.GetMode()))
 	if p := t.GetProfile(); p != "" {

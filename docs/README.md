@@ -111,10 +111,10 @@ spelling the documents use and separates terms that are easy to confuse.
 | **run** | One execution of a measurement: in Full one control connection, in Light `count` packets. Periodic sessions start one run per `frequency`; an ad hoc measurement is one run | |
 | **window** | The span (`window`) that cuts a continuous run into statistics; it ends in a window summary | |
 | **run summary**, **window summary**, **run error** | The results of a run or window; JSON Lines types `run_summary`, `window_summary`, `run_error` | |
-| **flow** | What the TWAMP Light reflector keeps state for: (source address, source port, destination address, destination port) | |
+| **flow** | What the TWAMP Light reflector keeps state for: (source address, source port, destination address, destination port), with the interface that its listener is bound to and the SSID of a STAMP packet | |
 | **timestamping mode** | How receive (and the sender's transmit) times are taken: `auto`, `kernel`, `hardware`, `userspace` (`daemon.timestamping`, metric `gotwamp_timestamping_mode`, proto `TimestampingMode`). Write the values in code font | not "timestamping method" or "timestamp source" |
 | **hardware timestamping** | The `hardware` timestamping mode: timestamps from the NIC's PTP hardware clock | "timestamp" is one word |
 | **method error** | The part of the Error Estimate that a timestamping mode adds (`userspace_error`, `kernel_error`, `hardware_error`) | |
 | **security mode** | `unauthenticated`, `authenticated`, `encrypted`, `mixed` (A / E / M for the last three) | "authenticated modes" means A, E and M together |
-| **extension** | A TWAMP feature negotiated in the Modes field: Individual Session Control (ISC, RFC 5938), Reflect Octets and Symmetrical Size (RFC 6038) | |
+| **extension** | A TWAMP feature negotiated in the Modes field: Individual Session Control (ISC, RFC 5938), Reflect Octets and Symmetrical Size (RFC 6038), DSCP and ECN Monitoring (RFC 7750), PTPv2 timestamps (RFC 8186) | |
 | **compatibility knob** | A setting that absorbs a difference between implementations, numbered `CMP-xx` (SPEC §11.2) | |

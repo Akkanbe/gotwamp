@@ -44,6 +44,7 @@ Most documents are messages of the gRPC API in the JSON form of Protocol Buffers
 - Enum values are strings with the name of the value, such as `"MODE_FULL"`. The value that ends in `_UNSPECIFIED` means "not set" or "does not apply"
 - Bytes are in Base64. The only such fields are `sid` and `source_mac`, which the text output shows in hexadecimal
 - Zeros, `false`, empty strings and empty lists are printed. **An absent field is therefore not a zero**: it means that there is no value or that it is not known. [Fields that can be absent](#fields-that-can-be-absent) lists them
+- Strings hold text as gotwampd has it. U+0000–U+001F are escaped, as JSON requires, but the control characters U+007F–U+009F are not: escape them before you print a value to a terminal. The table output does so itself
 - White space, and the order of the fields, mean nothing. The white space differs between builds on purpose
 
 When `gotwamp` and gotwampd have different versions, a field that `gotwamp` does not know is left out, and an enum value that it does not know is printed as its number.
@@ -61,7 +62,7 @@ When `gotwamp` and gotwampd have different versions, a field that `gotwamp` does
 | 4 | The control connection or the peer failed: refused, timed out, no common security mode, a required extension not offered, or no SSID in a reply with `--stamp-zero-ssid stop`. Also a call that an older gotwampd does not know | `ping`: the document, with an `error` event. Otherwise empty |
 | 5 | `ping`: a threshold (`--fail-on`) was breached, also when no reply arrived. With `--compare`, that of any value | The document |
 | 6 | `ping`: no threshold was breached, but at least one could not be evaluated: it did not pass either | The document |
-| 130 | Interrupted (SIGINT) | `ping`: the document, with the summary up to then and `"aborted": true` |
+| 130 | Interrupted (SIGINT or SIGTERM) | `ping`: the document, with the summary up to then and `"aborted": true` |
 
 - Except for a `ping` that lost every packet, a command that fails writes one line to stderr that starts with `gotwamp: `. The text is for people and can change. Decide by the exit status and, for a failed run, by `reason`
 - There is no JSON document for errors other than those of a run. When stdout is empty, the exit status tells what happened
@@ -1725,6 +1726,7 @@ In the messages of the API that the commands print. Fields that are not in the t
 | `Session` | `last_run_at` | No run has ended yet |
 | `Session` | `control` | The session has no `control_group` |
 | `ControlConnection` | `local` | The session does not share a control connection at the moment (`sharing`) |
+| `GetSessionStatsResponse` | `next_page_token` | Always in `gotwamp stats`, which prints the summaries of all pages |
 | `Schedule` | `frequency`, `jitter` | The session is continuous |
 | `Schedule` | `window` | The session is periodic |
 | `GetStatusResponse` | `otlp`, `jsonl` | The exporter is off |

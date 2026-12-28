@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"path/filepath"
 	"regexp"
 	"runtime"
 	"slices"
@@ -344,7 +345,7 @@ gotwamp_clock_max_error_seconds 0.00025
 # HELP gotwamp_clock_synchronized 1 when the local clock is synchronized.
 # TYPE gotwamp_clock_synchronized gauge
 gotwamp_clock_synchronized 1
-# HELP gotwamp_jsonl_dropped_total JSON Lines records dropped because the writer fell behind.
+# HELP gotwamp_jsonl_dropped_total JSON Lines records dropped: the writer fell behind, could not write, or was stopped with records waiting.
 # TYPE gotwamp_jsonl_dropped_total counter
 gotwamp_jsonl_dropped_total 3
 # HELP gotwamp_reflector_control_connections_active Open TWAMP-Control connections.
@@ -354,7 +355,7 @@ gotwamp_reflector_control_connections_active 2
 # TYPE gotwamp_reflector_control_connections_total counter
 gotwamp_reflector_control_connections_total{result="accepted"} 5
 gotwamp_reflector_control_connections_total{result="rejected"} 1
-# HELP gotwamp_reflector_light_flows_overflow_total Packets of new Light flows handled statelessly because the flow table was full.
+# HELP gotwamp_reflector_light_flows_overflow_total Packets of new Light flows handled statelessly because the flow table, or the share of their source, was full.
 # TYPE gotwamp_reflector_light_flows_overflow_total counter
 gotwamp_reflector_light_flows_overflow_total 7
 # HELP gotwamp_reflector_packets_dropped_total Test packets dropped by the reflector, by reason.
@@ -750,6 +751,43 @@ func TestDocumentedMetrics(t *testing.T) {
 		if !slices.Contains(code, n) {
 			t.Errorf("docs/ops/metrics.md has %s, which does not exist", n)
 		}
+	}
+}
+
+// TestDocumentsNameMetrics: a metric that the README, a document of docs/ops, an
+// example alert or the Grafana dashboard names exists. metrics.md has every
+// metric (TestDocumentedMetrics); the others name some.
+func TestDocumentsNameMetrics(t *testing.T) {
+	read := func(path string) string {
+		b, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(b)
+	}
+	exists := map[string]bool{}
+	for _, m := range regexp.MustCompile(`desc\("(gotwamp_[a-z0-9_]+)"`).FindAllStringSubmatch(read("collector.go"), -1) {
+		exists[m[1]] = true
+	}
+	files, err := filepath.Glob("../../../docs/ops/*")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// "gotwamp_sender_*" and the names of the packages (gotwamp_0.1.0_…) are
+	// no metrics: a name ends in a letter or digit, and has a letter first.
+	name := regexp.MustCompile(`\bgotwamp_[a-z][a-z0-9_]*[a-z0-9]\b`)
+	series := regexp.MustCompile(`_(bucket|sum|count)$`)
+	found := 0
+	for _, path := range append(files, "../../../README.md") {
+		for _, n := range name.FindAllString(read(path), -1) {
+			found++
+			if !exists[n] && !exists[series.ReplaceAllString(n, "")] {
+				t.Errorf("%s names %s, which does not exist", filepath.Base(path), n)
+			}
+		}
+	}
+	if found < 100 {
+		t.Fatalf("found only %d names in the documents", found)
 	}
 }
 

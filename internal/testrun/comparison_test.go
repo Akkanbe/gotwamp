@@ -590,7 +590,7 @@ func TestComparisonRefused(t *testing.T) {
 		{"interval of the whole", mod(byDSCP(0, 46), func(s *gotwampv1.TestSpec) { s.Interval = durationpb.New(900 * time.Microsecond) }), "shorter than 1ms"},
 		{"samples of a row", mod(byDSCP(0, 34, 46), func(s *gotwampv1.TestSpec) {
 			s.MinSamples, s.Thresholds = proto.Uint32(4), proto.String("rtt.p95>baseline+1ms")
-		}), "test.min_samples: 4 is more than the 3 packets"},
+		}), "compare: 10 packets for 3 rows leave 3 for a row, below min_samples 4: no threshold could be evaluated; it takes at least 12 packets"},
 		{"thresholds", mod(byDSCP(0, 46), func(s *gotwampv1.TestSpec) { s.Thresholds = proto.String("rtt.p95>baseline") }), "is not METRIC>LIMIT"},
 	} {
 		if _, err := NewAdHoc(config.Default(), nil, tc.spec); err == nil || !strings.Contains(err.Error(), tc.want) {
@@ -600,6 +600,70 @@ func TestComparisonRefused(t *testing.T) {
 	plain := &gotwampv1.TestSpec{Target: "h", Thresholds: proto.String("rtt.p95>baseline+1ms")}
 	if _, err := NewAdHoc(config.Default(), nil, plain); err == nil || !strings.Contains(err.Error(), "only a comparison has a baseline") {
 		t.Errorf("a baseline without a comparison: %v", err)
+	}
+}
+
+// TestComparisonLimits: what the rows have to share is refused beyond each
+// limit, in terms of what was asked for, and accepted at the limit.
+func TestComparisonLimits(t *testing.T) {
+	eight := []uint32{0, 8, 10, 18, 26, 34, 46, 48}
+	spec := func(values []uint32, interval time.Duration, count, minSamples uint32) *gotwampv1.TestSpec {
+		s := byDSCP(values...)
+		s.Interval, s.Count = durationpb.New(interval), proto.Uint32(count)
+		if minSamples > 0 {
+			s.MinSamples, s.Thresholds = proto.Uint32(minSamples), proto.String("rtt.p95>baseline+1ms")
+		}
+		return s
+	}
+	exponential := spec(eight[:2], 30*time.Minute+time.Second, 10, 0)
+	exponential.IntervalDistribution = gotwampv1.IntervalDistribution_INTERVAL_DISTRIBUTION_EXPONENTIAL
+	for _, tc := range []struct {
+		name         string
+		at, beyond   *gotwampv1.TestSpec
+		beyondRefuse string
+	}{
+		{
+			"cycle of two", spec(eight[:2], 30*time.Minute, 10, 0), spec(eight[:2], 40*time.Minute, 10, 0),
+			"compare: 2 rows with an interval of 40m0s make a cycle of 1h20m0s, above the limit of 1h0m0s; the interval can be at most 30m0s",
+		},
+		{
+			"cycle of eight", spec(eight, 7*time.Minute+30*time.Second, 10, 0), spec(eight, 7*time.Minute+31*time.Second, 10, 0),
+			"compare: 8 rows with an interval of 7m31s make a cycle of 1h0m8s, above the limit of 1h0m0s; the interval can be at most 7m30s",
+		},
+		{
+			"cycle of an exponential schedule", spec(eight[:2], 30*time.Minute, 10, 0), exponential,
+			"compare: 2 rows with an interval of 30m1s make a cycle of 1h0m2s, above the limit of 1h0m0s; the interval can be at most 30m0s",
+		},
+		{
+			"interval", spec(eight[:2], time.Millisecond, 10, 0), spec(eight[:2], 999*time.Microsecond, 10, 0),
+			"test.interval: 999µs is shorter than 1ms",
+		},
+		{
+			"packets", spec(eight, time.Millisecond, 100_000, 0), spec(eight, time.Millisecond, 100_001, 0),
+			"compare: count 100001 exceeds 100000, the limit of an ad hoc test",
+		},
+		{
+			"packets for the rows", spec(eight, time.Second, 8, 0), spec(eight, time.Second, 7, 0),
+			"compare: 7 packets are too few for 8 values",
+		},
+		{
+			"samples of a row", spec(eight[:3], time.Second, 12, 4), spec(eight[:3], time.Second, 11, 4),
+			"compare: 11 packets for 3 rows leave 3 for a row, below min_samples 4: no threshold could be evaluated; it takes at least 12 packets",
+		},
+		{"values", spec(eight, time.Second, 10, 0), spec(append(eight, 1), time.Second, 10, 0), "compare: 9 values; a comparison has 2 to 8"},
+	} {
+		if _, err := NewAdHoc(config.Default(), nil, tc.at); err != nil {
+			t.Errorf("%s: at the limit: %v", tc.name, err)
+		}
+		if _, err := NewAdHoc(config.Default(), nil, tc.beyond); err == nil || !strings.Contains(err.Error(), tc.beyondRefuse) {
+			t.Errorf("%s: %v, want %q", tc.name, err, tc.beyondRefuse)
+		}
+	}
+	// Without thresholds there is nothing to evaluate.
+	few := spec(eight[:3], time.Second, 11, 4)
+	few.Thresholds = nil
+	if _, err := NewAdHoc(config.Default(), nil, few); err != nil {
+		t.Errorf("min_samples without thresholds: %v", err)
 	}
 }
 

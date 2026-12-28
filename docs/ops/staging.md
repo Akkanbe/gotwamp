@@ -71,7 +71,7 @@ line of `go.mod` cannot build. Without make, use
 |---------|-------------|---------------|-----------------------|
 | `sender` | 172.31.80.10 / fd00:6a77:7374::10 | `config/sender.yaml`: sender role, the monitoring sessions below, `store.backend: sqlite` (volume `sender-state`) | 19862 (metrics) |
 | `reflector1` | 172.31.80.11 / ::11 | `config/reflector1.yaml`: Full (unauthenticated) and Light, IPv4 and IPv6, with no TWAMP extension offered (`extensions: []`; the default offers all of them) | 19871 (metrics) |
-| `reflector2` | 172.31.80.12 / ::12 | `config/reflector2.yaml`: as reflector1, plus authenticated, encrypted and mixed modes with the keys file | 19872 (metrics) |
+| `reflector2` | 172.31.80.12 / ::12 | `config/reflector2.yaml`: Full in authenticated, encrypted and mixed mode only, with the keys file, and every TWAMP extension offered; Light as reflector1 | 19872 (metrics) |
 | `reflector3` | 172.31.80.13 / ::13 | `config/reflector3.yaml`: as reflector1, plus Individual Session Control (RFC 5938), Reflect Octets and Symmetrical Size (RFC 6038), and STAMP on the Light listener (RFC 8762 / 8972) | 19873 (metrics) |
 | `perfsonar` (profile `perfsonar`) | 172.31.80.20 / ::20 | perfSONAR `twampd`, all modes (`-a AEMO`), the configuration of `make interop` | — |
 | `prometheus` (profile `observability`) | 172.31.80.30 / ::30 | `observability/prometheus.yml`: scrapes the four gotwampd every 5 s | 19090 |
@@ -87,10 +87,10 @@ to both addresses, and `-4` / `-6` (`ipv` in the configuration) picks one.
 |---------|--------|------|----------|----------|
 | `r1-full` | reflector1, IPv4 | Full | 100 packets, 20 ms apart | every 10 s (jitter 2 s) |
 | `r1-light-v6` | reflector1, IPv6 | Light | 100 ms interval | continuous, 10 s windows |
-| `r2-full-enc` | reflector2, IPv4 | Full | `security: encrypted`, key `staging`, padding 64 | every 10 s |
+| `r2-full-enc` | reflector2, IPv4 | Full | `security: encrypted`, key `staging`, padding 64 | every 10 s (jitter 2 s) |
 | `r2-light` | reflector2, IPv4 | Light | 100 ms interval | continuous, 10 s windows |
 | `r3-stamp` | reflector3, IPv4 | Light | STAMP, SSID 3 | continuous, 10 s windows |
-| `r3-full-ext` | reflector3, IPv6 | Full | ISC, Symmetrical Size, Reflect Octets `0xbeef`, 16 octets of padding to reflect, padding 64 | every 10 s |
+| `r3-full-ext` | reflector3, IPv6 | Full | ISC, Symmetrical Size, Reflect Octets `0xbeef`, 16 octets of padding to reflect, padding 64 | every 10 s (jitter 2 s) |
 
 Each session carries the labels `reflector` and `family`, which the metrics
 also have.

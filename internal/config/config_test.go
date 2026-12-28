@@ -96,6 +96,7 @@ reflector:
     max_connections_per_source: 0
     max_sessions_per_connection: 16
     max_sessions: 1024
+    max_sessions_per_source: 0
     rate_limit_pps: 0
     setup_timeout: 30s
     servwait: 900s
@@ -117,11 +118,13 @@ reflector:
     sequence: per_flow
     flow_timeout: 900s
     max_flows: 65536
+    max_flows_per_source: 0
     rate_limit_pps: 0
     dscp_policy: copy
     dscp_fixed: 0
   ttl: 255
   max_packet_size: 9000
+  ipv6_source_prefix: 64
 
 export:
   jsonl:
@@ -440,5 +443,15 @@ func TestLoad(t *testing.T) {
 	}
 	if _, err := Load(filepath.Join(dir, "missing.yaml")); !errors.Is(err, os.ErrNotExist) {
 		t.Errorf("Load(missing) = %v, want os.ErrNotExist", err)
+	}
+}
+
+// TestYAMLErrorPrefix: the decoder's errors begin with "yaml: " themselves.
+func TestYAMLErrorPrefix(t *testing.T) {
+	for _, doc := range []string{"sender: [", "sender: {enabled: maybe}", "nosuchkey: 1"} {
+		_, err := Parse([]byte(doc))
+		if err == nil || !strings.HasPrefix(err.Error(), "yaml: ") || strings.Contains(err.Error(), "yaml: yaml:") {
+			t.Errorf("%q: %v", doc, err)
+		}
 	}
 }

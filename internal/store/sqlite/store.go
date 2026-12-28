@@ -10,6 +10,7 @@ import (
 	"maps"
 	"math"
 	"os"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -166,7 +167,7 @@ func (s *Store) load() error {
 		return fmt.Errorf("sqlite store: load: %w", err)
 	}
 	for _, name := range sessions {
-		events, err := s.query(`SELECT `+columns+` FROM (SELECT id, `+columns+` FROM results WHERE session = ? ORDER BY time_ns DESC, id DESC LIMIT ?) ORDER BY time_ns, id`, name, s.history)
+		events, err := s.query(`SELECT `+columns+` FROM (SELECT `+columns+` FROM results WHERE session = ? ORDER BY time_ns DESC, id DESC LIMIT ?) ORDER BY time_ns, id`, name, s.history)
 		if err != nil {
 			return fmt.Errorf("sqlite store: load %q: %w", name, err)
 		}
@@ -241,6 +242,107 @@ func (s *Store) Range(session string, from, to time.Time) []store.Event {
 		return s.mem.Range(session, from, to)
 	}
 	return events
+}
+
+// Page implements store.Store. Summaries since a time come from the database as
+// those of Range do, of which it reads no more than the page has; the others
+// come from memory.
+func (s *Store) Page(session string, q store.PageQuery) []store.PageEntry {
+	if q.Since.IsZero() || !s.queue(op{}) {
+		return s.mem.Page(session, q)
+	}
+	page, err := s.page(session, q)
+	if err != nil {
+		s.warn("read", "sqlite store: read failed; answering from memory", "session", session, "err", err)
+		return s.mem.Page(session, q)
+	}
+	return page
+}
+
+// The queries of Page. The kinds are those of store.EventRunSummary and
+// store.EventWindowSummary; results_by_session_time has the order.
+const (
+	// pageQuery reads the summaries of a session after a position.
+	pageQuery = `SELECT ` + columns + ` FROM results WHERE session = ? AND kind IN (1, 2) AND (time_ns, id) > (?, ?) ORDER BY time_ns, id LIMIT ?`
+	// lastQuery reads the summaries of a session since a time and before a
+	// position, the latest first.
+	lastQuery = `SELECT ` + columns + ` FROM results WHERE session = ? AND kind IN (1, 2) AND time_ns >= ? AND (time_ns, id) < (?, ?) ORDER BY time_ns DESC, id DESC LIMIT ?`
+)
+
+// page is Page from the database.
+func (s *Store) page(session string, q store.PageQuery) ([]store.PageEntry, error) {
+	earliest, latest := time.Unix(0, math.MinInt64), time.Unix(0, math.MaxInt64)
+	if q.Since.After(latest) {
+		return nil, nil
+	}
+	if q.Since.Before(earliest) {
+		q.Since = earliest
+	}
+	if q.After == (store.Position{}) && q.Last > 0 {
+		return s.tail(session, q)
+	}
+	// IDs begin at 1: this is before every result of the time Since.
+	after := store.Position{Time: q.Since.UnixNano()}
+	if q.After.Time >= after.Time {
+		after = q.After
+	}
+	var out []store.PageEntry
+	// More than one round only for results that cannot be decoded.
+	for len(out) < q.Limit {
+		limit := q.Limit - len(out)
+		read, err := s.read(pageQuery, session, after.Time, after.ID, limit)
+		if err != nil {
+			return nil, err
+		}
+		for _, r := range read {
+			after = store.Position{Time: r.e.Time.UnixNano(), ID: r.id}
+			ok, err := s.decode(&r)
+			if err != nil {
+				return nil, err
+			}
+			if ok {
+				out = append(out, store.PageEntry{Event: r.e, Position: after})
+			}
+		}
+		if len(read) < limit {
+			break
+		}
+	}
+	return out, nil
+}
+
+// tail is the first page of the last q.Last summaries of session since
+// q.Since. They are counted as they are decoded, from the latest back: a
+// result that cannot be decoded is not one of them, so that an earlier one
+// takes its place.
+func (s *Store) tail(session string, q store.PageQuery) ([]store.PageEntry, error) {
+	var page []store.PageEntry // the latest first
+	before := store.Position{Time: math.MaxInt64, ID: math.MaxInt64}
+	for left := q.Last; left > 0 && q.Limit > 0; {
+		limit := min(left, q.Limit)
+		read, err := s.read(lastQuery, session, q.Since.UnixNano(), before.Time, before.ID, limit)
+		if err != nil {
+			return nil, err
+		}
+		for _, r := range read {
+			before = store.Position{Time: r.e.Time.UnixNano(), ID: r.id}
+			ok, err := s.decode(&r)
+			if err != nil {
+				return nil, err
+			}
+			if ok {
+				page = append(page, store.PageEntry{Event: r.e, Position: before})
+				left--
+			}
+		}
+		// The page is the earliest of them: those read last.
+		page = slices.Delete(page, 0, max(len(page)-q.Limit, 0))
+		if len(read) < limit {
+			break
+		}
+	}
+	slices.Reverse(page)
+	return page, nil
 }
 
 // Delete implements store.Store: the session's results go from memory at
@@ -471,21 +573,40 @@ func pruneReaderCache(m map[int64]weak.Pointer[store.SessionInfo]) {
 	maps.DeleteFunc(m, func(_ int64, v weak.Pointer[store.SessionInfo]) bool { return v.Value() == nil })
 }
 
-// columns are the columns query reads, in its order.
-const columns = `kind, time_ns, run_id, sid, info_id, data, session`
+// columns are the columns read reads, in its order.
+const columns = `id, kind, time_ns, run_id, sid, info_id, data, session`
 
 // row is one result as read, before its description is resolved.
 type row struct {
+	id      int64
 	e       store.Event
 	infoID  int64
 	data    []byte
 	session string
 }
 
-// query reads results, sharing one SessionInfo per description. The rows
-// are read to the end first: the one connection serves the descriptions
-// next. The times read are in UTC, whatever the time zone of the host.
+// query reads results, without those that cannot be decoded.
 func (s *Store) query(q string, args ...any) ([]store.Event, error) {
+	read, err := s.read(q, args...)
+	if err != nil {
+		return nil, err
+	}
+	var out []store.Event
+	for _, r := range read {
+		ok, err := s.decode(&r)
+		if err != nil {
+			return nil, err
+		}
+		if ok {
+			out = append(out, r.e)
+		}
+	}
+	return out, nil
+}
+
+// read reads rows to the end: the one connection serves their descriptions
+// next. The times read are in UTC, whatever the time zone of the host.
+func (s *Store) read(q string, args ...any) ([]row, error) {
 	rows, err := s.db.Query(q, args...)
 	if err != nil {
 		return nil, err
@@ -497,7 +618,7 @@ func (s *Store) query(q string, args ...any) ([]store.Event, error) {
 			kind int
 			ns   int64
 		)
-		if err := rows.Scan(&kind, &ns, &r.e.RunID, &r.e.SID, &r.infoID, &r.data, &r.session); err != nil {
+		if err := rows.Scan(&r.id, &kind, &ns, &r.e.RunID, &r.e.SID, &r.infoID, &r.data, &r.session); err != nil {
 			_ = rows.Close()
 			return nil, err
 		}
@@ -507,18 +628,21 @@ func (s *Store) query(q string, args ...any) ([]store.Event, error) {
 	if err := errors.Join(rows.Err(), rows.Close()); err != nil {
 		return nil, err
 	}
-	var out []store.Event
-	for _, r := range read {
-		if r.e.Session, err = s.info(r.infoID); err != nil {
-			return nil, err
-		}
-		if err := decodePayload(&r.e, r.data); err != nil {
-			s.warn("decode", "sqlite store: unreadable result skipped", "session", r.session, "err", err)
-			continue
-		}
-		out = append(out, r.e)
+	return read, nil
+}
+
+// decode completes the event of r, sharing one SessionInfo per description. It
+// reports false, with a warning, for a payload that cannot be read.
+func (s *Store) decode(r *row) (bool, error) {
+	var err error
+	if r.e.Session, err = s.info(r.infoID); err != nil {
+		return false, err
 	}
-	return out, nil
+	if err := decodePayload(&r.e, r.data); err != nil {
+		s.warn("decode", "sqlite store: unreadable result skipped", "session", r.session, "err", err)
+		return false, nil
+	}
+	return true, nil
 }
 
 // info returns the shared description of row id, reading it while no one

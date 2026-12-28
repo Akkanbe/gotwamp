@@ -6,6 +6,8 @@ import (
 	"errors"
 	"fmt"
 	"os"
+
+	"github.com/Akkanbe/gotwamp/internal/control/keystore"
 )
 
 // TLS secures the connection to the receiver. The zero value verifies the
@@ -46,7 +48,7 @@ func (t TLS) config() (*tls.Config, error) {
 		return nil, errors.New("tls: cert and key go together")
 	}
 	if t.Cert != "" {
-		cert, err := tls.LoadX509KeyPair(t.Cert, t.Key)
+		cert, err := keystore.LoadKeyPair(t.Cert, t.Key)
 		if err != nil {
 			return nil, fmt.Errorf("tls.cert: %w", err)
 		}

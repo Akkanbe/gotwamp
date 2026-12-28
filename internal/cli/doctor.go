@@ -47,7 +47,11 @@ func newDoctorCommand(g *globals) *cobra.Command {
 			if err := df.readBuffer(h); err != nil {
 				return err
 			}
-			if socket, ok := g.localAPI(); ok {
+			socket, ok, err := g.localAPI()
+			if err != nil {
+				return err
+			}
+			if ok {
 				h.socket, h.status = socket, g.localStatus
 			}
 			return runDoctor(cmd.Context(), g, cmd.OutOrStdout(), h, plainDirect().runTest, df.probes(target))
@@ -222,10 +226,10 @@ func (r *doctorReport) exitCode() int {
 // printProbe writes how far a probe came.
 func printProbe(w io.Writer, p *probe) error {
 	line := func(name, format string, args ...any) error {
-		_, err := fmt.Fprintf(w, "  %-15s %s\n", name, fmt.Sprintf(format, args...))
+		_, err := fmt.Fprintf(w, "  %-15s %s\n", name, printable(fmt.Sprintf(format, args...)))
 		return err
 	}
-	if _, err := fmt.Fprintf(w, "\nprobe of %s, TWAMP %s:\n", p.spec.GetTarget(), p.modeName()); err != nil {
+	if _, err := fmt.Fprintf(w, "\nprobe of %s, TWAMP %s:\n", printable(p.spec.GetTarget()), p.modeName()); err != nil {
 		return err
 	}
 	if err := line("last stage", "%s", p.lastStage()); err != nil {

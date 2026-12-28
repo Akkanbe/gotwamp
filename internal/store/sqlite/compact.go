@@ -28,6 +28,11 @@ import (
 // changes; a new dictionary would be a new format octet.
 const payloadDeflate = 0x01
 
+// maxPayloadJSON is the most JSON that a compressed payload may unpack to: far
+// more than any result takes, and little for a corrupt row, which could
+// otherwise unpack to a thousand times its size.
+const maxPayloadJSON = 1 << 20
+
 // compactPayload writes the payloads of the writer. It keeps its DEFLATE
 // state between rows, so it belongs to the writer goroutine alone.
 type compactPayload struct {
@@ -84,7 +89,11 @@ func payloadJSON(data []byte) ([]byte, error) {
 	case data[0] == payloadDeflate:
 		r := flate.NewReaderDict(bytes.NewReader(data[1:]), []byte(dictionary1))
 		defer r.Close()
-		return io.ReadAll(r)
+		b, err := io.ReadAll(io.LimitReader(r, maxPayloadJSON+1))
+		if len(b) > maxPayloadJSON {
+			return nil, fmt.Errorf("the payload unpacks to more than %d octets", maxPayloadJSON)
+		}
+		return b, err
 	default:
 		return nil, fmt.Errorf("unknown payload format %#x", data[0])
 	}

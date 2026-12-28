@@ -15,7 +15,8 @@ updates:
       go-modules:
         patterns: ["*"]
 
-  # The workflows pin Actions by version tag, which Dependabot keeps.
+  # The workflows pin Actions by commit, with the version in a comment:
+  # Dependabot updates both (.github/scripts/actions-pinned.sh checks the form).
   - package-ecosystem: github-actions
     directory: /
     schedule:

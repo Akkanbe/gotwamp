@@ -3,8 +3,8 @@
 GO      ?= go
 GOBIN   ?= $(shell $(GO) env GOPATH)/bin
 BIN_DIR ?= bin
-# RACE is the race detector flag of the test targets. CI empties it on a
-# runner whose kernel the race runtime cannot run on, and says so.
+# RACE is the race detector flag of the test targets. Empty it (make test
+# RACE=) on a platform without the race detector; CI never tests without it.
 RACE    ?= -race
 export PATH := $(GOBIN):$(PATH)
 
@@ -187,7 +187,7 @@ test-kernels: ## Run the socket tests on older and newer kernels in QEMU (test/k
 	test/kernels/run.sh $(KERNELS)
 
 .PHONY: lint
-lint: lint-fmt lint-vet lint-golangci lint-declscope lint-proto ## Run every linter
+lint: lint-fmt lint-vet lint-golangci lint-declscope lint-proto lint-actions ## Run every linter
 
 .PHONY: lint-fmt
 lint-fmt: ## Check gofumpt formatting
@@ -214,6 +214,14 @@ lint-declscope: ## Run declscope shrink, then the declscope analyzer
 lint-proto: ## Run buf lint and check buf formatting
 	buf lint
 	buf format --diff --exit-code
+
+.PHONY: lint-actions
+lint-actions: ## Check that the workflows pin every action by the SHA of a commit
+	.github/scripts/actions-pinned.sh
+
+.PHONY: test-scripts
+test-scripts: ## Test the scripts that guard CI and the release (.github/scripts/test.sh; needs jq)
+	.github/scripts/test.sh
 
 .PHONY: proto
 proto: ## Generate Go code from api/proto into internal/api/gen

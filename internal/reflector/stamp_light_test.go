@@ -231,6 +231,20 @@ func TestLightSTAMPNoFlowState(t *testing.T) {
 	})
 }
 
+// TestLightSTAMPSessionsPerSource: a sender cannot fill the flow table with
+// SSIDs from one port.
+func TestLightSTAMPSessionsPerSource(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		h := start(t, reflector.Config{STAMP: true, MaxFlowsPerSource: 3}, reflector.Deps{})
+		for ssid := range uint16(100) {
+			h.reflect(0, stampPacket(9, ssid, nil), senderA, tstamp.RxMeta{TTL: 64})
+		}
+		if st := h.light.Status(); st.FlowsActive != 3 || st.FlowsOverflow != 97 {
+			t.Errorf("%d flows and %d overflows, want 3 and 97", st.FlowsActive, st.FlowsOverflow)
+		}
+	})
+}
+
 // TestLightSTAMPSessions: two senders behind one address and port are told
 // apart by their SSIDs (RFC 8972 §3), each with a sequence and counters of
 // its own.

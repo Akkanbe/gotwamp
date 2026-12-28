@@ -12,11 +12,11 @@ package keystore
 
 import (
 	"bufio"
+	"bytes"
 	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
-	"os"
 	"strings"
 
 	"github.com/Akkanbe/gotwamp/internal/twamp/wire"
@@ -38,14 +38,13 @@ func (m Map) Passphrase(id string) ([]byte, bool) {
 	return p, ok
 }
 
-// LoadPFS reads a pfs file.
+// LoadPFS reads a pfs file, which has to pass the checks of ReadSecretFile.
 func LoadPFS(path string) (Map, error) {
-	f, err := os.Open(path) //nolint:gosec // the path comes from the operator's configuration
+	b, err := ReadSecretFile(path)
 	if err != nil {
 		return nil, fmt.Errorf("keystore: %w", err)
 	}
-	defer f.Close()
-	m, err := parsePFS(f)
+	m, err := parsePFS(bytes.NewReader(b))
 	if err != nil {
 		return nil, fmt.Errorf("keystore: %s: %w", path, err)
 	}

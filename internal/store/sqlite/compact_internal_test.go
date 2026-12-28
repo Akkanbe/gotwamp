@@ -191,10 +191,79 @@ func TestPayloadFormats(t *testing.T) {
 			t.Errorf("payload %x accepted", bad)
 		}
 	}
+	// Up to maxPayloadJSON a payload is read, and not an octet more.
+	c := newCompactPayload()
+	overhead := len(`{"Message":""}`)
+	for n, ok := range map[int]bool{maxPayloadJSON: true, maxPayloadJSON + 1: false, 64 * maxPayloadJSON: false} {
+		data, err := c.encode(&store.RunError{Message: strings.Repeat("x", n-overhead)})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if b, err := payloadJSON(data); (err == nil) != ok || ok && len(b) != n || !ok && b != nil {
+			t.Errorf("%d octets of JSON in %d: %d read, %v", n, len(data), len(b), err)
+		}
+	}
 	if _, err := compactJSON(&store.Event{}); err == nil {
 		t.Error("compact form of an unknown type")
 	}
 	if _, err := newCompactPayload().encode(struct{}{}); err == nil {
 		t.Error("encoded an unknown type")
 	}
+}
+
+// FuzzDecodePayload: a corrupt row gives an error or a result, never a panic
+// nor more JSON than maxPayloadJSON, and a result that the writer can encode
+// decodes to the same one.
+func FuzzDecodePayload(f *testing.F) {
+	c := newCompactPayload()
+	kinds := []store.EventKind{store.EventRunSummary, store.EventWindowSummary, store.EventRunError}
+	var full sender.Summary
+	fill(reflect.ValueOf(&full).Elem(), 3)
+	for i, v := range []any{&full, &sender.Summary{}, &store.RunError{Stage: "request", Message: "accept-session accept=3", Accept: 3}} {
+		packed, err := c.encode(v)
+		if err != nil {
+			f.Fatal(err)
+		}
+		plain, err := json.Marshal(v)
+		if err != nil {
+			f.Fatal(err)
+		}
+		f.Add(uint8(i), packed)
+		f.Add(uint8(i), packed[:len(packed)/2])
+		f.Add(uint8(i), plain)
+	}
+	for _, bad := range [][]byte{nil, {0x7f, 1}, {payloadDeflate, 0xff, 0xff}, []byte(`{"Sent":1`), []byte(`{"SID":"33"}`), []byte(`{"EndedAt":"9999-12-31T23:59:59-01:00"}`)} {
+		f.Add(uint8(0), bad)
+	}
+	f.Fuzz(func(t *testing.T, kind uint8, data []byte) {
+		e := &store.Event{Kind: kinds[int(kind)%len(kinds)]}
+		b, err := payloadJSON(data)
+		if len(b) > max(len(data), maxPayloadJSON) {
+			t.Fatalf("%d octets of JSON from %d", len(b), len(data))
+		}
+		if decodePayload(e, data) != nil {
+			return
+		}
+		if err != nil {
+			t.Fatalf("decoded in spite of %v", err)
+		}
+		if s := e.Summary; s != nil {
+			for _, at := range []time.Time{s.StartedAt, s.EndedAt} {
+				if y := at.Year(); y < 0 || y > 9999 {
+					return // an offset took it out of the years that JSON can write
+				}
+			}
+		}
+		again := &store.Event{Kind: e.Kind}
+		packed, err := encodePayload(c, e)
+		if err != nil {
+			t.Fatalf("cannot encode the result again: %v", err)
+		}
+		if err := decodePayload(again, packed); err != nil {
+			t.Fatalf("cannot decode the result again: %v", err)
+		}
+		if !reflect.DeepEqual(again, e) {
+			t.Errorf("the result changed:\n got  %+v %+v\n want %+v %+v", again.Summary, again.Error, e.Summary, e.Error)
+		}
+	})
 }

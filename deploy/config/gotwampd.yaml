@@ -36,9 +36,11 @@ reflector:
   control:
     listen: ["0.0.0.0:862", "[::]:862"]
     acl: []                         # CIDR allow list; empty allows everyone
-    # Control connections per client address (default 0, no limit), and the
-    # time a client has to complete the set-up:
+    # Control connections and test sessions per client address (default 0, no
+    # limit; an IPv6 client counts by its /64), and the time a client has to
+    # complete the set-up:
     #max_connections_per_source: 8
+    #max_sessions_per_source: 64
     #setup_timeout: 30s
     # Refuse requests that name another sender than the client itself, which
     # prevents loops between reflectors. Breaks clients behind NAT that do not
@@ -49,6 +51,10 @@ reflector:
       - listen: "0.0.0.0:862"
       - listen: "[::]:862"
     acl: []
+    # Flows with state and packets per second of one source (default 0, no
+    # limit; an IPv6 source counts by its /64):
+    #max_flows_per_source: 256
+    #rate_limit_pps: 1000
   # Receive buffer of the test sockets (default 1MiB), for high packet rates.
   # The kernel caps it: raise the sysctl net.core.rmem_max as well.
   #read_buffer: 8MiB

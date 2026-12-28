@@ -3,6 +3,9 @@
 package sender
 
 import (
+	"encoding/binary"
+	"errors"
+	"io"
 	"net/netip"
 	"syscall"
 	"testing"
@@ -270,6 +273,55 @@ func TestPacketPathDoesNotAllocate(t *testing.T) {
 	}
 	if allocs := testing.AllocsPerRun(1000, turn); allocs != 0 {
 		t.Errorf("the packet path allocates %v times per packet", allocs)
+	}
+}
+
+// benchReplies is a socket in which the reply to the next packet, sent just
+// before, always waits, until n have been read.
+type benchReplies struct {
+	benchConn
+	w     *window
+	reply []byte
+	seq   uint32
+	n     int
+}
+
+func (c *benchReplies) TxTimestamps() bool { return false }
+
+func (c *benchReplies) ReadFrom(b []byte) (int, netip.AddrPort, tstamp.RxMeta, error) {
+	if c.n == 0 {
+		return 0, netip.AddrPort{}, tstamp.RxMeta{}, io.EOF
+	}
+	c.n--
+	now := time.Now()
+	c.w.acc.Sent(c.seq, now)
+	binary.BigEndian.PutUint32(c.reply, c.seq)
+	binary.BigEndian.PutUint32(c.reply[24:], c.seq)
+	c.seq++
+	return copy(b, c.reply), reflectorAddr, tstamp.RxMeta{At: now.Round(0), TTL: 64, TOS: 0}, nil
+}
+
+// BenchmarkReceive is the loop of the receiver, without the system calls.
+func BenchmarkReceive(b *testing.B) {
+	pkt, reply := make([]byte, wire.SenderHeaderSize), make([]byte, wire.ReflectorHeaderSize)
+	now := ntptime.FromTime(time.Now())
+	_ = (&wire.SenderPacket{Timestamp: now}).PutHeader(pkt)
+	copy(reply, pkt)
+	rp := wire.ReflectorPacket{Timestamp: now, ReceiveTimestamp: now}
+	n, err := rp.Reflect(reply, len(pkt))
+	if err != nil {
+		b.Fatal(err)
+	}
+	cfg := testConfig(0)
+	cfg.MaxSamples, cfg.Interval, cfg.Timeout = 1024, time.Millisecond, 10*time.Millisecond
+	c := &benchReplies{reply: reply[:n], n: b.N}
+	r := newRun(cfg, c, pkt, nil, Hooks{})
+	c.w = r.newWindow(0, 0, time.Now())
+	r.windows = []*window{c.w}
+	b.ReportAllocs()
+	b.ResetTimer()
+	if err := r.receive(b.Context(), time.Now()); !errors.Is(err, io.EOF) {
+		b.Fatal(err)
 	}
 }
 

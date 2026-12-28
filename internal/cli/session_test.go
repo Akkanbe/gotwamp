@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -151,6 +152,78 @@ labels: {site: osaka}
 	}
 }
 
+// TestSessionFileExcludesFlags: the file describes the whole session, so every
+// flag that describes one is refused next to it; the others work.
+func TestSessionFileExcludesFlags(t *testing.T) {
+	h := newHarness(t)
+	path := filepath.Join(t.TempDir(), "s.yaml")
+	if err := os.WriteFile(path, []byte("{name: osaka, target: 192.0.2.10, count: 10, schedule: {frequency: 60s}}"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, verb := range []string{"add", "update"} {
+		_, help, _ := h.run(t.Context(), "session", verb, "--help")
+		local, _, _ := strings.Cut(help, "Global Flags:")
+		flags := regexp.MustCompile(`(?m)^ +(?:-\w, )?--([a-z0-9-]+)(\[=true\|false\])?`).FindAllStringSubmatch(local, -1)
+		if len(flags) < 40 {
+			t.Fatalf("%d flags in the help of session %s:\n%s", len(flags), verb, help)
+		}
+		for _, m := range flags {
+			name := m[1]
+			if name == "file" || name == "help" {
+				continue
+			}
+			value := "1"
+			switch {
+			case m[2] != "":
+				value = "true"
+			case name == "label":
+				value = "a=b"
+			case name == "frequency" || name == "jitter" || name == "window":
+				value = "1s"
+			}
+			if code, _, errs := h.run(t.Context(), "session", verb, "-f", path, "--"+name+"="+value); code != ExitUsage || !strings.Contains(errs, "-f excludes --"+name+": ") {
+				t.Errorf("session %s -f with --%s: exit %d: %s", verb, name, code, errs)
+			}
+		}
+		if req := h.fake.last(map[string]string{"add": "CreateSession", "update": "UpdateSession"}[verb]); req != nil {
+			t.Errorf("session %s sent %v", verb, req)
+		}
+		if _, _, errs := h.run(t.Context(), "session", verb, "-f", path, "-c", "5", "--target", "x"); !strings.Contains(errs, "-f excludes --count, --target: ") {
+			t.Errorf("session %s with two flags: %s", verb, errs)
+		}
+		if code, _, errs := h.run(t.Context(), "session", verb, "osaka", "-f", path, "--rpc-timeout", "5s", "--json", "--no-color"); code != ExitOK {
+			t.Errorf("session %s -f with global flags: exit %d: %s", verb, code, errs)
+		}
+	}
+}
+
+// TestSessionScheduleFlags: the flags of the schedule that a session does not
+// have are refused, whether their value is the default or not.
+func TestSessionScheduleFlags(t *testing.T) {
+	h := newHarness(t)
+	for _, tc := range []struct {
+		args []string
+		code int
+		errs string
+	}{
+		{[]string{"--continuous", "--frequency", "60s"}, ExitUsage, "--continuous excludes --frequency"},
+		{[]string{"--continuous", "--jitter", "0s"}, ExitUsage, "--continuous excludes --jitter"},
+		{[]string{"--continuous", "-c", "5"}, ExitUsage, "--continuous excludes --count"},
+		{[]string{"--window", "60s"}, ExitUsage, "--window applies to a --continuous session"},
+		{[]string{"--continuous=false", "--window", "10s"}, ExitUsage, "--window applies to a --continuous session"},
+		{[]string{"--continuous", "--window", "10s", "-i", "50ms"}, ExitOK, ""},
+		{[]string{"--continuous"}, ExitOK, ""},
+		{[]string{"--frequency", "60s", "--jitter", "5s", "-c", "5"}, ExitOK, ""},
+		{[]string{"--continuous=false", "--frequency", "60s"}, ExitOK, ""},
+	} {
+		for _, verb := range []string{"add", "update"} {
+			if code, _, errs := h.run(t.Context(), append([]string{"session", verb, "lab", "--target", "192.0.2.20"}, tc.args...)...); code != tc.code || !strings.Contains(errs, tc.errs) {
+				t.Errorf("session %s %v: exit %d, want %d: %s", verb, tc.args, code, tc.code, errs)
+			}
+		}
+	}
+}
+
 func TestParseSessionFile(t *testing.T) {
 	bad := map[string]string{
 		"unknown key":   "name: a\ntargett: x\n",
@@ -176,6 +249,8 @@ func TestParseSessionFile(t *testing.T) {
 		"pbkdf2 count":  "max_pbkdf2_count: 0\n",
 		"control port":  "control_port: 0\n",
 		"ttl":           "ttl: 0\n",
+		"fraction":      "count: 99.9\n",
+		"exponent":      "ttl: 1e1\n",
 		"stamp tlv":     "stamp_tlvs: [hmac]\n",
 		"padding tlv":   "stamp_tlvs: [extra_padding]\n",
 		"reply dscp":    "stamp_reply_dscp: 64\n",

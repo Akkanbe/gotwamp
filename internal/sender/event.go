@@ -51,7 +51,8 @@ type Summary struct {
 	stats.Summary
 	// Window is the index of the window, from 0; 0 in a run with a Count.
 	Window int
-	// StartedAt is the scheduled send time of the first packet.
+	// StartedAt is the scheduled send time of the first packet, like EndedAt
+	// by the wall clock as it was at the end (SPEC §6.5).
 	StartedAt time.Time
 	// EndedAt is when the last packet was decided, or when the run was
 	// aborted.

@@ -16,6 +16,7 @@ import (
 const (
 	DefaultFlowTimeout    = 900 * time.Second // REFWAIT
 	defaultMaxFlows       = 65536
+	defaultIPv6Prefix     = 64
 	DefaultUserspaceError = 50 * time.Microsecond
 )
 
@@ -99,8 +100,16 @@ type Config struct {
 	FlowTimeout time.Duration
 	// MaxFlows caps the flow table; new flows beyond it are handled statelessly.
 	MaxFlows int
-	// RateLimitPPS is the per-source packet rate; 0 means unlimited.
+	// MaxFlowsPerSource caps the flows with state of one source (see
+	// IPv6SourcePrefix); new flows beyond it are handled statelessly. 0 means
+	// no limit but MaxFlows.
+	MaxFlowsPerSource int
+	// RateLimitPPS is the per-source packet rate (see IPv6SourcePrefix); 0
+	// means unlimited.
 	RateLimitPPS int
+	// IPv6SourcePrefix is the length of the prefix that MaxFlowsPerSource and
+	// RateLimitPPS count an IPv6 source address by (32–128).
+	IPv6SourcePrefix int
 	// DSCPPolicy selects copying or fixing the DSCP of replies.
 	DSCPPolicy DSCPPolicy
 	// DSCPFixed is the DSCP (0–63) used with DSCPFixed.
@@ -173,6 +182,9 @@ func (c Config) WithDefaults() Config {
 	if c.MaxFlows == 0 {
 		c.MaxFlows = defaultMaxFlows
 	}
+	if c.IPv6SourcePrefix == 0 {
+		c.IPv6SourcePrefix = defaultIPv6Prefix
+	}
 	if c.TTL == 0 {
 		c.TTL = defaultTTL
 	}
@@ -233,6 +245,12 @@ func (c Config) Validate() error {
 	}
 	if c.MaxFlows < 0 {
 		errs = append(errs, fmt.Errorf("max flows %d is negative", c.MaxFlows))
+	}
+	if c.MaxFlowsPerSource < 0 {
+		errs = append(errs, fmt.Errorf("max flows per source %d is negative", c.MaxFlowsPerSource))
+	}
+	if c.IPv6SourcePrefix < 32 || c.IPv6SourcePrefix > 128 {
+		errs = append(errs, fmt.Errorf("ipv6 source prefix %d is out of range 32-128", c.IPv6SourcePrefix))
 	}
 	if c.RateLimitPPS < 0 {
 		errs = append(errs, fmt.Errorf("rate limit %d pps is negative", c.RateLimitPPS))

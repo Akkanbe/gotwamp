@@ -230,6 +230,14 @@ func TestPingFlags(t *testing.T) {
 		}
 	}
 
+	// STAMP can use the key of a test without TWAMP-Control security.
+	if code, _, errs := h.run(t.Context(), "ping", "--light", "--stamp", "--stamp-authenticated", "--security", "unauthenticated", "--key-id", "alice", "x"); code != ExitOK {
+		t.Errorf("--security unauthenticated with the key of STAMP: exit %d %s", code, errs)
+	}
+	if _, _, _ = h.run(t.Context(), "ping", "--receiver-port", "8621", "x"); h.fake.lastSpec().GetReceiverPort() != 8621 {
+		t.Errorf("--receiver-port 8621: %v", h.fake.lastSpec())
+	}
+
 	// --light --key-id is not among them: whether a Light test uses the key
 	// is known once it is resolved (TestSTAMPKey of internal/testrun).
 	for _, args := range [][]string{
@@ -255,6 +263,8 @@ func TestPingFlags(t *testing.T) {
 		{"ping", "--timestamp-format", "ptp", "x"},
 		{"ping", "--max-pbkdf2-count", "0", "x"},
 		{"ping", "--light", "--max-pbkdf2-count", "65536", "x"},
+		{"ping", "-r", "8620", "--receiver-port", "8621", "x"},
+		{"ping", "--full", "--security", "unauthenticated", "--key-id", "alice", "x"},
 	} {
 		if code, _, _ := h.run(t.Context(), args...); code != ExitUsage {
 			t.Errorf("%v: exit %d, want %d", args, code, ExitUsage)

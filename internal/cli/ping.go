@@ -259,6 +259,9 @@ func (pf *pingFlags) spec(fs *pflag.FlagSet, target string) (*gotwampv1.TestSpec
 		}
 		s.ControlPort = pf.controlPort
 	}
+	if set("port") && set("receiver-port") {
+		return nil, exitf(ExitUsage, "--port (-r) and --receiver-port are the same flag: give one of them")
+	}
 	if set("port") || set("receiver-port") {
 		s.ReceiverPort = &pf.receiverPort
 	}
@@ -349,6 +352,9 @@ func (pf *pingFlags) spec(fs *pflag.FlagSet, target string) (*gotwampv1.TestSpec
 		}
 	}
 	if set("key-id") {
+		if pf.keyID != "" && mode == gotwampv1.Mode_MODE_FULL && s.GetSecurity() == gotwampv1.SecurityMode_SECURITY_MODE_UNAUTHENTICATED {
+			return nil, exitf(ExitUsage, "--security unauthenticated excludes --key-id with --full: the test would use no key. Leave out --key-id, or give --security auth, encrypted or mixed")
+		}
 		// Whether a Light test uses the key is known once the test is
 		// resolved: the protection of STAMP can come from sender.defaults.
 		s.KeyId = pf.keyID

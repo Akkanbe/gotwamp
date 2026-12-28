@@ -192,6 +192,92 @@ func TestStoredResultSize(t *testing.T) {
 	}
 }
 
+// TestPageOrdered: a history is sorted for a page only while it holds a result
+// that is earlier than the one before it.
+func TestPageOrdered(t *testing.T) {
+	m := NewMemory(3, 1)
+	for i, tc := range []struct {
+		minute  int
+		ordered bool
+		want    []uint64
+	}{
+		{0, true, []uint64{0}},
+		{2, true, []uint64{0, 2}},
+		{1, false, []uint64{0, 1, 2}},
+		{3, false, []uint64{1, 2, 3}}, // the history is 2, 1, 3
+		{4, true, []uint64{1, 3, 4}},
+		{4, true, []uint64{3, 4, 4}},
+	} {
+		m.Publish(summaryAt(alpha, tc.minute))
+		var got []uint64
+		for _, e := range m.Page("alpha", PageQuery{Since: t0, Limit: 3}) {
+			got = append(got, e.Event.Summary.Sent)
+		}
+		if o := m.sessions["alpha"].ordered(); o != tc.ordered || !slices.Equal(got, tc.want) {
+			t.Errorf("after %d results: ordered %t, page %v; want %t, %v", i+1, o, got, tc.ordered, tc.want)
+		}
+	}
+}
+
+// TestPageCountedAnew: a Position from before the results of a session were
+// counted anew, as after a restart, still says where to continue: by its time.
+func TestPageCountedAnew(t *testing.T) {
+	m := NewMemory(4, 1)
+	for i := range 4 {
+		m.Publish(summaryAt(alpha, i))
+	}
+	for _, tc := range []struct {
+		name  string
+		after Position
+		want  []uint64
+	}{
+		{"kept", Position{Time: t0.Add(time.Minute).UnixNano(), ID: 102}, []uint64{2, 3}},
+		{"kept, at a number in use", Position{Time: t0.Add(2 * time.Minute).UnixNano(), ID: 1}, []uint64{3}},
+		{"older than all", Position{Time: t0.Add(-time.Minute).UnixNano(), ID: 99}, []uint64{0, 1, 2, 3}},
+		{"newer than all", Position{Time: t0.Add(time.Hour).UnixNano(), ID: 200}, nil},
+	} {
+		var got []uint64
+		for _, e := range m.Page("alpha", PageQuery{After: tc.after, Limit: 10}) {
+			got = append(got, e.Event.Summary.Sent)
+		}
+		if !slices.Equal(got, tc.want) {
+			t.Errorf("%s: %v, want %v", tc.name, got, tc.want)
+		}
+	}
+}
+
+// BenchmarkPage reads a history of 100,000 summaries in pages of 1,000.
+func BenchmarkPage(b *testing.B) {
+	const results = 100_000
+	m := NewMemory(results, 1)
+	for i := range results {
+		m.Publish(summaryAt(alpha, i))
+	}
+	for _, order := range []struct {
+		name  string
+		since time.Time
+	}{{"recent", time.Time{}}, {"since", t0}} {
+		b.Run(order.name, func(b *testing.B) {
+			b.ReportAllocs()
+			for b.Loop() {
+				read := 0
+				for q := (PageQuery{Since: order.since, Limit: 1000}); ; {
+					p := m.Page("alpha", q)
+					read += len(p)
+					if len(p) < q.Limit {
+						break
+					}
+					q.After = p[len(p)-1].Position
+				}
+				if read != results {
+					b.Fatalf("%d summaries, want %d", read, results)
+				}
+			}
+			b.ReportMetric(float64(b.Elapsed().Nanoseconds())/float64(b.N)/(results/1000), "ns/page")
+		})
+	}
+}
+
 // BenchmarkPublishDuringPackets is a publisher while another session's full
 // set of per-packet records is being read.
 func BenchmarkPublishDuringPackets(b *testing.B) {

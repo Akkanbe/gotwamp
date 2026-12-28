@@ -205,6 +205,7 @@ reverse  min/median/max = 0.00/0.01/0.04 ms   (unsync: clocks not synchronized)
 reflector processing min/max = 53/248 us
 jitter   ipdv mean 0.02 ms, max 0.03 ms; pdv p95 0.03 ms; rfc3550 0.00 ms
 hops     forward 0, reverse 0
+features unauthenticated; in use: none
 timestamps: kernel (sender), reflector synced: no
 ```
 
@@ -444,7 +445,7 @@ make build   # bin/gotwampd, bin/gotwamp (static, CGO_ENABLED=0)
 make test    # go test -race ./...
 make test-component  # netns + veth + tc netem component tests (needs sudo, -tags integration)
 make test-kernels    # the socket tests on Linux 5.4 to 7.0 in QEMU, with IPv6 (test/kernels/README.md)
-make lint    # gofumpt, go vet, golangci-lint, declscope, buf lint
+make lint    # gofumpt, go vet, golangci-lint, declscope, buf lint, pinned Actions
 make proto   # regenerate the Go code from api/proto
 make vuln    # govulncheck
 make docker  # container image (deploy/docker/Dockerfile)
@@ -560,6 +561,7 @@ The definitions are in `api/proto/gotwamp/v1/`.
 3. `golangci-lint` (the standard set + `errcheck`, `gosec`, `revive`; configured in `.golangci.yml`)
 4. `declscope shrink ./...`, then `declscope ./...`
 5. `buf lint` and the `buf format` check
+6. `.github/scripts/actions-pinned.sh`: the workflows pin every action by the SHA of a commit
 
 The generated code (`internal/api/gen`) is excluded from every Go linter.
 

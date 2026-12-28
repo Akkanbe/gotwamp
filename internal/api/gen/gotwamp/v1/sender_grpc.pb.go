@@ -39,11 +39,11 @@ const (
 //
 // SenderService runs ad-hoc tests and manages monitoring sessions.
 type SenderServiceClient interface {
-	// RunTest runs one ad-hoc test and streams its events. The count field of
-	// the spec is required (at most 100,000). Cancelling the RPC aborts the run
-	// and sends Stop-Sessions. The test of a delegated caller has to be within
-	// daemon.delegation: PermissionDenied if it is not, ResourceExhausted if
-	// there is no room for it now. Nothing is sent then. A comparison
+	// RunTest runs one ad-hoc test and streams its events. The count of the
+	// spec, that of sender.defaults if unset, is 1-100,000. Cancelling the RPC
+	// aborts the run and sends Stop-Sessions. The test of a delegated caller has
+	// to be within daemon.delegation: PermissionDenied if it is not,
+	// ResourceExhausted if there is no room for it now. Nothing is sent then. A comparison
 	// (TestSpec.compare) is one test, whose stream ends with the event comparison
 	// instead of summary.
 	RunTest(ctx context.Context, in *RunTestRequest, opts ...grpc.CallOption) (grpc.ServerStreamingClient[TestEvent], error)
@@ -71,7 +71,8 @@ type SenderServiceClient interface {
 	StartSession(ctx context.Context, in *StartSessionRequest, opts ...grpc.CallOption) (*StartSessionResponse, error)
 	// StopSession pauses a monitoring session.
 	StopSession(ctx context.Context, in *StopSessionRequest, opts ...grpc.CallOption) (*StopSessionResponse, error)
-	// GetSessionStats returns the most recent run or window summaries.
+	// GetSessionStats returns run or window summaries, in pages if the request
+	// has a page_size, and otherwise in one message.
 	GetSessionStats(ctx context.Context, in *GetSessionStatsRequest, opts ...grpc.CallOption) (*GetSessionStatsResponse, error)
 	// WatchResults streams the events of monitoring sessions as they happen.
 	WatchResults(ctx context.Context, in *WatchResultsRequest, opts ...grpc.CallOption) (grpc.ServerStreamingClient[TestEvent], error)
@@ -229,11 +230,11 @@ type SenderService_WatchResultsClient = grpc.ServerStreamingClient[TestEvent]
 //
 // SenderService runs ad-hoc tests and manages monitoring sessions.
 type SenderServiceServer interface {
-	// RunTest runs one ad-hoc test and streams its events. The count field of
-	// the spec is required (at most 100,000). Cancelling the RPC aborts the run
-	// and sends Stop-Sessions. The test of a delegated caller has to be within
-	// daemon.delegation: PermissionDenied if it is not, ResourceExhausted if
-	// there is no room for it now. Nothing is sent then. A comparison
+	// RunTest runs one ad-hoc test and streams its events. The count of the
+	// spec, that of sender.defaults if unset, is 1-100,000. Cancelling the RPC
+	// aborts the run and sends Stop-Sessions. The test of a delegated caller has
+	// to be within daemon.delegation: PermissionDenied if it is not,
+	// ResourceExhausted if there is no room for it now. Nothing is sent then. A comparison
 	// (TestSpec.compare) is one test, whose stream ends with the event comparison
 	// instead of summary.
 	RunTest(*RunTestRequest, grpc.ServerStreamingServer[TestEvent]) error
@@ -261,7 +262,8 @@ type SenderServiceServer interface {
 	StartSession(context.Context, *StartSessionRequest) (*StartSessionResponse, error)
 	// StopSession pauses a monitoring session.
 	StopSession(context.Context, *StopSessionRequest) (*StopSessionResponse, error)
-	// GetSessionStats returns the most recent run or window summaries.
+	// GetSessionStats returns run or window summaries, in pages if the request
+	// has a page_size, and otherwise in one message.
 	GetSessionStats(context.Context, *GetSessionStatsRequest) (*GetSessionStatsResponse, error)
 	// WatchResults streams the events of monitoring sessions as they happen.
 	WatchResults(*WatchResultsRequest, grpc.ServerStreamingServer[TestEvent]) error

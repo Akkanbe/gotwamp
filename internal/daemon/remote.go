@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/Akkanbe/gotwamp/internal/config"
+	"github.com/Akkanbe/gotwamp/internal/control/keystore"
 )
 
 // handshakeTimeout bounds the TLS handshake of an API client over TCP, so
@@ -59,7 +60,7 @@ func listenRemote(t config.APITCP, log *slog.Logger) (*tlsListener, error) {
 
 // remoteTLS builds the server side of the API's mutual TLS.
 func remoteTLS(t config.APITCP) (*tls.Config, error) {
-	cert, err := tls.LoadX509KeyPair(t.Cert, t.Key)
+	cert, err := keystore.LoadKeyPair(t.Cert, t.Key)
 	if err != nil {
 		return nil, fmt.Errorf("daemon.api.tcp: %w", err)
 	}

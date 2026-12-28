@@ -31,7 +31,7 @@ const (
 	ScheduleType_SCHEDULE_TYPE_UNSPECIFIED ScheduleType = 0
 	// Start a run every frequency.
 	ScheduleType_SCHEDULE_TYPE_PERIODIC ScheduleType = 1
-	// Run back to back, summarizing every window.
+	// One run that sends all the time, summarizing every window.
 	ScheduleType_SCHEDULE_TYPE_CONTINUOUS ScheduleType = 2
 )
 
@@ -82,7 +82,7 @@ type SessionState int32
 const (
 	// Not known.
 	SessionState_SESSION_STATE_UNSPECIFIED SessionState = 0
-	// Created, not yet scheduled.
+	// Not used: a session is scheduled when it is created.
 	SessionState_SESSION_STATE_CREATED SessionState = 1
 	// Scheduled and running.
 	SessionState_SESSION_STATE_RUNNING SessionState = 2
@@ -449,7 +449,9 @@ type SessionSpec struct {
 	Spec *TestSpec `protobuf:"bytes,2,opt,name=spec,proto3" json:"spec,omitempty"`
 	// When the session runs.
 	Schedule *Schedule `protobuf:"bytes,3,opt,name=schedule,proto3" json:"schedule,omitempty"`
-	// Extra Prometheus labels, at most 8. session, target and mode are reserved.
+	// Extra Prometheus labels, at most 8. The label names of the metrics
+	// themselves are reserved: session, target, mode, direction, stat, kind,
+	// result, stage, reason and le.
 	Labels map[string]string `protobuf:"bytes,4,rep,name=labels,proto3" json:"labels,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
 	// Sessions with the same group share one TWAMP-Control connection, if they
 	// agree on its settings and the server offers Individual Session Control
@@ -527,7 +529,7 @@ func (x *SessionSpec) GetControlGroup() string {
 // Session is the current view of a monitoring session.
 type Session struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// The definition, as given.
+	// The definition, with every parameter filled in.
 	Spec *SessionSpec `protobuf:"bytes,1,opt,name=spec,proto3" json:"spec,omitempty"`
 	// Lifecycle state.
 	State SessionState `protobuf:"varint,2,opt,name=state,proto3,enum=gotwamp.v1.SessionState" json:"state,omitempty"`
@@ -1726,7 +1728,14 @@ type GetSessionStatsRequest struct {
 	// Maximum number of summaries to return. Zero returns all that are kept.
 	Last uint32 `protobuf:"varint,2,opt,name=last,proto3" json:"last,omitempty"`
 	// Return only summaries that ended at or after this time.
-	Since         *timestamppb.Timestamp `protobuf:"bytes,3,opt,name=since,proto3" json:"since,omitempty"`
+	Since *timestamppb.Timestamp `protobuf:"bytes,3,opt,name=since,proto3" json:"since,omitempty"`
+	// Answer in pages of at most this many summaries. Values above 1000 mean
+	// 1000. Zero asks for all of them in one message, and gets ResourceExhausted
+	// if they take more than the 4 MiB that gRPC clients accept by default.
+	PageSize uint32 `protobuf:"varint,4,opt,name=page_size,json=pageSize,proto3" json:"page_size,omitempty"`
+	// Continue after the page whose next_page_token this is, with the other
+	// fields as they were. Empty starts from the beginning.
+	PageToken     string `protobuf:"bytes,5,opt,name=page_token,json=pageToken,proto3" json:"page_token,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1782,11 +1791,32 @@ func (x *GetSessionStatsRequest) GetSince() *timestamppb.Timestamp {
 	return nil
 }
 
+func (x *GetSessionStatsRequest) GetPageSize() uint32 {
+	if x != nil {
+		return x.PageSize
+	}
+	return 0
+}
+
+func (x *GetSessionStatsRequest) GetPageToken() string {
+	if x != nil {
+		return x.PageToken
+	}
+	return ""
+}
+
 // GetSessionStatsResponse is the response of GetSessionStats.
 type GetSessionStatsResponse struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// Summaries, oldest first.
-	Summaries     []*RunSummary `protobuf:"bytes,1,rep,name=summaries,proto3" json:"summaries,omitempty"`
+	// Summaries, oldest first. A page can hold fewer than page_size before the
+	// last one, when they are unusually large: only an unset next_page_token
+	// marks the end.
+	Summaries []*RunSummary `protobuf:"bytes,1,rep,name=summaries,proto3" json:"summaries,omitempty"`
+	// The page_token of the next page. Unset when there is none, as in every
+	// answer to a request without a page_size. The pages are not one snapshot: a
+	// summary that is kept all along is listed once, and one that is no longer
+	// kept when its page is asked for is missing.
+	NextPageToken *string `protobuf:"bytes,2,opt,name=next_page_token,json=nextPageToken,proto3,oneof" json:"next_page_token,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1826,6 +1856,13 @@ func (x *GetSessionStatsResponse) GetSummaries() []*RunSummary {
 		return x.Summaries
 	}
 	return nil
+}
+
+func (x *GetSessionStatsResponse) GetNextPageToken() string {
+	if x != nil && x.NextPageToken != nil {
+		return *x.NextPageToken
+	}
+	return ""
 }
 
 // WatchResultsRequest is the request of WatchResults.
@@ -1969,13 +2006,18 @@ const file_gotwamp_v1_sender_proto_rawDesc = "" +
 	"\x12StopSessionRequest\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\"D\n" +
 	"\x13StopSessionResponse\x12-\n" +
-	"\asession\x18\x01 \x01(\v2\x13.gotwamp.v1.SessionR\asession\"r\n" +
+	"\asession\x18\x01 \x01(\v2\x13.gotwamp.v1.SessionR\asession\"\xae\x01\n" +
 	"\x16GetSessionStatsRequest\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x12\n" +
 	"\x04last\x18\x02 \x01(\rR\x04last\x120\n" +
-	"\x05since\x18\x03 \x01(\v2\x1a.google.protobuf.TimestampR\x05since\"O\n" +
+	"\x05since\x18\x03 \x01(\v2\x1a.google.protobuf.TimestampR\x05since\x12\x1b\n" +
+	"\tpage_size\x18\x04 \x01(\rR\bpageSize\x12\x1d\n" +
+	"\n" +
+	"page_token\x18\x05 \x01(\tR\tpageToken\"\x90\x01\n" +
 	"\x17GetSessionStatsResponse\x124\n" +
-	"\tsummaries\x18\x01 \x03(\v2\x16.gotwamp.v1.RunSummaryR\tsummaries\"K\n" +
+	"\tsummaries\x18\x01 \x03(\v2\x16.gotwamp.v1.RunSummaryR\tsummaries\x12+\n" +
+	"\x0fnext_page_token\x18\x02 \x01(\tH\x00R\rnextPageToken\x88\x01\x01B\x12\n" +
+	"\x10_next_page_token\"K\n" +
 	"\x13WatchResultsRequest\x12\x1a\n" +
 	"\bsessions\x18\x01 \x03(\tR\bsessions\x12\x18\n" +
 	"\apackets\x18\x02 \x01(\bR\apackets*g\n" +
@@ -2153,6 +2195,7 @@ func file_gotwamp_v1_sender_proto_init() {
 		return
 	}
 	file_gotwamp_v1_types_proto_init()
+	file_gotwamp_v1_sender_proto_msgTypes[25].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{

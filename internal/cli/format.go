@@ -51,7 +51,7 @@ func printReport(g *globals, w io.Writer, v any) error {
 //
 //declscope:shared // ping and reflector print endpoints
 func endpoint(e *gotwampv1.Endpoint) string {
-	a := e.GetAddress()
+	a := printable(e.GetAddress())
 	if strings.Contains(a, ":") {
 		a = "[" + a + "]"
 	}
@@ -102,7 +102,7 @@ func summaryText(target string, s *gotwampv1.RunSummary) string {
 		}
 		title += " (invalid: " + cause + ")"
 	}
-	fmt.Fprintf(&b, "--- %s %s ---\n", target, title)
+	fmt.Fprintf(&b, "--- %s %s ---\n", printable(target), title)
 	fmt.Fprintf(&b, "%d sent, %d lost (%.3f%%), %d dup (fwd %d / rev %d), %d reordered\n",
 		s.GetSent(), s.GetLost(), 100*s.GetLossRatio(), s.GetDupForward()+s.GetDupReverse(),
 		s.GetDupForward(), s.GetDupReverse(), s.GetReordered())
@@ -158,7 +158,7 @@ func summaryText(target string, s *gotwampv1.RunSummary) string {
 //
 //declscope:shared // ping, watch and session print run errors
 func errorText(e *gotwampv1.RunError) string {
-	text := enumName(e.GetStage(), "RUN_STAGE_") + ": " + e.GetMessage()
+	text := enumName(e.GetStage(), "RUN_STAGE_") + ": " + printable(e.GetMessage())
 	if r := e.GetReason(); r != gotwampv1.RunErrorReason_RUN_ERROR_REASON_UNSPECIFIED {
 		text += " [" + enumName(r, "RUN_ERROR_REASON_") + "]"
 	}
@@ -254,7 +254,7 @@ func newTable(w io.Writer, header ...string) *table {
 	return t
 }
 
-// row adds a row.
+// row adds a row. Its cells may hold any text (see printable).
 //
 //declscope:shared // every listing command prints tables
 func (t *table) row(cells ...string) {
@@ -262,7 +262,7 @@ func (t *table) row(cells ...string) {
 		if i > 0 {
 			_, _ = io.WriteString(t.tw, "\t")
 		}
-		_, _ = io.WriteString(t.tw, c)
+		_, _ = io.WriteString(t.tw, printable(c))
 	}
 	_, _ = io.WriteString(t.tw, "\n")
 }

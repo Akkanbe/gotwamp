@@ -186,6 +186,20 @@ func TestDiffControlProtection(t *testing.T) {
 	}
 }
 
+// TestDiffReflectorSourceLimits: the reflectors read their limits per source at
+// startup, so changing them takes a restart.
+func TestDiffReflectorSourceLimits(t *testing.T) {
+	for _, key := range []string{"control: {max_sessions_per_source: 8}", "light: {max_flows_per_source: 8}", "ipv6_source_prefix: 128"} {
+		next, err := Parse([]byte("reflector: {" + key + "}"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got, want := Diff(Default(), next), (Changes{Restart: []string{"reflector"}}); !reflect.DeepEqual(got, want) {
+			t.Errorf("%s: Diff = %+v, want %+v", key, got, want)
+		}
+	}
+}
+
 // TestDiffMaxSessions: the scheduler takes its limit at startup, so changing
 // it takes a restart like the other daemon.limits.
 func TestDiffMaxSessions(t *testing.T) {

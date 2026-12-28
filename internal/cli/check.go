@@ -57,11 +57,11 @@ const checkIDWidth = 27
 //declscope:shared // selftest and the doctor print them
 func printChecks(w io.Writer, checks []check) error {
 	for _, c := range checks {
-		if _, err := fmt.Fprintf(w, "%-*s %-12s %s\n", checkIDWidth, c.ID, c.Result, c.Detail); err != nil {
+		if _, err := fmt.Fprintf(w, "%-*s %-12s %s\n", checkIDWidth, c.ID, c.Result, printable(c.Detail)); err != nil {
 			return err
 		}
 		if c.Suggestion != "" {
-			if _, err := fmt.Fprintf(w, "%-*s %-12s suggestion: %s\n", checkIDWidth, "", "", c.Suggestion); err != nil {
+			if _, err := fmt.Fprintf(w, "%-*s %-12s suggestion: %s\n", checkIDWidth, "", "", printable(c.Suggestion)); err != nil {
 				return err
 			}
 		}

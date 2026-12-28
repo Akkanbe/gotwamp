@@ -37,6 +37,7 @@ type conn struct {
 	s            *Server
 	nc           net.Conn
 	peer, local  netip.AddrPort
+	source       netip.Addr // what the limits per source count peer as
 	state        connState
 	lastActivity time.Time            // last control message, for SERVWAIT
 	sessions     []*session           // not yet released
@@ -56,10 +57,12 @@ func (s *Server) ServeConn(ctx context.Context, nc net.Conn) {
 	defer nc.Close()
 	stop := context.AfterFunc(ctx, func() { _ = nc.Close() })
 	defer stop()
+	peer := addrPortOf(nc.RemoteAddr())
 	c := &conn{
 		s:            s,
 		nc:           nc,
-		peer:         addrPortOf(nc.RemoteAddr()),
+		peer:         peer,
+		source:       Source(peer.Addr(), s.cfg.IPv6SourcePrefix),
 		local:        addrPortOf(nc.LocalAddr()),
 		lastActivity: s.cfg.Now(),
 		buf:          make([]byte, max(wire.SetUpResponseSize, wire.SessionControlSize(s.cfg.MaxSessionsPerConnection))),
@@ -264,8 +267,8 @@ func (c *conn) accept(r *wire.RequestTWSession) (wire.Accept, uint16, wire.SID, 
 	if len(c.live()) >= c.s.cfg.MaxSessionsPerConnection {
 		return wire.AcceptPermanentLimit, 0, wire.SID{}, errors.New("sessions per connection limit")
 	}
-	if c.s.Status().SessionsActive >= c.s.cfg.MaxSessions {
-		return wire.AcceptTemporaryLimit, 0, wire.SID{}, errors.New("server session limit")
+	if err := c.s.sessionLimit(c.source); err != nil {
+		return wire.AcceptTemporaryLimit, 0, wire.SID{}, err
 	}
 	now := c.s.cfg.Now()
 	local := requestAddr(r.IPVN, r.ReceiverAddress)
@@ -324,9 +327,9 @@ func (c *conn) accept(r *wire.RequestTWSession) (wire.Accept, uint16, wire.SID, 
 			Padding: r.PaddingLength, DSCP: dscp, Timeout: spec.Timeout, AcceptedAt: now, Security: c.mode,
 		},
 	}
-	if !c.s.register(ss) {
+	if err := c.s.register(ss); err != nil {
 		_ = h.Close()
-		return wire.AcceptTemporaryLimit, 0, wire.SID{}, errors.New("server session limit")
+		return wire.AcceptTemporaryLimit, 0, wire.SID{}, err
 	}
 	c.sessions = append(c.sessions, ss)
 	c.s.log.Info("control server: session accepted", "peer", c.peer, "sid", sid,

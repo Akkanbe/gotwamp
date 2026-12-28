@@ -16,6 +16,7 @@ import (
 	"testing"
 	"testing/synctest"
 	"time"
+	"unsafe"
 
 	"github.com/Akkanbe/gotwamp/internal/stats"
 	"github.com/Akkanbe/gotwamp/internal/tstamp"
@@ -36,6 +37,9 @@ type behavior struct {
 	fwd, rev   time.Duration // one-way delays
 	forwardDup bool          // the reflector receives it twice, 1 ms apart
 	reverseDup bool          // every reply arrives twice, 1 ms apart
+	// step is how far the wall clock was set forward between the send and the
+	// arrival of the reply.
+	step time.Duration
 }
 
 var normal = behavior{fwd: 5 * time.Millisecond, rev: 5 * time.Millisecond}
@@ -173,15 +177,20 @@ func (l *link) reflect(b []byte, t2 time.Time, bh behavior) {
 	if l.tamper != nil {
 		l.tamper(buf[:n])
 	}
-	l.deliver(buf[:n], reflectorAddr, t3.Add(bh.rev))
+	l.deliverStepped(buf[:n], reflectorAddr, t3.Add(bh.rev), bh.step)
 	if bh.reverseDup {
-		l.deliver(buf[:n], reflectorAddr, t3.Add(bh.rev+time.Millisecond))
+		l.deliverStepped(buf[:n], reflectorAddr, t3.Add(bh.rev+time.Millisecond), bh.step)
 	}
 }
 
 // deliver makes b arrive from from at at.
 func (l *link) deliver(b []byte, from netip.AddrPort, at time.Time) {
-	time.AfterFunc(time.Until(at), func() { l.in <- datagram{b: b, from: from, at: time.Now()} })
+	l.deliverStepped(b, from, at, 0)
+}
+
+// deliverStepped is deliver with the arrival stamped step later.
+func (l *link) deliverStepped(b []byte, from netip.AddrPort, at time.Time, step time.Duration) {
+	time.AfterFunc(time.Until(at), func() { l.in <- datagram{b: b, from: from, at: time.Now().Add(step)} })
 }
 
 func (l *link) ReadFrom(b []byte) (int, netip.AddrPort, tstamp.RxMeta, error) {
@@ -1312,6 +1321,259 @@ func TestLastReplyLate(t *testing.T) {
 }
 
 // TestDSCPECNMonitoring: the DSCP and ECN the reflector saw (RFC 7750).
+// TestClockStep: a step of the wall clock with packets in flight does not
+// decide when they are given up. The clock of the bubble cannot be stepped, so
+// the arrival times are: those of the replies to packets that were sent before
+// the step and come back after it. A reply across a step forward by more than
+// the timeout is late by its timestamps.
+func TestClockStep(t *testing.T) {
+	const step = 10 * time.Second
+	for _, tc := range []struct {
+		name  string
+		steps map[uint32]time.Duration // by packet
+		count uint32
+
+		received, late, invalid uint64
+		lost                    []uint32
+	}{
+		{"none", nil, 10, 9, 0, 0, []uint32{1}},
+		{"forward", map[uint32]time.Duration{2: step, 3: step, 4: step}, 10, 6, 3, 0, []uint32{1, 2, 3, 4}},
+		{"forward, the last packets", map[uint32]time.Duration{2: step, 3: step, 4: step}, 5, 1, 3, 0, []uint32{1, 2, 3, 4}},
+		{"forward and back", map[uint32]time.Duration{2: step}, 10, 8, 1, 0, []uint32{1, 2}},
+		{"forward by less than the timeout", map[uint32]time.Duration{2: 200 * time.Millisecond}, 10, 9, 0, 0, []uint32{1}},
+		{"back", map[uint32]time.Duration{2: -step, 3: -step, 4: -step}, 10, 9, 0, 3, []uint32{1}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				l := newLink()
+				l.behave = func(seq uint32) behavior { // packets 1 to 4 are in flight at 450 ms
+					return behavior{drop: seq == 1, fwd: 5 * time.Millisecond, rev: 250 * time.Millisecond, step: tc.steps[seq]}
+				}
+				cfg := testConfig(tc.count)
+				cfg.Timeout = 500 * time.Millisecond
+				t0 := time.Now()
+				rec := &recorder{}
+				hooks := rec.hooks()
+				var given time.Duration // when packet 1 was given up
+				hooks.Lost = func(p LostPacket) {
+					rec.lost = append(rec.lost, p)
+					if p.Seq == 1 {
+						given = time.Since(t0)
+					}
+				}
+				sum, _, err := startRun(t.Context(), t, cfg, l, WithHooks(hooks))
+				if err != nil {
+					t.Fatal(err)
+				}
+				var lost []uint32
+				for _, p := range rec.lost {
+					lost = append(lost, p.Seq)
+				}
+				if sum.Received != tc.received || sum.Late != tc.late || sum.Stray != 0 || sum.InvalidRTT != tc.invalid || sum.Lost != uint64(len(tc.lost)) || !slices.Equal(lost, tc.lost) {
+					t.Errorf("received %d, late %d, stray %d, invalid RTT %d, lost %d, reported lost %v; want %+v",
+						sum.Received, sum.Late, sum.Stray, sum.InvalidRTT, sum.Lost, lost, tc)
+				}
+				// Sent at 100 ms, looked for at least every 100 ms.
+				if given < 600*time.Millisecond || given > 700*time.Millisecond {
+					t.Errorf("the packet without a reply was given up after %v", given)
+				}
+			})
+		})
+	}
+}
+
+// TestClockStepWhileBehind: a reply whose arrival time is from another clock
+// than the one the receiver reads does not tell when it arrived, and the
+// replies behind it in the socket may be in time. The receiver is held up from
+// 10 ms to 405 ms. Packet 1 has until 400 ms and its reply arrived at 360 ms,
+// behind the reply to packet 2, whose arrival is stamped 10 s later.
+func TestClockStepWhileBehind(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		l := newLink()
+		l.behave = func(seq uint32) behavior {
+			switch seq {
+			case 1:
+				return behavior{fwd: 5 * time.Millisecond, rev: 255 * time.Millisecond}
+			case 2:
+				return behavior{fwd: 5 * time.Millisecond, rev: 45 * time.Millisecond, step: 10 * time.Second}
+			}
+			return behavior{fwd: 5 * time.Millisecond, rev: 5 * time.Millisecond}
+		}
+		cfg := testConfig(6)
+		cfg.Timeout = 300 * time.Millisecond
+		rec := &recorder{}
+		hooks := rec.hooks()
+		hooks.Packet = func(p PacketResult) {
+			if p.Record.SenderSeq == 0 {
+				time.Sleep(395 * time.Millisecond)
+			}
+		}
+		sum, _, err := startRun(t.Context(), t, cfg, l, WithHooks(hooks))
+		if err != nil {
+			t.Fatal(err)
+		}
+		var lost []uint32
+		for _, p := range rec.lost {
+			lost = append(lost, p.Seq)
+		}
+		if sum.Received != 5 || sum.Late != 1 || sum.Stray != 0 || !slices.Equal(lost, []uint32{2}) {
+			t.Errorf("received %d, late %d, stray %d, reported lost %v; want 5, 1, 0 and packet 2", sum.Received, sum.Late, sum.Stray, lost)
+		}
+	})
+}
+
+// TestClockStepWindows: the windows of a continuous session hold what they
+// held without a step, but for the packets in flight, and none ends before it
+// started.
+func TestClockStepWindows(t *testing.T) {
+	for _, tc := range []struct {
+		name                          string
+		step                          time.Duration
+		received, late, invalid, lost uint64 // in the window of the step
+	}{
+		{"forward", 10 * time.Second, 7, 3, 0, 3},
+		{"back", -10 * time.Second, 10, 0, 3, 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				l := newLink()
+				l.behave = func(seq uint32) behavior {
+					bh := behavior{fwd: 5 * time.Millisecond, rev: 250 * time.Millisecond}
+					if seq >= 7 && seq <= 9 { // in flight at 950 ms
+						bh.step = tc.step
+					}
+					return bh
+				}
+				cfg := testConfig(0)
+				cfg.Window, cfg.Timeout = time.Second, 500*time.Millisecond
+				ctx, cancel := context.WithCancel(t.Context())
+				time.AfterFunc(3550*time.Millisecond, cancel)
+				_, rec, err := startRun(ctx, t, cfg, l)
+				if !errors.Is(err, context.Canceled) || len(rec.summaries) != 4 {
+					t.Fatalf("Run: %v, %d windows", err, len(rec.summaries))
+				}
+				for i, s := range rec.summaries[:3] {
+					received, late, invalid, lost := uint64(10), uint64(0), uint64(0), uint64(0)
+					if i == 0 {
+						received, late, invalid, lost = tc.received, tc.late, tc.invalid, tc.lost
+					}
+					if s.Sent != 10 || s.Received != received || s.Late != late || s.Stray != 0 || s.InvalidRTT != invalid || s.Lost != lost {
+						t.Errorf("window %d: %+v", i, s.Summary)
+					}
+					if s.EndedAt.Round(0).Before(s.StartedAt.Round(0)) {
+						t.Errorf("window %d ended at %v, before its start at %v", i, s.EndedAt, s.StartedAt)
+					}
+				}
+				if len(rec.lost) != int(tc.lost) { //nolint:gosec // G115: a few packets
+					t.Errorf("reported lost: %v", rec.lost)
+				}
+			})
+		})
+	}
+}
+
+// beforeStep returns the reading of the clock t as it would be if the wall
+// clock had been set forward by step since: with the same monotonic reading and
+// an earlier wall time. Package time has no way to make one.
+func beforeStep(t *testing.T, now time.Time, step time.Duration) time.Time {
+	t.Helper()
+	before := now
+	(*struct { // time.Time with a monotonic reading
+		wall uint64
+		ext  int64
+		loc  *time.Location
+	})(unsafe.Pointer(&before)).ext += int64(step)
+	before = before.Add(-step)
+	if d := now.Round(0).Sub(before.Round(0)); d != step || now.Sub(before) != 0 {
+		t.Fatalf("the layout of time.Time has changed: %v and %v apart", d, now.Sub(before))
+	}
+	return before
+}
+
+// TestClockStepTimes: the windows after a step of the wall clock are reported
+// in its time, although the schedule is from before the step, and without one
+// they start at their scheduled time to the nanosecond. It runs in real time,
+// as the clock of a synctest bubble has no monotonic reading.
+func TestClockStepTimes(t *testing.T) {
+	const tolerance = minClockStep / 2
+	for _, step := range []time.Duration{0, time.Hour, -time.Hour, time.Second, -time.Second} {
+		t.Run(step.String(), func(t *testing.T) {
+			t.Parallel()
+			l := newLink()
+			l.behave = func(seq uint32) behavior { // window 1 ends with a timeout
+				return behavior{drop: seq == 19, fwd: time.Millisecond, rev: time.Millisecond}
+			}
+			cfg := testConfig(0)
+			cfg.Interval, cfg.Window, cfg.Timeout = 5*time.Millisecond, 50*time.Millisecond, 200*time.Millisecond
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			var t0 time.Time
+			windows := 0
+			snd, err := New(cfg, WithConn(l), WithStart(func(context.Context) (time.Time, error) {
+				t0 = time.Now()
+				return beforeStep(t, t0, step), nil
+			}), WithHooks(Hooks{Summary: func(s Summary) {
+				now := time.Now().Round(0)
+				windows++
+				if windows == 5 {
+					cancel()
+				}
+				want := t0.Round(0).Add(time.Duration(s.Window) * cfg.Window)
+				started, ended := s.StartedAt.Round(0), s.EndedAt.Round(0)
+				if d := started.Sub(want).Abs(); d > tolerance || step == 0 && d != 0 {
+					t.Errorf("window %d started at %v, want %v", s.Window, started, want)
+				}
+				if ended.Before(started) || ended.After(now.Add(tolerance)) {
+					t.Errorf("window %d from %v to %v, reported at %v", s.Window, started, ended, now)
+				}
+				if !s.Aborted && ended.Sub(started) < 9*cfg.Interval-tolerance/10 {
+					t.Errorf("window %d took %v", s.Window, ended.Sub(started))
+				}
+			}}))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := snd.Run(ctx); !errors.Is(err, context.Canceled) || windows < 5 {
+				t.Errorf("Run: %v, %d windows", err, windows)
+			}
+		})
+	}
+}
+
+// TestClockStepInWindow: a window with a step in it ends on the clock as it is
+// then, and its start is told by the same clock. A difference that is no step
+// changes nothing, to the nanosecond.
+func TestClockStepInWindow(t *testing.T) {
+	const tolerance = minClockStep / 2
+	now := time.Now()
+	scheduled := now.Add(-2 * time.Second)
+	for _, tc := range []struct {
+		name  string
+		step  time.Duration
+		ended time.Time
+	}{
+		{"reply after a step forward", time.Hour, now.Round(0)},
+		{"reply after a step back", -time.Hour, now.Round(0)},
+		{"timeout across a step forward", time.Hour, beforeStep(t, now, time.Hour)},
+		{"timeout across a step back", -time.Hour, beforeStep(t, now, -time.Hour)},
+		{"small step", 2 * minClockStep, now},
+	} {
+		r := newRun(testConfig(0), newLink(), nil, nil, Hooks{})
+		r.emit(r.newWindow(0, 0, beforeStep(t, scheduled, tc.step)), tc.ended, false)
+		started, ended := r.last.StartedAt.Round(0).Sub(scheduled.Round(0)), r.last.EndedAt.Round(0).Sub(now.Round(0))
+		if started.Abs() > tolerance || ended.Abs() > tolerance {
+			t.Errorf("%s: started %v and ended %v off", tc.name, started, ended)
+		}
+	}
+	for _, step := range []time.Duration{0, minClockStep / 2, -minClockStep / 2} {
+		start := beforeStep(t, scheduled, step)
+		r := newRun(testConfig(0), newLink(), nil, nil, Hooks{})
+		if r.emit(r.newWindow(0, 0, start), now, false); r.last.StartedAt != start || r.last.EndedAt != now {
+			t.Errorf("%v apart: %v to %v, want %v to %v", step, r.last.StartedAt, r.last.EndedAt, start, now)
+		}
+	}
+}
+
 func TestDSCPECNMonitoring(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		l := newLink()
