@@ -24,6 +24,7 @@ import (
 	"log/slog"
 	"net/url"
 	"os"
+	"strings"
 	"time"
 
 	"modernc.org/sqlite" // also the database/sql driver "sqlite", pure Go (CGO_ENABLED=0)
@@ -156,8 +157,13 @@ const resultsByInfo = `CREATE INDEX IF NOT EXISTS results_by_info ON results(inf
 // database, fails its integrity check or has no readable version wraps
 // ErrCorrupt; one that cannot be opened now (environmental) does not.
 func openDB(path string) (*sql.DB, error) {
+	name := (&url.URL{Path: path}).EscapedPath()
+	if strings.HasPrefix(name, "/") {
+		// An empty authority: SQLite would take the "dir" of "//dir/file" for it.
+		name = "//" + name
+	}
 	// busy_timeout covers a second process reading the file (sqlite3 CLI).
-	db, err := sql.Open("sqlite", "file:"+(&url.URL{Path: path}).EscapedPath()+"?_pragma=journal_mode(WAL)&_pragma=synchronous(NORMAL)&_pragma=busy_timeout(5000)&_pragma=foreign_keys(ON)")
+	db, err := sql.Open("sqlite", "file:"+name+"?_pragma=journal_mode(WAL)&_pragma=synchronous(NORMAL)&_pragma=busy_timeout(5000)&_pragma=foreign_keys(ON)")
 	if err != nil {
 		return nil, fmt.Errorf("sqlite store: open %s: %w", path, err)
 	}
