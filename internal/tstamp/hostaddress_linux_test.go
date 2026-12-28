@@ -19,9 +19,9 @@ func TestVRFOf(t *testing.T) {
 		4: {name: "br0"},
 		5: {name: "eth1", master: 4},
 	}
-	for i, want := range map[int32]string{1: "", 2: "vrf-a", 3: "vrf-a", 4: "", 5: ""} {
-		if got := vrfOf(links, links[i]); got != want {
-			t.Errorf("%s is in the VRF %q, want %q", links[i].name, got, want)
+	for i, want := range map[int32]int{1: 0, 2: 2, 3: 2, 4: 0, 5: 0} {
+		if got := vrfOf(links, i); got != want {
+			t.Errorf("%s is in the VRF %d, want %d", links[i].name, got, want)
 		}
 	}
 }

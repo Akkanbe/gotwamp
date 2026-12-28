@@ -47,12 +47,10 @@ func IsVRF(ifname string) bool {
 	return err == nil && unix.ByteSliceToString(info.Driver[:]) == "vrf"
 }
 
-// interfaceIndex returns the index of the interface that name, its own or an
-// alternative one (ip-link(8), altname), stands for. SO_BINDTODEVICE takes both
-// too, and package net the first only.
-//
-//declscope:shared // the zones of the addresses to send to and InterfaceName go by it
-func interfaceIndex(name string) (int, error) {
+// InterfaceIndex returns the index of the interface that name, its own or an
+// alternative one (ip-link(8), altname) of at most 15 octets, stands for.
+// SO_BINDTODEVICE takes both too, and package net the first only.
+func InterfaceIndex(name string) (int, error) {
 	fd, err := unix.Socket(unix.AF_INET, unix.SOCK_DGRAM|unix.SOCK_CLOEXEC, 0)
 	if err != nil {
 		return 0, fmt.Errorf("socket: %w", err)

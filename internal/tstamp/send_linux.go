@@ -174,7 +174,7 @@ func (z *zoneIndexes) index(zone string) (i uint32, ok bool) {
 	}
 	i, known := z.byName[zone]
 	if !known {
-		if n, err := interfaceIndex(zone); err == nil {
+		if n, err := InterfaceIndex(zone); err == nil {
 			i = uint32(n) //nolint:gosec // G115: the kernel's positive int
 		} else if n, err := strconv.ParseUint(zone, 10, 32); err == nil {
 			i = uint32(n)

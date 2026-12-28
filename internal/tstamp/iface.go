@@ -12,18 +12,18 @@ import (
 // netInterfaces is net.Interfaces. Tests replace it.
 var netInterfaces = net.Interfaces
 
-// masterOf is linkMaster, isVRF is IsVRF and nameOf is InterfaceName. Tests
+// masterOf is linkMaster, isVRF is IsVRF and nameOf is interfaceName. Tests
 // replace them.
 var (
 	masterOf = linkMaster
 	isVRF    = IsVRF
-	nameOf   = InterfaceName
+	nameOf   = interfaceName
 )
 
-// InterfaceName returns the name of the interface that name, its own or an
+// interfaceName returns the name of the interface that name, its own or an
 // alternative one (altname), stands for.
-func InterfaceName(name string) (string, error) {
-	i, err := interfaceIndex(name)
+func interfaceName(name string) (string, error) {
+	i, err := InterfaceIndex(name)
 	if err != nil {
 		return "", fmt.Errorf("interface %q: %w", name, err)
 	}

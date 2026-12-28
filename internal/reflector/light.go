@@ -51,11 +51,17 @@ type Deps struct {
 	//
 	//declscope:ignore overexported // the extension point of SPEC §13, exercised by the tests
 	Hook Hook
-	// HostAddresses lists the addresses of the interfaces of this host, to
-	// tell the reflector's own (SPEC §6.6); nil means tstamp.HostAddresses.
+	// HostAddresses lists the addresses of the interfaces of this host and
+	// their VRFs, to tell the reflector's own (SPEC §6.6); nil means
+	// tstamp.HostAddresses.
 	//
 	//declscope:ignore overexported // the tests replace the addresses of the machine they run on
-	HostAddresses func() ([]tstamp.HostAddress, error)
+	HostAddresses func() ([]tstamp.HostAddress, map[int]int, error)
+	// InterfaceIndex returns the index of the interface that a listener is
+	// bound to; nil means tstamp.InterfaceIndex.
+	//
+	//declscope:ignore overexported // the tests replace the interfaces of the machine they run on
+	InterfaceIndex func(name string) (int, error)
 }
 
 // ListenerStatus is the state of one Light listener.
@@ -145,6 +151,10 @@ func ListenLight(cfg Config, deps Deps) (*Light, error) {
 	if l.own.read == nil {
 		l.own.read = tstamp.HostAddresses
 	}
+	indexOf := deps.InterfaceIndex
+	if indexOf == nil {
+		indexOf = tstamp.InterfaceIndex
+	}
 	l.unsent.log, l.unsent.dontFragment = l.log, cfg.DontFragment
 	if cfg.RateLimitPPS > 0 {
 		l.limiter = newRateLimiter(cfg.RateLimitPPS)
@@ -169,7 +179,11 @@ func ListenLight(cfg Config, deps Deps) (*Light, error) {
 			return nil, errors.Join(err, l.Close())
 		}
 		ln := &listener{conn: conn, addr: conn.LocalAddr(), ifname: opts.BindInterface}
-		ln.own = l.own.add(ln.addr, ln.ifname)
+		index := 0
+		if ln.ifname != "" {
+			index, _ = indexOf(ln.ifname) // the socket has just been bound to it
+		}
+		ln.own = l.own.add(ln.addr, index)
 		l.listeners = append(l.listeners, ln)
 	}
 	return l, nil

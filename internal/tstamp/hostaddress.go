@@ -6,8 +6,6 @@ import "net/netip"
 type HostAddress struct {
 	// Addr has the interface as its zone if it is an IPv6 link-local address.
 	Addr netip.Addr
-	// Interface is the name of the interface.
-	Interface string
-	// VRF is the VRF that the interface is or belongs to, or empty.
-	VRF string
+	// VRF is the index of the VRF that the interface is or belongs to, or 0.
+	VRF int
 }

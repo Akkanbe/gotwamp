@@ -3,6 +3,7 @@ package reflector
 import (
 	"log/slog"
 	"net/netip"
+	"slices"
 	"sync"
 	"time"
 
@@ -27,17 +28,20 @@ const hostAddressAge = time.Second
 type ownAddresses struct {
 	//declscope:private
 	listeners []*ownListener
-	// read lists the addresses of the host.
-	read func() ([]tstamp.HostAddress, error)
+	// read is tstamp.HostAddresses.
+	read func() ([]tstamp.HostAddress, map[int]int, error)
 	log  *slog.Logger
 
 	//declscope:private
 	mu sync.Mutex
-	// onHost are the addresses as they were at the time asked, and failed is
-	// set when that last failed.
+	// onHost has the VRF of each interface with an address, 0 outside the
+	// VRFs, and vrfs that of an interface, as they were at the time asked.
+	// failed is set when that last failed.
 	//
 	//declscope:private
-	onHost map[netip.Addr][]tstamp.HostAddress
+	onHost map[netip.Addr][]int
+	//declscope:private
+	vrfs map[int]int
 	//declscope:private
 	asked time.Time
 	//declscope:private
@@ -45,27 +49,23 @@ type ownAddresses struct {
 }
 
 // ownListener is what a listener answers from: its address and port, and the
-// interface or VRF it is bound to.
+// index of the interface or VRF it is bound to, or 0. A socket goes by the index
+// too: its interface can be renamed.
 //
 //declscope:shared // each listener keeps its own
 type ownListener struct {
 	//declscope:private
 	addr netip.AddrPort
 	//declscope:private
-	ifname string
+	index int
 }
 
-// add records the listener on addr that is bound to the interface ifname, or to
-// none.
+// add records the listener on addr that is bound to the interface with the
+// index, or to none.
 //
 //declscope:shared // ListenLight tells every listener
-func (o *ownAddresses) add(addr netip.AddrPort, ifname string) *ownListener {
-	if ifname != "" {
-		if name, err := tstamp.InterfaceName(ifname); err == nil {
-			ifname = name // of an alternative one: the addresses come with this
-		}
-	}
-	ln := &ownListener{netip.AddrPortFrom(addr.Addr().Unmap(), addr.Port()), ifname}
+func (o *ownAddresses) add(addr netip.AddrPort, index int) *ownListener {
+	ln := &ownListener{netip.AddrPortFrom(addr.Addr().Unmap(), addr.Port()), index}
 	o.listeners = append(o.listeners, ln)
 	return ln
 }
@@ -83,65 +83,47 @@ func (o *ownAddresses) has(from netip.AddrPort, to netip.Addr, at *ownListener) 
 	return false
 }
 
-// answersFrom reports whether the listener ln answers from src, as seen by the
-// listener at: another VRF may have a host of the same address.
+// answersFrom reports whether the listener ln answers from src, for a packet to
+// the address to of the listener at. That goes by the VRF and not by the
+// interface: the kernel hands a socket bound to an interface what arrives there
+// for any address of the VRF, or of the host outside the VRFs. Another VRF may
+// have a host of the same address.
 func (o *ownAddresses) answersFrom(ln *ownListener, src, to netip.Addr, at *ownListener) bool {
-	if own := ln.addr.Addr(); !own.IsUnspecified() {
-		if own != src {
-			return false
-		}
-		if ln.ifname == at.ifname {
-			return true
-		}
-	} else {
-		if own.Is4() != src.Is4() {
-			return false
-		}
-		if ln.ifname == at.ifname && src.WithZone("") == to.WithZone("") {
-			return true // also one of a prefix that is local as a whole, which no interface has
-		}
+	own := ln.addr.Addr()
+	if own.IsUnspecified() && own.Is4() != src.Is4() || !own.IsUnspecified() && own != src {
+		return false
 	}
-	if src.IsLoopback() {
-		lo := tstamp.HostAddress{Interface: "lo"}
-		if ln.reachedAt(lo) && at.reachedAt(lo) {
-			return true // 127.0.0.0/8 is local as a whole
-		}
-	}
-	for _, a := range o.hostAddress(src) {
-		if ln.reachedAt(a) && at.reachedAt(a) {
-			return true
-		}
-	}
-	return false
-}
-
-// reachedAt reports whether packets to a arrive at a wildcard listener bound
-// like ln: any address outside the VRFs without an interface, else those of the
-// interface or VRF.
-func (ln *ownListener) reachedAt(a tstamp.HostAddress) bool {
-	if ln.ifname == "" {
-		return a.VRF == ""
-	}
-	return ln.ifname == a.Interface || ln.ifname == a.VRF
-}
-
-// hostAddress returns the interfaces that have addr. A link-local address is
-// looked up with its zone, as another link may have a host of the same one.
-func (o *ownAddresses) hostAddress(addr netip.Addr) []tstamp.HostAddress {
 	o.mu.Lock()
 	defer o.mu.Unlock()
-	if now := time.Now(); o.asked.IsZero() || now.Sub(o.asked) >= hostAddressAge {
-		o.asked = now
-		list, err := o.read()
-		if err != nil && !o.failed {
-			o.log.Warn("light reflector: the addresses of this host are not known: a packet from one of them and the port of a listener may be answered", "err", err)
-		}
-		if o.failed = err != nil; !o.failed { // else the last ones have to do
-			o.onHost = make(map[netip.Addr][]tstamp.HostAddress, len(list))
-			for _, a := range list {
-				o.onHost[a.Addr] = append(o.onHost[a.Addr], a)
-			}
-		}
+	o.refresh()
+	vrf := o.vrfs[at.index]
+	if o.vrfs[ln.index] != vrf {
+		return false
 	}
-	return o.onHost[addr]
+	// Loopback is local as a whole, and so may be the prefix of to, whose
+	// addresses no interface has.
+	return !own.IsUnspecified() || src.IsLoopback() || src.WithZone("") == to.WithZone("") ||
+		slices.Contains(o.onHost[src], vrf)
+}
+
+// refresh asks the kernel for the addresses, unless it did so a moment ago. A
+// link-local address has its zone, as another link may have a host of the same
+// one.
+func (o *ownAddresses) refresh() {
+	now := time.Now()
+	if !o.asked.IsZero() && now.Sub(o.asked) < hostAddressAge {
+		return
+	}
+	o.asked = now
+	list, vrfs, err := o.read()
+	if err != nil && !o.failed {
+		o.log.Warn("light reflector: the addresses of this host are not known: a packet from one of them and the port of a listener may be answered", "err", err)
+	}
+	if o.failed = err != nil; o.failed {
+		return // the last ones have to do
+	}
+	o.onHost, o.vrfs = make(map[netip.Addr][]int, len(list)), vrfs
+	for _, a := range list {
+		o.onHost[a.Addr] = append(o.onHost[a.Addr], a.VRF)
+	}
 }

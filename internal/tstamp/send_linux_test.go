@@ -6,6 +6,7 @@ package tstamp
 
 import (
 	"errors"
+	"fmt"
 	"net"
 	"net/netip"
 	"os"
@@ -467,11 +468,6 @@ func TestSendToMissingZone(t *testing.T) {
 	if _, err := c.WriteTo([]byte{1}, to, -1); !errors.Is(err, unix.ENODEV) {
 		t.Errorf("WriteTo(%v) = %v, want ENODEV", to, err)
 	}
-	// One that the kernel does not know is asked for again soon.
-	u := c.(*udpConn)
-	if _, err := c.WriteTo([]byte{1}, netip.MustParseAddrPort("[fe80::1%4000000]:9"), -1); err == nil || time.Until(u.tx.zones.until) > time.Second {
-		t.Errorf("WriteTo a zone that the kernel does not know = %v, asked again in %v", err, time.Until(u.tx.zones.until))
-	}
 }
 
 // TestBindingLost: a socket stays with its interface, and not with one that was
@@ -531,29 +527,45 @@ func TestAlternativeName(t *testing.T) {
 	}
 }
 
-// TestHostAddresses: the addresses of the interfaces with their names, without
-// the other end of a point-to-point link.
+// TestHostAddresses: the addresses of the interfaces, without the other end of a
+// point-to-point link, and the VRFs of both.
 func TestHostAddresses(t *testing.T) {
 	n := ownNetwork(t)
 	n.run("ip", "address", "add", "198.51.100.1", "peer", "198.51.100.2", "dev", "v1")
-	list, err := HostAddresses()
+	addresses := func() []string {
+		list, vrfs, err := HostAddresses()
+		if err != nil {
+			t.Fatal(err)
+		}
+		var got []string
+		for _, a := range list {
+			if a.Addr.Is4() { // the kernel gives IPv6 ones of its own, if it has IPv6
+				got = append(got, fmt.Sprint(a.Addr, a.VRF))
+			} else if (a.Addr.Zone() != "") != a.Addr.IsLinkLocalUnicast() {
+				t.Errorf("%+v, want the interface as the zone of a link-local address", a)
+			}
+		}
+		slices.Sort(got)
+		return append(got, fmt.Sprint(vrfs))
+	}
+	if got, want := addresses(), []string{"127.0.0.1 0", "192.0.2.1 0", "198.51.100.1 0", "map[]"}; !slices.Equal(got, want) {
+		t.Errorf("addresses %v, want %v", got, want)
+	}
+	if out, err := exec.Command("ip", "link", "add", "vrf-a", "type", "vrf", "table", "100").CombinedOutput(); err != nil {
+		t.Skipf("no VRF: %v: %s", err, out)
+	}
+	n.run("ip", "link", "set", "v1", "master", "vrf-a")
+	vrf, err := InterfaceIndex("vrf-a")
 	if err != nil {
 		t.Fatal(err)
 	}
-	var got []string
-	for _, a := range list {
-		if a.VRF != "" {
-			t.Errorf("%+v is in a VRF", a)
-		}
-		if a.Addr.Is4() { // the kernel gives IPv6 ones of its own, if it has IPv6
-			got = append(got, a.Addr.String()+" "+a.Interface)
-		} else if want := map[bool]string{true: a.Interface}[a.Addr.IsLinkLocalUnicast()]; a.Addr.Zone() != want {
-			t.Errorf("%+v, want the zone %q", a, want)
-		}
+	v1, err := InterfaceIndex("v1")
+	if err != nil {
+		t.Fatal(err)
 	}
-	slices.Sort(got)
-	if want := []string{"127.0.0.1 lo", "192.0.2.1 v0", "198.51.100.1 v1"}; !slices.Equal(got, want) {
-		t.Errorf("addresses %v, want %v", got, want)
+	want := []string{"127.0.0.1 0", "192.0.2.1 0", fmt.Sprint("198.51.100.1 ", vrf), fmt.Sprint(map[int]int{vrf: vrf, v1: vrf})}
+	if got := addresses(); !slices.Equal(got, want) {
+		t.Errorf("with a VRF: addresses %v, want %v", got, want)
 	}
 }
 

@@ -3,7 +3,7 @@
 package tstamp
 
 // HostAddresses is not supported outside Linux.
-func HostAddresses() ([]HostAddress, error) { return nil, ErrUnsupported }
+func HostAddresses() ([]HostAddress, map[int]int, error) { return nil, nil, ErrUnsupported }
 
 // linkMaster returns "" outside Linux.
 //

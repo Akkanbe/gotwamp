@@ -12,37 +12,44 @@ import (
 )
 
 // HostAddresses returns the addresses of the interfaces of this host, as the
-// kernel has them now, with two dumps whatever the number of interfaces.
-func HostAddresses() ([]HostAddress, error) {
+// kernel has them now, with two dumps whatever the number of interfaces. vrfs
+// has the index of the VRF by that of each interface that is one or is in one.
+func HostAddresses() (list []HostAddress, vrfs map[int]int, err error) {
 	links, err := dumpLinks()
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	msgs, err := dump(unix.RTM_GETADDR)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	var list []HostAddress
+	vrfs = make(map[int]int)
+	for i := range links {
+		if vrf := vrfOf(links, i); vrf != 0 {
+			vrfs[int(i)] = vrf
+		}
+	}
 	for i := range msgs {
 		if msgs[i].Header.Type != unix.RTM_NEWADDR || len(msgs[i].Data) < unix.SizeofIfAddrmsg {
 			continue
 		}
-		ifi, ok := links[int32(binary.NativeEndian.Uint32(msgs[i].Data[4:]))] //nolint:gosec // G115: the kernel's positive int
+		index := int32(binary.NativeEndian.Uint32(msgs[i].Data[4:])) //nolint:gosec // G115: the kernel's positive int
+		ifi, ok := links[index]
 		if !ok {
 			continue
 		}
 		attrs, err := syscall.ParseNetlinkRouteAttr(&msgs[i])
 		if err != nil {
-			return nil, fmt.Errorf("tstamp: addresses of the host: %w", err)
+			return nil, nil, fmt.Errorf("tstamp: addresses of the host: %w", err)
 		}
 		if a := localAddress(attrs); a.IsValid() {
 			if a.Is6() && a.IsLinkLocalUnicast() {
 				a = a.WithZone(ifi.name)
 			}
-			list = append(list, HostAddress{Addr: a, Interface: ifi.name, VRF: vrfOf(links, ifi)})
+			list = append(list, HostAddress{Addr: a, VRF: vrfs[int(index)]})
 		}
 	}
-	return list, nil
+	return list, vrfs, nil
 }
 
 // localAddress returns the address of the host in the attributes of a
@@ -64,14 +71,17 @@ func localAddress(attrs []syscall.NetlinkRouteAttr) netip.Addr {
 	return address
 }
 
-func vrfOf(links map[int32]link, l link) string {
-	if master := links[l.master]; master.vrf {
-		return master.name
+// vrfOf returns the index of the VRF that the interface with the index i is or
+// belongs to, or 0.
+func vrfOf(links map[int32]link, i int32) int {
+	l := links[i]
+	if links[l.master].vrf {
+		return int(l.master)
 	}
 	if l.vrf {
-		return l.name
+		return int(i)
 	}
-	return ""
+	return 0
 }
 
 // linkMaster returns the name of the device that the interface ifname is
