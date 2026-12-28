@@ -1,6 +1,6 @@
 # HELP gotwamp_build_info Build information.
 # TYPE gotwamp_build_info gauge
-gotwamp_build_info{commit="abc1234",go_version="GOVERSION",version="v0.1.0"} 1
+gotwamp_build_info{commit="abc1234",go_version="GOVERSION",version="v0.9.0"} 1
 # HELP gotwamp_clock_max_error_seconds Maximum error of the local clock.
 # TYPE gotwamp_clock_max_error_seconds gauge
 gotwamp_clock_max_error_seconds 0.00025

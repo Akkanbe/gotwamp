@@ -12,7 +12,7 @@ body:
     attributes:
       label: gotwamp version
       description: The output of `gotwamp version` (and of `gotwampd --version` if it differs), and how it was installed
-      placeholder: gotwamp v0.1.0 (commit 0123abc, go1.27.5), deb package
+      placeholder: gotwamp v0.9.0 (commit 0123abc, go1.27.5), deb package
     validations:
       required: true
   - type: textarea
@@ -41,7 +41,7 @@ body:
     attributes:
       label: Peer implementation and version
       description: What is at the other end
-      placeholder: gotwampd v0.1.0, perfSONAR twampd 5.2.6, Junos 23.4R1 on MX204, ...
+      placeholder: gotwampd v0.9.0, perfSONAR twampd 5.2.6, Junos 23.4R1 on MX204, ...
   - type: textarea
     id: config
     attributes:

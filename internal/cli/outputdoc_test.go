@@ -338,7 +338,7 @@ func recordExamples(t *testing.T) map[string]recording {
 			first = &firstWrite{done: cancel}
 			stdout = first
 		}
-		code := Main(ctx, args, BuildInfo{Version: "v0.1.0", Commit: "5d15731"}, Env{
+		code := Main(ctx, args, BuildInfo{Version: "v0.9.0", Commit: "5d15731"}, Env{
 			Stdout: stdout, Stderr: &errb, Getenv: func(string) string { return "" },
 		})
 		text := out.String()
@@ -376,7 +376,7 @@ func recordExamples(t *testing.T) map[string]recording {
 	}
 	event, negotiation := message(&gotwampv1.TestEvent{}), message(&gotwampv1.Negotiation{})
 
-	version := daemon.Options{Version: "v0.1.0", Commit: "5d15731"}
+	version := daemon.Options{Version: "v0.9.0", Commit: "5d15731"}
 	synced := func(c *config.Config) {
 		c.Daemon.Clock.Sync, c.Daemon.Clock.MaxError = "synced", 100*time.Microsecond
 	}

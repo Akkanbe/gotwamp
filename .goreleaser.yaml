@@ -107,7 +107,7 @@ release:
   # are verified. A rerun replaces the draft a failed run left.
   draft: true
   replace_existing_draft: true
-  # Tags with a pre-release part (v0.1.0-rc.1) become GitHub pre-releases.
+  # Tags with a pre-release part (v0.9.0-rc.1) become GitHub pre-releases.
   prerelease: auto
   footer: |
     Notable changes: [CHANGELOG.md](https://github.com/Akkanbe/gotwamp/blob/{{ .Tag }}/CHANGELOG.md).

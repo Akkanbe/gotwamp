@@ -14,12 +14,12 @@ Pushing a `v*` tag runs `.github/workflows/release.yml`:
 | `image` | Builds the image from `deploy/docker/Dockerfile`, checks its version and that `gotwamp status` answers in it, pushes `ghcr.io/akkanbe/gotwamp` for amd64 and arm64, and signs it |
 | `publish` | Publishes the draft |
 
-For the tag `v0.1.0-rc.1`:
+For the tag `v0.9.0-rc.1`:
 
-- `gotwamp_0.1.0-rc.1_linux_{amd64,arm64}.tar.gz`: both binaries, LICENSE, README, CHANGELOG, the systemd unit and the example configuration
-- `gotwamp_0.1.0-rc.1_{amd64,arm64}.deb`, `gotwamp-0.1.0-rc.1-1.{x86_64,aarch64}.rpm`
+- `gotwamp_0.9.0-rc.1_linux_{amd64,arm64}.tar.gz`: both binaries, LICENSE, README, CHANGELOG, the systemd unit and the example configuration
+- `gotwamp_0.9.0-rc.1_{amd64,arm64}.deb`, `gotwamp-0.9.0-rc.1-1.{x86_64,aarch64}.rpm`
 - `checksums.txt` (SHA-256), and its signature `checksums.txt.sigstore.json`
-- `ghcr.io/akkanbe/gotwamp:0.1.0-rc.1`, signed in the registry
+- `ghcr.io/akkanbe/gotwamp:0.9.0-rc.1`, signed in the registry
 
 A tag with a pre-release part (`-rc.1`) becomes a GitHub pre-release and does not move the image tag `latest`. Any other tag does.
 
@@ -27,14 +27,14 @@ A tag with a pre-release part (`-rc.1`) becomes a GitHub pre-release and does no
 
 Start with a release candidate, then tag the release itself.
 
-1. For a release (not for a release candidate), move the "Unreleased" entries of `CHANGELOG.md` to `[0.1.0]` with the date, and merge that first.
+1. For a release (not for a release candidate), move the "Unreleased" entries of `CHANGELOG.md` to `[0.9.0]` with the date, and merge that first.
 2. Wait until `ci.yml` has passed on the commit of `main` to release. Its `package` job installs the deb under systemd, so it covers the packages too. The release workflow does not run the tests; it [refuses a commit](#when-ci-has-not-passed) on which CI has not passed.
 3. Tag and push:
 
    ```sh
    git switch main && git pull --ff-only
-   git tag -a v0.1.0-rc.1 -m "gotwamp v0.1.0-rc.1"
-   git push origin v0.1.0-rc.1
+   git tag -a v0.9.0-rc.1 -m "gotwamp v0.9.0-rc.1"
+   git push origin v0.9.0-rc.1
    ```
 
 4. Follow the run with `gh run watch` or on the Actions page.
@@ -56,7 +56,7 @@ The job `ci-passed` asks the GitHub API for the runs of `ci.yml` on the tagged c
 The signatures are made with [cosign](https://docs.sigstore.dev/cosign/system_config/installation/) without a stored key (Sigstore keyless signing). The certificate names the workflow and the tag that signed, so a verification must state both, as below. Use cosign v3: the release is signed with v3, and older versions may not read its signature formats.
 
 ```sh
-TAG=v0.1.0-rc.1
+TAG=v0.9.0-rc.1
 IDENTITY="https://github.com/Akkanbe/gotwamp/.github/workflows/release.yml@refs/tags/$TAG"
 ISSUER=https://token.actions.githubusercontent.com
 
@@ -67,7 +67,7 @@ cosign verify-blob checksums.txt --bundle checksums.txt.sigstore.json \
 sha256sum -c checksums.txt     # with only some of the files: --ignore-missing
 
 tar -xzf "gotwamp_${TAG#v}_linux_amd64.tar.gz"
-./gotwampd --version      # gotwampd v0.1.0-rc.1 (commit <short hash of the tag>, go1.27.5)
+./gotwampd --version      # gotwampd v0.9.0-rc.1 (commit <short hash of the tag>, go1.27.5)
 ./gotwamp version
 
 cosign verify "ghcr.io/akkanbe/gotwamp:${TAG#v}" \

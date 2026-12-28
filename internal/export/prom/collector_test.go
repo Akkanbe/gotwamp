@@ -331,7 +331,7 @@ func TestDaemonMetrics(t *testing.T) {
 		Clock:        clockFunc(func() (bool, time.Duration) { return true, 250 * time.Microsecond }),
 		Reflector:    ReflectorSourceFunc(snapshot),
 		Timestamping: "userspace",
-		Version:      "v0.1.0",
+		Version:      "v0.9.0",
 		Commit:       "abc1234",
 		JSONLDropped: func() uint64 { return 3 },
 
@@ -340,7 +340,7 @@ func TestDaemonMetrics(t *testing.T) {
 	want := `
 # HELP gotwamp_build_info Build information.
 # TYPE gotwamp_build_info gauge
-gotwamp_build_info{commit="abc1234",go_version="` + runtime.Version() + `",version="v0.1.0"} 1
+gotwamp_build_info{commit="abc1234",go_version="` + runtime.Version() + `",version="v0.9.0"} 1
 # HELP gotwamp_clock_max_error_seconds Maximum error of the local clock.
 # TYPE gotwamp_clock_max_error_seconds gauge
 gotwamp_clock_max_error_seconds 0.00025
@@ -404,7 +404,7 @@ func everything(t *testing.T) *Collector {
 		Clock:            clockFunc(func() (bool, time.Duration) { return true, 250 * time.Microsecond }),
 		Reflector:        ReflectorSourceFunc(snapshot),
 		Timestamping:     "hardware",
-		Version:          "v0.1.0",
+		Version:          "v0.9.0",
 		Commit:           "abc1234",
 		HardwareRejected: func() uint64 { return 37 },
 		JSONLDropped:     func() uint64 { return 3 },
@@ -937,7 +937,7 @@ func TestDocumentsNameMetrics(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// "gotwamp_sender_*" and the names of the packages (gotwamp_0.1.0_…) are
+	// "gotwamp_sender_*" and the names of the packages (gotwamp_0.9.0_…) are
 	// no metrics: a name ends in a letter or digit, and has a letter first.
 	name := regexp.MustCompile(`\bgotwamp_[a-z][a-z0-9_]*[a-z0-9]\b`)
 	series := regexp.MustCompile(`_(bucket|sum|count)$`)

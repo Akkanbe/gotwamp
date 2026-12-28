@@ -6,7 +6,7 @@ and reflects the test packets of other TWAMP implementations.
 
 > [!NOTE]
 > gotwamp is under development (v0.x). Configuration keys and the gRPC API may still change between minor versions;
-> breaking changes are listed in [CHANGELOG.md](CHANGELOG.md). From v0.1.0 on the JSON output only gains fields, and a
+> breaking changes are listed in [CHANGELOG.md](CHANGELOG.md). From v0.9.0 on the JSON output only gains fields, and a
 > removal is announced a minor version ahead ([ADR 0022](docs/adr/0022-json-output-stability.md)).
 > Interoperability with perfSONAR (twampd / twping 5.2.6) is checked in both directions every night. The
 > [compatibility table](docs/ops/interop.md#compatibility) says what has and has not been shown with each peer; it is
@@ -44,13 +44,9 @@ and reflects the test packets of other TWAMP implementations.
 
 ## Installation
 
-> [!IMPORTANT]
-> **Nothing has been released yet.** Available today: [`go install`](#go-install) and a build
-> [from source](#from-source). The [deb / rpm packages](#deb--rpm-packages-systemd) and the
-> [container image](#docker) on ghcr.io arrive with the first release, v0.1.0; until then, build the image with
-> `make docker IMAGE=gotwamp:dev` and use that name in the commands below.
-
-To try gotwamp on one host without installing anything, go to the [Quick start](#quick-start).
+Each release has [deb / rpm packages](#deb--rpm-packages-systemd), a tar.gz and a [container image](#docker) for
+Linux on amd64 and arm64; [`go install`](#go-install) and a build [from source](#from-source) work too. The first
+release is v0.9.0. To try gotwamp on one host without installing anything, go to the [Quick start](#quick-start).
 
 ### go install
 

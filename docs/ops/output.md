@@ -71,7 +71,7 @@ When `gotwamp` and gotwampd have different versions, a field that `gotwamp` does
 
 ## Stability
 
-From v0.1.0 on, the JSON output is additive between releases of v0.x ([ADR 0022](../adr/0022-json-output-stability.md)). This holds for what the commands print with `--output json` and `jsonl`, and for the JSON Lines files of `export.jsonl`. What a reader can rely on:
+From v0.9.0 on, the JSON output is additive between releases of v0.x ([ADR 0022](../adr/0022-json-output-stability.md)). This holds for what the commands print with `--output json` and `jsonl`, and for the JSON Lines files of `export.jsonl`. What a reader can rely on:
 
 - **Things are added.** New fields, new enum values and new kinds of events and records can come in any version. Ignore what you do not know: do not fail on it, and do not use a schema that refuses it
 - **Nothing is renamed or removed without a warning.** It is announced under "Deprecated" in the [CHANGELOG](../../CHANGELOG.md) at least one minor version before it happens: what v0.N announces goes in v0.N+1 at the earliest, never in a patch release. A change of the type, the unit or the meaning of a field counts as its removal
@@ -1138,7 +1138,7 @@ What the peer supports cannot be known without asking it, so there is no `negoti
 
 ```json
 {
-  "version": "v0.1.0",
+  "version": "v0.9.0",
   "commit": "5d15731",
   "go_version": "go1.27.5",
   "started_at": "2026-12-27T01:11:54.584086710Z",
@@ -1278,7 +1278,7 @@ The lists in the next two examples are shortened to one entry each.
 {
   "commit": "5d15731",
   "go_version": "go1.27.5",
-  "version": "v0.1.0"
+  "version": "v0.9.0"
 }
 ```
 
@@ -1522,7 +1522,7 @@ Every list is shortened to one entry in the examples.
 ```json
 {
   "local": {
-    "version": "v0.1.0",
+    "version": "v0.9.0",
     "commit": "5d15731",
     "go_version": "go1.27.5",
     "platform": "linux/amd64",
@@ -1597,7 +1597,7 @@ Every list is shortened to one entry in the examples.
   "daemon": {
     "state": "known",
     "capabilities": {
-      "version": "v0.1.0",
+      "version": "v0.9.0",
       "commit": "5d15731",
       "go_version": "go1.27.5",
       "platform": "linux/amd64",
