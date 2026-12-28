@@ -447,6 +447,9 @@ func everything(t *testing.T) *Collector {
 	return c
 }
 
+// The first argument of each descriptor constructor in collector.go.
+const metricNamePattern = `(?:desc|newStatDescs)\("(gotwamp_[a-z0-9_]+)"`
+
 // TestExposition: a scrape of every metric has the octets of
 // testdata/exposition.txt: names, help, types, labels, values and their order.
 func TestExposition(t *testing.T) {
@@ -482,7 +485,7 @@ func TestExposition(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, m := range regexp.MustCompile(`desc\("(gotwamp_[a-z0-9_]+)"`).FindAllSubmatch(src, -1) {
+	for _, m := range regexp.MustCompile(metricNamePattern).FindAllSubmatch(src, -1) {
 		if !strings.Contains(got, "# TYPE "+string(m[1])+" ") {
 			t.Errorf("the fixture has no series of %s", m[1])
 		}
@@ -943,7 +946,7 @@ func TestDocumentedMetrics(t *testing.T) {
 		}
 		return slices.Sorted(maps.Keys(set))
 	}
-	code := names("collector.go", `desc\("(gotwamp_[a-z0-9_]+)"`)
+	code := names("collector.go", metricNamePattern)
 	doc := names("../../../docs/ops/metrics.md", "`(gotwamp_[a-z0-9_]+[a-z0-9])[`{]")
 	if len(code) < 50 {
 		t.Fatalf("found only %d metrics in the code", len(code))
@@ -972,7 +975,7 @@ func TestDocumentsNameMetrics(t *testing.T) {
 		return string(b)
 	}
 	exists := map[string]bool{}
-	for _, m := range regexp.MustCompile(`desc\("(gotwamp_[a-z0-9_]+)"`).FindAllStringSubmatch(read("collector.go"), -1) {
+	for _, m := range regexp.MustCompile(metricNamePattern).FindAllStringSubmatch(read("collector.go"), -1) {
 		exists[m[1]] = true
 	}
 	files, err := filepath.Glob("../../../docs/ops/*")

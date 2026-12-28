@@ -429,7 +429,7 @@ func (c *Collector) Collect(ch chan<- prometheus.Metric) {
 	keys := sortedKeys(keySet)
 	// No metric: it only gives MakeLabelPairs the names.
 	names := prometheus.NewDesc("session", "", append([]string{"session", "target", "mode"}, keys...), nil)
-	d := newDescs()
+	d := sessionDescs()
 
 	for _, m := range sessions {
 		lv := []string{m.info.Name, m.info.Target, m.info.Mode}
@@ -441,7 +441,10 @@ func (c *Collector) Collect(ch chan<- prometheus.Metric) {
 	c.collectDaemon(emitter{ch: ch})
 }
 
-// descs are the per-session metric descriptors of one scrape.
+// Only the session labels vary between scrapes. The metric descriptors
+// are immutable and can be shared across collectors.
+var sessionDescs = sync.OnceValue(newDescs)
+
 type descs struct {
 	sent, received, lost, dup, reordered   *prometheus.Desc
 	notSentTooLarge                        *prometheus.Desc
@@ -451,14 +454,14 @@ type descs struct {
 	discarded, reflectedMismatch           *prometheus.Desc
 	dscpRemarked, ecnCE, lastDSCP          *prometheus.Desc
 	rtt, forward, reverse, refl, setup     *prometheus.Desc
-	lastRTT, lastForward, lastReverse      *prometheus.Desc
+	lastRTT, lastForward, lastReverse      statDescs
 	lastJitter, lastLoss, lastTime, lastOK *prometheus.Desc
 	lastOWDValid, hops, runs, runErrors    *prometheus.Desc
 	lastThresholds, thresholdResults       *prometheus.Desc
 }
 
-func newDescs() descs {
-	return descs{
+func newDescs() *descs {
+	return &descs{
 		sent:              desc("gotwamp_sender_packets_sent_total", "Test packets sent."),
 		received:          desc("gotwamp_sender_packets_received_total", "Distinct test packets reflected back."),
 		lost:              desc("gotwamp_sender_packets_lost_total", "Test packets with no reply within the timeout."),
@@ -481,9 +484,9 @@ func newDescs() descs {
 		reverse:           desc("gotwamp_sender_reverse_delay_seconds", "Reverse one-way delay, of packets with valid one-way delays."),
 		refl:              desc("gotwamp_sender_reflector_delay_seconds", "Reflector processing time, T3 - T2."),
 		setup:             desc("gotwamp_sender_control_setup_seconds", "TWAMP-Control setup time, from connect to Start-Ack."),
-		lastRTT:           desc("gotwamp_sender_last_run_rtt_seconds", "RTT statistics of the latest run or window.", "stat"),
-		lastForward:       desc("gotwamp_sender_last_run_forward_delay_seconds", "Forward delay statistics of the latest run or window, when valid.", "stat"),
-		lastReverse:       desc("gotwamp_sender_last_run_reverse_delay_seconds", "Reverse delay statistics of the latest run or window, when valid.", "stat"),
+		lastRTT:           newStatDescs("gotwamp_sender_last_run_rtt_seconds", "RTT statistics of the latest run or window."),
+		lastForward:       newStatDescs("gotwamp_sender_last_run_forward_delay_seconds", "Forward delay statistics of the latest run or window, when valid."),
+		lastReverse:       newStatDescs("gotwamp_sender_last_run_reverse_delay_seconds", "Reverse delay statistics of the latest run or window, when valid."),
 		lastJitter:        desc("gotwamp_sender_last_run_jitter_seconds", "Delay variation of the latest run or window.", "kind"),
 		lastLoss:          desc("gotwamp_sender_last_run_loss_ratio", "Loss ratio of the latest run or window."),
 		lastTime:          desc("gotwamp_sender_last_run_timestamp_seconds", "End time of the latest run or window, as a Unix time."),
@@ -504,7 +507,7 @@ func boolValue(b bool) float64 {
 	return 0
 }
 
-func (c *Collector) collectSession(e emitter, d descs, m *sessionMetrics) {
+func (c *Collector) collectSession(e emitter, d *descs, m *sessionMetrics) {
 	counter, gauge := prometheus.CounterValue, prometheus.GaugeValue
 	e.value(d.sent, counter, float64(m.sent))
 	e.value(d.received, counter, float64(m.received))
@@ -589,7 +592,7 @@ func (c *Collector) collectSession(e emitter, d descs, m *sessionMetrics) {
 
 // collectThresholds exports the outcomes of the thresholds. A session that
 // never had any has no such metrics.
-func (m *sessionMetrics) collectThresholds(e emitter, d descs) {
+func (m *sessionMetrics) collectThresholds(e emitter, d *descs) {
 	if len(m.info.Criteria.Thresholds) > 0 || m.thresholdResults != [len(stats.Outcomes)]uint64{} {
 		for i, o := range stats.Outcomes {
 			e.value(d.thresholdResults, prometheus.CounterValue, float64(m.thresholdResults[i]), string(o))
@@ -602,26 +605,35 @@ func (m *sessionMetrics) collectThresholds(e emitter, d descs) {
 	}
 }
 
+// Every distribution uses the same seven stat values. Making them constant
+// labels lets client_golang reuse the label pairs for every session and scrape.
+type statDescs struct {
+	min, mean, median, max, p95, p99, stddev *prometheus.Desc
+}
+
+func newStatDescs(name, help string) statDescs {
+	label := func(stat string) *prometheus.Desc {
+		return prometheus.NewDesc(name, help, nil, prometheus.Labels{"stat": stat})
+	}
+	return statDescs{
+		min: label("min"), mean: label("mean"), median: label("median"), max: label("max"),
+		p95: label("p95"), p99: label("p99"), stddev: label("stddev"),
+	}
+}
+
 // stat exports the statistics of one distribution; an empty one has none
 // (SPEC §7.5).
-func stat(e emitter, d *prometheus.Desc, dist stats.Distribution) {
+func stat(e emitter, d statDescs, dist stats.Distribution) {
 	if dist.Count == 0 {
 		return
 	}
-	for _, s := range []struct {
-		name string
-		v    time.Duration
-	}{
-		{"min", dist.Min},
-		{"mean", dist.Mean},
-		{"median", dist.Median},
-		{"max", dist.Max},
-		{"p95", dist.P95},
-		{"p99", dist.P99},
-		{"stddev", dist.StdDev},
-	} {
-		e.value(d, prometheus.GaugeValue, s.v.Seconds(), s.name)
-	}
+	e.value(d.min, prometheus.GaugeValue, dist.Min.Seconds())
+	e.value(d.mean, prometheus.GaugeValue, dist.Mean.Seconds())
+	e.value(d.median, prometheus.GaugeValue, dist.Median.Seconds())
+	e.value(d.max, prometheus.GaugeValue, dist.Max.Seconds())
+	e.value(d.p95, prometheus.GaugeValue, dist.P95.Seconds())
+	e.value(d.p99, prometheus.GaugeValue, dist.P99.Seconds())
+	e.value(d.stddev, prometheus.GaugeValue, dist.StdDev.Seconds())
 }
 
 // collectDaemon exports the reflector, clock and build metrics, which carry
