@@ -136,6 +136,9 @@ type Accumulator struct {
 	// foreignMax is the largest number given to ForeignReflection.
 	foreignMax uint32
 	foreignSet bool
+	// laterMin is the smallest number given to LaterReflections.
+	laterMin uint32
+	laterSet bool
 	// seqDiffer is set once a reply carries a Reflector Sequence Number
 	// other than its Sender Sequence Number.
 	seqDiffer bool
@@ -619,6 +622,15 @@ func (a *Accumulator) ForeignReflection(rseq uint32) {
 	a.foreignMax, a.foreignSet = max(a.foreignMax, rseq), true
 }
 
+// LaterReflections tells a the numbers that packets of a later window have
+// taken. One of them within this window looks like a reflection whose reply was
+// lost: the packet was reflected before one of this window, or before a copy.
+func (a *Accumulator) LaterReflections(later *Accumulator) {
+	if later.rMinSet && (!a.laterSet || later.rMin < a.laterMin) {
+		a.laterMin, a.laterSet = later.rMin, true
+	}
+}
+
 // NextReflectorBase returns the number the reflector gives the first
 // reflection after this run or window: R_max + 1. It is certain only when
 // every reflection of the window was seen: a known base, no packet lost or
@@ -669,7 +681,7 @@ func (a *Accumulator) splitLoss(s *Summary) {
 	}
 	// A number of this window that a packet of another one took would count
 	// as a reply lost.
-	if s.Lost > 0 && a.foreignSet && a.foreignMax >= base {
+	if s.Lost > 0 && (a.foreignSet && a.foreignMax >= base || a.laterSet && a.laterMin >= base && a.laterMin < a.rMax) {
 		return
 	}
 	// rMax ≥ rMin ≥ base. Every forward duplicate seen took a number of

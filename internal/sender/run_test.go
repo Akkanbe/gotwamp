@@ -1277,6 +1277,44 @@ func TestCopyAfterWindow(t *testing.T) {
 	}
 }
 
+// TestLaterWindowBetween: a packet of the next window that is reflected before
+// the last packet of a window, or before a copy of it, took a number that would
+// count as a reply lost. The forward loss of the window is then not split, also
+// when the next window was summarized before it.
+func TestLaterWindowBetween(t *testing.T) {
+	const last = 19 // of window 1, which loses packet 15
+	for _, tc := range []struct {
+		name    string
+		drop    bool          // the packet itself, so that only the copy arrives
+		delay   time.Duration // of the copy of the last packet
+		timeout time.Duration
+		valid   bool
+	}{
+		{"a copy before the next window", false, 50 * time.Millisecond, 600 * time.Millisecond, true},
+		{"a copy in the next window", false, 130 * time.Millisecond, 600 * time.Millisecond, false},
+		{"overtaken", true, 130 * time.Millisecond, 600 * time.Millisecond, false},
+		{"overtaken, and the next window ends first", true, 130 * time.Millisecond, 3 * time.Second, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				l := &lateCopyLink{link: newLink(), seq: last, delay: tc.delay}
+				l.behave = func(seq uint32) behavior {
+					return behavior{fwd: 5 * time.Millisecond, rev: 5 * time.Millisecond, drop: seq == 15 || tc.drop && seq == last}
+				}
+				cfg := testConfig(0)
+				cfg.Window, cfg.Timeout = time.Second, tc.timeout
+				ctx, cancel := context.WithCancel(t.Context())
+				time.AfterFunc(6*time.Second, cancel)
+				_, rec, _ := startRun(ctx, t, cfg, l.link, WithConn(l), withFull())
+				s := rec.summaries[slices.IndexFunc(rec.summaries, func(s Summary) bool { return s.Window == 1 })]
+				if s.Lost != 1 || s.LossSplitValid != tc.valid || s.LostReverse != 0 || tc.valid && s.LostForward != 1 {
+					t.Errorf("valid %v lost %d forward %d reverse %d, %d copies", s.LossSplitValid, s.Lost, s.LostForward, s.LostReverse, s.DupForward)
+				}
+			})
+		})
+	}
+}
+
 // TestBlockingHook: hooks run on the receive path, so a hook that blocks
 // holds the run, cancellation included, until it returns; then the run
 // ends at once: the daemon must queue its stream sends.
