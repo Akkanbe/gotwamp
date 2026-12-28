@@ -29,7 +29,7 @@ What the commands of `gotwamp` print with `--json` (`--output json`) and `--outp
 | `json`, short `--json` | One indented JSON document, printed when the command ends |
 | `jsonl` | One JSON document per line, without indentation |
 
-For `ping` the two differ in more than white space. `--json` prints one document, `{"events": [...]}`, after the test has ended. `--output jsonl` prints each event on its own line as it happens, so a long test can be followed. `watch` never ends by itself, and prints one event per line in both formats. Every other command prints one document.
+For `ping` the two differ in more than white space. `--json` prints one document, `{"events": [...]}`, after the test has ended. `--output jsonl` prints each event on its own line as it happens, so a long test can be followed. `watch` ends only when it is interrupted or gotwampd stops, and prints one event per line in both formats. Every other command prints one document.
 
 Warnings and error messages go to stderr as text in every format. Read stdout and stderr separately.
 
@@ -58,13 +58,15 @@ When `gotwamp` and gotwampd have different versions, a field that `gotwamp` does
 | 0 | Success. For `ping`: at least one reply arrived, and every threshold (`--fail-on`) passed | The document |
 | 1 | `ping`: no reply arrived, or the test failed on the sending host. Otherwise an error without a status of its own | `ping`: the document, with a `summary` or an `error` event. Otherwise empty |
 | 2 | Wrong arguments, or an invalid configuration | Empty, but for `config validate` |
-| 3 | gotwampd cannot be reached. Not with `--direct` | Empty |
+| 3 | gotwampd cannot be reached, or stopped during a `watch`. Not with `--direct` | Empty. `watch`: the events up to then |
 | 4 | The control connection or the peer failed: refused, timed out, no common security mode, a required extension not offered, or no SSID in a reply with `--stamp-zero-ssid stop`. Also a call that an older gotwampd does not know | `ping`: the document, with an `error` event. Otherwise empty |
 | 5 | `ping`: a threshold (`--fail-on`) was breached, also when no reply arrived. With `--compare`, that of any value | The document |
 | 6 | `ping`: no threshold was breached, but at least one could not be evaluated: it did not pass either | The document |
 | 130 | Interrupted (SIGINT or SIGTERM) | `ping`: the document, with the summary up to then and `"aborted": true` |
 
 - Except for a `ping` that lost every packet, a command that fails writes one line to stderr that starts with `gotwamp: `. The text is for people and can change. Decide by the exit status and, for a failed run, by `reason`
+- Output that cannot be written, such as to a pipe whose reader has gone away (`gotwamp watch | head -1`), is status 1
+- The first SIGINT or SIGTERM stops a `ping`, which still prints its summary, and cancels any other command. The second ends the process within a second, whatever it waits for
 - There is no JSON document for errors other than those of a run. When stdout is empty, the exit status tells what happened
 - When the connection to gotwampd breaks during a `ping --json`, nothing is on stdout. `--output jsonl` has the events up to then
 - The values of `reason` are listed in [SPEC §9.5](../SPEC.md#95-grpc-api), and `gotwamp capabilities --json` prints them
@@ -119,7 +121,7 @@ A test is a sequence of events. Each event has exactly one of `started`, `packet
 2. `packet` for each reply and `lost` for each packet without one. `-q` leaves both out
 3. `summary` at the end, or `error` when the run failed. A run that fails before it is set up has no `started`
 
-`dropped` occurs only in `watch`, when the reader is too slow. `comparison` occurs only with [`--compare`](#comparisons).
+`dropped` tells that `count` events are missing, because the reader was too slow for them. In `ping` these are `packet` and `lost` events only, and the `summary` counts their packets all the same; in `watch` they can be of any kind. `comparison` occurs only with [`--compare`](#comparisons).
 
 The output is the same with and without `--direct`.
 

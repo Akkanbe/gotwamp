@@ -36,7 +36,7 @@ const (
 	ExitOK          = 0
 	ExitFailure     = 1 // all packets lost, or a general error
 	ExitUsage       = 2 // bad arguments or configuration
-	ExitUnavailable = 3 // gotwampd cannot be reached
+	ExitUnavailable = 3 // gotwampd cannot be reached, or has stopped during a watch
 	ExitProtocol    = 4 // protocol or control error
 	// ExitBreached and ExitNotEvaluated end a ping whose results do not meet
 	// its thresholds (--fail-on, SPEC §7.7).
@@ -56,7 +56,7 @@ var exitStatuses = []struct {
 	{ExitOK, "ok", "success; for ping, at least one reply arrived"},
 	{ExitFailure, "failure", "every packet of a ping was lost, or a general error"},
 	{ExitUsage, "usage", "invalid arguments or configuration"},
-	{ExitUnavailable, "unavailable", "gotwampd cannot be reached"},
+	{ExitUnavailable, "unavailable", "gotwampd cannot be reached, or has stopped during a watch"},
 	{ExitProtocol, "protocol", "protocol or control error: refused, timed out, no common mode, a required extension not offered, no SSID returned with --stamp-zero-ssid stop"},
 	{ExitBreached, "threshold_breached", "a threshold of a ping (--fail-on) was breached"},
 	{ExitNotEvaluated, "threshold_not_evaluated", "no threshold of a ping (--fail-on) was breached, and at least one could not be evaluated"},
@@ -288,13 +288,17 @@ func (g *globals) noteStart(cmd *cobra.Command) {
 }
 
 // unknownSubcommand returns an error when cmd only groups others and got a
-// name that is none of them: cobra prints the help then, as without a name.
+// name that is none of them: cobra asks for the help then, as without a name.
 func unknownSubcommand(cmd *cobra.Command) error {
 	if help, _ := cmd.Flags().GetBool("help"); help || cmd.Runnable() || cmd.Flags().NArg() == 0 {
 		return nil
 	}
-	return fmt.Errorf("unknown command %q for %q", cmd.Flags().Arg(0), cmd.CommandPath())
+	return fmt.Errorf("unknown command %q for %q (its commands: %[2]s --help)", cmd.Flags().Arg(0), cmd.CommandPath())
 }
+
+// maxRPCTimeout, a year, keeps the times that are several of --rpc-timeout and
+// the length of a test far from the end of what a Duration holds.
+const maxRPCTimeout = 365 * 24 * time.Hour
 
 func newRootCommand(g *globals) *cobra.Command {
 	socket := g.env.Getenv("GOTWAMP_SOCKET")
@@ -324,12 +328,15 @@ func newRootCommand(g *globals) *cobra.Command {
 				}
 				g.output = "json"
 			}
-			if g.timeout <= 0 {
-				name := "timeout"
-				if changed("rpc-timeout") { // which ping needs for it
-					name = "rpc-timeout"
-				}
+			name := "timeout"
+			if changed("rpc-timeout") { // which ping needs for it
+				name = "rpc-timeout"
+			}
+			switch {
+			case g.timeout <= 0:
 				return exitf(ExitUsage, "--%s %v leaves gotwampd no time to answer: give a positive duration, such as 30s", name, g.timeout)
+			case g.timeout > maxRPCTimeout:
+				return exitf(ExitUsage, "--%s %v is too long: give at most %.0fh", name, g.timeout, maxRPCTimeout.Hours())
 			}
 			return nil
 		},
@@ -349,6 +356,12 @@ func newRootCommand(g *globals) *cobra.Command {
 		newSessionCommand(g), newStatsCommand(g), newWatchCommand(g), newMCPCommand(g), newReflectorCommand(g))
 	root.AddCommand(newSelftestCommand(g), newDoctorCommand(g))
 	g.noteStart(root)
+	help := root.HelpFunc()
+	root.SetHelpFunc(func(cmd *cobra.Command, args []string) {
+		if unknownSubcommand(cmd) == nil { // Main reports it, and stdout stays empty
+			help(cmd, args)
+		}
+	})
 	return root
 }
 

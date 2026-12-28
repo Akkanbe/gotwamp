@@ -42,7 +42,7 @@ func TestSummarySendErrors(t *testing.T) {
 		t.Errorf("nothing sent:\n%s", out)
 	}
 	for sum, want := range map[*gotwampv1.RunSummary]string{some: "3 could not be sent", none: "10 could not be sent"} {
-		if line, row := summaryLine(sum), rowNote(&gotwampv1.ComparisonRow{Summary: sum}); !strings.Contains(line, "("+want+")") || !strings.Contains(row, want) {
+		if line, row := summaryLine(sum), rowNote(&gotwampv1.ComparisonRow{Summary: sum}); !strings.Contains(line, want+")") || !strings.Contains(row, want) {
 			t.Errorf("one line %q, comparison %q, want %q", line, row, want)
 		}
 	}
@@ -66,5 +66,18 @@ func TestSummaryNoDelay(t *testing.T) {
 		if out := summaryText("x", tc.sum); !strings.Contains(out, "\nrtt      "+tc.want+"\n") {
 			t.Errorf("want %q:\n%s", tc.want, out)
 		}
+	}
+}
+
+// TestSummaryNotesInvalid: a run whose control connection failed after its
+// last packet has no other mark in stats.
+func TestSummaryNotesInvalid(t *testing.T) {
+	s := &gotwampv1.RunSummary{Sent: 5, Received: 5, Rtt: &gotwampv1.DelayStats{Samples: 5, Median: durationpb.New(time.Millisecond)}, Invalid: true}
+	if got := summaryLine(s); got != "5/5 received, loss 0.000%, rtt median 1.00 ms (invalid)" {
+		t.Error(got)
+	}
+	s.Aborted = true
+	if got := summaryLine(s); !strings.HasSuffix(got, " (invalid; aborted)") {
+		t.Error(got)
 	}
 }

@@ -87,8 +87,9 @@ type mcpRefusal string
 
 func (r mcpRefusal) Error() string { return string(r) }
 
-// mcpPlanRun returns the longest time that the test spec takes and the warnings
-// about it, or an error if it must not be asked for.
+// mcpPlanRun returns the longest time that the test spec takes, the answers of
+// its server included, and the warnings about it, or an error if it must not be
+// asked for.
 func (h *mcpHost) mcpPlanRun(ctx context.Context, api mcpAPI, spec *gotwampv1.TestSpec) (length time.Duration, warnings []string, err error) {
 	ctx, cancel := context.WithTimeout(ctx, h.timeout)
 	defer cancel()
@@ -130,13 +131,17 @@ func (h *mcpHost) mcpPlanRun(ctx context.Context, api mcpAPI, spec *gotwampv1.Te
 	if length > mcpRunMax {
 		return 0, nil, mcpRefusal(fmt.Sprintf("the test can take %v, and a call at most %v: use a smaller count, interval or timeout", length, mcpRunMax))
 	}
+	if setup := controlSetup(resolved.GetSpec()); setup > 0 {
+		length += setup + resolved.GetSpec().GetControlTimeout().AsDuration() // the last for Start-Ack
+	}
 	return length, resolved.GetWarnings(), nil
 }
 
 // mcpRun runs the test spec, which takes up to length, and adds warnings to
 // its results. A test without results is failed; an err is one of the RPC.
 func (h *mcpHost) mcpRun(ctx context.Context, api mcpTestAPI, spec *gotwampv1.TestSpec, length time.Duration, warnings []string) (result mcp.Result, failed, err error) {
-	// The time for the setup, as for "gotwamp ping", and for the end.
+	// The time that gotwampd has for the setup, as for "gotwamp ping", and
+	// for the end.
 	limit := length + 3*h.timeout
 	ctx, cancel := context.WithTimeoutCause(ctx, limit, fmt.Errorf("the test did not end within %v", limit))
 	defer cancel()

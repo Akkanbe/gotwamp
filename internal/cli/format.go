@@ -257,6 +257,9 @@ func summaryLine(s *gotwampv1.RunSummary) string {
 //declscope:shared // stats has a column for them
 func summaryNotes(s *gotwampv1.RunSummary) []string {
 	var notes []string
+	if s.GetInvalid() {
+		notes = append(notes, "invalid")
+	}
 	if s.GetAborted() {
 		notes = append(notes, "aborted")
 	}
