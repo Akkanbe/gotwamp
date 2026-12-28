@@ -260,6 +260,8 @@ func TestGlobalFlagRefusals(t *testing.T) {
 		{[]string{"watch", "--rpc-timeout", "0"}, ExitUsage, "--rpc-timeout 0s leaves gotwampd no time"},
 		{[]string{"ping", "192.0.2.10", "--rpc-timeout", "0"}, ExitUsage, "--rpc-timeout 0s leaves gotwampd no time"},
 		{[]string{"status", "--rpc-timeout", "1m"}, ExitOK, ""},
+		{[]string{"status", "--rpc-timeout", "8760h"}, ExitOK, ""},
+		{[]string{"status", "--rpc-timeout", "1000000h"}, ExitUsage, "--rpc-timeout 1000000h0m0s is too long: give at most 8760h"},
 	} {
 		if code, _, errs := h.run(t.Context(), tc.args...); code != tc.code || !strings.Contains(errs, tc.errs) || tc.errs == "" && errs != "" {
 			t.Errorf("%v: exit %d, want %d: %s", tc.args, code, tc.code, errs)

@@ -47,18 +47,18 @@ func (g *globals) runTest(ctx context.Context, spec *gotwampv1.TestSpec) (eventS
 	if err != nil {
 		return nil, err
 	}
-	warned := g.testWarnings(ctx, conn, spec)
+	resolved := g.resolved(ctx, conn, spec)
 	// The RPC lasts as long as the measurement (SPEC §10.1). Only gotwampd
 	// knows the parameters the request left to sender.defaults, so the
 	// deadline covers the setup until RunStarted brings the resolved spec,
 	// and then the run itself (see runDeadline).
 	ctx, cancel := context.WithCancel(ctx)
-	r := &daemonRun{g: g, conn: conn, client: gotwampv1.NewSenderServiceClient(conn), cancel: cancel, warned: warned}
+	r := &daemonRun{g: g, conn: conn, client: gotwampv1.NewSenderServiceClient(conn), cancel: cancel, warned: resolved.GetWarnings()}
 	setup := 2 * g.timeout
 	if spec.GetCompare() != nil {
 		setup *= 2 // its rows are set up one after the other, and told of together
 	}
-	r.deadline = time.AfterFunc(setup, func() {
+	r.deadline = time.AfterFunc(setup+controlSetup(resolved.GetSpec()), func() {
 		r.expired.Store(true)
 		cancel()
 	})
@@ -69,12 +69,13 @@ func (g *globals) runTest(ctx context.Context, spec *gotwampv1.TestSpec) (eventS
 	return r, nil
 }
 
-// testWarnings returns what gotwampd warns of in spec: only it knows what
-// sender.defaults make of the test. It is not asked about a test that can have
-// no warning. An error is left to RunTest, which refuses the test for the same
-// reason, and in the audit log; an older gotwampd has no warnings.
-func (g *globals) testWarnings(ctx context.Context, conn *grpc.ClientConn, spec *gotwampv1.TestSpec) []string {
-	if !testrun.MayWarn(spec) {
+// resolved returns what gotwampd makes of spec, with the control timeout and
+// the warnings: only it knows sender.defaults. It is not asked about a Light
+// test that can have no warning. An error, for which the result is nil, is left
+// to RunTest, which refuses the test for the same reason, and in the audit log;
+// an older gotwampd does not know the RPC.
+func (g *globals) resolved(ctx context.Context, conn *grpc.ClientConn, spec *gotwampv1.TestSpec) *gotwampv1.ResolveTestResponse {
+	if spec.GetMode() == gotwampv1.Mode_MODE_LIGHT && !testrun.MayWarn(spec) {
 		return nil
 	}
 	ctx, cancel := context.WithTimeout(ctx, g.timeout)
@@ -83,7 +84,22 @@ func (g *globals) testWarnings(ctx context.Context, conn *grpc.ClientConn, spec 
 	if err != nil {
 		return nil
 	}
-	return resp.GetWarnings()
+	return resp
+}
+
+// controlSetup is how long the server of a Full test may take until
+// RunStarted, with control_timeout for each answer; 0 for a Light one.
+func controlSetup(spec *gotwampv1.TestSpec) time.Duration {
+	if spec.GetMode() == gotwampv1.Mode_MODE_LIGHT {
+		return 0
+	}
+	answers := 4 // the connection, Server Greeting, Server-Start, Accept-Session
+	if rows := len(spec.GetCompare().GetValues()); rows > 0 {
+		// Each row has an Accept-Session, and after a refusal they are set up
+		// once more, with a connection each at the same time (SPEC §5.6.2).
+		answers += rows - 1 + 4
+	}
+	return time.Duration(answers) * spec.GetControlTimeout().AsDuration()
 }
 
 // resolveTest returns the test that gotwampd would run, without running it. A
@@ -195,8 +211,11 @@ func (r *daemonRun) recv() (*gotwampv1.TestEvent, error) {
 	}
 	if s := ev.GetStarted(); s != nil {
 		slack := r.g.timeout
+		if s.GetSpec().GetMode() != gotwampv1.Mode_MODE_LIGHT {
+			slack += s.GetSpec().GetControlTimeout().AsDuration() // for Start-Ack
+		}
 		if ev.Row != nil {
-			slack += 2 * r.g.timeout // the other rows can still be setting up
+			slack += 2*r.g.timeout + controlSetup(s.GetSpec()) // the other rows can still be setting up
 		}
 		// Rows start in any order. The last one may have one fewer
 		// packet, but the RPC must last until the longest row ends.

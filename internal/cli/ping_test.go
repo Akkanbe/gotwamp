@@ -424,6 +424,16 @@ func TestPingDeadlineFromResolvedSpec(t *testing.T) {
 	if code, _, errs := h.run(t.Context(), "--rpc-timeout", "100ms", "ping", "--light", "-q", "x"); code != ExitOK {
 		t.Errorf("exponential run longer than its mean length: exit %d: %s", code, errs)
 	}
+	// The answer to Start-Sessions may take the control timeout, after the
+	// started event.
+	full := started(1, time.Millisecond, time.Millisecond)
+	full.GetStarted().GetSpec().Mode = gotwampv1.Mode_MODE_FULL
+	full.GetStarted().GetSpec().ControlTimeout = dur(5 * time.Second)
+	h.fake.events = []*gotwampv1.TestEvent{full, summary}
+	h.fake.pause = 400 * time.Millisecond
+	if code, _, errs := h.run(t.Context(), "--rpc-timeout", "100ms", "ping", "-q", "x"); code != ExitOK {
+		t.Errorf("late Start-Ack within the control timeout: exit %d: %s", code, errs)
+	}
 	// A run that overstays its resolved length is cut off.
 	h.fake.events = []*gotwampv1.TestEvent{started(1, time.Millisecond, time.Millisecond), summary}
 	h.fake.pause = time.Second

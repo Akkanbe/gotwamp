@@ -296,6 +296,10 @@ func unknownSubcommand(cmd *cobra.Command) error {
 	return fmt.Errorf("unknown command %q for %q", cmd.Flags().Arg(0), cmd.CommandPath())
 }
 
+// maxRPCTimeout, a year, keeps the times that are several of --rpc-timeout and
+// the length of a test far from the end of what a Duration holds.
+const maxRPCTimeout = 365 * 24 * time.Hour
+
 func newRootCommand(g *globals) *cobra.Command {
 	socket := g.env.Getenv("GOTWAMP_SOCKET")
 	if socket == "" {
@@ -324,12 +328,15 @@ func newRootCommand(g *globals) *cobra.Command {
 				}
 				g.output = "json"
 			}
-			if g.timeout <= 0 {
-				name := "timeout"
-				if changed("rpc-timeout") { // which ping needs for it
-					name = "rpc-timeout"
-				}
+			name := "timeout"
+			if changed("rpc-timeout") { // which ping needs for it
+				name = "rpc-timeout"
+			}
+			switch {
+			case g.timeout <= 0:
 				return exitf(ExitUsage, "--%s %v leaves gotwampd no time to answer: give a positive duration, such as 30s", name, g.timeout)
+			case g.timeout > maxRPCTimeout:
+				return exitf(ExitUsage, "--%s %v is too long: give at most %.0fh", name, g.timeout, maxRPCTimeout.Hours())
 			}
 			return nil
 		},
