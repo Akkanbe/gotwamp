@@ -51,3 +51,20 @@ func TestSummarySendErrors(t *testing.T) {
 		t.Errorf("without send errors:\n%s", out)
 	}
 }
+
+// TestSummaryNoDelay: replies whose timestamps give no delay did arrive.
+func TestSummaryNoDelay(t *testing.T) {
+	for _, tc := range []struct {
+		sum  *gotwampv1.RunSummary
+		want string
+	}{
+		{&gotwampv1.RunSummary{Sent: 5, Received: 5, InvalidRtt: 3, UnsupportedTimestampFormat: 2}, "the timestamps gave no usable delay: 3 with a negative round trip, 2 with an inconsistent format"},
+		{&gotwampv1.RunSummary{Sent: 3, Received: 3, UnsupportedTimestampFormat: 3}, "the timestamps gave no usable delay: 3 with an inconsistent format"},
+		{&gotwampv1.RunSummary{Sent: 3, Received: 1, Lost: 2, InvalidRtt: 1, RepliesDiscarded: &gotwampv1.RepliesDiscarded{Late: 2}}, "the timestamps gave no usable delay: 1 with a negative round trip"},
+		{&gotwampv1.RunSummary{Sent: 3, Lost: 3}, "no replies"},
+	} {
+		if out := summaryText("x", tc.sum); !strings.Contains(out, "\nrtt      "+tc.want+"\n") {
+			t.Errorf("want %q:\n%s", tc.want, out)
+		}
+	}
+}

@@ -164,6 +164,19 @@ func summaryText(target string, s *gotwampv1.RunSummary) string {
 // arrived that were not measured.
 func noDelayText(s *gotwampv1.RunSummary, discarded bool) string {
 	switch {
+	case s.GetReceived() > 0:
+		var why []string
+		if n := s.GetInvalidRtt(); n > 0 {
+			why = append(why, fmt.Sprintf("%d with a negative round trip", n))
+		}
+		if n := s.GetUnsupportedTimestampFormat(); n > 0 {
+			why = append(why, fmt.Sprintf("%d with an inconsistent format", n))
+		}
+		text := "the timestamps gave no usable delay"
+		if len(why) > 0 {
+			text += ": " + strings.Join(why, ", ")
+		}
+		return text
 	case nothingSent(s):
 		return "no packet could be sent"
 	case discarded:

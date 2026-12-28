@@ -2520,6 +2520,7 @@ When one-way delay is invalid, both the forward and reverse lines get `(unsync: 
   not sent 5 of them: IP packets of 1528 octets exceed the MTU of the sending host's interface, 1500; padding fits up to 1458
   ```
 - **Send errors**: when packets could not be sent (`send_errors`, §7.2), the loss line ends in `, N could not be sent`. The one-line summaries and the NOTE column of a comparison have `N could not be sent`. When none could be sent, the `rtt` line reads `no packet could be sent`, and an error line tells the cause
+- **No usable delay**: when replies were accepted and none has a delay (§7.6), the `rtt` line says so, with the number of replies for each reason: `the timestamps gave no usable delay: 3 with a negative round trip, 2 with an inconsistent format`
 - `dscp/ecn reported by N of M replies` tells what the replies showed (RFC 7750), with the most frequent DSCP and the remarked and CE counts. The line is there when a reply reported them or when they should
 - `format: ptpv2 (sender), ptpv2 (reflector); TAI offset 37 s` tells the timestamp formats on the wire. The line is there when either end used PTPv2; with an unknown TAI offset it ends in `TAI offset unknown: one-way delays not valid`
 - **Thresholds**: the summary ends with a line per condition, and with a line on the clock error before them when there is an accuracy budget. The one-line summaries have `breached: CONDITION, …` and `not evaluated: CONDITION, …`. With JSON output and twping's formats, stderr has one line with the conditions behind the exit code
