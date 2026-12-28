@@ -23,6 +23,15 @@ func TestListenNoSuchInterface(t *testing.T) {
 	}
 }
 
+// TestInterfaceIndexOfLongName: an alternative name can be longer than what the
+// kernel looks up here. The error must not say that there is no such interface.
+func TestInterfaceIndexOfLongName(t *testing.T) {
+	_, err := BoundTarget(netip.MustParseAddr("fe80::1%enp3s0f1npveryverylong0"), "")
+	if err == nil || !strings.Contains(err.Error(), `interface "enp3s0f1npveryverylong0": no interface has a name of more than 15 octets`) {
+		t.Errorf("a zone of 23 octets: %v", err)
+	}
+}
+
 // failingConn is a socket whose descriptor is gone, or is no socket.
 type failingConn struct {
 	syscall.RawConn

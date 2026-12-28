@@ -470,6 +470,26 @@ func TestSendToMissingZone(t *testing.T) {
 	}
 }
 
+// TestSendToRemovedZone: the kernel refuses the index of an interface that has
+// gone, and it is asked for again soon, as there may be another by the name.
+func TestSendToRemovedZone(t *testing.T) {
+	n := ownNetwork(t)
+	c, err := Listen("udp6", netip.AddrPort{}, Options{})
+	if err != nil {
+		skipWithoutIPv6(t, err)
+	}
+	defer c.Close()
+	n.run("ip", "address", "add", "fe80::1/64", "dev", "v0", "nodad")
+	to, zones := netip.MustParseAddrPort("[fe80::2%v0]:9"), &c.(*udpConn).tx.zones
+	if _, err := c.WriteTo([]byte{1}, to, -1); err != nil {
+		t.Fatal(err)
+	}
+	n.run("ip", "link", "del", "v0")
+	if _, err := c.WriteTo([]byte{1}, to, -1); err == nil || time.Until(zones.until) > time.Second {
+		t.Errorf("WriteTo %v = %v, asked again in %v, want an error and a second at most", to, err, time.Until(zones.until))
+	}
+}
+
 // TestBindingLost: a socket stays with its interface, and not with one that was
 // created again under the same name.
 func TestBindingLost(t *testing.T) {

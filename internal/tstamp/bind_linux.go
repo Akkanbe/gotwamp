@@ -58,7 +58,7 @@ func InterfaceIndex(name string) (int, error) {
 	defer unix.Close(fd)
 	ifr, err := unix.NewIfreq(name)
 	if err != nil {
-		return 0, unix.ENODEV // too long for the name of an interface
+		return 0, errors.New("no interface has a name of more than 15 octets, and an alternative one that long cannot be used here")
 	}
 	if err := unix.IoctlIfreq(fd, unix.SIOCGIFINDEX, ifr); err != nil {
 		return 0, err

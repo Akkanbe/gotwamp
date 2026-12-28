@@ -86,7 +86,7 @@ func (t *transmitter) send(b []byte, to netip.AddrPort, from netip.Addr, tos int
 		}
 	}
 	if err != nil {
-		if errors.Is(err, unix.ENODEV) || errors.Is(err, unix.ENXIO) {
+		if errors.Is(err, unix.ENODEV) || errors.Is(err, unix.ENXIO) || errors.Is(err, unix.ENETUNREACH) {
 			t.zones.doubt() // the interface may be there again, with another index
 		}
 		return at, id, fmt.Errorf("tstamp: send to %s: %w", to, err)
