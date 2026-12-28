@@ -76,7 +76,7 @@ These indicate clock or path anomalies. They should stay at `0`.
 |------|----|------|
 | `gotwamp_sender_invalid_rtt_total` | counter | Responses with a negative RTT. Excluded from statistics. Indicates a clock step (time adjustment) during the run (SPEC §8.1) |
 | `gotwamp_sender_negative_owd_total` | counter | Responses with a negative one-way delay. Indicates that the clocks at the two ends disagree |
-| `gotwamp_sender_tx_timestamp_missing_total` | counter | Responses for which the kernel transmit timestamp (T1') did not arrive within `tx_timestamp_wait`, so the user-space T1 was used (SPEC §8.2) |
+| `gotwamp_sender_tx_timestamp_missing_total` | counter | Responses for which the kernel transmit timestamp (T1') did not arrive within `tx_timestamp_wait`, so the user-space T1 was used (SPEC §8.2). If it begins to rise with every reply, look for [packets that could not be sent](troubleshooting.md#packets-could-not-be-sent) |
 | `gotwamp_sender_tx_timestamp_invalid_total` | counter | Responses whose kernel transmit timestamp was discarded as inconsistent: more than 100µs earlier than the user-space T1, later than T4, or, with `daemon.timestamping: hardware`, of a response whose NIC receive timestamp was not used |
 | `gotwamp_sender_reflected_mismatch_total` | counter | Responses where, with Reflect Octets (RFC 6038, `padding_to_reflect`), the padding requested for reflection did not come back. Still used for measurement |
 | `gotwamp_store_results_written_total` / `gotwamp_store_results_dropped_total` / `gotwamp_store_results_failed_total` | counter | With `store.backend: sqlite`: results written to the DB, results dropped because the writer could not keep up, and results rejected by the DB |

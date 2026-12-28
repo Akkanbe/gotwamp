@@ -312,7 +312,7 @@ When `gotwamp ping` exits with code 4 (or `gotwamp_sender_run_errors_total{stage
 
 `N could not be sent` in a summary, `packets could not be sent` in the log of gotwampd or a rising `gotwamp_sender_packets_send_errors_total` mean that the kernel of the sending host refused the packets. They never left, and are not in the loss. The log of gotwampd has the cause, and so has the error of a `gotwamp ping` that could send none:
 
-- `operation not permitted`: a packet filter on this host (nftables, iptables, a BPF program) or an IPsec policy blocks them. In that case the transmit timestamps of the kernel end for this run too, and `tx_timestamp_missing` rises
+- `operation not permitted`: a packet filter on this host (nftables, iptables, a BPF program) or an IPsec policy blocks them. One such packet also ends the transmit timestamps of the kernel for this run, and `tx_timestamp_missing` rises with every reply from then on: the round-trip times then include the time from the program to the interface. For a continuous session that lasts until `gotwamp session stop NAME` and `gotwamp session start NAME`, or a restart
 - `network is unreachable`, `no route to host`: there is no route to the target
 - `no buffer space available`, `resource temporarily unavailable`: the queue of the interface or the send buffer is full. Send less
 
