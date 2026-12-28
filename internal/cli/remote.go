@@ -1,15 +1,19 @@
 package cli
 
 import (
+	"cmp"
 	"crypto/tls"
 	"crypto/x509"
 	"net"
 	"os"
+	"strings"
 	"sync"
+	"time"
 
 	"github.com/spf13/pflag"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials"
+	"google.golang.org/grpc/keepalive"
 
 	"github.com/Akkanbe/gotwamp/internal/control/keystore"
 )
@@ -101,10 +105,34 @@ func (r *remoteFlags) dial(warn func(string)) (*grpc.ClientConn, error) {
 			warn("--tls-key: " + warning)
 		}
 	})
-	cfg := &tls.Config{MinVersion: tls.VersionTLS13, RootCAs: pool, Certificates: []tls.Certificate{pair}, ServerName: r.serverName}
-	c, err := grpc.NewClient(r.server, dialOptions(credentials.NewTLS(cfg))...)
+	target, serverName := r.target()
+	cfg := &tls.Config{MinVersion: tls.VersionTLS13, RootCAs: pool, Certificates: []tls.Certificate{pair}, ServerName: serverName}
+	c, err := grpc.NewClient(target, remoteOptions(credentials.NewTLS(cfg))...)
 	if err != nil {
 		return nil, exitf(ExitUnavailable, "cannot connect to gotwampd at %s: %w", r.server, err)
 	}
 	return c, nil
+}
+
+// target returns --server as gRPC takes it, and the name to verify the
+// certificate against; an empty one is the host. gRPC reads a URL, where the
+// "%" of an IPv6 zone has to be escaped. No certificate names a zone.
+func (r *remoteFlags) target() (target, serverName string) {
+	host, _, _ := net.SplitHostPort(r.server) // check has refused an error
+	address, _, zoned := strings.Cut(host, "%")
+	if !zoned {
+		return r.server, r.serverName
+	}
+	return strings.ReplaceAll(r.server, "%", "%25"), cmp.Or(r.serverName, address)
+}
+
+// remoteKeepalive finds out that the host of gotwampd or the path to it is
+// gone, which nothing else tells a watch before the two hours of TCP. A gRPC
+// server closes a connection with pings less than 5 minutes apart, its
+// default; the sixth is a margin for the network.
+var remoteKeepalive = keepalive.ClientParameters{Time: 6 * time.Minute, Timeout: 20 * time.Second}
+
+// remoteOptions are those of a connection over TCP.
+func remoteOptions(creds credentials.TransportCredentials) []grpc.DialOption {
+	return append(dialOptions(creds), grpc.WithKeepaliveParams(remoteKeepalive))
 }

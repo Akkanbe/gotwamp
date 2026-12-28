@@ -114,7 +114,8 @@ func newWatchCommand(g *globals) *cobra.Command {
 			for {
 				ev, err := stream.Recv()
 				if errors.Is(err, io.EOF) {
-					return nil
+					// A watch has no end of its own.
+					return exitf(ExitUnavailable, "the watch ended: gotwampd has stopped")
 				}
 				if err != nil {
 					if cmd.Context().Err() != nil {

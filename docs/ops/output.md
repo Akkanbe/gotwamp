@@ -29,7 +29,7 @@ What the commands of `gotwamp` print with `--json` (`--output json`) and `--outp
 | `json`, short `--json` | One indented JSON document, printed when the command ends |
 | `jsonl` | One JSON document per line, without indentation |
 
-For `ping` the two differ in more than white space. `--json` prints one document, `{"events": [...]}`, after the test has ended. `--output jsonl` prints each event on its own line as it happens, so a long test can be followed. `watch` never ends by itself, and prints one event per line in both formats. Every other command prints one document.
+For `ping` the two differ in more than white space. `--json` prints one document, `{"events": [...]}`, after the test has ended. `--output jsonl` prints each event on its own line as it happens, so a long test can be followed. `watch` ends only when it is interrupted or gotwampd stops, and prints one event per line in both formats. Every other command prints one document.
 
 Warnings and error messages go to stderr as text in every format. Read stdout and stderr separately.
 
@@ -58,7 +58,7 @@ When `gotwamp` and gotwampd have different versions, a field that `gotwamp` does
 | 0 | Success. For `ping`: at least one reply arrived, and every threshold (`--fail-on`) passed | The document |
 | 1 | `ping`: no reply arrived, or the test failed on the sending host. Otherwise an error without a status of its own | `ping`: the document, with a `summary` or an `error` event. Otherwise empty |
 | 2 | Wrong arguments, or an invalid configuration | Empty, but for `config validate` |
-| 3 | gotwampd cannot be reached. Not with `--direct` | Empty |
+| 3 | gotwampd cannot be reached, or stopped during a `watch`. Not with `--direct` | Empty. `watch`: the events up to then |
 | 4 | The control connection or the peer failed: refused, timed out, no common security mode, a required extension not offered, or no SSID in a reply with `--stamp-zero-ssid stop`. Also a call that an older gotwampd does not know | `ping`: the document, with an `error` event. Otherwise empty |
 | 5 | `ping`: a threshold (`--fail-on`) was breached, also when no reply arrived. With `--compare`, that of any value | The document |
 | 6 | `ping`: no threshold was breached, but at least one could not be evaluated: it did not pass either | The document |

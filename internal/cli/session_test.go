@@ -342,17 +342,23 @@ func TestStatsAndWatch(t *testing.T) {
 		{Session: "tokyo", Event: &gotwampv1.TestEvent_Lost{Lost: &gotwampv1.PacketLost{Seq: 4}}},
 		{Event: &gotwampv1.TestEvent_Dropped{Dropped: &gotwampv1.EventsDropped{Count: 7}}},
 	}
-	code, out, _ = h.run(t.Context(), "watch", "tokyo", "--packets")
+	// The fake ends the stream after its events, as gotwampd does when it
+	// stops. A watch has no end of its own.
+	const ended = "gotwamp: the watch ended: gotwampd has stopped\n"
+	code, out, errs := h.run(t.Context(), "watch", "tokyo", "--packets")
+	if code != ExitUnavailable || errs != ended {
+		t.Errorf("watch of a gotwampd that stops: exit %d, want %d: %q", code, ExitUnavailable, errs)
+	}
 	for _, want := range []string{"tokyo            window 3/3 received", "error in connect: refused", "seq=4   *LOST*", "(7 events dropped"} {
-		if code != ExitOK || !strings.Contains(out, want) {
+		if !strings.Contains(out, want) {
 			t.Errorf("watch lacks %q:\n%s", want, out)
 		}
 	}
 	if req := h.fake.last("WatchResults").(*gotwampv1.WatchResultsRequest); !req.GetPackets() || req.GetSessions()[0] != "tokyo" {
 		t.Errorf("WatchResults request = %v", req)
 	}
-	code, out, _ = h.run(t.Context(), "watch", "--json")
-	if lines := strings.Split(strings.TrimSpace(out), "\n"); code != ExitOK || len(lines) != 4 || !json.Valid([]byte(lines[0])) {
+	code, out, errs = h.run(t.Context(), "watch", "--json")
+	if lines := strings.Split(strings.TrimSpace(out), "\n"); code != ExitUnavailable || errs != ended || len(lines) != 4 || !json.Valid([]byte(lines[0])) {
 		t.Errorf("watch --json: %d\n%s", code, out)
 	}
 }

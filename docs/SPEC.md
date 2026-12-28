@@ -2373,6 +2373,8 @@ With `export.otlp.enabled`, the results of the monitoring sessions are sent as O
 - The Unix socket path is a literal file name. This includes relative paths and the characters `#`, `?` and `%`.
 - For errors that the daemon explains (NotFound, FailedPrecondition, Aborted, etc.), the CLI prints the message without the gRPC code name. On an RPC timeout it points the user to `--rpc-timeout`
 - If the CLI cannot connect to the daemon, it prints `cannot connect to gotwampd at <socket>: ...` and exits with exit code 3
+- `--server` takes an IPv6 address with a zone (`[fe80::1%eth0]:9443`), as `daemon.api.tcp.listen` does. The certificate is verified against the address without the zone, or against `--tls-server-name`
+- Over TCP the CLI checks an idle connection every 6 minutes (gRPC keepalive), so that a `watch` ends with exit code 3 when the host of gotwampd or the path to it is gone
 - Text that the CLI did not write itself (labels, names, targets, addresses, messages of gotwampd, contents of files) cannot act on the terminal:
   - In the table output and on stderr, control characters (U+0000–U+001F, U+007F, U+0080–U+009F), bidirectional controls (U+061C, U+200E, U+200F, U+202A–U+202E, U+2066–U+2069), U+2028, U+2029 and octets that are not UTF-8 appear as Go escapes such as `\x1b`, `\n`, `\u009b` and `\u202e`. All other text is unchanged, a backslash too. The messages of errors keep their line breaks
   - In the JSON output (`json` and `jsonl`) the same characters are written as `\uXXXX` in the strings, so a JSON reader gets the text as it is. All other text is unchanged
@@ -2390,7 +2392,7 @@ With `export.otlp.enabled`, the results of the monitoring sessions are sent as O
 | `gotwamp session remove NAME` | Delete |
 | `gotwamp session start NAME` / `stop NAME` | Resume / pause |
 | `gotwamp stats NAME [--last N] [--since DURATION]` | Recent run/window summaries. The CLI follows the pages of `GetSessionStats` (§9.5), and takes everything at once from a gotwampd that does not know them; JSON output is one document, without `next_page_token`. `--rpc-timeout` is the time for each page, not for all of them together |
-| `gotwamp watch [NAME ...] [--packets]` | Stream results |
+| `gotwamp watch [NAME ...] [--packets]` | Stream results until interrupted. When gotwampd stops, it says so on stderr and exits with code 3 |
 | `gotwamp mcp` | Serve the state and the results of gotwampd to an AI agent, over the Model Context Protocol on stdin and stdout. Read-only, unless `--allow-tests` lets the agent run bounded measurements (§10.8) |
 | `gotwamp status` | Daemon status (version, uptime, roles, timestamping, clock sync, max error, number of sessions, store, access, exporters). The `access` line is what the caller may do (`read-only`, `delegated` or `full`), followed, unless it is read-only and if something is delegated, by the bounds of delegated tests, what is in use of them, and what this client may have and has of that (§9.5). The store line is `memory` or `sqlite <path> (N results written, N dropped, N failed)`. Each exporter that is on has a line: `otlp` is `<protocol> <endpoint> (N results sent, N dropped, N failed, N queued[, N points rejected])[, last error at <time>: "..."]`, and `jsonl` is `<path> (N records written, N dropped)[, last error: "..."]` |
 | `gotwamp capabilities` | What this binary supports and, when gotwampd can be reached, what gotwampd supports and has enabled (`GetCapabilities`, §9.5): the access of the caller as in `gotwamp status`, roles, security modes, extensions, STAMP, timestamp sources, stores, exporters, and the reasons of run errors. Also the commands, the peer profiles (§11.4), the `--output` formats and the exit codes (§10.4) of this binary. Nothing is sent to a peer. Without a gotwampd, or with one that does not know the RPC, its part is reported as not known with the reason, and the exit code is 0. What peers support is always reported as not known |
@@ -2594,7 +2596,7 @@ These are the Sender Sequence Number; T1 and T2, each with its synchronized flag
 | 0 | Success (for ping, at least one packet received and every threshold passed) |
 | 1 | All packets lost in ping, or a general error (including when a daemon that is shutting down rejects an RPC with `Aborted`) |
 | 2 | Invalid arguments or configuration |
-| 3 | Cannot connect to the daemon |
+| 3 | Cannot connect to the daemon, or the daemon stopped during a `watch` |
 | 4 | Protocol/control error (Server refusal, timeout, Modes mismatch, a required extension that is not offered, no SSID in a reply with `--stamp-zero-ssid stop`, also when replies arrived) |
 | 5 | ping: a threshold (`--fail-on`, §7.7) was breached, also when all packets were lost |
 | 6 | ping: no threshold was breached, but at least one could not be evaluated |

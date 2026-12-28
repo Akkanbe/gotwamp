@@ -36,7 +36,7 @@ const (
 	ExitOK          = 0
 	ExitFailure     = 1 // all packets lost, or a general error
 	ExitUsage       = 2 // bad arguments or configuration
-	ExitUnavailable = 3 // gotwampd cannot be reached
+	ExitUnavailable = 3 // gotwampd cannot be reached, or has stopped during a watch
 	ExitProtocol    = 4 // protocol or control error
 	// ExitBreached and ExitNotEvaluated end a ping whose results do not meet
 	// its thresholds (--fail-on, SPEC §7.7).
