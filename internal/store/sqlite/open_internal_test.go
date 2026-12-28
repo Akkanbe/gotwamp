@@ -151,6 +151,27 @@ func TestPathCharacters(t *testing.T) {
 			t.Errorf("%q: %v", name, err)
 		}
 	}
+	// The path of a healthy database, written another way.
+	path := filepath.Join(t.TempDir(), "results.db")
+	written(t, path, 3, time.Now())
+	for _, same := range []string{"/" + path, "//" + path, filepath.Dir(path) + "//results.db"} {
+		s, err := Open(Config{Path: same, ResetCorrupt: true})
+		if err != nil {
+			t.Fatalf("%s: %v; moved aside: %v", same, err, movedAside(t, path))
+		}
+		if n := len(s.Recent("alpha", 0)); n != 3 {
+			t.Errorf("%s: %d results, want 3", same, n)
+		}
+		if err := s.Close(); err != nil {
+			t.Error(err)
+		}
+	}
+	// A relative path is relative, as for any other file.
+	t.Chdir(filepath.Dir(path))
+	written(t, "rel?.db", 0, time.Now())
+	if _, err := os.Stat("rel?.db"); err != nil {
+		t.Error(err)
+	}
 }
 
 // TestSweepPlan: the sweep does not read the whole results table, which

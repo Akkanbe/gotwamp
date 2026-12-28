@@ -520,6 +520,45 @@ func TestLabelsFollowSession(t *testing.T) {
 	series(`mode="light",session="a",target="192.0.2.4"`)
 }
 
+// TestRedefinedSession: a session with another target does not show the values
+// of the old one, and one with another packet count keeps its own.
+func TestRedefinedSession(t *testing.T) {
+	c := New(Config{Buckets: []time.Duration{10 * time.Millisecond}})
+	names := []string{
+		"gotwamp_sender_packets_sent_total", "gotwamp_sender_last_run_loss_ratio", "gotwamp_sender_last_run_success", "gotwamp_sender_rtt_seconds",
+	}
+	const oldLabels, newLabels = `mode="light",session="alpha",site="tokyo",target="192.0.2.10"`, `mode="light",session="alpha",site="tokyo",target="192.0.2.99"`
+	const (
+		sent    = "# HELP gotwamp_sender_packets_sent_total Test packets sent.\n# TYPE gotwamp_sender_packets_sent_total counter\ngotwamp_sender_packets_sent_total{%s} %d\n"
+		loss    = "# HELP gotwamp_sender_last_run_loss_ratio Loss ratio of the latest run or window.\n# TYPE gotwamp_sender_last_run_loss_ratio gauge\ngotwamp_sender_last_run_loss_ratio{%s} 0.2\n"
+		success = "# HELP gotwamp_sender_last_run_success 1 when the latest run completed, 0 when it failed.\n# TYPE gotwamp_sender_last_run_success gauge\ngotwamp_sender_last_run_success{%s} %d\n"
+		rtt     = "# HELP gotwamp_sender_rtt_seconds Round-trip time excluding the reflector's processing time.\n# TYPE gotwamp_sender_rtt_seconds histogram\n" +
+			"gotwamp_sender_rtt_seconds_bucket{%[1]s,le=\"0.01\"} %[2]d\ngotwamp_sender_rtt_seconds_bucket{%[1]s,le=\"+Inf\"} %[2]d\ngotwamp_sender_rtt_seconds_sum{%[1]s} %[3]s\ngotwamp_sender_rtt_seconds_count{%[1]s} %[2]d\n"
+	)
+	check := func(want string) {
+		t.Helper()
+		if err := testutil.CollectAndCompare(c, strings.NewReader(want), names...); err != nil {
+			t.Error(err)
+		}
+	}
+	run := func(info *store.SessionInfo) {
+		c.Publish(store.Event{Kind: store.EventRunSummary, Time: end, Session: info, Summary: &sender.Summary{
+			Summary: stats.Summary{Sent: 10, Received: 8, Lost: 2, LossRatio: 0.2}, EndedAt: end,
+		}})
+	}
+	c.Publish(packet(stats.KindAccepted, 5, 2, 3, true))
+	run(alpha)
+	count := *alpha
+	count.Count = 5
+	run(&count)
+	check(fmt.Sprintf(sent+loss+success, oldLabels, 20, oldLabels, oldLabels, 1) + fmt.Sprintf(rtt, oldLabels, 1, "0.005"))
+
+	moved := *alpha
+	moved.Target = "192.0.2.99"
+	c.Publish(store.Event{Kind: store.EventRunError, Time: end, Session: &moved, Error: &store.RunError{Stage: "connect"}})
+	check(fmt.Sprintf(sent+success, newLabels, 0, newLabels, 0) + fmt.Sprintf(rtt, newLabels, 0, "0"))
+}
+
 func TestHandler(t *testing.T) {
 	var health error
 	c := New(Config{Health: func() error { return health }})

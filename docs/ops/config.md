@@ -524,7 +524,7 @@ sender:
 | Key | Default | Validation | Description |
 |------|------|------|------|
 | `enabled` | `false` | — | Export results to JSON Lines |
-| `path` | `/var/lib/gotwamp/results.jsonl` | Required when `enabled` | Output file |
+| `path` | `/var/lib/gotwamp/results.jsonl` | Required when `enabled` | Output file. A FIFO, a device, `/dev/stdout` and `/dev/stderr` work too, and are never rotated. While no process reads the FIFO, the records are dropped and counted. `/dev/stdout` and `/dev/stderr` are what gotwampd was started with: a file, a pipe or the systemd journal. The log goes to the standard error, so `/dev/stdout` keeps the records apart from it |
 | `records` | `[run_summary, window_summary, run_error]` | `run_summary` / `window_summary` / `run_error` / `packet` | Record types to export. Adding `packet` also exports per-packet records. `[]` means the default, with a warning: remove the key for the default, or set `enabled: false` to write nothing |
 | `rotate.max_size` | `100MiB` | Size. `0`: the default, 100MiB | Size at which the file is rotated |
 | `rotate.max_files` | `10` | 0–1,000,000 | Number of rotated files to keep. `0` keeps none: a rotation removes the full file, with its records, and begins a new one. Files that an earlier, higher value left behind are not removed |
@@ -587,7 +587,7 @@ The result store (run / window summaries and run_error). The default is in memor
 | Key | Default | Validation | Description |
 |------|------|------|------|
 | `backend` | `memory` | `memory` / `sqlite` | Result store type |
-| `sqlite.path` | `/var/lib/gotwamp/results.db` | Absolute path. Its directory must exist when gotwampd starts; `gotwamp config validate` does not check it, since it can run on another host | DB file (under the systemd `StateDirectory`). `-wal` / `-shm` are created in the same place. The path is the name of the file as written, `#`, `?` and `%` included |
+| `sqlite.path` | `/var/lib/gotwamp/results.db` | Absolute path. Its directory must exist when gotwampd starts; `gotwamp config validate` does not check it, since it can run on another host | DB file (under the systemd `StateDirectory`). `-wal` / `-shm` are created in the same place. The path is the name of the file as written, `#`, `?`, `%` and a doubled `/` included |
 | `sqlite.retention` | `720h` | 0 or greater. 0 means forever | How long results are kept. Old entries are deleted at startup and every hour |
 | `sqlite.max_size` | `0` | Size. 0 disables the warning | A warning is logged when the DB plus WAL exceeds this (a hint to shorten `retention`) |
 | `sqlite.on_corrupt` | `reset` | `reset` / `fail` | Handling of a corrupt DB. `reset` moves it aside to `<path>.corrupt-<UTC time>` and starts with an empty DB (Warn). `fail` does not start (exit code 2). A DB with a schema from a newer version does not start in either case. Nor does one that is locked by another process, that may not be opened or written, or whose disk is full: that says nothing about its content, and the file is left where it is |

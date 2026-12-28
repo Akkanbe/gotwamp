@@ -16,6 +16,28 @@ func TestFanout(t *testing.T) {
 	}
 }
 
+func TestSameSeries(t *testing.T) {
+	info := func() *SessionInfo {
+		return &SessionInfo{Name: "a", Target: "192.0.2.1", Mode: "light", Labels: map[string]string{"site": "tokyo"}}
+	}
+	for name, c := range map[string]struct {
+		change func(*SessionInfo)
+		want   bool
+	}{
+		"count":  {func(i *SessionInfo) { i.Count = 5 }, true},
+		"name":   {func(i *SessionInfo) { i.Name = "b" }, false},
+		"target": {func(i *SessionInfo) { i.Target = "192.0.2.2" }, false},
+		"mode":   {func(i *SessionInfo) { i.Mode = "full" }, false},
+		"labels": {func(i *SessionInfo) { i.Labels = map[string]string{"site": "osaka"} }, false},
+	} {
+		a, b := info(), info()
+		c.change(b)
+		if a.SameSeries(b) != c.want || b.SameSeries(a) != c.want || !b.SameSeries(b) {
+			t.Errorf("another %s: SameSeries = %v, want %v", name, !c.want, c.want)
+		}
+	}
+}
+
 func TestEventKindString(t *testing.T) {
 	for k, want := range map[EventKind]string{
 		EventRunSummary:    "run_summary",

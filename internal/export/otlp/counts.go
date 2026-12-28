@@ -95,6 +95,10 @@ type result struct {
 	// cumulative, or of the event.
 	since time.Time
 	tally tally
+	// beforeSkip reports, for cumulative counters, that the session has
+	// skipped a run since end, so that the point of the skipped runs would go
+	// back in time.
+	beforeSkip bool
 	// verdict is the outcome of the thresholds of a good summary.
 	verdict stats.Verdict
 }
@@ -199,6 +203,8 @@ func (c *counts) add(e store.Event) result {
 		t.last[kind] = r.end
 		return r
 	}
+	r.beforeSkip = r.end.Before(t.last[runSkipped])
+	t.last[kind] = r.end
 	r.since = t.since
 	r.tally = t.total
 	return r
@@ -217,7 +223,7 @@ func (c *counts) session(info *store.SessionInfo, start time.Time) *sessionCount
 		}
 		t = &sessionCounts{since: since}
 		c.sessions[info.Name] = t
-	case t.info != info && (t.info.Target != info.Target || t.info.Mode != info.Mode || !maps.Equal(t.info.Labels, info.Labels)):
+	case !t.info.SameSeries(info):
 		t = &sessionCounts{since: start}
 		c.sessions[info.Name] = t
 	}

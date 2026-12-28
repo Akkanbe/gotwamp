@@ -24,6 +24,7 @@ import (
 	"log/slog"
 	"net/url"
 	"os"
+	"strings"
 	"time"
 
 	"modernc.org/sqlite" // also the database/sql driver "sqlite", pure Go (CGO_ENABLED=0)
@@ -85,7 +86,8 @@ type Config struct {
 	ResetCorrupt bool
 	// Logger receives the warnings; nil discards them.
 	Logger *slog.Logger
-	// Now returns the current time, for the retention; nil means time.Now.
+	// Now returns the current time, for the retention and the deletions; nil
+	// means time.Now.
 	Now func() time.Time
 	// Sweep is how often expired results are deleted; zero means an hour.
 	Sweep time.Duration
@@ -156,8 +158,13 @@ const resultsByInfo = `CREATE INDEX IF NOT EXISTS results_by_info ON results(inf
 // database, fails its integrity check or has no readable version wraps
 // ErrCorrupt; one that cannot be opened now (environmental) does not.
 func openDB(path string) (*sql.DB, error) {
+	name := (&url.URL{Path: path}).EscapedPath()
+	if strings.HasPrefix(name, "/") {
+		// An empty authority: SQLite would take the "dir" of "//dir/file" for it.
+		name = "//" + name
+	}
 	// busy_timeout covers a second process reading the file (sqlite3 CLI).
-	db, err := sql.Open("sqlite", "file:"+(&url.URL{Path: path}).EscapedPath()+"?_pragma=journal_mode(WAL)&_pragma=synchronous(NORMAL)&_pragma=busy_timeout(5000)&_pragma=foreign_keys(ON)")
+	db, err := sql.Open("sqlite", "file:"+name+"?_pragma=journal_mode(WAL)&_pragma=synchronous(NORMAL)&_pragma=busy_timeout(5000)&_pragma=foreign_keys(ON)")
 	if err != nil {
 		return nil, fmt.Errorf("sqlite store: open %s: %w", path, err)
 	}
@@ -199,6 +206,22 @@ func environmental(err error) bool {
 		return true
 	case sqlitelib.SQLITE_IOERR:
 		return code != sqlitelib.SQLITE_IOERR_READ && code != sqlitelib.SQLITE_IOERR_SHORT_READ && code != sqlitelib.SQLITE_IOERR_CORRUPTFS
+	default:
+		return false
+	}
+}
+
+// endsTransaction reports whether SQLite may have rolled the transaction back
+// for err, an error of a statement in it. The statements that follow would then
+// each be committed on their own.
+func endsTransaction(err error) bool {
+	var serr *sqlite.Error
+	if !errors.As(err, &serr) {
+		return false
+	}
+	switch serr.Code() & 0xff { // the primary result code
+	case sqlitelib.SQLITE_FULL, sqlitelib.SQLITE_IOERR, sqlitelib.SQLITE_NOMEM:
+		return true
 	default:
 		return false
 	}

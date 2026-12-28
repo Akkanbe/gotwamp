@@ -40,6 +40,7 @@ The size and the time of a scrape grow with the number of monitoring sessions, a
 ## Labels
 
 - Sender metrics (`gotwamp_sender_*`) are per monitoring session. Their labels are `session` (session name), `target`, `mode` (`full` / `light`), and each session's `labels` (up to 8). A user label that a session does not define is set to the empty string (all sessions share one label set, the union of all sessions' label names).
+- A session whose target, mode or labels change begins anew with its next result: the counters and histograms start at zero, and the `last_run_*` values of the old definition go.
 - **Ad-hoc measurements (`gotwamp ping`) are not included in the metrics.**
 - Cardinality control: per-packet values go only into histograms, and labeled gauges are updated once per run or window.
 
@@ -214,7 +215,8 @@ work.
 - Every data point has the attributes `session`, `target` and `mode`, and the session's `labels`. A label the session does
   not have is left out, not empty.
 - The first eight rows are monotonic sums, the others gauges. With `temporality: cumulative` (default) a sum is the total since
-  gotwampd started; a result that was dropped is still in the totals of the next one. With `delta` it is the count of that
+  gotwampd started; a result that was dropped is still in the totals of the next one. A run or window that ended before the
+  last skipped run comes without `result="skipped"`, whose point would go back in time. With `delta` it is the count of that
   run or window alone, only the counters that it advanced are sent, and dropped results are missing from it.
 - Resource attributes: `service.name` = `gotwampd`, `service.version`, `host.name`, and `service.instance.id` = the host name.
   In Prometheus the first and last become `job` and `instance`. `export.otlp.resource_attributes` changes or adds to them.
