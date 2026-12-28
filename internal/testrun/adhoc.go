@@ -166,7 +166,7 @@ func (s *stream) run(ctx context.Context, r *Runner, to streamEvents) (sender.Su
 	started := func(st Start) {
 		s.sid = st.SID
 		to.put(&gotwampv1.TestEvent{Event: &gotwampv1.TestEvent_Started{Started: &gotwampv1.RunStarted{
-			Spec: s.spec, Local: Endpoint(st.Local), Remote: Endpoint(st.Remote), Sid: st.SID, StartedAt: timestamppb.Now(),
+			Spec: s.spec, Local: Endpoint(st.Local), Remote: remoteEndpoint(st.Remote, s.spec), Sid: st.SID, StartedAt: timestamppb.Now(),
 			Negotiation: negotiationProto(st.Negotiation),
 		}}})
 	}

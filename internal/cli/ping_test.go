@@ -72,7 +72,7 @@ func scriptedRun() []*gotwampv1.TestEvent {
 			ReflectorDelay: delays(9*time.Microsecond, 10*time.Microsecond, 10*time.Microsecond, 15*time.Microsecond),
 			OwdValid:       true,
 			Jitter:         &gotwampv1.JitterStats{IpdvRttMean: dur(40 * time.Microsecond), IpdvRttMax: dur(310 * time.Microsecond), PdvRttP95: dur(490 * time.Microsecond), JitterRfc3550: dur(50 * time.Microsecond)},
-			Hops:           &gotwampv1.HopStats{Fwd: 4, Rev: 4},
+			Hops:           &gotwampv1.HopStats{Fwd: proto.Uint32(4), Rev: proto.Uint32(4)},
 			Clock:          &gotwampv1.ClockInfo{ReflectorSynced: true, MaxClockError: dur(210 * time.Microsecond), TimestampingMode: gotwampv1.TimestampingMode_TIMESTAMPING_MODE_USERSPACE},
 			Negotiation:    configured,
 		}),

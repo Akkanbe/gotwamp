@@ -197,7 +197,7 @@ The `packet` event of the second reply is left out.
         "remote": {
           "address": "127.0.0.1",
           "port": 26665,
-          "control_port": 0
+          "control_port": 37389
         },
         "sid": "fwAAAe7bMUCB5HEZu9Vg0w==",
         "started_at": "2026-12-27T06:40:00.507473167Z",
@@ -331,7 +331,7 @@ The `packet` event of the second reply is left out.
         "remote": {
           "address": "127.0.0.1",
           "port": 26665,
-          "control_port": 0
+          "control_port": 37389
         },
         "sid": "fwAAAe7bMUCB5HEZu9Vg0w==",
         "started_at": "2026-12-27T06:40:00.507562399Z",
@@ -1712,6 +1712,8 @@ In the messages of the API that the commands print. Fields that are not in the t
 | `JitterStats` | `pdv_rtt_p95`, `pdv_rtt_p99`, `pdv_rtt_p999`, `rtt_stddev`, `jitter_p95_p50` | No reply could be used |
 | `JitterStats` | `jitter_rfc3550` | Fewer than two replies could be used, as in `ping -c 1`: one has no variation |
 | `JitterStats` | `ipdv_rtt_mean`, `ipdv_rtt_max`, `ipdv_rtt_p95`, `ipdv_fwd_mean`, `ipdv_fwd_max`, `ipdv_fwd_p95`, `ipdv_rev_mean`, `ipdv_rev_max`, `ipdv_rev_p95` | No two packets in a row were answered |
+| `HopStats` | `fwd_min`, `fwd_max`, `fwd` | No reply arrived, or the reflector reported a TTL larger than the one sent, such as 255 for one that it cannot read; also 0 hops from an older gotwampd |
+| `HopStats` | `rev_min`, `rev_max`, `rev` | No reply arrived, or the kernel did not tell the TTL of any; also 0 hops from an older gotwampd |
 | `RunSummary` | `dscp_reflected` | No reply carried DSCP and ECN (RFC 7750, or the STAMP Class of Service TLV) |
 | `RunSummary` | `stamp` | The test sent no STAMP packets, or not known: the result was stored by a version that did not record it, or comes from an older gotwampd |
 | `StampSummary` | `location`, `timestamp_information`, `direct_measurement`, `follow_up_telemetry` | No reply had it |

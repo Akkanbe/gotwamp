@@ -1234,8 +1234,8 @@ The following are computed each time a reflected packet is accepted. T1..T4 are 
 | `rev_delay` (reverse-path one-way delay) | T4 − T3 | Same as above | |
 | `reflector_delay` | T3 − T2 | Reflector clock only | Abnormally large values indicate Reflector load |
 | `clock_offset_hint` | ((T2 − T1) − (T4 − T3)) / 2 | — | Clock offset + path asymmetry/2. Reference value |
-| `fwd_hops` | 255 − Sender TTL (offset 40 of the reflected packet) | Sender sends with TTL 255 | `ttl − Sender TTL` if `ttl` is changed |
-| `rev_hops` | 255 − TTL of the received IP header | Reflector sends with 255 | Meaningless with devices that reply with 64, such as Cisco RSP3. Reference value |
+| `fwd_hops` | 255 − Sender TTL (offset 40 of the reflected packet) | Sender sends with TTL 255 | `ttl − Sender TTL` if `ttl` is changed. Not known when Sender TTL is larger than the TTL sent, such as the 255 of a reflector that cannot read it |
+| `rev_hops` | 255 − TTL of the received IP header | Reflector sends with 255 | Meaningless with devices that reply with 64, such as Cisco RSP3. Reference value. Not known when the kernel does not tell the TTL |
 | `max_clock_error` | Sender ErrEst + Reflector ErrEst (in seconds) | — | Upper bound on one-way delay error. If either end's Multiplier is 0 (error unknown, §7.6), it becomes the sum of only the known ends and is no longer an upper bound, so `max_clock_error_unknown=true` is attached. In the summary, true if even one accepted packet is affected |
 
 For T1, the kernel TX timestamp (T1') is used when available; otherwise the user-space time written into the packet is used (§8.2).
@@ -2020,7 +2020,7 @@ message RunSummary {
   string run_id = 2;                 // ULID
   TestSpec spec = 3;
   Endpoint local = 4;                // Actual address and port
-  Endpoint remote = 5;
+  Endpoint remote = 5;               // Full: with the TCP port of the Server (control_port)
   bytes sid = 6;                     // Full only
   google.protobuf.Timestamp started_at = 7;
   google.protobuf.Timestamp ended_at = 8;
@@ -2034,7 +2034,7 @@ message RunSummary {
   DelayStats rtt = 20;  DelayStats fwd_delay = 21;  DelayStats rev_delay = 22;  DelayStats reflector_delay = 23;
   bool owd_valid = 24;
   JitterStats jitter = 25;           // ipdv_rtt_{mean,max,p95}, ipdv_fwd_mean, ipdv_rev_mean, pdv_rtt_{p95,p99,p999}, jitter_rfc3550, rtt_stddev, jitter_p95_p50
-  HopStats hops = 26;                // fwd_min/max, rev_min/max
+  HopStats hops = 26;                // fwd_min/max, rev_min/max, fwd, rev. Unset for a direction whose hops are not known (§7.1)
   ClockInfo clock = 27;              // sender_synced, reflector_synced, max_clock_error, timestamping_mode, max_clock_error_unknown, tx_timestamps
   bool aborted = 28;  bool invalid = 29;
   SummaryKind kind = 30;             // RUN | WINDOW
@@ -2542,7 +2542,7 @@ timestamps: kernel (sender), reflector synced: yes
 
 With an exponential schedule the first line reads `mean interval 100ms (exponential)`.
 
-When one-way delay is invalid, both the forward and reverse lines get `(unsync: clocks not synchronized)`. When the clocks are synchronized but the error is unknown (`max_clock_error_unknown`), the forward line reads `(clocks synchronized, max error unknown)`.
+When the one-way delays are not valid (§7.4), both the forward and the reverse line end in the first of these reasons that applies: `(unsync: clocks not synchronized)`, `(not valid: clocks synchronized, max error unknown)` for a Multiplier of 0 (`max_clock_error_unknown`), `(not valid: clocks synchronized, but a delay is negative)`, `(not valid: TAI offset unknown)`. A hop count that is not known (§7.1) reads `unknown`.
 
 - The one-line summaries (`session list`, `watch`, the NOTE column of `stats`) name what a reader has to know in the notes below; `invalid` stands first for a run whose control connection failed (§5.6), and `aborted` for one that was stopped
 - **Extensions not offered**: the measurement goes on without them and the exit code does not change (§5.4). ping warns on stderr, naming each one, in every output format; the `features` line of the summary lists what is in use and what is not offered; and the last-result column of `session list`, the lines of `watch` and the NOTE column of `stats` name them too. JSON output has them in `negotiation.skipped`
