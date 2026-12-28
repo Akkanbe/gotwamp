@@ -226,6 +226,13 @@ func endsTransaction(err error) bool {
 	}
 }
 
+// lockedOut reports whether err says that another process holds the lock of the
+// database, which SQLite has then waited for.
+func lockedOut(err error) bool {
+	var serr *sqlite.Error
+	return errors.As(err, &serr) && serr.Code()&0xff == sqlitelib.SQLITE_BUSY
+}
+
 func checkIntegrity(db *sql.DB) error {
 	var result string
 	if err := db.QueryRow("PRAGMA quick_check").Scan(&result); err != nil {

@@ -193,6 +193,66 @@ func TestDeleteManyWhileLocked(t *testing.T) {
 	}
 }
 
+// TestDeleteOneRefused: a deletion that the database keeps refusing, but not
+// for a lock, keeps no other session in it.
+func TestDeleteOneRefused(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "r.db")
+	var log bytes.Buffer
+	s, err := Open(Config{Path: path, Logger: slog.New(slog.NewTextHandler(&log, nil))})
+	if err != nil {
+		t.Fatal(err)
+	}
+	early, late := []string{"a", "b", "c", "d", "e"}, []string{"f", "g", "h", "i", "j", "k", "l", "m", "n", "o"}
+	for _, name := range slices.Concat([]string{"bad"}, early, late) {
+		e := summary(time.Now())
+		e.Session = &store.SessionInfo{Name: name}
+		s.Publish(e)
+	}
+	s.queue(op{})
+	for _, q := range []string{
+		`CREATE TRIGGER refuse BEFORE DELETE ON results WHEN old.session = 'bad' BEGIN SELECT RAISE(ABORT, 'refused'); END`,
+		`PRAGMA busy_timeout = 10`,
+	} {
+		if _, err := s.db.Exec(q); err != nil {
+			t.Fatal(err)
+		}
+	}
+	s.Delete("bad")
+	for _, name := range early {
+		s.Delete(name)
+	}
+	if n := strings.Count(log.String(), "will be tried again"); n != 1 || !strings.Contains(log.String(), "session=bad") {
+		t.Errorf("%d deletions refused, want that of bad alone; log: %s", n, log.String())
+	}
+
+	// What a lock has held up is made up for by Close.
+	other, err := openDB(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer other.Close()
+	if _, err := other.Exec("BEGIN IMMEDIATE"); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range late {
+		s.Delete(name)
+	}
+	s.queue(op{})
+	if _, err := other.Exec("ROLLBACK"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if s, err = Open(Config{Path: path}); err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	if got := s.Sessions(); !slices.Equal(got, []string{"bad"}) {
+		t.Errorf("sessions after reopening: %v, want bad alone", got)
+	}
+}
+
 // TestDeletePendingIDs: the results since a deletion that is pending do not get
 // the ids of results it covers, which it would take for old ones.
 func TestDeletePendingIDs(t *testing.T) {

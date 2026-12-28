@@ -59,8 +59,10 @@ type Store struct {
 	// database, because a transaction failed, with lastID at that time: the
 	// results a session of that name has had since have higher ids.
 	undeleted map[string]int64
-	// refusing tells the callers of Delete that undeleted is not empty.
-	refusing atomic.Bool
+	// locked is whether another process held the lock of the database when
+	// it last refused to delete something: the next deletion would only
+	// wait for the lock again. The writer sets it.
+	locked atomic.Bool
 	// infos maps rows back to shared descriptions for the readers, weakly
 	// too: it shares a description while events hold it and never keeps
 	// one alive. infosMu is never held while waiting for the
@@ -337,13 +339,13 @@ func (s *Store) tail(session string, q store.PageQuery) ([]store.PageEntry, erro
 // Delete implements store.Store: the session's results go from memory at
 // once and from the database in order with the writes queued before. When the
 // database refuses, the writer tries again with every batch that writes, every
-// sweep and at Close. Until it has caught up, Delete does not wait for the
-// writer: a caller that deletes many sessions would wait for the lock of
-// another process with each of them.
+// sweep and at Close. While another process holds the lock of the database,
+// only the first Delete waits for it: a caller that deletes many sessions would
+// wait with each of them.
 func (s *Store) Delete(session string) {
 	s.mem.Delete(session)
 	o := op{deleted: session}
-	if !s.refusing.Load() {
+	if !s.locked.Load() {
 		s.queue(o)
 		return
 	}
@@ -396,7 +398,7 @@ func (s *Store) queue(o op) bool {
 // sweeps expired results, until Close closes ops.
 func (s *Store) run() {
 	defer close(s.done)
-	defer s.deleteAgain()
+	defer s.deleteAgain(true)
 	ticker := time.NewTicker(s.cfg.Sweep)
 	defer ticker.Stop()
 	for {
@@ -407,7 +409,7 @@ func (s *Store) run() {
 			}
 			s.batch(o)
 		case <-ticker.C:
-			s.deleteAgain()
+			s.deleteAgain(true)
 			if err := s.sweep(); err != nil {
 				s.warn("sweep", "sqlite store: retention sweep failed", "err", err)
 			}
@@ -433,7 +435,7 @@ loop:
 	}
 	// A reader that waits for the writer needs no lock: do not wait for one.
 	if slices.ContainsFunc(ops, func(o op) bool { return o.event != nil || o.deleted != "" || o.sweep }) {
-		s.deleteAgain()
+		s.deleteAgain(false)
 	}
 	for rest := ops; len(rest) > 0; {
 		n, err := s.apply(rest)
@@ -458,7 +460,7 @@ func (s *Store) apply(ops []op) (int, error) {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		s.countFailed(ops)
-		s.notDeleted(ops)
+		s.notDeleted(ops, err)
 		return len(ops), err
 	}
 	var (
@@ -477,12 +479,12 @@ func (s *Store) apply(ops []op) (int, error) {
 			} else {
 				written++
 			}
-		case o.deleted != "" && len(s.undeleted) > 0:
-			// The database has just refused a deletion: do not wait again.
-			s.notDeleted(ops[i : i+1])
+		case o.deleted != "" && s.locked.Load():
+			// Do not wait for the lock again.
+			s.notDeleted(ops[i:i+1], nil)
 		case o.deleted != "":
 			if _, err = tx.ExecContext(ctx, `DELETE FROM results WHERE session = ?`, o.deleted); err != nil {
-				s.notDeleted(ops[i : i+1])
+				s.notDeleted(ops[i:i+1], err)
 			}
 		case o.sweep:
 			// Done after the commit, outside the transaction.
@@ -494,13 +496,13 @@ func (s *Store) apply(ops []op) (int, error) {
 		if endsTransaction(err) {
 			_ = tx.Rollback()
 			s.failed.Add(written)
-			s.notDeleted(ops[:i])
+			s.notDeleted(ops[:i], err)
 			return i + 1, errors.Join(errs...)
 		}
 	}
 	if err := tx.Commit(); err != nil {
 		s.failed.Add(written)
-		s.notDeleted(ops)
+		s.notDeleted(ops, err)
 		return len(ops), errors.Join(append(errs, err)...)
 	}
 	s.written.Add(written)
@@ -513,28 +515,39 @@ func (s *Store) apply(ops []op) (int, error) {
 	return len(ops), errors.Join(errs...)
 }
 
-// notDeleted notes the deletions of ops, whose transaction failed.
-func (s *Store) notDeleted(ops []op) {
+// notDeleted notes the deletions of ops, which failed with err or, if it is
+// nil, were not tried.
+func (s *Store) notDeleted(ops []op, err error) {
 	for _, o := range ops {
 		if o.deleted != "" {
 			s.undeleted[o.deleted] = s.lastID
-			s.refusing.Store(true)
+			if lockedOut(err) {
+				s.locked.Store(true)
+			}
 			s.cfg.Logger.Warn("sqlite store: results of a deleted session not deleted; will be tried again", "session", o.deleted)
 		}
 	}
 }
 
 // deleteAgain catches up on the deletions that failed. It spares the results
-// that a session of the same name has had since.
-func (s *Store) deleteAgain() {
+// that a session of the same name has had since. A lock ends the attempt. What
+// else fails may be the matter of one session, such as a long history that does
+// not fit on a nearly full disk. The others are then tried too if all is set.
+// Otherwise their turn comes later: a full disk would refuse each of them, and
+// that takes too long to do it with every batch.
+func (s *Store) deleteAgain(all bool) {
+	locked := false
 	for name, last := range s.undeleted {
 		if _, err := s.db.Exec(`DELETE FROM results WHERE session = ? AND id <= ?`, name, last); err != nil {
 			s.warn("delete", "sqlite store: results of a deleted session still in the database", "session", name, "err", err)
-			return
+			if locked = lockedOut(err); locked || !all {
+				break
+			}
+			continue
 		}
 		delete(s.undeleted, name)
 	}
-	s.refusing.Store(false)
+	s.locked.Store(locked)
 }
 
 func (s *Store) countFailed(ops []op) {
