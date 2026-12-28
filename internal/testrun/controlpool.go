@@ -167,7 +167,8 @@ func (p *ControlPool) Status(session string) ControlStatus {
 		return ControlStatus{}
 	case m.reason != SeparateNone:
 		return ControlStatus{Sharing: ControlSeparate, Reason: m.reason, Detail: m.detail}
-	case m.conn == nil || m.conn.control == nil:
+	case m.conn == nil || m.conn.control == nil || m.conn.control.Err() != nil:
+		// Not opened yet, or lost, which serve has yet to notice.
 		return ControlStatus{}
 	}
 	return ControlStatus{Sharing: ControlShared, Sessions: m.conn.names(session), Local: m.conn.control.LocalAddr()}

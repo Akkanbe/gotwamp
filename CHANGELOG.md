@@ -269,6 +269,7 @@ From the audit of the whole implementation (2026-12-27, SPEC 0.19). What a user 
 
 ### Fixed
 
+- A session of a control group could be reported as sharing a control connection for a moment after that connection was lost: the status looked at the connection before the pool had noticed the loss. A run that started in that moment already opened a new connection.
 - A process that opened two API sockets at the same moment, as tests do, could be left with the umask of a socket: a directory it created afterwards had no execute bits. gotwampd opens one socket and was not affected.
 - Delegated tests keep their shared limit when an individual slot becomes free. A refusal now names the client limit when both concurrency limits are reached. Client and total packet charges expire together, keeping status and Prometheus counts consistent.
 - `gotwamp` uses the literal Unix socket path even with `#`, `?` or `%` in the name. A write error in the built-in help or `--version` output now gives exit code 1.
