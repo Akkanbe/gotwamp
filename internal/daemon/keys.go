@@ -70,6 +70,18 @@ func checkDefaultKey(cfg *config.Config, keys keystore.Store) error {
 	return nil
 }
 
+// checkSessionKeys checks that keys hold the keys of the monitoring sessions.
+//
+//declscope:shared // a reload tells a missing key from other errors of a session with it
+func checkSessionKeys(cfg *config.Config, keys keystore.Store) error {
+	for _, s := range cfg.Sender.Sessions {
+		if err := testrun.CheckSecurity(s.TestParams, keys); err != nil {
+			return fmt.Errorf("session %s: %w", s.Name, err)
+		}
+	}
+	return nil
+}
+
 // stampKeys reads the identities of a keys file as those of STAMP sessions:
 // an SSID in decimal, or default. An error does not quote the identity: when
 // the columns are swapped, it is the key.

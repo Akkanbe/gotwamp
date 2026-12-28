@@ -302,8 +302,10 @@ func TestReloadSecurityKeys(t *testing.T) {
 	defer r.stop(t)
 	client := gotwampv1.NewDaemonServiceClient(r.conn)
 	write("bob")
-	if _, err := client.ReloadConfig(t.Context(), &gotwampv1.ReloadConfigRequest{}); err == nil || !strings.Contains(err.Error(), `key_id "bob"`) {
-		t.Errorf("reload with an unknown key: %v", err)
+	// The file may have the key by now, so the error says which keys count.
+	want := `session s: key_id "bob" is not in sender.keys_file (sender.keys_file as of the start of gotwampd; a new key takes a restart)`
+	if _, err := client.ReloadConfig(t.Context(), &gotwampv1.ReloadConfigRequest{}); err == nil || !strings.Contains(err.Error(), want) {
+		t.Errorf("reload with an unknown key: %v, want %q", err, want)
 	}
 	write("alice")
 	resp, err := client.ReloadConfig(t.Context(), &gotwampv1.ReloadConfigRequest{})
