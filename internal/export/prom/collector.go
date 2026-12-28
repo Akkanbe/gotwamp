@@ -274,7 +274,7 @@ func (c *Collector) Publish(e store.Event) {
 	m := c.session(e.Session)
 	switch e.Kind {
 	case store.EventPacket:
-		m.observe(c.buckets, e.Packet)
+		m.observe(c.buckets, &e.Packet.Result)
 	case store.EventRunSummary, store.EventWindowSummary:
 		s := e.Summary
 		m.sent += s.Sent
@@ -319,8 +319,7 @@ func (c *Collector) Publish(e store.Event) {
 
 // observe records one reply in the histograms: only first replies with
 // usable timestamps, and one-way delays only when valid (SPEC §7.4).
-func (m *sessionMetrics) observe(bounds []float64, p sender.PacketResult) {
-	r := p.Result
+func (m *sessionMetrics) observe(bounds []float64, r *stats.Result) {
 	if r.Kind != stats.KindAccepted || !r.Metrics.DelayUsable || r.Metrics.RTT < 0 {
 		return
 	}
