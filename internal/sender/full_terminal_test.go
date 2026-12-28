@@ -10,6 +10,7 @@ import (
 	"net/netip"
 	"reflect"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -529,4 +530,148 @@ func TestFullFailurePriority(t *testing.T) {
 			})
 		}
 	}
+}
+
+// TestFullSilentSharedSession: a Server ends a session that gets no packets
+// without a word (REFWAIT, SPEC §5.7). On a shared connection, which stays open
+// for the others, a continuous run then ends by itself and the next one gets a
+// new session; the windows report the loss as they are.
+func TestFullSilentSharedSession(t *testing.T) {
+	normally, never := func(uint32) bool { return true }, func(uint32) bool { return false }
+	for _, tt := range []struct {
+		name    string
+		shared  bool
+		count   uint32
+		window  time.Duration
+		replies func(seq uint32) bool // six packets a minute
+		windows int                   // completed ones without a reply at the end of the run
+		ends    bool
+	}{
+		{"no reply after the first window", true, 0, time.Minute, func(seq uint32) bool { return seq < 6 }, 10, true},
+		{"no reply from the start", true, 0, time.Minute, never, 10, true},
+		{"one reply after nine minutes", true, 0, time.Minute, func(seq uint32) bool { return seq == 9*6 }, 10, true},
+		{"a long window", true, 0, 30 * time.Minute, never, 1, true},
+		{"a reply in each ten minutes", true, 0, time.Minute, func(seq uint32) bool { return seq%60 == 0 }, 0, false},
+		{"a connection of its own", false, 0, time.Minute, never, 0, false},
+		{"a number of packets", true, 180, 0, never, 0, false},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				replies := tt.replies
+				listen := func(string, netip.AddrPort, tstamp.Options) (tstamp.Conn, error) {
+					l, answers := newLink(), replies
+					l.behave = func(seq uint32) behavior { return behavior{drop: !answers(seq)} }
+					return l, nil
+				}
+				fc, stops := sessionServer(t, listen)
+				cfg := testConfig(tt.count)
+				cfg.Interval, cfg.Window = 10*time.Second, tt.window
+				if tt.shared {
+					control, err := ConnectShared(t.Context(), cfg, fc)
+					if err != nil {
+						t.Fatal(err)
+					}
+					defer control.Close()
+					fc.Control = control
+				}
+				run := func(d time.Duration) (sids map[wire.SID]bool, silent int, sum Summary, err error) {
+					ctx, cancel := context.WithTimeout(t.Context(), d)
+					defer cancel()
+					sids = map[wire.SID]bool{}
+					sum, err = RunFull(ctx, cfg, fc, WithHooks(Hooks{Summary: func(s Summary) {
+						sids[s.SID] = true
+						if s.Invalid {
+							t.Errorf("invalid window %+v", s)
+						}
+						switch {
+						case s.Aborted:
+						case s.Received > 0:
+							silent = 0
+						case s.Lost != s.Sent || s.Sent == 0:
+							t.Errorf("window without a reply does not report the loss: %+v", s)
+						default:
+							silent++
+						}
+					}}))
+					return sids, silent, sum, err
+				}
+				first, silent, sum, err := run(70 * time.Minute)
+				if !tt.ends {
+					if errors.Is(err, ErrNoReply) {
+						t.Errorf("the run ended: %v", err)
+					}
+					if tt.count > 0 && (err != nil || sum.Lost != uint64(tt.count)) {
+						t.Errorf("%+v, %v", sum, err)
+					}
+					return
+				}
+				var ce *client.Error
+				if !errors.Is(err, ErrNoReply) || !errors.As(err, &ce) || ce.Stage != client.StageTest || silent != tt.windows || !sum.Aborted {
+					t.Fatalf("after %d windows without a reply: %v; want ErrNoReply after %d", silent, err, tt.windows)
+				}
+				if n := stops(); n != 1 {
+					t.Errorf("%d sessions stopped, want 1", n)
+				}
+				if err := fc.Control.Err(); err != nil {
+					t.Fatalf("the shared connection is gone: %v", err)
+				}
+				replies = normally
+				second, silent, _, err := run(2*tt.window + time.Minute/2)
+				if !errors.Is(err, context.DeadlineExceeded) || silent != 0 {
+					t.Errorf("next run: %d windows without a reply, %v", silent, err)
+				}
+				for sid := range second {
+					if first[sid] {
+						t.Errorf("the next run has the session of the first, %v", sid)
+					}
+				}
+			})
+		})
+	}
+}
+
+// sessionServer returns the settings of runs whose control connection goes to
+// a server with Individual Session Control, and a function that tells how many
+// sessions were stopped.
+func sessionServer(t *testing.T, listen func(string, netip.AddrPort, tstamp.Options) (tstamp.Conn, error)) (FullConfig, func() int) {
+	t.Helper()
+	a, b := net.Pipe()
+	var stopped atomic.Int32
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		defer b.Close()
+		write := func(m interface{ Append([]byte) []byte }) { _, _ = b.Write(m.Append(nil)) }
+		write(&wire.ServerGreeting{Modes: wire.ModeUnauthenticated | wire.ModeIndividualSessionControl, Count: 2048})
+		_, _ = io.ReadFull(b, make([]byte, wire.SetUpResponseSize))
+		write(&wire.ServerStart{})
+		buf := make([]byte, wire.RequestTWSessionSize)
+		for sid := (wire.SID{}); ; {
+			if _, err := io.ReadFull(b, buf[:1]); err != nil {
+				return
+			}
+			switch cmd := wire.Command(buf[0]); cmd {
+			case wire.CommandRequestTWSession:
+				_, _ = io.ReadFull(b, buf[1:])
+				sid[0]++
+				write(&wire.AcceptSession{Port: reflectorAddr.Port(), SID: sid})
+			default:
+				n := wire.SessionControlSize(1)
+				_, _ = io.ReadFull(b, buf[1:n])
+				var m wire.SessionControl
+				_ = m.Decode(buf[:n])
+				if cmd == wire.CommandStopNSessions {
+					stopped.Add(1)
+				}
+				write(&wire.SessionControl{Command: cmd + 1, SIDs: m.SIDs})
+			}
+		}
+	}()
+	t.Cleanup(func() { _ = a.Close(); <-done })
+	return FullConfig{
+		Server: reflectorAddr, Features: wire.ModeIndividualSessionControl, Listen: listen,
+		Dial: func(context.Context, netip.Addr, netip.AddrPort) (net.Conn, error) {
+			return &terminalConn{Conn: a, stop: make(chan struct{})}, nil
+		},
+	}, func() int { return int(stopped.Load()) }
 }

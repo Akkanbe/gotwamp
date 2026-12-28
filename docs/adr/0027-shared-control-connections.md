@@ -64,6 +64,13 @@ fails on its own connection with the same answer, as it would have without the g
 moment. Without the second attempt, a session that shares would fail where one with its own connection does not. After a control timeout there is
 no second attempt: it would double the time that a silent Server can hold a run.
 
+**A continuous run without a reply for 10 minutes ends, and the next one asks for a new session** (added 2026-12-28). REFWAIT ends a session at the
+Server without a word. A connection of its own then closes after SERVWAIT, by which the session recovers; a shared one stays open for the others, and
+the session lost every packet for good. The Server cannot tell the client, so the client has to act on what it sees. A run that ends is what happens
+on a connection of its own too, and needs nothing new in the scheduler, the store or the API. The windows are the clock, because they are there
+already: nothing is added to the path of a packet. The bound is that of an idle connection, for the same reason: it is below the default REFWAIT
+of 900 seconds, so that the session usually has not ended when the path comes back. It costs a run error every 10 minutes while a path is down.
+
 ## Options considered
 
 | Option | Pros | Cons |

@@ -752,6 +752,14 @@ Monitoring sessions of gotwampd to the same peer can run on one control connecti
 
 **Loss.** If the Server closes the connection, or an exchange on it fails (no answer within `control_timeout`, an invalid message), it is gone for every session on it. Each run under way stops sending at once, closes its test socket, and ends with the results so far marked invalid and a run error that names the cause (`CONTROL_LOST`, or `CONTROL_TIMEOUT` when the Server did not answer). Each session then goes on by its own schedule (§9.3); the first run opens the next connection, and the others join it. A connection that could not be opened fails every run that waited for it.
 
+**A session without replies.** A Server ends a session that no test packet reaches for its REFWAIT (900 seconds by default, any other value at its choice), and does not tell the client (§5.7). With a connection of its own, the session recovers from an outage by the loss of that connection: without a session it stays idle until SERVWAIT, the Server closes it, and the next run connects anew. A shared connection stays open for the other sessions, and the session would report 100% loss for good, also once the path works again. So a **continuous** run on a shared connection ends when its latest windows without a single reply add up to 10 minutes:
+
+- It leaves the connection as any run does, with a Stop-N-Sessions for its SID, which gotwampd acknowledges although REFWAIT has ended the session (§5.7). The other sessions go on. The run error has the stage `test`, no reason, and the message `no reply for 10m0s, the server may have ended the session`; the next run starts after 5 seconds (§9.3), and requests a new session on the same connection
+- **The outage stays visible**: the completed windows report their loss and are valid. Only the window under way is aborted
+- Each run counts anew, so a session of a path that stays down asks for a new session once in 10 minutes, not more often
+- The bound is fixed. It is below 900 seconds, so that at a Server with the default REFWAIT the session has not ended yet, or has just been replaced, when the path comes back, and the measurement goes on at once. With a shorter REFWAIT at the Server it goes on 10 minutes and a window after the last reply at the latest. A `window` of more than 10 minutes delays both: the run ends with the first whole window without a reply
+- A run with a number of packets does not end this way: the next run of a periodic session has a session of its own anyway
+
 **Lifetime.** The connection opens with the first run that needs it, and stays open between runs, so that periodic sessions find it again. It closes
 
 - at once when none of its sessions is left: stopped, deleted, or redefined to use another
@@ -801,6 +809,7 @@ The rows of a comparison (§7.7.1) in Full start together and end together, whic
 - Test session states: `ACCEPTED` (SID issued, socket bound) → `ACTIVE` (reflecting) → `DRAINING` (reflecting after Stop until Timeout) → `RELEASED`. `ACTIVE → RELEASED` happens when REFWAIT expires
 - After Stop-Sessions or a disconnect a session reflects for its Timeout, **but for REFWAIT (`refwait`, default 900s) at most**. RFC 5357 §3.5 sets no limit; gotwampd deviates because Timeout comes from the client, unauthenticated in the default mode, and can be 2^32 s, which would hold the session and its socket for good (RFC 4656 §6.5). perfSONAR's twampd caps it at its REFWAIT too
 - Stop-Sessions after REFWAIT: the client is not told when REFWAIT ends a session, and RFC 5357 §3.8 has it count every session it has not stopped itself. So the Number of Sessions is accepted with the sessions that REFWAIT ended since the last Stop-Sessions, all of them, or without them; also in REQUEST_WAIT, when none is left. Any other number closes the connection
+- A client that keeps the connection open for other sessions therefore has to find out by itself that REFWAIT ended one: §5.6.1 has what gotwamp does
 - Test packets that arrive before Start-Sessions are not reflected (unspecified in the RFC; interpreted conservatively). From Start-Sessions onward, packets that arrive before the Start Time of the Request-TW-Session are also reflected by default (§6.4, CMP-26)
 
 Server behavior on connections that have negotiated Individual Session Control (RFC 5938):

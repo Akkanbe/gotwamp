@@ -30,6 +30,7 @@ var causes = []struct {
 	{client.ErrInvalidPort, gotwampv1.RunErrorReason_RUN_ERROR_REASON_PROTOCOL_ERROR},
 	{client.ErrReflectedOctets, gotwampv1.RunErrorReason_RUN_ERROR_REASON_PROTOCOL_ERROR},
 	{client.ErrUnexpectedMessage, gotwampv1.RunErrorReason_RUN_ERROR_REASON_PROTOCOL_ERROR},
+	{sender.ErrNoReply, gotwampv1.RunErrorReason_RUN_ERROR_REASON_UNSPECIFIED}, // not a failure of this host
 	{sender.ErrSSIDNotReturned, gotwampv1.RunErrorReason_RUN_ERROR_REASON_SSID_NOT_RETURNED},
 	{wire.ErrIntegrity, gotwampv1.RunErrorReason_RUN_ERROR_REASON_PROTOCOL_ERROR},
 }

@@ -100,6 +100,8 @@ By default the reflector answers every packet of an accepted Full session, howev
 | Control connection drop | - | Sessions not yet started are released immediately; started sessions are released after the Timeout |
 | `reflector.light.flow_timeout` | 900s | Discards the state (Sequence Number) of an idle Light flow. The next packet starts again from 0. Setting the clock does not discard it |
 
+A client is not told that REFWAIT ended its session. gotwamp asks for a new one by itself: after the reflector has closed the connection (SERVWAIT), or, on the shared connection of a `control_group`, after 10 minutes without a reply.
+
 Even if a client disappears without sending Stop-Sessions, its sessions are released after REFWAIT (default 15 minutes). To shorten this, lower `refwait` (keep it well above the measurement interval).
 
 ## 2. Privileges
@@ -288,6 +290,7 @@ When `gotwamp ping` exits with code 4 (or `gotwamp_sender_run_errors_total{stage
 | `request: server offered an alternate port` | `accept_alternate_port: false` and the peer returned a different port | Revert to the default (`true`), or set a port the peer accepts with `receiver_port` |
 | `... control timeout in STAGE (after 15s)` | The peer does not respond. Juniper ACX has a known bug where Start-Ack is delayed by about 10 seconds | Increase `control_timeout` |
 | `test: control connection lost` | The control connection dropped during the measurement (peer restart, NAT timeout) | The result is treated as invalid. Across NAT, check the keepalive interval. Sessions with the same `control_group` get it together: they share the connection |
+| `test: no reply for 10m0s, the server may have ended the session` | A continuous session with a `control_group` had only windows with 100% loss for 10 minutes. The next run, 5 seconds later, asks for a new session on the same connection, because a reflector ends a session that gets no packets (REFWAIT) without telling | Look for the cause of the loss, as below. The error comes back every 10 minutes until the path works. The windows are valid results |
 | Total packet loss (exit code 1) | Test packets do not arrive, or replies do not come back | See "Total loss" below |
 
 ### TWAMP extensions (RFC 5938 / RFC 6038 / RFC 7750 / RFC 8186) and STAMP

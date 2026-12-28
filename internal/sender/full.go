@@ -34,6 +34,16 @@ const (
 // leaves room in the 5 s that gotwampd has to shut down (SPEC §9.1).
 const stopTimeout = 2 * time.Second
 
+// silenceLimit is how long a continuous run on a Shared connection goes on
+// without a reply (SPEC §5.6.1). It is below the 900 s after which a Server
+// ends a session that gets no packets, by default (REFWAIT).
+const silenceLimit = 10 * time.Minute
+
+// ErrNoReply ends a continuous run on a Shared connection whose windows had no
+// reply for 10 minutes. The Server may have ended the session, which it does
+// not tell; the next run gets a new one.
+var ErrNoReply = fmt.Errorf("no reply for %v, the server may have ended the session", silenceLimit)
+
 // PortRange is an inclusive range of UDP ports.
 type PortRange struct {
 	Low, High uint16
@@ -197,7 +207,8 @@ func (fc FullConfig) checkReflection(padding int) error {
 // When the control connection is lost before Stop-Sessions is sent (with
 // Individual Session Control, before its Stop-N-Ack arrives), the summary
 // is marked invalid and comes with an error matching client.ErrControlLost;
-// a failed Stop-Sessions marks it invalid too.
+// a failed Stop-Sessions marks it invalid too. ErrNoReply ends a continuous
+// run on a Shared connection, whose results stay valid.
 func RunFull(ctx context.Context, cfg Config, fc FullConfig, opts ...Option) (Summary, error) {
 	cfg, fc, err := fc.prepare(cfg)
 	if err != nil {
@@ -260,11 +271,24 @@ func RunFull(ctx context.Context, cfg Config, fc FullConfig, opts ...Option) (Su
 	for _, f := range opts {
 		f(&o)
 	}
+	runCtx, cancel := context.WithCancelCause(ctx)
+	defer cancel(nil)
+	renews := cfg.Count == 0 && control.Shared()
+	var silent time.Duration // the windows without a reply up to now
 	var held []Summary
 	report := o.hooks.Summary
-	if report != nil {
+	if report != nil || renews {
 		h := o.hooks
 		h.Summary = func(s Summary) {
+			if silent += cfg.Window; s.Received+s.Late+s.Stray+s.Malformed+s.AuthFailed > 0 {
+				silent = 0
+			}
+			if renews && silent >= silenceLimit {
+				cancel(&client.Error{Stage: client.StageTest, Err: ErrNoReply})
+			}
+			if report == nil {
+				return
+			}
 			s.SID = sess.SID
 			s.Invalid = s.Invalid || c.Err() != nil
 			if cfg.Count > 0 || s.Aborted {
@@ -286,8 +310,6 @@ func RunFull(ctx context.Context, cfg Config, fc FullConfig, opts ...Option) (Su
 		fc.Started()
 	}
 
-	runCtx, cancel := context.WithCancelCause(ctx)
-	defer cancel(nil)
 	go func() {
 		select {
 		case <-c.Lost():
@@ -359,7 +381,7 @@ func (fc FullConfig) prepare(cfg Config) (Config, FullConfig, error) {
 	if err := fc.checkReflection(check.Padding); err != nil {
 		return cfg, fc, &client.Error{Stage: client.StageRequest, Err: err}
 	}
-	cfg.Timeout, cfg.Source = check.Timeout, check.Source
+	cfg.Timeout, cfg.Source, cfg.Window = check.Timeout, check.Source, check.Window
 	return cfg, fc, nil
 }
 

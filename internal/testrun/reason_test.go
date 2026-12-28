@@ -41,6 +41,7 @@ func TestErrorReason(t *testing.T) {
 		{stage("test", errors.New("no socket")), "local_failure"},
 		{errors.New("sendmsg: no route"), "local_failure"},
 		{sender.ErrSSIDNotReturned, "ssid_not_returned"},
+		{stage("test", sender.ErrNoReply), ""},
 		{stage("internal", errors.New("panic")), "internal"},
 		{stage("request", errors.New("padding too short")), ""},
 	} {
