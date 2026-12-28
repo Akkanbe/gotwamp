@@ -371,8 +371,10 @@ func notUnicast(a netip.Addr) string {
 }
 
 // isSubnetBroadcast reports whether a, an IPv4 address, is the broadcast
-// address of a network of this host. Whether a is one of the host is left to
-// bind: some are not on an interface, such as those of 127.0.0.0/8.
+// address of a network of this host, as its interfaces' addresses and masks have
+// it: one that was set to another value is not found. Whether a is one of the
+// host is left to bind: some are not on an interface, such as those of
+// 127.0.0.0/8.
 func isSubnetBroadcast(a netip.Addr) bool {
 	addrs, err := net.InterfaceAddrs()
 	if err != nil {
