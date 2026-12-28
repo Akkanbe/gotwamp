@@ -210,6 +210,22 @@ func environmental(err error) bool {
 	}
 }
 
+// endsTransaction reports whether SQLite may have rolled the transaction back
+// for err, an error of a statement in it. The statements that follow would then
+// each be committed on their own.
+func endsTransaction(err error) bool {
+	var serr *sqlite.Error
+	if !errors.As(err, &serr) {
+		return false
+	}
+	switch serr.Code() & 0xff { // the primary result code
+	case sqlitelib.SQLITE_FULL, sqlitelib.SQLITE_IOERR, sqlitelib.SQLITE_NOMEM:
+		return true
+	default:
+		return false
+	}
+}
+
 func checkIntegrity(db *sql.DB) error {
 	var result string
 	if err := db.QueryRow("PRAGMA quick_check").Scan(&result); err != nil {

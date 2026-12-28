@@ -52,6 +52,10 @@ type Store struct {
 	// event uses any more is collected, and its entry dropped later.
 	infoIDs map[weak.Pointer[store.SessionInfo]]int64
 	payload *compactPayload
+	// undeleted are the deleted sessions whose results are still in the
+	// database, because a transaction failed, with the time of the deletion.
+	// The writer owns it.
+	undeleted map[string]time.Time
 	// infos maps rows back to shared descriptions for the readers, weakly
 	// too: it shares a description while events hold it and never keeps
 	// one alive (Codex M11). infosMu is never held while waiting for the
@@ -119,16 +123,17 @@ func newStore(cfg Config) (*Store, error) {
 		return nil, err
 	}
 	s := &Store{
-		cfg:      cfg,
-		history:  cfg.History,
-		db:       db,
-		mem:      store.NewMemory(cfg.History, cfg.MaxPackets),
-		ops:      make(chan op, cfg.Buffer),
-		done:     make(chan struct{}),
-		infoIDs:  make(map[weak.Pointer[store.SessionInfo]]int64),
-		payload:  newCompactPayload(),
-		infos:    make(map[int64]weak.Pointer[store.SessionInfo]),
-		lastWarn: make(map[string]time.Time),
+		cfg:       cfg,
+		history:   cfg.History,
+		db:        db,
+		mem:       store.NewMemory(cfg.History, cfg.MaxPackets),
+		ops:       make(chan op, cfg.Buffer),
+		done:      make(chan struct{}),
+		infoIDs:   make(map[weak.Pointer[store.SessionInfo]]int64),
+		payload:   newCompactPayload(),
+		undeleted: make(map[string]time.Time),
+		infos:     make(map[int64]weak.Pointer[store.SessionInfo]),
+		lastWarn:  make(map[string]time.Time),
 	}
 	if s.history <= 0 {
 		s.history = defaultHistory
@@ -319,7 +324,9 @@ func (s *Store) tail(session string, q store.PageQuery) ([]store.PageEntry, erro
 }
 
 // Delete implements store.Store: the session's results go from memory at
-// once and from the database in order with the writes queued before.
+// once and from the database in order with the writes queued before. When the
+// database refuses, the writer tries again with every batch, every sweep and
+// at Close.
 func (s *Store) Delete(session string) {
 	s.mem.Delete(session)
 	s.queue(op{deleted: session})
@@ -367,6 +374,7 @@ func (s *Store) queue(o op) bool {
 // sweeps expired results, until Close closes ops.
 func (s *Store) run() {
 	defer close(s.done)
+	defer s.deleteAgain()
 	ticker := time.NewTicker(s.cfg.Sweep)
 	defer ticker.Stop()
 	for {
@@ -377,6 +385,7 @@ func (s *Store) run() {
 			}
 			s.batch(o)
 		case <-ticker.C:
+			s.deleteAgain()
 			if err := s.sweep(); err != nil {
 				s.warn("sweep", "sqlite store: retention sweep failed", "err", err)
 			}
@@ -400,8 +409,13 @@ loop:
 			break loop
 		}
 	}
-	if err := s.apply(ops); err != nil {
-		s.warn("write", "sqlite store: write failed; results not kept", "err", err)
+	s.deleteAgain()
+	for rest := ops; len(rest) > 0; {
+		n, err := s.apply(rest)
+		if err != nil {
+			s.warn("write", "sqlite store: write failed; results not kept", "err", err)
+		}
+		rest = rest[n:]
 	}
 	for _, o := range ops {
 		if o.done != nil {
@@ -410,14 +424,17 @@ loop:
 	}
 }
 
-// apply writes ops in one transaction. A result that cannot be encoded or
-// inserted is counted and skipped; a failed commit loses the batch.
-func (s *Store) apply(ops []op) error {
+// apply writes ops in one transaction and returns how many of them it dealt
+// with. A result that cannot be encoded or inserted is counted and skipped; a
+// failed commit loses the batch. An error that ends the transaction loses what
+// came before it: the operations after it need a new one.
+func (s *Store) apply(ops []op) (int, error) {
 	ctx := context.Background()
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		s.countFailed(ops)
-		return err
+		s.notDeleted(ops)
+		return len(ops), err
 	}
 	var (
 		written uint64
@@ -426,26 +443,37 @@ func (s *Store) apply(ops []op) error {
 		// caches only once it commits (Codex M12).
 		pending = map[weak.Pointer[store.SessionInfo]]int64{}
 	)
-	for _, o := range ops {
+	for i, o := range ops {
+		var err error
 		switch {
 		case o.event != nil:
-			if err := s.insert(ctx, tx, o.event, pending); err != nil {
+			if err = s.insert(ctx, tx, o.event, pending); err != nil {
 				s.failed.Add(1)
-				errs = append(errs, err)
-				continue
+			} else {
+				written++
 			}
-			written++
 		case o.deleted != "":
-			if _, err := tx.ExecContext(ctx, `DELETE FROM results WHERE session = ?`, o.deleted); err != nil {
-				errs = append(errs, err)
+			if _, err = tx.ExecContext(ctx, `DELETE FROM results WHERE session = ?`, o.deleted); err != nil {
+				s.notDeleted(ops[i : i+1])
 			}
 		case o.sweep:
 			// Done after the commit, outside the transaction.
 		}
+		if err == nil {
+			continue
+		}
+		errs = append(errs, err)
+		if endsTransaction(err) {
+			_ = tx.Rollback()
+			s.failed.Add(written)
+			s.notDeleted(ops[:i])
+			return i + 1, errors.Join(errs...)
+		}
 	}
 	if err := tx.Commit(); err != nil {
 		s.failed.Add(written)
-		return errors.Join(append(errs, err)...)
+		s.notDeleted(ops)
+		return len(ops), errors.Join(append(errs, err)...)
 	}
 	s.written.Add(written)
 	s.remember(pending)
@@ -454,7 +482,29 @@ func (s *Store) apply(ops []op) error {
 			errs = append(errs, s.sweep())
 		}
 	}
-	return errors.Join(errs...)
+	return len(ops), errors.Join(errs...)
+}
+
+// notDeleted notes the deletions of ops, whose transaction failed.
+func (s *Store) notDeleted(ops []op) {
+	for _, o := range ops {
+		if o.deleted != "" {
+			s.undeleted[o.deleted] = s.cfg.Now()
+			s.cfg.Logger.Warn("sqlite store: results of a deleted session not deleted; will be tried again", "session", o.deleted)
+		}
+	}
+}
+
+// deleteAgain catches up on the deletions that failed. A session of the same
+// name may have results again: those are later than the deletion.
+func (s *Store) deleteAgain() {
+	for name, at := range s.undeleted {
+		if _, err := s.db.Exec(`DELETE FROM results WHERE session = ? AND time_ns <= ?`, name, at.UnixNano()); err != nil {
+			s.warn("delete", "sqlite store: results of a deleted session still in the database", "session", name, "err", err)
+			return
+		}
+		delete(s.undeleted, name)
+	}
 }
 
 func (s *Store) countFailed(ops []op) {

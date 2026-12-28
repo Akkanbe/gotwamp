@@ -6,8 +6,10 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -73,6 +75,114 @@ func TestSizeWarning(t *testing.T) {
 	s.Publish(summary(time.Now()))
 	if !s.queue(op{sweep: true}) || !strings.Contains(log.String(), "above its size limit") {
 		t.Errorf("no warning after a sweep: %s", log.String())
+	}
+}
+
+// TestDeleteWhileLocked: a deletion that another process keeps from the
+// database is made up for once the lock is gone, and spares the results that
+// the session, created again, has had since.
+func TestDeleteWhileLocked(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "r.db")
+	now := time.Now()
+	written(t, path, 10, now)
+	var log bytes.Buffer
+	cfg := Config{Path: path, Logger: slog.New(slog.NewTextHandler(&log, nil))}
+	s, err := Open(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.db.Exec("PRAGMA busy_timeout = 10"); err != nil {
+		t.Fatal(err)
+	}
+	other, err := openDB(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer other.Close()
+	lock := func(q string) {
+		t.Helper()
+		if _, err := other.Exec(q); err != nil {
+			t.Fatal(err)
+		}
+	}
+	lock("BEGIN IMMEDIATE")
+	s.Delete("alpha")
+	s.queue(op{}) // still locked
+	lock("ROLLBACK")
+	s.Publish(summary(time.Now()))
+	if n := len(s.Page("alpha", store.PageQuery{Since: now.Add(-time.Hour), Limit: 100})); n != 1 {
+		t.Errorf("%d results, want the one since the deletion", n)
+	}
+
+	// Without another result, Close makes up for it.
+	lock("BEGIN IMMEDIATE")
+	s.Delete("alpha")
+	lock("ROLLBACK")
+	if err := s.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if n := strings.Count(log.String(), `results of a deleted session not deleted; will be tried again" session=alpha`); n != 2 {
+		t.Errorf("log: %s", log.String())
+	}
+	if s, err = Open(cfg); err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	if got := s.Sessions(); len(got) != 0 {
+		t.Errorf("sessions after reopening: %v", got)
+	}
+}
+
+// TestTransactionEnded: a full disk ends the transaction. What came before is
+// lost and counted as failed, the deletion is made up for, and the results that
+// still fit are kept and counted as such.
+func TestTransactionEnded(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "r.db")
+	now := time.Now()
+	written(t, path, 2, now)
+	s, err := Open(Config{Path: path})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	var pages int
+	if err := s.db.QueryRow("PRAGMA page_count").Scan(&pages); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.db.Exec(fmt.Sprintf("PRAGMA max_page_count = %d", pages+2)); err != nil {
+		t.Fatal(err)
+	}
+	result := func(name string, size int) op {
+		return op{event: &store.Event{
+			Kind: store.EventRunSummary, Time: now, RunID: strings.Repeat("x", size),
+			Session: &store.SessionInfo{Name: name}, Summary: &sender.Summary{},
+		}}
+	}
+	// The writer puts all of them in one batch, once it gets the connection.
+	conn, err := s.db.Conn(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.ops <- op{}
+	for len(s.ops) > 0 {
+		time.Sleep(time.Millisecond)
+	}
+	for _, o := range []op{{deleted: "alpha"}, result("before", 1), result("large", 100_000), result("after", 1), result("last", 1)} {
+		s.ops <- o
+	}
+	_ = conn.Close()
+	s.queue(op{}) // the batch, or the next one
+	s.queue(op{}) // makes up for the deletion
+	rows, err := s.query(`SELECT ` + columns + ` FROM results ORDER BY id`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var names []string
+	for _, e := range rows {
+		names = append(names, e.Session.Name)
+	}
+	if st := s.Stats(); !slices.Equal(names, []string{"after", "last"}) || st.Written != 2 || st.Failed != 2 {
+		t.Errorf("results of %v, stats %+v, want those of after and last", names, st)
 	}
 }
 
