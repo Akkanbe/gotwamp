@@ -60,10 +60,10 @@ pinned "container" 1 "      - uses: docker://alpine:3"
 
 ### checkout-credentials.sh
 
-credentials() { # NAME STATUS STEPS: a workflow with the steps
+credentials() { # NAME STATUS STEPS [LINE]: a workflow with the steps, the first on line 8
 	printf 'on:\n  push:\n    tags:\n      - v*\njobs:\n  a:\n    steps:\n%b\n' "$3" >"$tmp/workflow.yml"
 	local text=""
-	if [[ $2 -ne 0 ]]; then text="workflow.yml:8: actions/checkout without"; fi
+	if [[ $2 -ne 0 ]]; then text="workflow.yml:${4:-8}: actions/checkout without"; fi
 	expect "checkout-credentials: $1" "$2" "$text" "$scripts/checkout-credentials.sh" "$tmp/workflow.yml"
 }
 checkout="      - uses: actions/checkout@$sha # v7.0.1"
@@ -76,6 +76,14 @@ credentials "kept by default, last step of a job" 1 "$checkout\n  b:\n    steps:
 credentials "kept" 1 "$checkout\n        with:\n          persist-credentials: true"
 credentials "set in the next step" 1 "$checkout\n      - uses: actions/setup-go@$sha # v7.1.0\n        with:\n          persist-credentials: false"
 credentials "in a comment" 1 "$checkout\n        with:\n          # persist-credentials: false\n          fetch-depth: 0"
+credentials "in other letters" 1 "      - uses: Actions/Checkout@$sha # v7.0.1"
+credentials "in other letters, not kept" 0 "      - uses: Actions/Checkout@$sha # v7.0.1\n        with:\n          persist-credentials: false"
+credentials "in quotes" 1 "      - uses: \"actions/checkout@$sha\" # v7.0.1"
+credentials "after a dash on its own line" 1 "      -\n        uses: actions/checkout@$sha # v7.0.1" 9
+credentials "after a dash on its own line, not kept" 0 "      -\n        uses: actions/checkout@$sha # v7.0.1\n        with:\n          persist-credentials: false"
+credentials "set in the environment" 1 "$checkout\n        env:\n          persist-credentials: false"
+credentials "set beside with" 1 "$checkout\n        with:\n          fetch-depth: 0\n        persist-credentials: false"
+credentials "with on the line of the dash" 0 "      - with:\n          persist-credentials: false\n        uses: actions/checkout@$sha # v7.0.1"
 
 ### ci-passed.sh
 
