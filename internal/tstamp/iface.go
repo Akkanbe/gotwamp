@@ -30,10 +30,8 @@ func BoundTarget(dst netip.Addr, bind string) (netip.Addr, error) {
 	if !dst.Is6() || !dst.IsLinkLocalUnicast() {
 		return dst, nil
 	}
-	if i, err := strconv.Atoi(dst.Zone()); err == nil {
-		if ifi, err := net.InterfaceByIndex(i); err == nil {
-			dst = dst.WithZone(ifi.Name)
-		}
+	if name, err := zoneInterface(dst.Zone()); err == nil {
+		dst = dst.WithZone(name)
 	}
 	if bind == "" {
 		return dst, nil
@@ -45,6 +43,24 @@ func BoundTarget(dst netip.Addr, bind string) (netip.Addr, error) {
 		return dst, fmt.Errorf("tstamp: the zone of %s is not the interface %s", dst, bind)
 	}
 	return dst.WithZone(bind), nil
+}
+
+// zoneInterface returns the name of the interface that an IPv6 zone means: the
+// zone itself, unless it is in digits and no interface has that name. Then it
+// is an index, as it is for the kernel address of a packet (zoneIndexes).
+func zoneInterface(zone string) (string, error) {
+	i, err := strconv.Atoi(zone)
+	if err != nil {
+		return zone, nil
+	}
+	if _, err := net.InterfaceByName(zone); err == nil {
+		return zone, nil
+	}
+	ifi, err := net.InterfaceByIndex(i)
+	if err != nil {
+		return "", err
+	}
+	return ifi.Name, nil
 }
 
 // RouteSource returns the source address of packets to dst that leave a
@@ -84,14 +100,11 @@ func RouteInterface(dst netip.Addr, bind string) (string, error) {
 //declscope:shared // Listen finds the card to set up in hardware mode with it
 func interfaceOf(addr netip.Addr, bind string) (string, error) {
 	if zone := addr.Zone(); zone != "" {
-		if i, err := strconv.Atoi(zone); err == nil {
-			ifi, err := net.InterfaceByIndex(i)
-			if err != nil {
-				return "", fmt.Errorf("tstamp: interface of %s: %w", addr, err)
-			}
-			return ifi.Name, nil
+		name, err := zoneInterface(zone)
+		if err != nil {
+			return "", fmt.Errorf("tstamp: interface of %s: %w", addr, err)
 		}
-		return zone, nil
+		return name, nil
 	}
 	addr = addr.Unmap()
 	ifs, err := netInterfaces()

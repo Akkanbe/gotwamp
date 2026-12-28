@@ -464,3 +464,22 @@ func BenchmarkWriteTo(b *testing.B) {
 		})
 	}
 }
+
+// TestZoneNamedInDigits: a zone is the name of an interface before it is an
+// index, as for the kernel address of what is sent (zoneIndexes).
+func TestZoneNamedInDigits(t *testing.T) {
+	n := ownNetwork(t)
+	n.run("ip", "link", "add", "name", "50", "index", "51", "type", "veth", "peer", "name", "51", "index", "50")
+	addr := netip.MustParseAddr("fe80::1%50")
+	for _, bind := range []string{"", "50"} {
+		if got, err := BoundTarget(addr, bind); err != nil || got != addr {
+			t.Errorf("BoundTarget(%s, %q) = %v, %v", addr, bind, got, err)
+		}
+	}
+	if got, err := interfaceOf(addr, ""); err != nil || got != "50" {
+		t.Errorf("interfaceOf(%s) = %q, %v", addr, got, err)
+	}
+	if got := new(zoneIndexes).index("50"); got != 51 {
+		t.Errorf("packets to the zone 50 leave through the interface %d, want 51", got)
+	}
+}
