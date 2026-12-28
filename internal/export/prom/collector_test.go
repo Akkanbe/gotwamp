@@ -545,6 +545,40 @@ func TestHandler(t *testing.T) {
 	if code, body := get("/healthz"); code != http.StatusOK || body != "ok\n" {
 		t.Errorf("/healthz: %d %q", code, body)
 	}
+
+	// The answer is written in pieces, and has the octets of the encoder: here
+	// those of the collector alone, with and without compression.
+	large := loaded(300)
+	reg := prometheus.NewRegistry()
+	reg.MustRegister(large)
+	rec := httptest.NewRecorder()
+	promhttp.HandlerFor(reg, promhttp.HandlerOpts{}).ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/metrics", nil))
+	want := rec.Body.String()
+	if len(want) < 20*scrapeBuffer {
+		t.Fatalf("the answer has %d octets, too few for the test", len(want))
+	}
+	largeSrv := httptest.NewServer(large.Handler())
+	defer largeSrv.Close()
+	for _, compressed := range []bool{false, true} {
+		client := &http.Client{Transport: &http.Transport{DisableCompression: !compressed}}
+		resp, err := client.Get(largeSrv.URL + "/metrics")
+		if err != nil {
+			t.Fatal(err)
+		}
+		body, err := io.ReadAll(resp.Body)
+		_ = resp.Body.Close()
+		client.CloseIdleConnections()
+		var own strings.Builder
+		for line := range strings.Lines(string(body)) {
+			if strings.HasPrefix(line, "gotwamp_") || strings.HasPrefix(line, "# HELP gotwamp_") || strings.HasPrefix(line, "# TYPE gotwamp_") {
+				own.WriteString(line)
+			}
+		}
+		if err != nil || resp.Uncompressed != compressed || own.String() != want || !strings.Contains(string(body), "go_goroutines") {
+			t.Errorf("compressed %v: %v, %d octets of the collector, want %d", compressed, err, own.Len(), len(want))
+		}
+	}
+
 	health = errors.New("api down")
 	if code, body := get("/healthz"); code != http.StatusServiceUnavailable || !strings.Contains(body, "api down") {
 		t.Errorf("/healthz: %d %q", code, body)

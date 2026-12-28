@@ -9,6 +9,7 @@
 package prom
 
 import (
+	"bufio"
 	"maps"
 	"net/http"
 	"regexp"
@@ -708,7 +709,7 @@ func (c *Collector) Handler() http.Handler {
 	reg := prometheus.NewRegistry()
 	reg.MustRegister(c, collectors.NewGoCollector(), collectors.NewProcessCollector(collectors.ProcessCollectorOpts{}))
 	mux := http.NewServeMux()
-	mux.Handle("/metrics", promhttp.HandlerFor(reg, promhttp.HandlerOpts{}))
+	mux.Handle("/metrics", buffered(promhttp.HandlerFor(reg, promhttp.HandlerOpts{})))
 	mux.HandleFunc("/healthz", func(w http.ResponseWriter, _ *http.Request) {
 		if c.cfg.Health != nil {
 			if err := c.cfg.Health(); err != nil {
@@ -721,3 +722,27 @@ func (c *Collector) Handler() http.Handler {
 	})
 	return mux
 }
+
+// scrapeBuffer is the size of the pieces in which the answer to a scrape is
+// written. The encoder writes a line or less at a time, and the HTTP server
+// passes on every 4 KiB of them: for an answer of hundreds of megabytes without
+// compression that is a system call every few lines, here and in the client.
+const scrapeBuffer = 64 << 10
+
+// buffered is h with the body of its answer written in pieces of scrapeBuffer.
+// The octets are the same.
+func buffered(h http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body := bufio.NewWriterSize(w, scrapeBuffer)
+		h.ServeHTTP(bufferedResponse{w, body}, r)
+		_ = body.Flush() // the client is gone
+	})
+}
+
+// bufferedResponse is a ResponseWriter whose body goes through body.
+type bufferedResponse struct {
+	http.ResponseWriter
+	body *bufio.Writer
+}
+
+func (b bufferedResponse) Write(p []byte) (int, error) { return b.body.Write(p) }

@@ -19,6 +19,13 @@ func TestRunDeadline(t *testing.T) {
 	if got := runDeadline(s, 30*time.Second); got != 73*time.Second {
 		t.Errorf("runDeadline = %v, want 73s", got)
 	}
+	// A Light test does not wait for end_delay, which only Stop-Sessions
+	// follows.
+	light := proto.CloneOf(s)
+	light.Mode = gotwampv1.Mode_MODE_LIGHT
+	if got := runDeadline(light, 30*time.Second); got != 72*time.Second {
+		t.Errorf("runDeadline in Light = %v, want 72s", got)
+	}
 	// The rows of a comparison end with the whole, but on a random schedule
 	// the few packets of a row can take longer than all together.
 	compared := proto.CloneOf(s)

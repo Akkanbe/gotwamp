@@ -8,13 +8,14 @@ import (
 )
 
 // actsOnTerminal reports whether r is a control character (U+0000 to U+001F and
-// U+007F to U+009F) or a bidirectional control (U+061C, U+200E, U+200F, U+202A
+// U+007F to U+009F), a bidirectional control (U+061C, U+200E, U+200F, U+202A
 // to U+202E and U+2066 to U+2069), which changes the order in which a terminal
-// shows the text around it.
+// shows the text around it, or U+2028 or U+2029, which end a line for some
+// terminals and readers of lines.
 //
 //declscope:shared // the JSON output escapes them too
 func actsOnTerminal(r rune) bool {
-	return unicode.IsControl(r) || unicode.Is(unicode.Bidi_Control, r)
+	return unicode.IsControl(r) || unicode.Is(unicode.Bidi_Control, r) || r == '\u2028' || r == '\u2029'
 }
 
 // printable returns s with the characters that act on a terminal and the

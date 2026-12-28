@@ -186,7 +186,7 @@ func (p PortRanges) Strings() []string {
 // IPv4-mapped IPv6 addresses are unmapped.
 func ParseAddrPort(s string) (netip.AddrPort, error) {
 	ap, err := netip.ParseAddrPort(strings.TrimSpace(s))
-	if err != nil || hasControl(ap.Addr().Zone()) {
+	if err != nil || hasNotText(ap.Addr().Zone()) {
 		return netip.AddrPort{}, fmt.Errorf("%q is not an IP address and port", s)
 	}
 	return netip.AddrPortFrom(ap.Addr().Unmap(), ap.Port()), nil

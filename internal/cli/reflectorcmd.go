@@ -30,22 +30,24 @@ func newReflectorCommand(g *globals) *cobra.Command {
 		Use:   "sessions",
 		Short: "Full test sessions and Light flows, oldest first",
 		Args:  cobra.NoArgs,
-		RunE: run(func(ctx context.Context, c gotwampv1.ReflectorServiceClient, w io.Writer) error {
-			resp, err := listReflectorSessions(ctx, c, limit)
-			if err != nil {
-				return g.rpcError(err)
-			}
-			if g.output != "table" {
-				if err := g.printProto(resp); err != nil {
-					return err
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			return g.withPages(cmd.Context(), func(ctx context.Context, conn *grpc.ClientConn) error {
+				resp, err := g.listReflectorSessions(ctx, gotwampv1.NewReflectorServiceClient(conn), limit)
+				if err != nil {
+					return g.rpcError(err)
 				}
-				if resp.GetNextPageToken() != "" {
-					g.warn(reflectorSessionsCut(resp))
+				if g.output != "table" {
+					if err := g.printProto(resp); err != nil {
+						return err
+					}
+					if resp.GetNextPageToken() != "" {
+						g.warn(reflectorSessionsCut(resp))
+					}
+					return nil
 				}
-				return nil
-			}
-			return printReflectorSessions(w, resp)
-		}),
+				return printReflectorSessions(cmd.OutOrStdout(), resp)
+			})
+		},
 	}
 	sessions.Flags().Uint32Var(&limit, "limit", 1000, "number of sessions and flows to show, Full sessions first (0: all)")
 	cmd.AddCommand(
@@ -72,12 +74,14 @@ func newReflectorCommand(g *globals) *cobra.Command {
 // listReflectorSessions returns the first limit sessions and flows, all of them
 // when limit is 0, as one response. gotwampd answers in pages; the totals and
 // the next_page_token are those of the last one.
-func listReflectorSessions(ctx context.Context, c gotwampv1.ReflectorServiceClient, limit uint32) (*gotwampv1.ListReflectorSessionsResponse, error) {
+func (g *globals) listReflectorSessions(ctx context.Context, c gotwampv1.ReflectorServiceClient, limit uint32) (*gotwampv1.ListReflectorSessionsResponse, error) {
 	req := &gotwampv1.ListReflectorSessionsRequest{Limit: limit}
 	var full []*gotwampv1.FullReflectorSession
 	var light []*gotwampv1.LightFlow
 	for {
-		resp, err := c.ListReflectorSessions(ctx, req)
+		pageCtx, cancel := g.page(ctx)
+		resp, err := c.ListReflectorSessions(pageCtx, req)
+		cancel()
 		if err != nil {
 			return nil, err
 		}
