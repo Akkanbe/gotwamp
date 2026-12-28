@@ -86,8 +86,7 @@ type Config struct {
 	ResetCorrupt bool
 	// Logger receives the warnings; nil discards them.
 	Logger *slog.Logger
-	// Now returns the current time, for the retention and the deletions; nil
-	// means time.Now.
+	// Now returns the current time, for the retention; nil means time.Now.
 	Now func() time.Time
 	// Sweep is how often expired results are deleted; zero means an hour.
 	Sweep time.Duration

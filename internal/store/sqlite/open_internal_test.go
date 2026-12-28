@@ -8,6 +8,8 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -224,5 +226,48 @@ func BenchmarkSweep(b *testing.B) {
 		if err := s.sweep(); err != nil {
 			b.Fatal(err)
 		}
+	}
+}
+
+// TestLoadAfterStepBack: the results of before a step back of the clock are not
+// the most recent ones after a restart, although their times are the latest.
+func TestLoadAfterStepBack(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "r.db")
+	cfg := Config{Path: path, History: 5}
+	s, err := Open(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now()
+	for _, r := range []struct {
+		n     int
+		run   string
+		ahead time.Duration
+	}{{5, "before", 24 * time.Hour}, {3, "after", 0}} {
+		for i := range r.n {
+			e := summary(now.Add(r.ahead + time.Duration(i)*time.Second))
+			e.RunID = r.run + strconv.Itoa(i)
+			s.Publish(e)
+		}
+	}
+	runs := func() (ids []string) {
+		for _, e := range s.Recent("alpha", 0) {
+			ids = append(ids, e.RunID)
+		}
+		return ids
+	}
+	want := []string{"before3", "before4", "after0", "after1", "after2"}
+	if got := runs(); !slices.Equal(got, want) {
+		t.Fatalf("before the restart: %v, want %v", got, want)
+	}
+	if err := s.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if s, err = Open(cfg); err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	if got := runs(); !slices.Equal(got, want) {
+		t.Errorf("after the restart: %v, want %v", got, want)
 	}
 }
