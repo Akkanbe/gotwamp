@@ -193,18 +193,21 @@ Changes in 0.23 (2026-12-28, the third update of the day. What the audit before 
 
 | Section | Summary of changes | Source |
 |----|----------|------|
-| §6.4 / §6.5 / §6.6 / §9.6 | A reflector drops a packet whose source is itself (`loop`), and counts and logs the replies it could not send (`send_failed`). ACLs match link-local sources without their zone, and an entry has none. The SSID of a reply is compared after its HMAC | PLAN §11 #55 |
+| §6.4 / §6.5 / §6.6 / §9.6 | A reflector drops a packet whose source is an address of its host with the port of a listener (`loop`), and counts and logs the replies it could not send (`send_failed`). ACLs match link-local sources without their zone, and an entry has none. The SSID of a reply is compared after its HMAC | PLAN §11 #55 |
 | §6.5 / §7.2 / §7.7 / §9.5 / §9.6 / §9.8 / §10.3 / §10.4 | `send_errors`: packets that the host could not send. The loss is not usable then, a threshold on it does not pass, and a run or window that could send nothing is a failure | PLAN §11 #55 |
-| §7.2 | A window has no loss split when a copy of a packet of an earlier window falls into it | PLAN §11 #55 |
+| §7.2 | A window has no loss split when packets of another window, or copies of them, were reflected among its own |
+| §7.1 / §9.5 / §10.3 | Hop counts that are not known are absent, not 0. `control_port` of the remote end is filled. The delay lines tell why a one-way delay is not valid | PLAN §11 #55 |
 | §8.1 / §8.2 | `tx_timestamp_wait` counts from the arrival of the reply. The kernel transmit timestamps of a socket end after EPERM, because the kernel may or may not have numbered the packet. A hardware T1' is not used while the receive times of the card are rejected | PLAN §11 #55 |
-| §6.1.1 / §10.1 | A zone in digits of a link-local target is the name of an interface, or else its index. `--server` takes an address with a zone | PLAN §11 #55 |
+| §6.1.1 / §9.2 / §9.5 / §10 | A link-local target needs a zone or an interface, and the zone has to name one; a zone in digits is the name of an interface, or else its index; the zone of other addresses is dropped. `source` has no zone. A continuous run whose interface was removed or replaced ends, and the next one binds anew. `--server` and `export.otlp.endpoint` take an address with a zone | PLAN §11 #55 |
 | §5.6.1 / §5.6.2 / §5.7 / Appendix A | Shared control connections: a run without a reply for 10 minutes ends and the next one requests the session again; the wait for a turn is bounded by `control_timeout`. The first Stop-N-Sessions for a session that REFWAIT ended is acknowledged with Accept 0 | PLAN §11 #55 |
 | §5.8 | The Server refuses a multicast, broadcast or wildcard Receiver Address with Accept 3 | PLAN §11 #55 |
 | §9.1 / §9.10 | SIGHUP during the start is kept until gotwampd has started. The unit is `Type=notify`; the directory of the API socket gets `socket_group` | PLAN §11 #55 |
 | §9.2 / §9.3 | `sender.defaults` are checked with their profile, and their key on a reload as at the start. `stamp: false` drops the inherited `ssid`. A key written out with its default is no change. The name of a deleted session is free once its results and metrics are gone | PLAN §11 #55 |
 | §9.5 / §9.8 / §12.3 | Bounds on one API request: the length of lists, the number of problems reported, the length of a status text, RPCs on a connection, reflection streams | PLAN §11 #55 |
-| §9.4 | A path of the SQLite store is taken as written. A deletion that the database refuses is made up for. A window that fails leaves the records of the others | PLAN §11 #55 |
-| §9.6 / §9.11 | The metrics of a session start anew when its target, mode or labels change. A cumulative sum does not go back in time | PLAN §11 #55 |
+| §9.4 | A path of the SQLite store is taken as written. A deletion that the database refuses is made up for. A start loads the results that were stored last, whatever their time. A window that fails leaves the records of the others |
+| §9.1 / §9.3 / §9.4 / §9.7 / §9.10 / Appendix A | Shutdown: every session ends at once and stays visible, the store has time of its own, and an API connection without an HTTP/2 preface does not hold it up. A damaged certificate in a `ca` or `cert` file is an error |
+| §9.5 / §9.7 | The message of a run error does not repeat its stage | PLAN §11 #55 |
+| §9.6 / §9.11 | The metrics of a session start anew when its target, mode or labels change. A cumulative sum does not go back in time, and starts anew after a step of the clock to before its start | PLAN §11 #55 |
 | §9.7 | JSON Lines to a FIFO, a device or a socket: no wait for a reader, no rotation. When a failure counts as recovered | PLAN §11 #55 |
 | §10.1 / §10.2 / §10.3 / §10.4 / §10.8 | The CLI: the second signal always ends it, a closed pipe gives exit code 1, `watch` without gotwampd exits with 3; `--isc=false` and `--symmetrical=false`; one YAML document per session file; time limits include `control_timeout` | PLAN §11 #55 |
 

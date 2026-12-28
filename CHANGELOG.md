@@ -183,7 +183,6 @@ What changed on `main` before the first release, for those who built gotwamp fro
 - Warnings for settings that a test does not use (PLAN §11 #50). `gotwamp config validate`, the log of gotwampd at its start and at a reload, `gotwamp ping`, `gotwamp session add|update` and the `resolve_test` and `run_test` tools of `gotwamp mcp` report them, for what a session or a request sets itself: `key_id` in a TWAMP Full test with `security: unauthenticated`; `control_port`, `control_timeout`, `max_pbkdf2_count`, `control_dscp`, `end_delay`, `zero_addresses`, `start_time` and `accept_alternate_port` in a TWAMP Light test; `count`, `schedule.frequency` and `schedule.jitter` in a continuous session and `schedule.window` in a periodic one; `min_samples` without `thresholds`. Example: `gotwamp: warning: key_id has no effect: a TWAMP Full test with security unauthenticated uses no key`. The test runs all the same, and the standard output and the exit code are unchanged. What a session inherits from `sender.defaults` or a profile gives no warning, so the remedy is to remove the key or to move it there (docs/ops/config.md, "Settings Without Effect").
 - API: `warnings` in `ResolveTestResponse`, `CreateSessionResponse` and `UpdateSessionResponse` carries those sentences, and for a session also the label names that begin with `__`. `gotwamp ping --dry-run --json` has the new member.
 - docs/ops/metrics.md says what a scrape costs for each 1,000 sessions and how to choose the `scrape_timeout` of Prometheus.
-
 - `THIRD_PARTY_LICENSES`, the licenses and notices of the Go library and of the modules in the binaries, in the archives, the packages and the image. The deb, the rpm and the image also have the license of gotwamp itself, which was missing.
 - Packets that the host could not send (no route, a local packet filter, a full queue) are reported: `send_errors` in the run summary of the API and JSON output, `N could not be sent` in the summaries of the CLI, the metrics `gotwamp_sender_packets_send_errors_total` and `gotwamp.sender.packets.send_errors`, and a warning with the number and the cause in the log of gotwampd.
 
@@ -300,6 +299,10 @@ From the audit of the whole implementation (2026-12-27, SPEC 0.19). What a user 
 - `--isc=false` and `--symmetrical=false` were ignored when `sender.defaults` asks for the extension. They now turn it off next to the other extension flag, and are refused with exit code 2 where a request to gotwampd cannot say it.
 - An `--rpc-timeout` (or `--timeout`) above 8760h, a year, is refused with exit code 2. Very large values made tests fail at once.
 - A mistyped subcommand, such as `gotwamp session lst`, prints its error on stderr only. Before, the help of the parent command went to stdout.
+- A source address with a zone, and in an ad hoc test a link-local one without `interface`, is refused with a message that says to set `interface`. Before, the errors were "not an IP address" and "bind: invalid argument". A session with such a link-local source gives a warning.
+- The message of a run error of a monitoring session no longer starts with the stage, which has its own field. It is now the same as in `gotwamp ping`.
+- The hop counts of a summary (`fwd_min`, `fwd_max`, `fwd`, `rev_min`, `rev_max`, `rev`) are left out of the JSON output when they are not known, and the table reads `unknown`. They were 0 before.
+- The list of RFC requirements in docs/conformance names the right tests for the entries found wrong in a random sample, and says how many those were. The rule of RFC 5357 section 3.8 on results after a non-zero Accept is listed as partial: when the test socket fails, gotwamp marks its results as aborted, not as invalid.
 
 ### Removed
 
@@ -460,6 +463,26 @@ Found by the audit of the whole implementation (2026-12-27). Each has a test tha
 - The explanation of malformed replies names 112 octets for a reply in the authenticated mode of STAMP, not 41.
 - `gotwamp stats`, `watch` and `session list` mark a run whose control connection failed as `invalid`.
 - `gotwamp mcp` logs a call that it refuses because too many are in progress.
+- A continuous session with `interface` measures again after its interface was deleted and created again. It sent nothing until it was stopped and started by hand. One to a link-local address with a zone and no `interface` sends again after about a second instead of up to a minute.
+- A link-local target whose zone names no interface of the host is an error, as is one with neither a zone nor `interface`. A TWAMP Light test reported 100% loss, and could send its packets through another link. `gotwamp config validate`, `gotwamp session add` and `gotwamp session update` warn of a session whose link-local target has neither.
+- TWAMP Light tests to an IPv6 address with a zone that is not link-local (`2001:db8::1%eth0`), and to a link-local address through an alternative interface name of at most 15 octets, no longer count every reply as `foreign_source`.
+- A client that connects to the API of gotwampd and sends nothing no longer holds up the shutdown for up to 2 minutes. gotwampd stops within 5 seconds, and disconnects such a client after 10 seconds.
+- gotwampd refuses a `ca` or `cert` file of `daemon.api.tcp` with a certificate that is damaged or cut off, at the start and on a reload. Before, it left that certificate out without a word, and a reload could shut out clients.
+- On shutdown every monitoring session is told to end at once, also while a session is being stopped, changed or deleted. The sessions stay visible until the end, and creating, changing or deleting one is answered with `Aborted`.
+- A JSON Lines output that stalls no longer takes the time in which the result store is closed on shutdown. With the memory store the false warning about lost results is gone.
+- With the SQLite database locked by another process, a reload that removes many sessions waits for the lock once and not for each session, and the metrics of the removed sessions are gone at once.
+- After the clock was set back, a restart with the SQLite store loads the results that were stored last, not those with the latest times.
+- Results of a deleted session that were dated ahead of the clock no longer come back after the SQLite database had refused the deletion at first.
+- The error of a reload for a session whose key gotwampd does not have says that a new key in `sender.keys_file` takes a restart.
+- The directory that gotwampd creates for the API socket has mode 0750 under any umask, so that the group of the socket can reach it.
+- The OTLP exporter over HTTPS opens a new connection after a failed request. It went on using a dead HTTP/2 connection.
+- `export.otlp.endpoint` takes an IPv6 address with a zone, such as `[fe80::1%eth0]:4317`, with gRPC and with TLS. gotwampd passed the configuration check and then did not start.
+- The cumulative sums of OTLP start anew when the clock is set back to before their start. They had a start time later than their time.
+- The remote end of a TWAMP Full test has the port of the control connection in `control_port`. It was always 0.
+- The table of a ping tells why the one-way delays are not valid. It said that the clocks are not synchronized also when the TAI offset was not known, an end did not tell its clock error or a delay was negative.
+- A packet of the next window that is reflected before the last one of a window no longer turns a forward loss into a reverse one. The direction of the loss of that window is then reported as not known.
+- A `gotwamp ping` that is interrupted before any packet could be sent tells the cause. The exit status stays 130.
+- `gotwamp ping` says that gotwampd did not answer within `--rpc-timeout`, as the other commands do, and not that the test was canceled.
 
 ### Security
 
@@ -483,7 +506,7 @@ Found by the audit of the whole implementation (2026-12-27). Each has a test tha
 - One client can no longer take every session slot of a Full reflector or every flow of a Light reflector, where the new limits per source are set, and a host with an IPv6 /64 no longer passes a limit per source by changing its address.
 - SQLite store: a corrupt result row that would unpack to more than 1MiB is skipped with a warning. A row of 65 kB could be made to unpack to 64 MiB.
 
-- A TWAMP Light or Full reflector drops a packet that carries one of its own addresses and ports as the source (drop reason `loop`). One such forged packet made it answer itself without end.
+- A reflector drops a packet whose source is an address of its own host with the port of one of its listeners (drop reason `loop`). One such forged packet made it answer itself, or one listener answer the other, without end.
 - The TWAMP-Control server refuses a Receiver Address that is multicast, broadcast or the wildcard address with Accept 3. A multicast one opened the test socket on every address of the host, and could take the packets of another UDP service that shares its port.
 - One API request can no longer make gotwampd use gigabytes of memory: lists of extensions and STAMP TLVs that are too long are refused at once, and a validation error lists at most 1,000 problems. A client with read-only access could do this.
 - gotwampd limits the RPCs in progress on one connection, and the open gRPC reflection streams of all clients together to 32.

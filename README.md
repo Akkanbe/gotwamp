@@ -1,8 +1,9 @@
 # gotwamp
 
-gotwamp is an implementation of TWAMP (Two-Way Active Measurement Protocol, [RFC 5357](https://www.rfc-editor.org/rfc/rfc5357)) in Go.
+gotwamp is an implementation of TWAMP (Two-Way Active Measurement Protocol, [RFC 5357](https://www.rfc-editor.org/rfc/rfc5357))
+and of its successor STAMP ([RFC 8762](https://www.rfc-editor.org/rfc/rfc8762)) in Go.
 It measures round-trip and one-way delay, delay variation, loss, duplication and reordering between two hosts,
-and reflects the test packets of other TWAMP implementations.
+and reflects the test packets of other implementations.
 
 > [!NOTE]
 > gotwamp is under development (v0.x). Configuration keys and the gRPC API may still change between minor versions;
