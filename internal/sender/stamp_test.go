@@ -104,8 +104,6 @@ func TestSTAMPTLVs(t *testing.T) {
 	})
 }
 
-// TestSTAMPTLVsUnanswered: what the summary counts when the reflector sets a
-// flag, or is a TWAMP one that returns the TLVs elsewhere.
 // TestSTAMPFollowUpFormat: the Z flag of the base packet tells the format of
 // the Follow-Up Timestamp, whatever the sender's own is (RFC 8972 §4.7).
 func TestSTAMPFollowUpFormat(t *testing.T) {
@@ -133,6 +131,8 @@ func TestSTAMPFollowUpFormat(t *testing.T) {
 	}
 }
 
+// TestSTAMPTLVsUnanswered: what the summary counts when the reflector sets a
+// flag, or is a TWAMP one that returns the TLVs elsewhere.
 func TestSTAMPTLVsUnanswered(t *testing.T) {
 	first, second := wire.TLVTimestampInformation, wire.TLVLocation
 	flags := func(a, b byte) func(uint32, []byte) {
