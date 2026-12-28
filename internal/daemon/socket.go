@@ -10,6 +10,7 @@ import (
 	"os/user"
 	"path/filepath"
 	"strconv"
+	"sync"
 	"syscall"
 	"time"
 
@@ -76,11 +77,7 @@ func listenUnix(path string, mode fs.FileMode, group string, log *slog.Logger) (
 		}
 	}
 
-	// The umask makes the socket appear with no more than mode, so that no
-	// one outside mode can connect before the chmod below.
-	old := syscall.Umask(int(0o777 &^ mode.Perm()))
-	ln, err := net.Listen("unix", path)
-	syscall.Umask(old)
+	ln, err := listenMasked(path, mode)
 	if err != nil {
 		return nil, fmt.Errorf("api socket: %w", err)
 	}
@@ -99,4 +96,19 @@ func listenUnix(path string, mode fs.FileMode, group string, log *slog.Logger) (
 		}
 	}
 	return ln, nil
+}
+
+// umaskMu keeps two sockets from changing the umask at once, which would leave
+// that of the first in place.
+var umaskMu sync.Mutex
+
+// listenMasked listens at path under a umask that lets no one outside mode
+// connect before the socket has mode: that takes write permission. The umask
+// is that of the whole process. It leaves out the execute bits, which a socket
+// has no use for, so that a directory created meanwhile stays accessible.
+func listenMasked(path string, mode fs.FileMode) (net.Listener, error) {
+	umaskMu.Lock()
+	defer umaskMu.Unlock()
+	defer syscall.Umask(syscall.Umask(int(0o666 &^ mode.Perm())))
+	return net.Listen("unix", path)
 }
