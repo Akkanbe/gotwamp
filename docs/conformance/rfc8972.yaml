@@ -645,7 +645,7 @@ requirements:
         status: implemented
         spec: ["6.2", "6.7"]
         code: [internal/sender/sender.go#Sender.fillPadding]
-        tests: [internal/sender.TestPadding]
+        tests: [internal/sender.TestSTAMPPaddingFill]
         note: "The default (padding_fill auto) for the value of the TLV. The padding of TWAMP Light stays zeros."
 
   - id: RFC8972-4.1-03
@@ -659,8 +659,8 @@ requirements:
         status: implemented
         spec: ["6.2"]
         code: [internal/sender/sender.go#Sender.fillPadding]
-        tests: [internal/sender.TestPadding]
-        note: "The default of Light."
+        tests: [internal/sender.TestSTAMPPaddingFill]
+        note: "With padding_fill zero. The default is pseudorandom."
 
   - id: RFC8972-4.1-04
     section: "4.1"
@@ -673,7 +673,7 @@ requirements:
         status: implemented
         spec: ["6.2", "9.2"]
         code: [internal/sender/sender.go#Sender.fillPadding]
-        tests: [internal/sender.TestPadding]
+        tests: [internal/sender.TestSTAMPPaddingFill]
         note: "padding_fill."
 
   - id: RFC8972-4.1-05
@@ -826,12 +826,12 @@ requirements:
         status: implemented
         spec: ["6.7"]
         code: [internal/twamp/wire/tlvrequest.go#TLVRequest.Put, internal/twamp/wire/stamptlv.go#TLV.Location]
-        tests: [internal/twamp/wire.TestGoldenSTAMPTLVs]
+        tests: [internal/twamp/wire.TestGoldenSTAMPTLVs, internal/twamp/wire.TestReflectLocationReserved]
       session-reflector:
         status: implemented
         spec: ["6.7"]
         code: [internal/twamp/wire/tlvreflect.go#TLVFacts.answerLocation]
-        tests: [internal/twamp/wire.TestGoldenSTAMPTLVs]
+        tests: [internal/twamp/wire.TestGoldenSTAMPTLVs, internal/twamp/wire.TestReflectLocationReserved]
         note: >-
           In a Location TLV that is not processed, because it is malformed or an HMAC TLV is in the packet, the
           sub-TLVs come back as received.
@@ -856,7 +856,10 @@ requirements:
         code:
           - internal/twamp/wire/stamptlv.go#locationSubTLVSize
           - internal/twamp/wire/tlvreflect.go#TLVFacts.answerLocation
-        tests: [internal/twamp/wire.TestGoldenSTAMPTLVs, internal/twamp/wire.TestReflectTLVs]
+        tests:
+          - internal/twamp/wire.TestGoldenSTAMPTLVs
+          - internal/twamp/wire.TestReflectLocationReserved
+          - internal/twamp/wire.TestReflectTLVs
 
   - id: RFC8972-4.2.1-04
     section: "4.2.1"
@@ -877,7 +880,7 @@ requirements:
         status: not-implemented
         spec: ["6.7"]
         code: [internal/twamp/wire/tlvreflect.go#TLVFacts.answerLocation]
-        tests: [internal/twamp/wire.TestGoldenSTAMPTLVs]
+        tests: [internal/twamp/wire.TestGoldenSTAMPTLVs, internal/twamp/wire.TestReflectLocationReserved]
         note: >-
           gotwampd never sends it: a UDP socket does not see the source MAC address (SPEC 6.7). The codec can write
           it.
@@ -924,7 +927,7 @@ requirements:
         code:
           - internal/twamp/wire/stamptlv.go#locationSubTLVSize
           - internal/twamp/wire/tlvreflect.go#TLVFacts.putAddress
-        tests: [internal/twamp/wire.TestGoldenSTAMPTLVs]
+        tests: [internal/twamp/wire.TestGoldenSTAMPTLVs, internal/twamp/wire.TestReflectLocationReserved]
 
   - id: RFC8972-4.2.1-07
     section: "4.2.1"
@@ -948,7 +951,7 @@ requirements:
         code:
           - internal/twamp/wire/tlvreflect.go#TLVFacts.answerLocation
           - internal/twamp/wire/tlvreflect.go#TLVFacts.putAddress
-        tests: [internal/twamp/wire.TestGoldenSTAMPTLVs]
+        tests: [internal/twamp/wire.TestGoldenSTAMPTLVs, internal/twamp/wire.TestReflectLocationReserved]
 
   - id: RFC8972-4.2.1-08
     section: "4.2.1"
@@ -992,7 +995,7 @@ requirements:
         code:
           - internal/twamp/wire/stamptlv.go#locationSubTLVSize
           - internal/twamp/wire/tlvreflect.go#TLVFacts.putAddress
-        tests: [internal/twamp/wire.TestGoldenSTAMPTLVs]
+        tests: [internal/twamp/wire.TestGoldenSTAMPTLVs, internal/twamp/wire.TestReflectLocationReserved]
 
   - id: RFC8972-4.2.1-10
     section: "4.2.1"
@@ -1015,7 +1018,7 @@ requirements:
         code:
           - internal/twamp/wire/tlvreflect.go#TLVFacts.answerLocation
           - internal/twamp/wire/tlvreflect.go#TLVFacts.putAddress
-        tests: [internal/twamp/wire.TestGoldenSTAMPTLVs]
+        tests: [internal/twamp/wire.TestGoldenSTAMPTLVs, internal/twamp/wire.TestReflectLocationReserved]
 
   - id: RFC8972-4.2.1-11
     section: "4.2.1"
@@ -1533,7 +1536,7 @@ requirements:
         status: implemented
         spec: ["6.7", "9.5"]
         code: [internal/sender/stamp.go#STAMPSummary.add, internal/sender/run.go#run.handle]
-        tests: [internal/sender.TestSTAMPTLVs]
+        tests: [internal/sender.TestSTAMPTLVs, internal/sender.TestSTAMPAuthenticated]
         note: >-
           The results have the DSCP and the ECN each reply arrived with, and count the replies that were
           remarked (reply_dscp_remarked) or marked Congestion Experienced (reply_ce).
@@ -1984,7 +1987,7 @@ requirements:
         status: implemented
         spec: ["6.7"]
         code: [internal/sender/stamp.go#stampTLVs.read, internal/sender/timestamps.go#windowFormat.reflectorTime]
-        tests: [internal/sender.TestSTAMPTLVs]
+        tests: [internal/sender.TestSTAMPTLVs, internal/sender.TestSTAMPFollowUpFormat]
       session-reflector:
         status: implemented
         spec: ["6.7", "8.7"]

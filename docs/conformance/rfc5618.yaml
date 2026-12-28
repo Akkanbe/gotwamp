@@ -109,7 +109,7 @@ requirements:
       control-client:
         status: implemented
         spec: ["5.4"]
-        code: [internal/control/client/client.go#Config.choose]
+        code: [internal/control/client/client.go#Client.setUp]
         tests: [internal/control/client.TestFullExchange]
       server:
         status: implemented

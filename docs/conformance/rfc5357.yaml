@@ -182,8 +182,11 @@ requirements:
       control-client:
         status: implemented
         spec: ["5.1"]
-        code: [internal/sender/full.go#RunFull, internal/sender/full.go#FullConfig.dial]
-        tests: [internal/sender.TestRunFull]
+        code:
+          - internal/config/config.go#Default
+          - internal/sender/full.go#RunFull
+          - internal/sender/full.go#FullConfig.dial
+        tests: [internal/sender.TestRunFull, internal/config.TestSchemaRules]
         note: "The port is configurable (control_port); 862 is the default."
 
   - id: RFC5357-3.1-02
@@ -565,9 +568,7 @@ requirements:
         status: implemented
         spec: ["5.7", "5.8"]
         code: [internal/control/server/conn.go#conn.accept]
-        tests:
-          - internal/control/server.TestSessionLifecycle
-          - internal/control/server.TestIPv4MappedControlConnection
+        tests: [internal/control/server.TestRequirePeerSender]
       session-sender:
         status: implemented
         spec: ["5.9"]
@@ -745,13 +746,13 @@ requirements:
         status: implemented
         spec: ["6.4"]
         code: [internal/reflector/full.go#fullSession.serve]
-        tests: [internal/reflector.TestFullLoopback]
+        tests: [internal/reflector.TestFullLifecycle]
     light:
       session-reflector:
         status: implemented
         spec: ["6.4"]
         code: [internal/reflector/light.go#Light.handle]
-        tests: [internal/reflector.TestLoopback]
+        tests: [internal/reflector.TestReplyFields]
 
   - id: RFC5357-3.8-01
     section: "3.8"
@@ -1059,13 +1060,13 @@ requirements:
         status: implemented
         spec: ["6.4"]
         code: [internal/reflector/full.go#fullSession.serve]
-        tests: [internal/reflector.TestFullLoopback]
+        tests: [internal/reflector.TestFullLifecycle]
     light:
       session-reflector:
         status: implemented
         spec: ["6.4"]
         code: [internal/reflector/light.go#Light.handle]
-        tests: [internal/reflector.TestLoopback]
+        tests: [internal/reflector.TestReplyFields]
 
   - id: RFC5357-4.2-09
     section: "4.2"
@@ -1196,13 +1197,13 @@ requirements:
         status: implemented
         spec: ["6.4"]
         code: [internal/reflector/full.go#fullSession.serve]
-        tests: [internal/reflector.TestFullLoopback]
+        tests: [internal/reflector.TestFullLifecycle]
     light:
       session-reflector:
         status: implemented
         spec: ["6.4"]
         code: [internal/reflector/light.go#Light.handle]
-        tests: [internal/reflector.TestLoopback]
+        tests: [internal/reflector.TestReplyFields]
 
   - id: RFC5357-4.2.1-03
     section: "4.2.1"
@@ -1450,14 +1451,15 @@ requirements:
         code: [internal/sender/sender.go#Sender.fillPadding]
         tests: [internal/sender.TestRandomPadding]
         note: >-
-          The padding has a generator of its own, seeded from the operating system. The test shows it is random,
-          not that it is independent.
+          The padding has a generator of its own, seeded from the operating system. The test shows it is random
+          and differs from one test to the next, not that it is independent.
     light:
       session-sender:
         status: implemented
         spec: ["6.2"]
         code: [internal/sender/sender.go#Sender.fillPadding]
         tests: [internal/sender.TestRandomPadding]
+        note: "As for Full, for the random octets of padding_fill random. Light pads with zeros by default."
 
   - id: RFC5357-4.2.1-15
     section: "4.2.1"
@@ -1496,7 +1498,7 @@ requirements:
         status: implemented
         spec: ["6.3"]
         code: [internal/twamp/wire/testcrypto.go#TestCrypto.SealReflector]
-        tests: [internal/twamp/wire.TestTestCryptoRejects, internal/twamp/wire.TestAuthReflect]
+        tests: [internal/twamp/wire.TestTestCryptoRejects]
 
   - id: RFC5357-4.2.1-17
     section: "4.2.1"

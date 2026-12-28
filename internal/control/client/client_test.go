@@ -939,6 +939,34 @@ func TestAuthFailures(t *testing.T) {
 		}
 		wait()
 	})
+	t.Run("corrupted start-n-ack", func(t *testing.T) {
+		const isc = wire.ModeIndividualSessionControl
+		cc, sc := pipe(clientAddr, serverAddr)
+		sid := wire.SID{7}
+		wait := serve(t, sc, func(sp script) {
+			s := newSecureScript(t, sp.conn, wire.ModeEncrypted|isc, 2048)
+			s.send(&s.g)
+			s.accept("secretpass", wire.AcceptOK)
+			s.read(wire.RequestTWSessionSize)
+			s.write(&wire.AcceptSession{Port: 50000, SID: sid}, false)
+			s.read(wire.SessionControlSize(1))
+			s.write(&wire.SessionControl{Command: wire.CommandStartNAck, SIDs: []wire.SID{sid}}, true)
+		})
+		cfg := encrypted
+		cfg.Features = isc
+		c, err := client.Handshake(t.Context(), cc, cfg)
+		if err != nil {
+			t.Fatal(err)
+		}
+		sess, err := c.Request(t.Context(), client.Request{SenderPort: 50000})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := c.StartN(t.Context(), []*client.Session{sess}); !errors.Is(err, wire.ErrIntegrity) || stageOf(err) != client.StageStart {
+			t.Errorf("err = %v, want an integrity failure at start", err)
+		}
+		wait()
+	})
 	t.Run("count below 1024", func(t *testing.T) {
 		cc, sc := pipe(clientAddr, serverAddr)
 		wait := serve(t, sc, func(sp script) {
@@ -1149,6 +1177,10 @@ func TestStartNStopN(t *testing.T) {
 			}
 			s1, _ := c.Request(t.Context(), client.Request{SenderPort: 1})
 			s2, _ := c.Request(t.Context(), client.Request{SenderPort: 2})
+			// RFC 5938 §2: the commands of RFC 5357 MUST NOT be used.
+			if err := c.Start(t.Context()); !errors.Is(err, client.ErrState) {
+				t.Fatalf("Start under individual session control: %v", err)
+			}
 			started, err := c.StartN(t.Context(), []*client.Session{s1, s2})
 			if len(started) != tt.started || !errors.Is(err, tt.errIs) {
 				t.Errorf("StartN = %d sessions, %v", len(started), err)
@@ -1156,6 +1188,9 @@ func TestStartNStopN(t *testing.T) {
 			if tt.started == 1 {
 				if c.State() != client.StateActive || len(c.Started()) != 1 {
 					t.Errorf("state %v, started %d", c.State(), len(c.Started()))
+				}
+				if err := c.Stop(t.Context(), wire.AcceptOK); !errors.Is(err, client.ErrState) {
+					t.Fatalf("Stop under individual session control: %v", err)
 				}
 				if _, err := c.StopN(t.Context(), started); err != nil || c.State() != client.StateIdle {
 					t.Errorf("StopN: %v, state %v", err, c.State())
