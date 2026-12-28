@@ -396,7 +396,7 @@ func (t *delegatedTest) refused(err error) error {
 		reason = refusedDisabled // sender.enabled
 	}
 	t.d.use.refuse(t.share, t.place, t.charged, reason)
-	log.Warn("delegated test refused", "reason", reason, "error", status.Convert(err).Message())
+	log.Warn("delegated test refused", "reason", reason, "error", statusText(status.Convert(err).Message()))
 	return err
 }
 

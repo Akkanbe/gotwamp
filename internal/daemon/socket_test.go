@@ -4,7 +4,9 @@ import (
 	"fmt"
 	"log/slog"
 	"os"
+	"os/user"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"syscall"
@@ -30,6 +32,48 @@ func TestSocketGroup(t *testing.T) {
 	}
 	if config.Default().Daemon.API.SocketGroup != config.DefaultSocketGroup {
 		t.Error("socket_group does not default to gotwamp (SPEC §9.2)")
+	}
+}
+
+// otherGroup returns a group that a file of this process can be given to and
+// does not have by itself.
+func otherGroup(t *testing.T) (name string, gid int) {
+	t.Helper()
+	gids, err := os.Getgroups()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if os.Geteuid() == 0 {
+		gids = append(gids, 1, 2, 100)
+	}
+	for _, gid := range gids {
+		if g, err := user.LookupGroupId(strconv.Itoa(gid)); err == nil && gid != os.Getegid() {
+			return g.Name, gid
+		}
+	}
+	t.Skip("no other group to give a file to")
+	return "", 0
+}
+
+// TestSocketDirGroup: the group of the socket can pass the directories that
+// gotwampd creates for it. One that exists is left alone.
+func TestSocketDirGroup(t *testing.T) {
+	name, gid := otherGroup(t)
+	base := t.TempDir()
+	path := filepath.Join(base, "run", "gotwamp", "d.sock")
+	ln, err := listenUnix(path, 0o660, name, slog.New(slog.DiscardHandler))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+	for p, want := range map[string]int{path: gid, filepath.Dir(path): gid, filepath.Join(base, "run"): gid, base: os.Getegid()} {
+		fi, err := os.Stat(p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := int(fi.Sys().(*syscall.Stat_t).Gid); got != want {
+			t.Errorf("%s has group %d, want %d", p, got, want)
+		}
 	}
 }
 

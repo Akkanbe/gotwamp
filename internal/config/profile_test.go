@@ -219,3 +219,26 @@ func TestWrittenKeys(t *testing.T) {
 		t.Errorf("no mapping: %v", got)
 	}
 }
+
+// TestDefaultsWithTheirProfile: what sender.defaults are together counts with
+// the values of the profile they name, which every test starts from.
+func TestDefaultsWithTheirProfile(t *testing.T) {
+	for _, tt := range []struct {
+		defaults, want string // want is empty for a valid file
+	}{
+		{"profile: srlinux-stamp, ssid: 7, stamp_tlvs: [class_of_service], stamp_reply_dscp: ef, stamp_zero_ssid: stop", ""},
+		{"profile: srlinux-stamp, stamp_authenticated: true, key_id: alice", ""},
+		{"profile: srlinux-stamp, stamp_authenticated: true", "sender.defaults.key_id: is required with stamp_authenticated"},
+		{"profile: srlinux-stamp, padding: 2", "sender.defaults.padding: 2 is shorter than the 4-octet STAMP"},
+		{"profile: srlinux-stamp, dscp_ecn_monitoring: true", "sender.defaults.stamp: excludes dscp_ecn_monitoring"},
+		{"ssid: 7", "sender.defaults.ssid: needs stamp"},
+		// For the tests of the other mode.
+		{"profile: twamp-light, extensions: [reflect_octets]", ""},
+		{"profile: perfsonar, mode: light, stamp: true, ssid: 7", ""},
+	} {
+		_, err := Parse([]byte("sender: {enabled: true, keys_file: /keys, defaults: {" + tt.defaults + "}}"))
+		if tt.want == "" && err != nil || tt.want != "" && (err == nil || !strings.Contains(err.Error(), tt.want)) {
+			t.Errorf("{%s}: %v, want %q", tt.defaults, err, tt.want)
+		}
+	}
+}

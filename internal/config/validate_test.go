@@ -2,6 +2,7 @@ package config
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -997,6 +998,22 @@ sender:
 	// An invalid limit is one problem, not two.
 	if _, err := Parse(fmt.Appendf(nil, doc, 0)); err == nil || strings.Contains(err.Error(), "exceed") {
 		t.Errorf("a limit of 0: %v", err)
+	}
+}
+
+// TestManyProblems: an error lists every problem of a file that a person
+// wrote, and a bounded number of any other.
+func TestManyProblems(t *testing.T) {
+	for n, want := range map[int]int{maxProblems: maxProblems, maxProblems + 1: maxProblems + 1, 3 * maxProblems: maxProblems + 1} {
+		c := Default()
+		c.Reflector.Control.ACL = slices.Repeat([]string{"nowhere"}, n)
+		var e *Error
+		if err := c.Validate(); !errors.As(err, &e) || len(e.Problems) != want {
+			t.Fatalf("%d problems are listed as %d, want %d", n, len(e.Problems), want)
+		}
+		if last := e.Problems[want-1].String(); strings.Contains(last, "not listed") != (n > maxProblems) {
+			t.Errorf("%d problems end with %q", n, last)
+		}
 	}
 }
 

@@ -16,9 +16,8 @@ import (
 	"net"
 	"net/netip"
 	"os"
-	"os/signal"
+	"slices"
 	"sync"
-	"syscall"
 	"time"
 
 	"google.golang.org/grpc"
@@ -50,7 +49,7 @@ const shutdownBudget = 4500 * time.Millisecond
 // Options are the inputs of the daemon besides its configuration.
 type Options struct {
 	// ConfigPath is the file the configuration came from, re-read by
-	// ReloadConfig and SIGHUP. Empty means the built-in defaults.
+	// ReloadConfig and Reload. Empty means the built-in defaults.
 	ConfigPath string
 	// Version and Commit identify the build, for GetStatus and the metrics.
 	Version, Commit string
@@ -60,6 +59,11 @@ type Options struct {
 	// daemon.log.level. Nil leaves the level as it is, as when the command
 	// line fixes it.
 	LogLevel *slog.LevelVar
+	// Reload asks for a reload with every value, as SIGHUP does. What it
+	// holds when Start is called is for a reload once the daemon serves: the
+	// process subscribes to the signal before anything else, since SIGHUP
+	// ends one that has not. Nil leaves ReloadConfig alone.
+	Reload <-chan os.Signal
 }
 
 // Daemon is a running gotwampd.
@@ -102,6 +106,9 @@ func Run(ctx context.Context, cfg *config.Config, opts Options) error {
 	d, err := Start(ctx, cfg, opts)
 	if err != nil {
 		return err
+	}
+	if err := notifyReady(); err != nil {
+		d.log.Warn("systemd was not told that gotwampd has started", "error", err)
 	}
 	return d.Wait()
 }
@@ -213,9 +220,9 @@ func Start(ctx context.Context, cfg *config.Config, opts Options) (_ *Daemon, er
 	}
 	runs := newRunSink(sinks)
 	var controlSetup func(*store.SessionInfo, time.Duration)
-	// drop frees the results and the metrics of a deleted session, whether
+	// removed frees the results and the metrics of a deleted session, whether
 	// the API or a reload deleted it.
-	drop := func(name string) {
+	removed := func(name string) {
 		runs.forget(name)
 		thresholds.forget(name)
 		d.results.Delete(name)
@@ -235,7 +242,7 @@ func Start(ctx context.Context, cfg *config.Config, opts Options) (_ *Daemon, er
 	if cfg.Sender.Enabled {
 		d.sched = schedule.New(schedule.Config{
 			Runner: run, Sink: runs, MaxSessions: cfg.Daemon.Limits.MaxSessions, Logger: d.log.With("component", "schedule"),
-			Ended: d.controls.Leave,
+			Ended: d.controls.Leave, Removed: removed,
 		})
 		specs, err := configSessions(cfg, keys.sender)
 		if err != nil {
@@ -246,11 +253,12 @@ func Start(ctx context.Context, cfg *config.Config, opts Options) (_ *Daemon, er
 		}
 	}
 
-	d.rl = &reloader{path: opts.ConfigPath, cfg: live, sched: d.sched, renewal: renewal, drop: drop, level: opts.LogLevel, log: d.log}
-	d.grpc = grpc.NewServer(append(accessServerOptions(d.log.With("component", "api")), reflectionServerOptions(d.runCtx)...)...)
+	d.rl = &reloader{path: opts.ConfigPath, cfg: live, sched: d.sched, renewal: renewal, level: opts.LogLevel, log: d.log}
+	d.grpc = grpc.NewServer(slices.Concat([]grpc.ServerOption{grpc.MaxConcurrentStreams(maxStreams(cfg.Daemon.Limits))}, statusServerOptions(),
+		accessServerOptions(d.log.With("component", "api")), reflectionServerOptions(d.runCtx))...)
 	gotwampv1.RegisterDaemonServiceServer(d.grpc, newDaemonService(live, opts, started, d.clock, d.tsMode, d.sched, d.rl, d.results, open, d.jsonl, d.otlp, dg))
 	gotwampv1.RegisterReflectorServiceServer(d.grpc, reflectorService(d.refl))
-	gotwampv1.RegisterSenderServiceServer(d.grpc, newSenderService(d.runCtx, live, run, d.sched, d.results, drop, thresholds.forget, dg, d.log))
+	gotwampv1.RegisterSenderServiceServer(d.grpc, newSenderService(d.runCtx, live, run, d.sched, d.results, thresholds.forget, dg, d.log))
 	registerReflection(d.grpc)
 
 	d.refl.serve(d.runCtx, &d.wg, d.fail)
@@ -270,15 +278,10 @@ func Start(ctx context.Context, cfg *config.Config, opts Options) (_ *Daemon, er
 			}
 		})
 	}
-	// Subscribe before returning, so that a SIGHUP right after Start is a
-	// reload and not the default action (exit).
-	hup := make(chan os.Signal, 1)
-	signal.Notify(hup, syscall.SIGHUP)
 	// A reload runs beside the shutdown, which does not wait for it: a file
 	// that cannot be read for long must not hold up the exit.
-	go d.reloadOnSignal(ctx, hup)
+	go d.reloadOnSignal(ctx, opts.Reload)
 	d.wg.Go(func() {
-		defer signal.Stop(hup)
 		<-ctx.Done()
 		d.shutdown()
 	})
@@ -348,7 +351,7 @@ func (d *Daemon) release() {
 	}
 }
 
-// reloadOnSignal reloads on SIGHUP until ctx is done.
+// reloadOnSignal reloads on every value of hup until ctx is done.
 func (d *Daemon) reloadOnSignal(ctx context.Context, hup <-chan os.Signal) {
 	for {
 		select {

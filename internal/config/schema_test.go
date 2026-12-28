@@ -167,6 +167,7 @@ func TestSchemaAgreesWithParse(t *testing.T) {
 		{"sender: {defaults: {dscp: EF, control_dscp: 46, padding: 0, interval: 1h}}", true, true},
 		{session + "ipv: 4, labels: {site: 12, active: true}, key_id: 7}]}", true, true},
 		{session + "ipv: '6', extensions: [symmetrical_size], sender_port_range: 5000}]}", true, true},
+		{"sender: {enabled: true, sessions: [{name: 2024, target: h, schedule: {frequency: 1m}}]}", true, true},
 		{"reflector: {read_buffer: 4 MiB, control: {acl: [192.0.2.0/24], extensions: []}}", true, true},
 		{"store: {backend: sqlite, sqlite: {max_size: 0, retention: 0s}}", true, true},
 

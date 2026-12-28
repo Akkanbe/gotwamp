@@ -3,6 +3,7 @@ package daemon
 import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
+	"google.golang.org/protobuf/reflect/protoreflect"
 	"google.golang.org/protobuf/types/known/durationpb"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
@@ -35,6 +36,9 @@ func checkSessionRequest(cfg *config.Config, keys keystore.Store, ps *gotwampv1.
 	if ps == nil || ps.GetSpec() == nil {
 		return schedule.SessionSpec{}, invalid("spec and spec.spec are required")
 	}
+	if err := checkSpecLists(ps.GetSpec()); err != nil {
+		return schedule.SessionSpec{}, err
+	}
 	if err := testrun.CheckSpec(ps.GetSpec()); err != nil {
 		return schedule.SessionSpec{}, invalid("%v", err)
 	}
@@ -64,6 +68,28 @@ func checkSessionRequest(cfg *config.Config, keys keystore.Store, ps *gotwampv1.
 		return schedule.SessionSpec{}, invalid("%v", err)
 	}
 	return spec, nil
+}
+
+// checkSpecLists refuses a list of s that has more entries than there are
+// values to list, before anything converts them or reports them one by one: a
+// request of 4 MiB has room for millions.
+//
+//declscope:shared // RunTest and ResolveTest check their request with it too
+func checkSpecLists(s *gotwampv1.TestSpec) error {
+	for _, l := range []struct {
+		field   string
+		entries int
+		values  protoreflect.EnumValueDescriptors
+	}{
+		{"extensions", len(s.GetExtensions()), gotwampv1.Extension(0).Descriptor().Values()},
+		{"require_extensions", len(s.GetRequireExtensions()), gotwampv1.Extension(0).Descriptor().Values()},
+		{"stamp_tlvs", len(s.GetStampTlvs()), gotwampv1.StampTlv(0).Descriptor().Values()},
+	} {
+		if l.entries > l.values.Len() {
+			return invalid("%s: %d entries, more than there are values to list", l.field, l.entries)
+		}
+	}
+	return nil
 }
 
 // checkName validates the session name of a request.

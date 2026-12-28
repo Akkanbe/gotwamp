@@ -6,9 +6,9 @@ Every key and default value of the gotwampd configuration file, derived from the
 - If the file is missing or empty, every key takes its default and **only the reflector role** runs. If the file is missing, a file placed there later is loaded on reload (both for the default location and for a location given with `--config`)
 - Keys you omit keep their defaults. **Unknown keys are an error** (reported with the line number)
 - The file is one YAML document. What follows a `---` after it is not read; gotwampd and `gotwamp config validate` warn about it
-- Validation errors are reported all at once, each with the key path (example: `sender.sessions[2].interval: 500us is shorter than 1ms`). Problems that do not prevent startup are reported as warnings, such as [settings without effect](#settings-without-effect)
+- Validation errors are reported all at once (up to 1,000), each with the key path (example: `sender.sessions[2].interval: 500us is shorter than 1ms`). Problems that do not prevent startup are reported as warnings, such as [settings without effect](#settings-without-effect)
 - Checking changes: `gotwamp config validate -f /etc/gotwamp/gotwampd.yaml`. An editor can check while you type, with the [JSON Schema](#json-schema-for-editors-and-tools)
-- Reload: `systemctl reload gotwampd` (SIGHUP). Adding, changing, and removing monitoring sessions, `daemon.log.level`, `sender.defaults`, and `sender.read_buffer` (for the sockets opened from then on) take effect immediately, and so do renewed certificate files of `daemon.api.tcp` ([below](#renewing-certificates)). Changes to keys that open sockets or files (`daemon.api` / `metrics` / `log.format` / `timestamping` / `clock` / `realtime` / `limits` / `delegation`, `hardware_interface`, `sender.enabled`, `sender.keys_file`, all of `reflector`, `export`, `store`) do not take effect until restart. If the new configuration fails validation, the running configuration is kept and the error is logged (a failure through `gotwamp config reload` is logged as well)
+- Reload: `systemctl reload gotwampd` (SIGHUP). While gotwampd still starts, it reloads once it has started. Adding, changing, and removing monitoring sessions, `daemon.log.level`, `sender.defaults`, and `sender.read_buffer` (for the sockets opened from then on) take effect immediately, and so do renewed certificate files of `daemon.api.tcp` ([below](#renewing-certificates)). Changes to keys that open sockets or files (`daemon.api` / `metrics` / `log.format` / `timestamping` / `clock` / `realtime` / `limits` / `delegation`, `hardware_interface`, `sender.enabled`, `sender.keys_file`, all of `reflector`, `export`, `store`) do not take effect until restart. If the new configuration fails validation, the running configuration is kept and the error is logged (a failure through `gotwamp config reload` is logged as well)
 
 ## Value Formats
 
@@ -108,7 +108,7 @@ At least one of `sender.enabled` and `reflector.enabled` must be `true`.
 |------|------|------|------|
 | `api.socket` | `/run/gotwamp/gotwampd.sock` | Absolute path, at most 107 bytes | Unix domain socket of the gRPC API. The `gotwamp` CLI connects here (`--socket` / `GOTWAMP_SOCKET`) |
 | `api.socket_mode` | `"0660"` | Octal permissions | Socket permissions |
-| `api.socket_group` | `gotwamp` | — | Socket group. Add users of the CLI to this group. If empty, the process group is used. If the default `gotwamp` does not exist (or cannot be applied), a warning is logged and startup continues with the process group; if an explicitly set group does not exist, startup fails |
+| `api.socket_group` | `gotwamp` | — | Group of the socket, and of its directory if gotwampd creates that. Add users of the CLI to this group. A directory that exists is left as it is: the group must be able to pass it. If empty, the process group is used. If the default `gotwamp` does not exist (or cannot be applied), a warning is logged and startup continues with the process group; if an explicitly set group does not exist, startup fails |
 | `api.tcp.listen` | (empty) | IP address and port | Also expose the gRPC API over TCP (remote management, ADR 0010). Empty disables it. **Never exposed without mTLS** (the three keys below are required). The UDS keeps working as before |
 | `api.tcp.ca` | (empty) | Absolute path. Required when `listen` is set | Certificate(s) of the CA that signed the client certificates (PEM, multiple allowed) |
 | `api.tcp.cert` | (empty) | Absolute path. Required when `listen` is set | gotwampd server certificate (PEM, may include intermediate certificates) |
@@ -173,7 +173,7 @@ A client in `read_only_names` may call the RPCs that change nothing and send no 
 |------|------|
 | `gotwamp status`, `capabilities`, `session list`, `session show`, `stats`, `watch`, `mcp`, `ping --dry-run`, `reflector status`, `reflector sessions` | `gotwamp ping` (it makes gotwampd send packets), `session add` / `update` / `remove` / `start` / `stop`, `config reload` |
 
-Such a client may also use gRPC server reflection, with which tools such as `grpcurl` list and describe the API without its proto files. It tells the definition of the API only, which is public. Reflection is always on, over the UDS as well.
+Such a client may also use gRPC server reflection, with which tools such as `grpcurl` list and describe the API without its proto files. It tells the definition of the API only, which is public. All clients together can have 32 reflection streams open. Reflection is always on, over the UDS as well.
 
 Refused calls are logged as a warning, `API call refused`, with the peer address and the RPC. A read-only client still sees targets, addresses, key IDs and results, and its `watch` streams count toward `limits.max_watchers`. Clients of the UDS are not affected.
 
@@ -363,7 +363,7 @@ With `stamp_authenticated: true`, a packet whose SSID has no key, or whose HMAC 
 | `min_samples` | `1` | 1–1,000,000. With `thresholds`, at most the packets of a run or window | Fewest samples with which a metric counts as usable. A threshold on a metric with fewer is not evaluated, which is no pass | |
 | `accuracy_budget` | `0s` (none) | 0–1h | Largest error of the two clocks together with which the one-way delays count as usable. An error that is not known exceeds every budget. RTT needs none | |
 
-Full-only keys (`security`, `extensions`, `require_extensions`, `octets_to_reflect`, `padding_to_reflect`) and Light-only keys (`stamp`, `ssid`, `stamp_tlvs`, `stamp_reply_dscp`, `stamp_authenticated`, `stamp_hmac_tlv`, `stamp_zero_ssid`) are ignored in the other mode when inherited from `defaults`, and are an error when set on the session itself. A Light session that sets `stamp: false` likewise drops the other STAMP keys it inherits.
+Full-only keys (`security`, `extensions`, `require_extensions`, `octets_to_reflect`, `padding_to_reflect`) and Light-only keys (`stamp`, `ssid`, `stamp_tlvs`, `stamp_reply_dscp`, `stamp_authenticated`, `stamp_hmac_tlv`, `stamp_zero_ssid`) are ignored in the other mode when inherited from `defaults`, and are an error when set on the session itself. A session that sets `stamp: false` likewise drops the other STAMP keys it inherits, the `ssid` included.
 
 #### Thresholds
 
@@ -587,7 +587,7 @@ The result store (run / window summaries and run_error). The default is in memor
 | Key | Default | Validation | Description |
 |------|------|------|------|
 | `backend` | `memory` | `memory` / `sqlite` | Result store type |
-| `sqlite.path` | `/var/lib/gotwamp/results.db` | Absolute path; the parent directory must exist | DB file (under the systemd `StateDirectory`). `-wal` / `-shm` are created in the same place. The path is the name of the file as written, `#`, `?` and `%` included |
+| `sqlite.path` | `/var/lib/gotwamp/results.db` | Absolute path. Its directory must exist when gotwampd starts; `gotwamp config validate` does not check it, since it can run on another host | DB file (under the systemd `StateDirectory`). `-wal` / `-shm` are created in the same place. The path is the name of the file as written, `#`, `?` and `%` included |
 | `sqlite.retention` | `720h` | 0 or greater. 0 means forever | How long results are kept. Old entries are deleted at startup and every hour |
 | `sqlite.max_size` | `0` | Size. 0 disables the warning | A warning is logged when the DB plus WAL exceeds this (a hint to shorten `retention`) |
 | `sqlite.on_corrupt` | `reset` | `reset` / `fail` | Handling of a corrupt DB. `reset` moves it aside to `<path>.corrupt-<UTC time>` and starts with an empty DB (Warn). `fail` does not start (exit code 2). A DB with a schema from a newer version does not start in either case. Nor does one that is locked by another process, that may not be opened or written, or whose disk is full: that says nothing about its content, and the file is left where it is |
