@@ -7,10 +7,10 @@ name: bench
 # shared runner makes them move by more than most changes do.
 #
 # A pull request that allocates more on purpose passes with the label
-# "allocs-accepted", which a maintainer sets.
+# "allocs-accepted", which a maintainer sets before running the job again: the
+# job reads the labels when it runs.
 on:
   pull_request:
-    types: [opened, synchronize, reopened, labeled, unlabeled]
   workflow_dispatch:
     inputs:
       base:
@@ -20,20 +20,14 @@ on:
 
 permissions:
   contents: read
+  pull-requests: read
 
 concurrency:
-  # A push replaces the running comparison. Another label than allocs-accepted
-  # starts a run that does nothing, in a group of its own, so that it does not.
-  group: >-
-    ${{ github.workflow }}-${{ github.ref }}-${{
-    contains(fromJSON('["labeled", "unlabeled"]'), github.event.action) && github.event.label.name != 'allocs-accepted'
-    && github.run_id || 'compare' }}
+  group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
   compare:
-    # Of the labels, only allocs-accepted changes the result.
-    if: ${{ !contains(fromJSON('["labeled", "unlabeled"]'), github.event.action) || github.event.label.name == 'allocs-accepted' }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -46,20 +40,17 @@ jobs:
           go-version-file: go.mod
       - name: Install benchstat
         run: make tools-bench
+      # The script and not make, whose exit status is 2 for every failure: 1
+      # is "allocates more often", which the last step decides about.
       - name: Benchmarks, base and head in turns
         id: compare
         env:
           BASE: ${{ github.event.pull_request.base.sha || inputs.base }}
-          ACCEPTED: ${{ contains(github.event.pull_request.labels.*.name, 'allocs-accepted') }}
         run: |
           rc=0
-          make bench-compare BASE="$BASE" || rc=$?
+          PATH="$(go env GOPATH)/bin:$PATH" .github/scripts/bench-compare.sh "$BASE" || rc=$?
           echo "status=$rc" >>"$GITHUB_OUTPUT"
-          if [ "$rc" -eq 1 ] && [ "$ACCEPTED" = true ]; then
-            echo "::notice::a benchmark allocates more often; accepted by the label allocs-accepted"
-            rc=0
-          fi
-          exit "$rc"
+          if [ "$rc" -gt 1 ]; then exit "$rc"; fi
       - name: Publish the comparison
         if: ${{ !cancelled() }}
         run: |
@@ -83,3 +74,15 @@ jobs:
           name: bench
           path: bench/
           if-no-files-found: warn
+      - name: More allocations need the label allocs-accepted
+        if: steps.compare.outputs.status == '1'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          if [ -n "$PR" ] && gh api "repos/$GITHUB_REPOSITORY/issues/$PR/labels" --jq '.[].name' | grep -qxF allocs-accepted; then
+            echo "::notice::a benchmark allocates more often per operation; accepted by the label allocs-accepted"
+            exit 0
+          fi
+          echo "::error::a benchmark allocates more often per operation: the summary of the run names it. If that is the price of the change, a maintainer sets the label allocs-accepted and runs this job again."
+          exit 1

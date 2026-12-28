@@ -71,12 +71,7 @@ func (c *otlpCollector) got(session string) int {
 //declscope:shared // the test of the JSON Lines status measures with them
 func otlpSessions(t *testing.T, c *config.Config) {
 	t.Helper()
-	pc, err := net.ListenPacket("udp4", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	addr := pc.LocalAddr().(*net.UDPAddr)
-	_ = pc.Close()
+	addr := &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1), Port: int(fixedPort(t))}
 	c.Reflector.Light.Listeners = []config.LightListener{{Listen: addr.String()}}
 	p := c.Sender.Defaults
 	p.Mode, p.ReceiverPort, p.Interval, p.Count, p.Timeout, p.Padding = "light", addr.Port, 10*time.Millisecond, 5, time.Second, 27

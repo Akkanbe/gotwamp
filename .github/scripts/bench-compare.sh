@@ -6,7 +6,9 @@
 # branch left origin/main. Its tree is checked out into a temporary directory
 # outside the repository and removed at the end.
 #
-#   BENCH_OUT       where the results go (default: bench/ in the repository)
+#   BENCH_OUT       the directory for the results (default: bench/ in the
+#                   repository); its base.txt, head.txt and benchstat.txt
+#                   are replaced, nothing else in it is touched
 #   BENCH_ROUNDS    how often each side runs (default 5)
 #   BENCH_TIME      -benchtime of a run (default 0.2s)
 #   BENCH_PACKAGES  the packages (default: every package with a benchmark)
@@ -57,9 +59,9 @@ else
 fi
 [[ ${#packages[@]} -gt 0 ]] || { echo "bench-compare.sh: no package has a benchmark" >&2; exit 2; }
 
-rm -rf "$out"
 mkdir -p "$out" "$tmp/bin/base" "$tmp/bin/head"
 out="$(cd "$out" && pwd)"
+rm -f "$out/base.txt" "$out/head.txt" "$out/benchstat.txt"
 
 # build SIDE TREE: the test binaries of the packages. A package that the base
 # does not have, or whose tests do not build there, has no base.

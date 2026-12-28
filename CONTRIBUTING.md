@@ -57,7 +57,7 @@ What a change calls for, beyond `make test-quick`:
 - **The path of a packet or of a result** (sender, reflector, store, exporters): `make bench-compare`. The job fails
   when a benchmark allocates more often per operation, which does not depend on the machine; it shows the times and
   fails nothing for them. If the allocation is the price of the change, say so in the pull request: a maintainer sets
-  the label `allocs-accepted`.
+  the label `allocs-accepted` and runs the job again.
 - **A script in `.github/scripts/`**: `make test-scripts`, which needs `jq`.
 
 CI fails when the race detector does not start on its runner. On a platform without it, use `make test RACE=`.
