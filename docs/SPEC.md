@@ -752,6 +752,8 @@ Client behavior when Individual Session Control (RFC 5938) has been negotiated:
 - Because Stop-N-Sessions has no Accept field, a stop that "invalidates the results" cannot be sent even for an aborted run (§5.3)
 - A run on a connection of its own starts and stops its one session with Start-N / Stop-N
 
+When the test socket fails while sessions run, the Stop-Sessions has Accept 1, for which RFC 5357 §3.8 says that the results SHOULD be considered invalid. gotwamp deviates: the run fails with a run error (stage `test`), and its results are marked aborted (`aborted_run`, §7.7), not invalid. They hold for the packets sent until then, and `invalid` tells a failure of the control connection, which has another exit code (§10.4). Only the failed run of a periodic monitoring session is marked invalid as well.
+
 #### 5.6.1 Sharing a Control Connection
 
 Monitoring sessions of gotwampd to the same peer can run on one control connection instead of one each. It is opt-in: only sessions with the same `control_group` (§9.2) share, and without the key nothing changes. An ad hoc measurement never joins one of these connections. ADR 0027 has the reasons.

@@ -791,10 +791,14 @@ requirements:
       SHOULD be considered invalid.
     full:
       control-client:
-        status: implemented
+        status: partial
         spec: ["5.6"]
         code: [internal/sender/full.go#RunFull]
         tests: [internal/sender.TestFullTerminalState, internal/sender.TestRunFullStopAfterSocketError]
+        note: >-
+          gotwamp sends a non-zero Accept in one case: its test socket failed. The run then has a run error, and its
+          results are marked aborted: they hold for the packets sent until then. Only the run of a periodic
+          monitoring session is marked invalid as well. SPEC 5.6 gives the reason.
 
   - id: RFC5357-3.8-04
     section: "3.8"
