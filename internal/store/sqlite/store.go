@@ -53,7 +53,7 @@ type Store struct {
 	infoIDs map[weak.Pointer[store.SessionInfo]]int64
 	payload *compactPayload
 	// undeleted are the deleted sessions whose results are still in the
-	// database, because a transaction failed, with the time of the deletion.
+	// database, because a transaction failed, with the time of the Delete.
 	// The writer owns it.
 	undeleted map[string]time.Time
 	// infos maps rows back to shared descriptions for the readers, weakly
@@ -71,6 +71,7 @@ type Store struct {
 type op struct {
 	event   *store.Event  // a result to insert
 	deleted string        // a session to delete
+	at      time.Time     // when deleted was
 	sweep   bool          // delete expired results now
 	done    chan struct{} // closed once everything before is committed
 }
@@ -325,11 +326,11 @@ func (s *Store) tail(session string, q store.PageQuery) ([]store.PageEntry, erro
 
 // Delete implements store.Store: the session's results go from memory at
 // once and from the database in order with the writes queued before. When the
-// database refuses, the writer tries again with every batch, every sweep and
-// at Close.
+// database refuses, the writer tries again with every batch that writes, every
+// sweep and at Close.
 func (s *Store) Delete(session string) {
 	s.mem.Delete(session)
-	s.queue(op{deleted: session})
+	s.queue(op{deleted: session, at: s.cfg.Now()})
 }
 
 // Stats returns the counters.
@@ -409,7 +410,10 @@ loop:
 			break loop
 		}
 	}
-	s.deleteAgain()
+	// A reader that waits for the writer needs no lock: do not wait for one.
+	if slices.ContainsFunc(ops, func(o op) bool { return o.event != nil || o.deleted != "" || o.sweep }) {
+		s.deleteAgain()
+	}
 	for rest := ops; len(rest) > 0; {
 		n, err := s.apply(rest)
 		if err != nil {
@@ -489,14 +493,14 @@ func (s *Store) apply(ops []op) (int, error) {
 func (s *Store) notDeleted(ops []op) {
 	for _, o := range ops {
 		if o.deleted != "" {
-			s.undeleted[o.deleted] = s.cfg.Now()
+			s.undeleted[o.deleted] = o.at
 			s.cfg.Logger.Warn("sqlite store: results of a deleted session not deleted; will be tried again", "session", o.deleted)
 		}
 	}
 }
 
 // deleteAgain catches up on the deletions that failed. A session of the same
-// name may have results again: those are later than the deletion.
+// name may have results again: those are later than the call of Delete.
 func (s *Store) deleteAgain() {
 	for name, at := range s.undeleted {
 		if _, err := s.db.Exec(`DELETE FROM results WHERE session = ? AND time_ns <= ?`, name, at.UnixNano()); err != nil {

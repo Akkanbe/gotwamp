@@ -5,6 +5,7 @@ package sqlite
 import (
 	"bytes"
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -107,7 +108,7 @@ func TestDeleteWhileLocked(t *testing.T) {
 	}
 	lock("BEGIN IMMEDIATE")
 	s.Delete("alpha")
-	s.queue(op{}) // still locked
+	s.queue(op{sweep: true}) // still locked
 	lock("ROLLBACK")
 	s.Publish(summary(time.Now()))
 	if n := len(s.Page("alpha", store.PageQuery{Since: now.Add(-time.Hour), Limit: 100})); n != 1 {
@@ -130,6 +131,83 @@ func TestDeleteWhileLocked(t *testing.T) {
 	defer s.Close()
 	if got := s.Sessions(); len(got) != 0 {
 		t.Errorf("sessions after reopening: %v", got)
+	}
+}
+
+// TestDeletePending: a deletion made up for later spares the results of the
+// session created again, from the time it was asked for on. Until then, reading
+// does not wait for the lock of another process.
+func TestDeletePending(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "r.db")
+	now := time.Now()
+	written(t, path, 10, now)
+	s, err := Open(Config{Path: path})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	exec := func(db *sql.DB, q string) {
+		t.Helper()
+		if _, err := db.Exec(q); err != nil {
+			t.Fatal(err)
+		}
+	}
+	exec(s.db, `CREATE TRIGGER refuse BEFORE DELETE ON results BEGIN SELECT RAISE(ABORT, 'refused'); END`)
+
+	// The deletion waits in the queue while the new session has a result.
+	conn, err := s.db.Conn(t.Context()) // the only connection
+	if err != nil {
+		t.Fatal(err)
+	}
+	waits := s.db.Stats().WaitCount
+	s.ops <- op{}
+	for s.db.Stats().WaitCount == waits { // until the writer waits for it
+		time.Sleep(time.Millisecond)
+	}
+	deleted := make(chan struct{})
+	go func() {
+		defer close(deleted)
+		s.Delete("alpha")
+	}()
+	for len(s.ops) == 0 {
+		time.Sleep(time.Millisecond)
+	}
+	time.Sleep(2 * time.Millisecond)
+	s.Publish(summary(time.Now()))
+	time.Sleep(2 * time.Millisecond)
+	_ = conn.Close()
+	<-deleted
+	page := func() int {
+		return len(s.Page("alpha", store.PageQuery{Since: now.Add(-time.Hour), Limit: 100}))
+	}
+	if n := page(); n != 11 {
+		t.Fatalf("%d results with the deletion refused, want 11", n)
+	}
+	exec(s.db, "DROP TRIGGER refuse")
+
+	exec(s.db, "PRAGMA busy_timeout = 60000")
+	other, err := openDB(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer other.Close()
+	exec(other, "BEGIN IMMEDIATE")
+	read := make(chan struct{})
+	go func() {
+		defer close(read)
+		page()
+	}()
+	select {
+	case <-read:
+	case <-time.After(5 * time.Second):
+		t.Error("reading waits for the lock")
+	}
+	exec(other, "ROLLBACK")
+	<-read
+
+	s.queue(op{sweep: true})
+	if n := page(); n != 1 {
+		t.Errorf("%d results, want the one since the deletion", n)
 	}
 }
 
@@ -167,12 +245,12 @@ func TestTransactionEnded(t *testing.T) {
 	for len(s.ops) > 0 {
 		time.Sleep(time.Millisecond)
 	}
-	for _, o := range []op{{deleted: "alpha"}, result("before", 1), result("large", 100_000), result("after", 1), result("last", 1)} {
+	for _, o := range []op{{deleted: "alpha", at: now}, result("before", 1), result("large", 100_000), result("after", 1), result("last", 1)} {
 		s.ops <- o
 	}
 	_ = conn.Close()
-	s.queue(op{}) // the batch, or the next one
-	s.queue(op{}) // makes up for the deletion
+	s.queue(op{})            // the batch, or the next one
+	s.queue(op{sweep: true}) // makes up for the deletion
 	rows, err := s.query(`SELECT ` + columns + ` FROM results ORDER BY id`)
 	if err != nil {
 		t.Fatal(err)
