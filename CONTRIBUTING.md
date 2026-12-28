@@ -65,7 +65,9 @@ make vuln    # govulncheck
 
 A workflow names an action by the full SHA of a commit, with the version in a comment
 (`uses: OWNER/REPO@<SHA> # v1.2.3`), because a tag can be moved to other code. `make lint` checks it, and Dependabot
-updates both. After a change in `.github/scripts/`, run `make test-scripts`, which needs `jq`.
+updates both. A step that uses `actions/checkout` sets `persist-credentials: false`, so that the token of the workflow
+is not left in `.git/config` for the steps that follow; a step that needs a token gets it in its environment.
+`make lint` checks that too. After a change in `.github/scripts/`, run `make test-scripts`, which needs `jq`.
 
 [declscope](https://github.com/mpyw/declscope) may be new to you. It treats one file as one namespace: a package-level
 declaration is private to its file unless it is marked `//declscope:shared // <reason>`. Run `declscope shrink ./...`,

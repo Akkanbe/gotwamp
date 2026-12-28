@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # test.sh: test the scripts that guard CI and the release (make test-scripts):
-# actions-pinned.sh, ci-passed.sh and race-detector.sh. Commands of the same
+# actions-pinned.sh, checkout-credentials.sh, ci-passed.sh and race-detector.sh.
+# Commands of the same
 # name in a directory at the front of PATH stand in for gh, go and sudo.
 set -euo pipefail
 
@@ -56,6 +57,25 @@ pinned "quoted" 1 "      - uses: \"actions/checkout@v7\""
 pinned "flow mapping" 1 "      - {name: x, uses: actions/checkout@v7}"
 pinned "value on the next line" 1 "      - uses:"
 pinned "container" 1 "      - uses: docker://alpine:3"
+
+### checkout-credentials.sh
+
+credentials() { # NAME STATUS STEPS: a workflow with the steps
+	printf 'on:\n  push:\n    tags:\n      - v*\njobs:\n  a:\n    steps:\n%b\n' "$3" >"$tmp/workflow.yml"
+	local text=""
+	if [[ $2 -ne 0 ]]; then text="workflow.yml:8: actions/checkout without"; fi
+	expect "checkout-credentials: $1" "$2" "$text" "$scripts/checkout-credentials.sh" "$tmp/workflow.yml"
+}
+checkout="      - uses: actions/checkout@$sha # v7.0.1"
+credentials "not kept" 0 "$checkout\n        with:\n          persist-credentials: false"
+credentials "not kept, with other settings" 0 "$checkout\n        with:\n          fetch-depth: 0 # all\n          persist-credentials: false # no token"
+credentials "under a name" 0 "      - name: Code\n        uses: actions/checkout@$sha # v7.0.1\n        with:\n          persist-credentials: false"
+credentials "another action" 0 "      - uses: actions/setup-go@$sha # v7.1.0"
+credentials "kept by default" 1 "$checkout"
+credentials "kept by default, last step of a job" 1 "$checkout\n  b:\n    steps:\n      - run: true\n        with:\n          persist-credentials: false"
+credentials "kept" 1 "$checkout\n        with:\n          persist-credentials: true"
+credentials "set in the next step" 1 "$checkout\n      - uses: actions/setup-go@$sha # v7.1.0\n        with:\n          persist-credentials: false"
+credentials "in a comment" 1 "$checkout\n        with:\n          # persist-credentials: false\n          fetch-depth: 0"
 
 ### ci-passed.sh
 

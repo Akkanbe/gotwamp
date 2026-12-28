@@ -91,6 +91,41 @@ sudo -g gotwamp gotwamp status
 journalctl -u gotwampd                                  # no "cannot read the clock state"
 ```
 
+## Settings of the repository
+
+The workflows cannot make these two settings; an owner of the repository does, once, before the first tag.
+
+**Who may create a release tag.** A `v*` tag starts the release, so a ruleset restricts the tags to the owners:
+*Settings → Rules → Rulesets → New ruleset → New tag ruleset*, enforcement *Active*, target `v*`
+(`refs/tags/v*`), the rules *Restrict creations*, *Restrict updates* and *Restrict deletions*, and the role
+*Repository admin* in the bypass list. The same with the API:
+
+```sh
+gh api -X POST repos/Akkanbe/gotwamp/rulesets --input - <<'JSON'
+{
+  "name": "release tags",
+  "target": "tag",
+  "enforcement": "active",
+  "conditions": {"ref_name": {"include": ["refs/tags/v*"], "exclude": []}},
+  "bypass_actors": [{"actor_id": 5, "actor_type": "RepositoryRole", "bypass_mode": "always"}],
+  "rules": [{"type": "creation"}, {"type": "update"}, {"type": "deletion"}]
+}
+JSON
+```
+
+`actor_id` 5 is the role of a repository admin. Afterwards only an admin can push, move or delete a `v*` tag;
+`release.yml` creates none, it publishes the release of a tag that exists. Check with
+`gh api repos/Akkanbe/gotwamp/rulesets`.
+
+**Actions pinned by commit.** `make lint` refuses a workflow of this repository that names an action by a tag
+(`.github/scripts/actions-pinned.sh`). GitHub can refuse to run one as well, whatever branch it comes from:
+*Settings → Actions → General*, the policy that requires actions to be pinned to a full-length commit SHA. Every
+action of the workflows meets it.
+
+What the workflows do themselves: every checkout sets `persist-credentials: false`
+(`.github/scripts/checkout-credentials.sh`, part of `make lint`), each job names the permissions of its token, and a
+release needs a passed run of `ci.yml` on the tagged commit.
+
 ## Testing the build without a tag
 
 `make release-snapshot` builds the same files into `dist/` without signing or publishing (cosign is not needed), as version `0.0.1-next` while the repository has no tag. It needs [goreleaser](https://goreleaser.com/install/); the workflows pin the version they use. `goreleaser check` validates the configuration. `make docker` builds the image for the local architecture.

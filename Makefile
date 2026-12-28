@@ -216,8 +216,9 @@ lint-proto: ## Run buf lint and check buf formatting
 	buf format --diff --exit-code
 
 .PHONY: lint-actions
-lint-actions: ## Check that the workflows pin every action by the SHA of a commit
+lint-actions: ## Check that the workflows pin every action by the SHA of a commit and keep no token after a checkout
 	.github/scripts/actions-pinned.sh
+	.github/scripts/checkout-credentials.sh
 
 .PHONY: test-scripts
 test-scripts: ## Test the scripts that guard CI and the release (.github/scripts/test.sh; needs jq)
