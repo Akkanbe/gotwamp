@@ -631,6 +631,11 @@ func (r *run) handle(n int, from netip.AddrPort, meta tstamp.RxMeta) bool {
 
 	r.mu.Lock()
 	res := w.acc.Add(rec)
+	if p.SenderSeq-w.first >= r.perWindow { // of a window that has been summarized
+		for _, open := range r.windows {
+			open.acc.ForeignReflection(p.Seq)
+		}
+	}
 	r.mu.Unlock()
 	if res.Kind == stats.KindAccepted {
 		w.format.accepted(p.ErrorEstimate)

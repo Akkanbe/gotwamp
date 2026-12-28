@@ -1225,6 +1225,58 @@ func TestWindowsOfOneSession(t *testing.T) {
 	})
 }
 
+// lateCopyLink is a link that delivers a second copy of the packet seq to the
+// reflector after a delay.
+type lateCopyLink struct {
+	*link
+	seq   uint32
+	delay time.Duration
+}
+
+func (l *lateCopyLink) WriteTo(b []byte, to netip.AddrPort, tos int) (time.Time, error) {
+	at, err := l.link.WriteTo(b, to, tos)
+	if binary.BigEndian.Uint32(b) == l.seq {
+		b := bytes.Clone(b)
+		time.AfterFunc(l.delay, func() { l.reflect(b, time.Now(), l.behave(l.seq)) })
+	}
+	return at, err
+}
+
+// TestCopyAfterWindow: a copy of the last packet of a window whose reply comes
+// when the window has closed took a number that the next window counts from, or
+// one of its own. The loss of that one is then not split, rather than reported
+// in the wrong direction. The windows after it have a base again.
+func TestCopyAfterWindow(t *testing.T) {
+	for _, tc := range []struct {
+		name       string
+		way, delay time.Duration
+	}{
+		{"reflected before the next window", 60 * time.Millisecond, 61 * time.Millisecond},
+		{"reflected in the next window", 5 * time.Millisecond, 130 * time.Millisecond},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				l := &lateCopyLink{link: newLink(), seq: 9, delay: tc.delay}
+				l.behave = func(seq uint32) behavior {
+					return behavior{fwd: tc.way, rev: tc.way, drop: seq == 15 || seq == 35}
+				}
+				cfg := testConfig(0)
+				cfg.Window, cfg.Timeout = time.Second, 500*time.Millisecond
+				ctx, cancel := context.WithCancel(t.Context())
+				time.AfterFunc(5*time.Second, cancel)
+				_, rec, _ := startRun(ctx, t, cfg, l.link, WithConn(l), withFull())
+				for i, want := range []struct{ stray, lost, fwd, rev uint64 }{{}, {stray: 1, lost: 1}, {}, {lost: 1, fwd: 1}} {
+					s := rec.summaries[i]
+					if s.LossSplitValid != (want.stray == 0) || s.Stray != want.stray || s.Lost != want.lost || s.LostForward != want.fwd || s.LostReverse != want.rev {
+						t.Errorf("window %d: valid %v stray %d lost %d forward %d reverse %d; want %+v",
+							i, s.LossSplitValid, s.Stray, s.Lost, s.LostForward, s.LostReverse, want)
+					}
+				}
+			})
+		})
+	}
+}
+
 // TestBlockingHook: hooks run on the receive path, so a hook that blocks
 // holds the run, cancellation included, until it returns; then the run
 // ends at once (Codex review M1: the daemon must queue its stream sends).
