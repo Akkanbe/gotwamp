@@ -257,6 +257,22 @@ func (r raw) closed() bool {
 	return errors.Is(err, io.EOF)
 }
 
+// closedAtOnce requires that the server closes the connection now, by itself.
+// The fake time of synctest moves on as soon as every goroutine waits: a
+// server that goes on reading would close too, when SERVWAIT or another timer
+// runs out, so that waiting for the close alone proves nothing.
+func (r raw) closedAtOnce(done <-chan struct{}) {
+	r.t.Helper()
+	start := time.Now()
+	if !r.closed() {
+		r.t.Error("the server sent more instead of closing the connection")
+	}
+	<-done
+	if d := time.Since(start); d != 0 {
+		r.t.Errorf("the server closed the connection after %v, want at once", d)
+	}
+}
+
 func (hs *harness) rawHandshake() (raw, <-chan struct{}) {
 	hs.t.Helper()
 	conn, done := hs.dial(clientAddr)
@@ -628,10 +644,7 @@ func TestSetupModes(t *testing.T) {
 						t.Errorf("Server-Start accept %v, want %v", ss.Accept, tt.accept)
 					}
 				}
-				if !r.closed() {
-					t.Error("connection left open")
-				}
-				<-done
+				r.closedAtOnce(done)
 			})
 		})
 	}
@@ -785,10 +798,7 @@ func TestCommandHandling(t *testing.T) {
 				r, done := hs.rawHandshake()
 				tt.run(r)
 				if tt.closed {
-					if !r.closed() {
-						t.Error("connection left open")
-					}
-					<-done
+					r.closedAtOnce(done)
 					return
 				}
 				synctest.Wait()

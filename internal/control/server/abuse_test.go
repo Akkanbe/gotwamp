@@ -400,11 +400,11 @@ func TestMaxConnectionsPerSource(t *testing.T) {
 		if m1 == 0 || m2 == 0 {
 			t.Fatalf("modes %v, %v within the limit", m1, m2)
 		}
-		m3, _, done3 := modes("192.0.2.1:1003")
+		m3, c3, done3 := modes("192.0.2.1:1003")
 		if m3 != 0 {
 			t.Errorf("third connection of one address: modes %v, want 0", m3)
 		}
-		<-done3
+		raw{t, c3}.closedAtOnce(done3)
 		m4, c4, done4 := modes("192.0.2.2:1001")
 		if m4 == 0 {
 			t.Error("another address refused")
@@ -418,11 +418,11 @@ func TestMaxConnectionsPerSource(t *testing.T) {
 		if m5 == 0 {
 			t.Error("refused after a slot was freed")
 		}
-		m6, _, done6 := modes("192.0.2.1:1005")
+		m6, c6, done6 := modes("192.0.2.1:1005")
 		if m6 != 0 {
 			t.Errorf("over the limit again: modes %v, want 0", m6)
 		}
-		<-done6
+		raw{t, c6}.closedAtOnce(done6)
 		_, _, _ = c2.Close(), c4.Close(), c5.Close()
 		<-done2
 		<-done4

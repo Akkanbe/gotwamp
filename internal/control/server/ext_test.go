@@ -250,10 +250,7 @@ func TestIndividualSessionControlRaw(t *testing.T) {
 						t.Errorf("answer %+v, %v; want Accept-Session with Accept 3 (RFC 5357 §3.5)", as, err)
 					}
 				}
-				<-done // a protocol violation closes the connection
-				if !r.closed() {
-					t.Error("connection still open")
-				}
+				r.closedAtOnce(done) // a protocol violation closes the connection
 			})
 		})
 	}
@@ -281,7 +278,7 @@ func TestIndividualSessionControlRaw(t *testing.T) {
 			if as.Accept != wire.AcceptNotSupported {
 				t.Errorf("answer %+v, want Accept-Session 3 (RFC 5357 §3.5)", as)
 			}
-			<-done
+			r.closedAtOnce(done)
 		})
 	})
 }

@@ -11,6 +11,7 @@ import (
 	"sync"
 	"testing"
 	"testing/synctest"
+	"time"
 
 	"github.com/Akkanbe/gotwamp/internal/control/client"
 	"github.com/Akkanbe/gotwamp/internal/control/keystore"
@@ -30,13 +31,18 @@ func aliceClient(modes wire.Modes) client.Config {
 	return client.Config{Modes: modes, KeyID: "alice", Passphrase: []byte("secretpass")}
 }
 
+// corruptOctet is in the SID field of a Request-TW-Session, which the server
+// does not read. The Command Number stays intact, so that only the HMAC of the
+// message can tell.
+const corruptOctet = 57
+
 // tapConn records what a connection writes and can corrupt one write.
 type tapConn struct {
 	net.Conn
 	mu      sync.Mutex
 	written []byte
 	writes  int
-	corrupt int // the write whose first octet is flipped, counting from 1; 0 for none
+	corrupt int // the write that is corrupted at corruptOctet, counting from 1; 0 for none
 }
 
 func (c *tapConn) Write(b []byte) (int, error) {
@@ -44,7 +50,7 @@ func (c *tapConn) Write(b []byte) (int, error) {
 	c.writes++
 	if c.writes == c.corrupt {
 		b = bytes.Clone(b)
-		b[0] ^= 1
+		b[corruptOctet] ^= 1
 	}
 	c.written = append(c.written, b...)
 	c.mu.Unlock()
@@ -200,7 +206,7 @@ func TestAuthRefusals(t *testing.T) {
 			if ss.Accept != wire.AcceptFailure || ss.StartTime != 0 {
 				t.Errorf("server-start %+v", ss)
 			}
-			<-done
+			r.closedAtOnce(done)
 		})
 	})
 }
@@ -253,7 +259,7 @@ func TestAuthReplay(t *testing.T) {
 		if ss.Accept != wire.AcceptFailure {
 			t.Errorf("replayed set-up-response: accept %v", ss.Accept)
 		}
-		<-done
+		r.closedAtOnce(done)
 	})
 }
 
@@ -272,10 +278,15 @@ func TestAuthIntegrity(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
+				start := time.Now()
 				if _, err := c.Request(t.Context(), client.Request{SenderPort: 50000}); err == nil {
 					t.Error("request accepted despite a corrupted message")
 				}
 				<-done
+				// Not when the client gives up, or SERVWAIT ends.
+				if d := time.Since(start); d != 0 {
+					t.Errorf("connection dropped after %v, want at once", d)
+				}
 				if len(hs.h.tried) != 0 {
 					t.Error("the server opened a session for a message that failed its HMAC")
 				}
