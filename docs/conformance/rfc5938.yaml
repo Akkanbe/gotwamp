@@ -91,7 +91,7 @@ requirements:
         code:
           - internal/control/server/isc.go#conn.acknowledge
           - internal/twamp/wire/auth.go#ControlCrypto.Verify
-        tests: [internal/sender.TestRunFullExtensions]
+        tests: [internal/control/server.TestAuthIntegrity, internal/sender.TestRunFullExtensions]
 
   - id: RFC5938-2-01
     section: "2"

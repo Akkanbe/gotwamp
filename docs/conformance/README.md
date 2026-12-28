@@ -35,10 +35,10 @@ the security modes the requirement applies to.
 | Profile, role | Applicable | Implemented | Partial | Not implemented | Unreviewed | Tested | Verified | NOS | Hardware | Not applicable |
 |---|--:|--:|--:|--:|--:|--:|--:|--:|--:|--:|
 | full, Control-Client | 103 | 95 | 5 | 3 | 0 | 90 | 31 | 0 | 0 | 0 |
-| full, Server | 120 | 107 | 7 | 6 | 0 | 106 | 33 | 0 | 0 | 2 |
+| full, Server | 120 | 107 | 7 | 6 | 0 | 107 | 33 | 0 | 0 | 2 |
 | full, Session-Sender | 64 | 61 | 3 | 0 | 0 | 52 | 22 | 0 | 0 | 0 |
 | full, Session-Reflector | 98 | 93 | 4 | 1 | 0 | 86 | 36 | 0 | 0 | 3 |
-| **All of full** | 385 | 356 | 19 | 10 | 0 | 334 | 122 | 0 | 0 | 5 |
+| **All of full** | 385 | 356 | 19 | 10 | 0 | 335 | 122 | 0 | 0 | 5 |
 | light, Session-Sender | 28 | 26 | 2 | 0 | 0 | 24 | 15 | 0 | 0 | 0 |
 | light, Session-Reflector | 50 | 49 | 0 | 1 | 0 | 47 | 24 | 0 | 0 | 6 |
 | **All of light** | 78 | 75 | 2 | 1 | 0 | 71 | 39 | 0 | 0 | 6 |
@@ -63,7 +63,7 @@ the security modes the requirement applies to.
 | 5618, Session-Sender | 3 | 3 | 0 | 0 | 0 | 0 | 3 | 0 | 0 | 0 |
 | 5618, Session-Reflector | 3 | 3 | 0 | 0 | 0 | 3 | 2 | 0 | 0 | 0 |
 | 5938, Control-Client | 21 | 20 | 0 | 1 | 0 | 19 | 0 | 0 | 0 | 0 |
-| 5938, Server | 27 | 27 | 0 | 0 | 0 | 26 | 0 | 0 | 0 | 0 |
+| 5938, Server | 27 | 27 | 0 | 0 | 0 | 27 | 0 | 0 | 0 | 0 |
 | 5938, Session-Sender | 2 | 2 | 0 | 0 | 0 | 1 | 0 | 0 | 0 | 0 |
 | 5938, Session-Reflector | 6 | 6 | 0 | 0 | 0 | 6 | 0 | 0 | 0 | 0 |
 | 6038, Control-Client | 12 | 12 | 0 | 0 | 0 | 9 | 4 | 0 | 0 | 0 |
@@ -115,7 +115,7 @@ the security modes the requirement applies to.
 
 | Profile, level | Applicable | Implemented | Partial | Not implemented | Unreviewed | Tested | Verified | NOS | Hardware | Not applicable |
 |---|--:|--:|--:|--:|--:|--:|--:|--:|--:|--:|
-| full, MUST | 204 | 193 | 9 | 2 | 0 | 176 | 51 | 0 | 0 | 4 |
+| full, MUST | 204 | 193 | 9 | 2 | 0 | 177 | 51 | 0 | 0 | 4 |
 | full, MUST NOT | 22 | 18 | 4 | 0 | 0 | 18 | 6 | 0 | 0 | 0 |
 | full, SHOULD | 48 | 39 | 4 | 5 | 0 | 38 | 6 | 0 | 0 | 0 |
 | full, SHOULD NOT | 6 | 4 | 0 | 2 | 0 | 4 | 0 | 0 | 0 | 0 |
@@ -210,7 +210,6 @@ The tests named exist but do not count, and – means that there is none. Most o
 | RFC5618-1-01 | full, Session-Sender | the Control-Client, the Server, the Session-Sender, and the Session-Reflector MUST all conform to the requirements of this mode as described in Sections 3, 4, and 5. | internal/sender.TestRunFullSecurity |
 | RFC5618-4.1.2-01 | full, Session-Sender | The Session-Sender packet format and content MUST follow the same procedure and guidelines as defined in Section 4.1.2 of [RFC4656] and Section 4.1.2 of [RFC5357] | internal/sender.TestRunFullSecurity |
 | RFC5618-4.1.2-02 | full, Session-Sender | the Session-Sender MUST support the mixed security mode (Unauthenticated TEST, Encrypted CONTROL, value 8, bit position 3) defined in Section 3.1 of this memo. | internal/sender.TestRunFullSecurity |
-| RFC5938-1-02 | full, Server | the HMAC (Hashed Message Authentication Code) MUST be calculated as defined in Section 3.2 of [RFC4656]. | internal/sender.TestRunFullExtensions |
 | RFC5938-2-01 | full, Session-Sender | the Control-Client, the Server, the Session-Sender, and the Session-Reflector MUST all conform to the requirements of that mode, as identified below. | internal/sender.TestRunFullExtensions |
 | RFC5938-3.1-06 | full, Control-Client | The Control-Client MAY also set Modes field bit 4 with other features and bit positions (such as the reflect octets feature). | internal/sender.TestRunFullExtensions |
 | RFC6038-3-01 | full, Control-Client; full, Session-Reflector | When the Server and Control-Client have agreed to use the Reflect Octets mode during control connection setup, then the Control-Client, the Server, the Session-Sender, and the Session-Reflector MUST all conform to the requirements of that mode, as identified below. | internal/sender.TestRunFullExtensions |
