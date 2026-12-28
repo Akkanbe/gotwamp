@@ -183,6 +183,7 @@ func BenchmarkEncodePayload(b *testing.B) {
 }
 
 func TestPayloadFormats(t *testing.T) {
+	t.Parallel() // compresses payloads of up to 64 times the limit
 	if b, err := payloadJSON([]byte(`{"Sent":1}`)); err != nil || string(b) != `{"Sent":1}` {
 		t.Errorf("JSON of version 1: %q, %v", b, err)
 	}

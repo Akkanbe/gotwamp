@@ -568,6 +568,7 @@ func realisticSummary(i int) *sender.Summary {
 // TestRowSize: a result takes at most 1 KiB of the database file, row,
 // payload and indexes included (soak: 4.1 KiB as JSON).
 func TestRowSize(t *testing.T) {
+	t.Parallel() // writes 4,000 summaries
 	path := filepath.Join(t.TempDir(), "results.db")
 	s, err := sqlite.Open(sqlite.Config{Path: path, Retention: -1})
 	if err != nil {
