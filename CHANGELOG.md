@@ -184,6 +184,9 @@ What changed on `main` before the first release, for those who built gotwamp fro
 - API: `warnings` in `ResolveTestResponse`, `CreateSessionResponse` and `UpdateSessionResponse` carries those sentences, and for a session also the label names that begin with `__`. `gotwamp ping --dry-run --json` has the new member.
 - docs/ops/metrics.md says what a scrape costs for each 1,000 sessions and how to choose the `scrape_timeout` of Prometheus.
 
+- `THIRD_PARTY_LICENSES`, the licenses and notices of the Go library and of the modules in the binaries, in the archives, the packages and the image. The deb, the rpm and the image also have the license of gotwamp itself, which was missing.
+- Packets that the host could not send (no route, a local packet filter, a full queue) are reported: `send_errors` in the run summary of the API and JSON output, `N could not be sent` in the summaries of the CLI, the metrics `gotwamp_sender_packets_send_errors_total` and `gotwamp.sender.packets.send_errors`, and a warning with the number and the cause in the log of gotwampd.
+
 ### Changed
 
 - A Light test that sets a `key_id` and has no `stamp_authenticated` or `stamp_hmac_tlv` to use it is refused (`key_id: a TWAMP Light test uses a key only with …`), in `sender.sessions` and in requests. It was accepted and ran unprotected; only `gotwamp ping --light --key-id` was refused, on the command line, also where `sender.defaults` protected the test.
@@ -286,6 +289,17 @@ From the audit of the whole implementation (2026-12-27, SPEC 0.19). What a user 
 - `gotwamp session list` and `gotwamp reflector sessions` give each page the time of `--rpc-timeout`, as `gotwamp stats` does. A list that took longer than 30 s in all ended with "did not answer".
 - The time that `gotwamp ping` waits for a run, and the 5 minutes that the `run_test` tool allows a test, no longer count `end_delay` for a TWAMP Light test, which does not wait for it.
 - The answer to a scrape of `/metrics` is written in pieces of 64 KiB. A scrape without compression takes about a third less time (10,000 sessions with 8 labels: 4.9 s → 3.4 s); with gzip, as Prometheus asks for it, the time is unchanged. The output is the same.
+
+- The loss of a run with packets that could not be sent is not usable, and a threshold on it no longer passes. It is breached when it would be even with a reply to every packet that was not sent, and otherwise not evaluated (reason `send_errors`, exit status 6 of `gotwamp ping --fail-on`).
+- A run or window of which no packet could be sent counts as a failure: `last_run_success` is 0, `runs_total` has it as `error`, and `gotwamp ping` prints the cause.
+- After a packet that the host did not permit (a packet filter or an IPsec policy), the round-trip times use the user-space send time for the rest of the run, and `tx_timestamp_missing` rises. A continuous session gets the kernel transmit timestamps back when it is stopped and started.
+- The systemd unit is of `Type=notify`: `systemctl start gotwampd` returns once gotwampd serves, and fails if it does not start.
+- `gotwamp watch` says on stderr when gotwampd has stopped and exits with 3. Before, it ended with exit code 0 and no message.
+- `gotwamp session add -f` and `session update -f` refuse a file with more than one YAML document, of which only the first was read. They also refuse an empty list for `extensions`, `require_extensions` or `stamp_tlvs`, which took the list of `sender.defaults` without a word, unless the mode in the file has no use for the list.
+- `--label` of `gotwamp session add` and `session update` takes exactly one `KEY=VALUE` and keeps the value as it is, quotes and commas included. `--label a=1,b=2` is now one label with the value `1,b=2`: give `--label` twice for two labels.
+- `--isc=false` and `--symmetrical=false` were ignored when `sender.defaults` asks for the extension. They now turn it off next to the other extension flag, and are refused with exit code 2 where a request to gotwampd cannot say it.
+- An `--rpc-timeout` (or `--timeout`) above 8760h, a year, is refused with exit code 2. Very large values made tests fail at once.
+- A mistyped subcommand, such as `gotwamp session lst`, prints its error on stderr only. Before, the help of the parent command went to stdout.
 
 ### Removed
 
@@ -403,6 +417,50 @@ Found by the audit of the whole implementation (2026-12-27). Each has a test tha
 - With the SQLite store, `GetSessionStats` with a `since` before 1970 left out the results from before 1970, which a host with an unset clock writes.
 - Documents corrected against the code, with no change of behaviour: the flow key of the Light reflector, what a closed control connection releases, Receiver Ports below 1024, the conditions for a valid one-way delay, the percentile method, `session start` and `stop` (which were described the wrong way round), a `count` of 0 (refused, not the default), the levels of the log records, fields missing from the proto listing and the JSON Lines records, defaults missing from Appendix A, a metric name that does not exist (`gotwamp_reflector_drops_total`), and the state of PLAN §3 to §9. Tests now check every metric name in `docs/ops` and the README.
 
+- `reflector.light.acl` and `reflector.control.acl` match link-local IPv6 sources, whose address has a zone. An entry with a zone is refused; it lost its zone without a word before.
+- Replies that the reflector could not send are counted with the new drop reason `send_failed` and logged at most once a minute.
+- With `stamp_authenticated` and an `ssid`, a reply that the key does not verify counts as `auth`, not as `foreign_source`.
+- Where a network driver gives no transmit timestamps, short intervals no longer make the receiver fall behind and report loss that did not happen. `tx_timestamp_wait` now counts from the arrival of the reply.
+- After a packet that the host did not permit, such as by an IPsec policy, later packets no longer get the transmit timestamp of another packet, which made the round-trip times too small.
+- With `timestamping: hardware`, the transmit time of a network card whose clock is off is no longer used while its receive times are rejected; it could shorten the round-trip times unnoticed.
+- A Light target with an IPv6 zone in digits, such as `fe80::1%2`, no longer loses every reply as `foreign_source`. An interface that has the digits as its name comes before the one with that index.
+- In a continuous session, a late copy of a packet of an earlier window no longer makes the next window report forward loss as reverse loss. That window has no loss split.
+- The summary of the CLI says that the timestamps gave no usable delay, and why, instead of `no replies` when replies did arrive.
+- A continuous session with a control_group recovers after an outage longer than the reflector's REFWAIT. It used to report 100% loss until it was restarted; now a run without a reply for 10 minutes (counted in whole windows, at least one) ends with the error "no reply for 10m0s, the server may have ended the session", and the next run asks for a new session on the same connection.
+- With Individual Session Control, a measurement whose session the reflector ended for want of packets (REFWAIT) is no longer marked invalid: the reflector acknowledges the first stop of such a session.
+- A run on a shared control connection fails after control_timeout when the server is so slow over the commands of the other sessions that its own request or start does not get its turn. It used to wait without a limit; the connection and the other sessions go on.
+- A comparison in Full no longer fails now and then against a reflector that takes one session per connection and limits the connections or sessions of a client to the number of rows. gotwamp waits, a second at most, until the reflector has closed the first connection before it opens one for each row.
+- The text of an API error is at most 4,096 octets long. Longer ones, such as the list of problems of a refused reload, made the client close its connection; the log still has them all.
+- `systemctl reload gotwampd` (SIGHUP) while gotwampd still starts no longer ends it: it reloads once it has started.
+- A reload fails, as the start does, if `sender.defaults` name a key that gotwampd has not read, also with `sender.enabled: false`. It reported success before, and the tests on the defaults or the next restart then failed.
+- The keys of `sender.defaults` are checked together with the profile named there: `ssid` or `stamp_tlvs` next to `profile: srlinux-stamp` are accepted, and values that the profile rules out are reported.
+- A session or test with `stamp: false` also drops the `ssid` it inherits from `sender.defaults`, instead of being refused, and does so in TWAMP Full too.
+- A reload no longer restarts a session, or asks for a restart of gotwampd, when a key is only written out with its default value, such as `labels: {}` or `ipv: auto`. The output of `gotwamp config resolve` loads without changes too.
+- A monitoring session created while another client deletes the one of the same name no longer loses its first metrics. Its creation waits until the results and metrics of the deleted one are gone.
+- The group of `daemon.api.socket_group` can reach the API socket when gotwampd creates its directory: the directory now gets that group.
+- The JSON Schema of the configuration accepts a session name made of digits.
+- systemd no longer logs a warning about the mode of `/etc/gotwamp` at every start of the service.
+- gotwampd no longer hangs at startup, deaf to SIGTERM, when `export.jsonl.path` is a FIFO that no process reads. It starts, drops and counts the records, and writes them as soon as a process reads the FIFO.
+- The JSON Lines output no longer rotates a FIFO, a device, `/dev/stdout` or `/dev/stderr`, which cut the reader off and went on in a regular file.
+- `export.jsonl.path: /dev/stdout` or `/dev/stderr` now also works when it is a socket, such as the systemd journal, or a pipe of another user; gotwampd refused to start with these. When it is a file opened without append (`2>file`), the log no longer overwrites the records.
+- On a full disk, the JSON Lines output no longer logs a recovery and a new failure every second, and its error stays in the status until records are written again.
+- An error of writing the old JSON Lines file out during a rotation no longer stays as the exporter's error, and no longer makes gotwampd exit with status 3, once the new file works.
+- After the target, mode or labels of a session change, `/metrics` no longer shows the counters, histograms and last-run values of the old definition under the new labels. The metrics of the session start from zero, as the OTLP ones already did.
+- With cumulative OTLP metrics, the sum of the skipped runs no longer goes back in time when the summary of a run follows a run skipped meanwhile.
+- A `store.sqlite.path` that begins with `//` no longer has the healthy database moved aside as corrupt.
+- Deleting a session while another process locks the SQLite database, or while the disk is full, no longer leaves its results behind. gotwampd names the session in the log and deletes the results with the next ones it writes, every hour and on shutdown; a session created again under that name keeps its new results.
+- After a full disk interrupts a batch of results, those that SQLite still stores are counted as written, not as failed.
+- A second Ctrl-C or SIGTERM always ends `gotwamp` within a second with exit code 130, also when it is stuck writing to a pipe that nobody reads or reading from one without data.
+- Output to a closed pipe, such as `gotwamp watch | head -1`, ends every command with exit code 1 as documented, instead of with SIGPIPE (141 in a shell). `gotwamp mcp` goes on when its client has closed stderr.
+- `gotwamp watch --server` ends with exit code 3 within about 7 minutes when the host of gotwampd or the path to it is gone, instead of after about two hours.
+- `--server` accepts an IPv6 address with a zone, such as `[fe80::1%eth0]:9443`.
+- `gotwamp ping` through gotwampd and `run_test` of `gotwamp mcp` wait for the control timeout of the test, given or inherited, before they blame gotwampd. A silent server is reported as a control timeout (exit code 4 of `ping`) also with a long `control_timeout` or a short `--rpc-timeout`.
+- `gotwamp ping` warns on stderr when packet lines are missing in the table output because the reader was too slow, as `-M` and `-R` do.
+- `gotwamp ping -M` leaves replies with a negative round-trip time out of the delays, percentiles and buckets.
+- The explanation of malformed replies names 112 octets for a reply in the authenticated mode of STAMP, not 41.
+- `gotwamp stats`, `watch` and `session list` mark a run whose control connection failed as `invalid`.
+- `gotwamp mcp` logs a call that it refuses because too many are in progress.
+
 ### Security
 
 - Go 1.26.9 (`go` directive) and golang.org/x/net v0.61.0: fixes GO-2026-6607 (crypto/tls), GO-2026-6608 (net/textproto), GO-2026-6611 / 6612 / 6613 / 6617 (net/http and the HTTP/2 framer that gRPC uses).
@@ -424,6 +482,11 @@ Found by the audit of the whole implementation (2026-12-27). Each has a test tha
 - The text output of `gotwamp` escapes control characters and octets that are not UTF-8 in labels, names, addresses and messages (`\x1b`, `\u009b`), so that text from gotwampd, a peer or a file cannot act on the terminal or pass for lines of the output. The JSON output writes them as `\uXXXX` (docs/ops/output.md).
 - One client can no longer take every session slot of a Full reflector or every flow of a Light reflector, where the new limits per source are set, and a host with an IPv6 /64 no longer passes a limit per source by changing its address.
 - SQLite store: a corrupt result row that would unpack to more than 1MiB is skipped with a warning. A row of 65 kB could be made to unpack to 64 MiB.
+
+- A TWAMP Light or Full reflector drops a packet that carries one of its own addresses and ports as the source (drop reason `loop`). One such forged packet made it answer itself without end.
+- The TWAMP-Control server refuses a Receiver Address that is multicast, broadcast or the wildcard address with Accept 3. A multicast one opened the test socket on every address of the host, and could take the packets of another UDP service that shares its port.
+- One API request can no longer make gotwampd use gigabytes of memory: lists of extensions and STAMP TLVs that are too long are refused at once, and a validation error lists at most 1,000 problems. A client with read-only access could do this.
+- gotwampd limits the RPCs in progress on one connection, and the open gRPC reflection streams of all clients together to 32.
 
 [Unreleased]: https://github.com/Akkanbe/gotwamp/compare/v0.9.0...HEAD
 [0.9.0]: https://github.com/Akkanbe/gotwamp/releases/tag/v0.9.0

@@ -2,9 +2,9 @@
 
 | Item | Value |
 |------|------|
-| Version | 0.22 (draft) |
+| Version | 0.23 |
 | Created | 2026-10-03 |
-| Updated | 2026-12-28 (0.22) |
+| Updated | 2026-12-28 (0.23) |
 | Subject | gotwamp (a TWAMP Sender / Reflector implementation in Go) |
 | Related documents | [docs/PLAN.md](PLAN.md) implementation plan, [docs/research/](research/) research notes |
 
@@ -25,7 +25,7 @@ Version history:
 | 0.1 | 2026-10-03 | Initial version (draft) |
 | 0.2 | 2026-10-04 | Reflects the audit's SPEC fix proposals (9 from audit-fixes-base, 2 from audit-fixes-wire) and the "align the specification with the implementation" items of audit audit-spec §2.2. Implemented behaviour is taken as authoritative; where there was a choice, the implemented option was adopted (W5: (b), B23: (a)). The changes are listed in the table below |
 | 0.3 | 2026-10-04 | Reflects M7 (authenticated modes, hardware timestamping, TCP + mTLS) and the results of maintenance reviews A / B. The changes are listed in the "Changes in 0.3" table |
-| 0.4 | 2026-10-05 | (Same-day correction: aligned the SQLite storage format (version 2 compression) and the read range of `--since` in §9.4 and §13 with the implementation. Codex round 4 N2) Reflects the rest of M7 (RFC 5938 / RFC 6038 / STAMP, the SQLite result store) and the completed wiring into the daemon / CLI (A / E / M, hardware, daily rotation), and removes the "pending wiring" notes of 0.3. The Full reflector does not enforce Start Time by default (`enforce_start_time`, CMP-26). The changes are listed in the "Changes in 0.4" table |
+| 0.4 | 2026-10-05 | (Same-day correction: aligned the SQLite storage format (version 2 compression) and the read range of `--since` in §9.4 and §13 with the implementation.) Reflects the rest of M7 (RFC 5938 / RFC 6038 / STAMP, the SQLite result store) and the completed wiring into the daemon / CLI (A / E / M, hardware, daily rotation), and removes the "pending wiring" notes of 0.3. The Full reflector does not enforce Start Time by default (`enforce_start_time`, CMP-26). The changes are listed in the "Changes in 0.4" table |
 | 0.5 | 2026-11-15 | §5.6: loss of the control connection ends the `end_delay` wait; the summary of a bounded Full run is reported after Stop-Sessions, and is invalid when the control connection was lost or Stop-Sessions failed (the fixes taken from pull request #1). No other section changes |
 | 0.6 | 2026-12-26 | Reflects the next phase of the plan (N1, N4, N5, N6): `reflector.control.enforce_start_time` is wired, the default padding of the Authenticated / Encrypted modes is 64 (ADR 0015), HMAC mismatches are their own reason `auth` and the sender's discards are counted by reason (ADR 0016), rejected hardware timestamps are exported, OTLP export (ADR 0018), `gotwamp ping --direct` and the `internal/testrun` layer (ADR 0019). The "pending wiring" notes of 0.4 are removed. The changes are listed in the "Changes in 0.6" table |
 | 0.7 | 2026-12-26 | (Second update of the day.) Reflects the follow-ups to the next phase: DSCP and ECN monitoring (RFC 7750) in TWAMP Full with Modes bit 8, the receive buffer settings `reflector.read_buffer` / `sender.read_buffer`, the exporters in `GetStatus` and `gotwamp status`, and the memory target of §12.1 restated as a sizing formula (the default `result_history` stays 1440). The changes are listed in the "Changes in 0.7" table |
@@ -44,6 +44,7 @@ Version history:
 | 0.20 | 2026-12-27 | Seventh update of the day. What the audit of 0.19 left for a decision (docs/PLAN.md §11 #42–#49), and the document against the implementation. New: limits per source of the reflector and IPv6 sources counted by prefix, `GetSessionStats` in pages, time limits of the metrics server. Refused now: flags that had no effect, fractions for integer keys, control characters in free text, secret files that are not regular files. Clock steps no longer reach the sender's timeouts, the times of its windows and the Light flows. Sentences that the implementation did not match are corrected. Details in "Changes in 0.20" |
 | 0.21 | 2026-12-28 | What 0.20 found and left (docs/PLAN.md §11 #50–#52). New: `warnings` in the answers of `ResolveTest`, `CreateSession` and `UpdateSession` for settings without effect, which the configuration check, `gotwamp ping`, `session add\|update` and `gotwamp mcp` report. Refused now: `--light` with `--control-timeout`, `--zero-addresses` or `--start-time`, `--rpc-timeout 0`, a `--tls-key` that others can read. The outputs escape bidirectional controls, and the JSON output DEL and the C1 characters. `gotwamp stats` has `--rpc-timeout` for each page. `SESSION_STATE_CREATED` is deprecated and `Store.Range` is gone. The cost of a large scrape is corrected. Details in "Changes in 0.21" |
 | 0.22 | 2026-12-28 | Second update of the day. What 0.21 found and left (docs/PLAN.md §11 #53). Free text may not have bidirectional controls, U+2028 or U+2029 either, and the table output escapes U+2028 and U+2029 like the JSON output. `gotwamp session list` and `reflector sessions` have `--rpc-timeout` for each page. The time limit of a Light test leaves out `end_delay`. The answer to a scrape is written in pieces of 64 KiB. Details in "Changes in 0.22" |
+| 0.23 | 2026-12-28 | Third update of the day: what an audit of the whole implementation before v0.9.0 found (docs/PLAN.md §11 #55). New: packets that the host could not send are counted and take the quality of the loss; the drop reasons `loop` and `send_failed`; a session on a shared connection starts anew after a long silence; refused Receiver Addresses; bounds on what one API request costs; what the JSON Lines output does with FIFOs, devices and sockets; `Type=notify`. Details in "Changes in 0.23" |
 
 Changes in 0.2:
 
@@ -56,7 +57,7 @@ Changes in 0.2:
 | §5.10 / §6.4 | `max_padding` is at least 1. Full refuses, with Accept 3 at Request time, padding that does not fit within max_packet_size | base proposal 2, wire proposal 1 (W5 (b)) |
 | §6.5 | Discarded replies are split into malformed / late / stray, with the total in `packets_stray_total`. Duplicates after the timeout are late or stray | audit-spec U5, U6 |
 | §7.1 / §7.6 | If either end has Multiplier 0, `max_clock_error_unknown` is set (`max_clock_error` is the sum over the known ends only) | audit-spec U7 |
-| §7.2 | Added `pending`, `late` / `stray`, `loss_split_valid`. The denominator of `loss_ratio` is now sent − pending. Stated the baseline and computation conditions of the forward/reverse path breakdown, aligned with the implementation (Codex re-review M5) | consistency with the implementation (accompanies U1) |
+| §7.2 | Added `pending`, `late` / `stray`, `loss_split_valid`. The denominator of `loss_ratio` is now sent − pending. Stated the baseline and computation conditions of the forward/reverse path breakdown, aligned with the implementation | consistency with the implementation (accompanies U1) |
 | §8.4 | `method_error` config keys `kernel_error` / `userspace_error`, and the handling of 0 = default. The Reflector's kernel mode uses max(userspace, kernel). When the clock cannot be read, the error is encoded as 16s (Scale 63 / Multiplier 255 are not used) | base proposals 1, 7 (B23 (a)), audit-spec U9, wire W3 |
 | §9.1 | Even when `--config` is given explicitly, the daemon starts with defaults if the file does not exist. Exit code 3. RPCs during shutdown return Aborted | base proposal 6 |
 | §9.2 | Added `daemon.clock.kernel_error`, `daemon.limits.max_concurrent_tests` / `max_watchers`, `sender.defaults.reflector_sequence` / `dscp_ecn_monitoring`, `reflector.light.dscp_ecn_monitoring`. `max_padding` ≥ 1, `pbkdf2_count` is a power of 2, list of reserved label names, `reflector.control.dscp` is reserved | base proposals 1, 2, 3 |
@@ -64,7 +65,7 @@ Changes in 0.2:
 | §9.4 | run_error is kept in the same ring as summary. Per-packet records use a 64-octet compressed format (the retained fields are listed) | audit-spec U2, U4 |
 | §9.5 | Proto additions (`StopTest`, `RunStage.INTERNAL`, `ReflectorSequence`, `TestSpec.dscp_ecn_monitoring`, PacketResult 22–24, RunSummary 30–36, ClockInfo additions, `DscpReflected`). The `RunTest` count takes the default when unspecified (1–100,000) | base proposal 4 (B11, B21) |
 | §9.6 | Full's `listener` label is the comma-separated addresses of the control listeners. Added the implemented counters (stray, negative_owd, invalid_rtt, missing TX timestamps, PTP, RFC 7750, jsonl_dropped) | base proposal 8 (B28), consistency with the implementation |
-| §9.7 | Additional fields of summary / packet records, and shutdown with a deadline | consistency with the implementation (U7, RFC 7750, Codex re-review M9) |
+| §9.7 | Additional fields of summary / packet records, and shutdown with a deadline | consistency with the implementation (U7, RFC 7750) |
 | §10.3 | `--reflector-sequence`, `--dscp-ecn`, `--rpc-timeout`. `--ttl 0` / `-p 0` are not allowed. The fragmentation warning is decided from the resolved values in RunStarted. The unsync note goes on both lines, and an unknown error is shown as "max error unknown" | base proposal 5 (B20) |
 | §10.4 | Aborted from a daemon that is shutting down yields exit code 1 | base proposal 6 |
 | §12.4 | `/healthz` returns 200 if it can connect to the API socket | base proposal 9 |
@@ -187,6 +188,25 @@ Changes in 0.11 (2026-12-26, the sixth update of the day. Reflects the first ite
 | §5.4 / §6.4 / §6.6 / §7.6 / §8.3 / §8.4 / §8.7 (new) / §9 / §10 / §11.2 / §13 / Appendix A | PTPv2 timestamps (RFC 8186): Modes bit 9, `timestamp_format`, reply in kind (CMP-24), the TAI offset (`daemon.clock.tai_offset`), the format reported for each end | PLAN P4 |
 | §11.2 / §11.3 | Each compatibility knob names the peers it was verified against, or "from documentation". The perfSONAR items of §11.3 are closed, and the RFC 5938 / 6038 / 7750 / STAMP, IPv4-mapped and SR Linux items are narrowed | PLAN P2, docs/conformance |
 
+
+Changes in 0.23 (2026-12-28, the third update of the day. What the audit before v0.9.0 found):
+
+| Section | Summary of changes | Source |
+|----|----------|------|
+| §6.4 / §6.5 / §6.6 / §9.6 | A reflector drops a packet whose source is itself (`loop`), and counts and logs the replies it could not send (`send_failed`). ACLs match link-local sources without their zone, and an entry has none. The SSID of a reply is compared after its HMAC | PLAN §11 #55 |
+| §6.5 / §7.2 / §7.7 / §9.5 / §9.6 / §9.8 / §10.3 / §10.4 | `send_errors`: packets that the host could not send. The loss is not usable then, a threshold on it does not pass, and a run or window that could send nothing is a failure | PLAN §11 #55 |
+| §7.2 | A window has no loss split when a copy of a packet of an earlier window falls into it | PLAN §11 #55 |
+| §8.1 / §8.2 | `tx_timestamp_wait` counts from the arrival of the reply. The kernel transmit timestamps of a socket end after EPERM, because the kernel may or may not have numbered the packet. A hardware T1' is not used while the receive times of the card are rejected | PLAN §11 #55 |
+| §6.1.1 / §10.1 | A zone in digits of a link-local target is the name of an interface, or else its index. `--server` takes an address with a zone | PLAN §11 #55 |
+| §5.6.1 / §5.6.2 / §5.7 / Appendix A | Shared control connections: a run without a reply for 10 minutes ends and the next one requests the session again; the wait for a turn is bounded by `control_timeout`. The first Stop-N-Sessions for a session that REFWAIT ended is acknowledged with Accept 0 | PLAN §11 #55 |
+| §5.8 | The Server refuses a multicast, broadcast or wildcard Receiver Address with Accept 3 | PLAN §11 #55 |
+| §9.1 / §9.10 | SIGHUP during the start is kept until gotwampd has started. The unit is `Type=notify`; the directory of the API socket gets `socket_group` | PLAN §11 #55 |
+| §9.2 / §9.3 | `sender.defaults` are checked with their profile, and their key on a reload as at the start. `stamp: false` drops the inherited `ssid`. A key written out with its default is no change. The name of a deleted session is free once its results and metrics are gone | PLAN §11 #55 |
+| §9.5 / §9.8 / §12.3 | Bounds on one API request: the length of lists, the number of problems reported, the length of a status text, RPCs on a connection, reflection streams | PLAN §11 #55 |
+| §9.4 | A path of the SQLite store is taken as written. A deletion that the database refuses is made up for. A window that fails leaves the records of the others | PLAN §11 #55 |
+| §9.6 / §9.11 | The metrics of a session start anew when its target, mode or labels change. A cumulative sum does not go back in time | PLAN §11 #55 |
+| §9.7 | JSON Lines to a FIFO, a device or a socket: no wait for a reader, no rotation. When a failure counts as recovered | PLAN §11 #55 |
+| §10.1 / §10.2 / §10.3 / §10.4 / §10.8 | The CLI: the second signal always ends it, a closed pipe gives exit code 1, `watch` without gotwampd exits with 3; `--isc=false` and `--symmetrical=false`; one YAML document per session file; time limits include `control_timeout` | PLAN §11 #55 |
 
 Changes in 0.22 (2026-12-28, the second update of the day. What 0.21 found and left):
 
