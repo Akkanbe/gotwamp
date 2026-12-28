@@ -586,7 +586,7 @@ The result store (run / window summaries and run_error). The default is in memor
 | Key | Default | Validation | Description |
 |------|------|------|------|
 | `backend` | `memory` | `memory` / `sqlite` | Result store type |
-| `sqlite.path` | `/var/lib/gotwamp/results.db` | Absolute path; the parent directory must exist | DB file (under the systemd `StateDirectory`). `-wal` / `-shm` are created in the same place. The path is the name of the file as written, `#`, `?` and `%` included |
+| `sqlite.path` | `/var/lib/gotwamp/results.db` | Absolute path. Its directory must exist when gotwampd starts; `gotwamp config validate` does not check it, since it can run on another host | DB file (under the systemd `StateDirectory`). `-wal` / `-shm` are created in the same place. The path is the name of the file as written, `#`, `?` and `%` included |
 | `sqlite.retention` | `720h` | 0 or greater. 0 means forever | How long results are kept. Old entries are deleted at startup and every hour |
 | `sqlite.max_size` | `0` | Size. 0 disables the warning | A warning is logged when the DB plus WAL exceeds this (a hint to shorten `retention`) |
 | `sqlite.on_corrupt` | `reset` | `reset` / `fail` | Handling of a corrupt DB. `reset` moves it aside to `<path>.corrupt-<UTC time>` and starts with an empty DB (Warn). `fail` does not start (exit code 2). A DB with a schema from a newer version does not start in either case. Nor does one that is locked by another process, that may not be opened or written, or whose disk is full: that says nothing about its content, and the file is left where it is |
