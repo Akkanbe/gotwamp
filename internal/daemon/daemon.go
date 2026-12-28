@@ -229,12 +229,12 @@ func Start(ctx context.Context, cfg *config.Config, opts Options) (_ *Daemon, er
 	}
 	runs := newRunSink(sinks)
 	var controlSetup func(*store.SessionInfo, time.Duration)
-	// removed frees the results and the metrics of a deleted session, whether
-	// the API or a reload deleted it.
-	removed := func(name string) {
+	// forget frees the metrics of a deleted session, whether the API or a
+	// reload deleted it. Its results, which may take the database long, go
+	// after the metrics of every session deleted with it.
+	forget := func(name string) {
 		runs.forget(name)
 		thresholds.forget(name)
-		d.results.Delete(name)
 		if collector != nil {
 			collector.Forget(name)
 		}
@@ -251,7 +251,7 @@ func Start(ctx context.Context, cfg *config.Config, opts Options) (_ *Daemon, er
 	if cfg.Sender.Enabled {
 		d.sched = schedule.New(schedule.Config{
 			Runner: run, Sink: runs, MaxSessions: cfg.Daemon.Limits.MaxSessions, Logger: d.log.With("component", "schedule"),
-			Ended: d.controls.Leave, Removed: removed,
+			Ended: d.controls.Leave, Forget: forget, Removed: d.results.Delete,
 		})
 		specs, err := configSessions(cfg, keys.sender)
 		if err != nil {

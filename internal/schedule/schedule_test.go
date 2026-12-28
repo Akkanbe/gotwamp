@@ -778,6 +778,32 @@ func TestRemovedHoldsUpItsName(t *testing.T) {
 	}
 }
 
+// TestForgetComesFirst: every session that an operation removed is forgotten
+// before the first is freed, which may take long.
+func TestForgetComesFirst(t *testing.T) {
+	var calls []string
+	s := New(Config{
+		Runner:  newFakeRunner(lasting(time.Second)),
+		Forget:  func(name string) { calls = append(calls, "forget "+name) },
+		Removed: func(name string) { calls = append(calls, "remove "+name) },
+		Logger:  slog.New(slog.DiscardHandler),
+	})
+	defer s.Close()
+	if _, err := s.Update([]SessionSpec{periodic("a", time.Hour), periodic("b", time.Hour), periodic("c", time.Hour)}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Remove("c"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Update(nil); err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"forget c", "remove c", "forget a", "forget b", "remove a", "remove b"}
+	if !slices.Equal(calls, want) {
+		t.Errorf("%v, want %v", calls, want)
+	}
+}
+
 // TestCloseDuringStop: Close ends every run at once, also while an operation
 // waits for a run to end, and the operations that wait for that one fail.
 func TestCloseDuringStop(t *testing.T) {

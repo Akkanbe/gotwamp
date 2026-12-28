@@ -193,6 +193,10 @@ type Config struct {
 	// the same operation starts. It must not call the Scheduler. Close does
 	// not call it.
 	Ended func(session string)
+	// Forget, when set, is told that a session was removed, once its run has
+	// ended and before Removed is called for any session of the same
+	// operation. It must be quick, and must not call the Scheduler.
+	Forget func(session string)
 	// Removed, when set, is told that a session was removed, once its run has
 	// ended and before the name can be used again: what it frees by name is
 	// not yet that of a new session. It may take long: only an operation that
@@ -210,6 +214,7 @@ type Scheduler struct {
 	deps    deps
 	max     int             // Config.MaxSessions
 	ended   func(string)    // Config.Ended
+	forget  func(string)    // Config.Forget
 	removed func(string)    // Config.Removed
 	ctx     context.Context //nolint:containedctx // the parent of every session, canceled by Close
 	cancel  context.CancelFunc
@@ -250,15 +255,18 @@ func New(cfg Config) *Scheduler {
 	if d.retryDelay <= 0 {
 		d.retryDelay = defaultRetryDelay
 	}
-	ended, removed := cfg.Ended, cfg.Removed
+	ended, forget, removed := cfg.Ended, cfg.Forget, cfg.Removed
 	if ended == nil {
 		ended = func(string) {}
+	}
+	if forget == nil {
+		forget = func(string) {}
 	}
 	if removed == nil {
 		removed = func(string) {}
 	}
 	ctx, cancel := context.WithCancel(context.Background())
-	s := &Scheduler{deps: d, max: cfg.MaxSessions, ended: ended, removed: removed, ctx: ctx, cancel: cancel, freeing: make(map[string]bool), sessions: make(map[string]*entry)}
+	s := &Scheduler{deps: d, max: cfg.MaxSessions, ended: ended, forget: forget, removed: removed, ctx: ctx, cancel: cancel, freeing: make(map[string]bool), sessions: make(map[string]*entry)}
 	s.freed = sync.NewCond(&s.op)
 	return s
 }
@@ -272,10 +280,13 @@ func (s *Scheduler) lockFor(names ...string) {
 	}
 }
 
-// free has Config.Removed free what the removed sessions names leave. The
-// caller put them in freeing and has released op, which the other operations
-// and Close need meanwhile.
+// free has Config.Forget and Config.Removed free what the removed sessions
+// names leave. The caller put them in freeing and has released op, which the
+// other operations and Close need meanwhile.
 func (s *Scheduler) free(names ...string) {
+	for _, name := range names {
+		s.forget(name)
+	}
 	for _, name := range names {
 		s.removed(name)
 		s.op.Lock()
