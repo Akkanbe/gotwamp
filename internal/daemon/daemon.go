@@ -107,6 +107,9 @@ func Run(ctx context.Context, cfg *config.Config, opts Options) error {
 	if err != nil {
 		return err
 	}
+	if err := notifyReady(); err != nil {
+		d.log.Warn("systemd was not told that gotwampd has started", "error", err)
+	}
 	return d.Wait()
 }
 

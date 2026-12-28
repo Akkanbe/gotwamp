@@ -12,7 +12,11 @@ Wants=network-online.target
 After=network-online.target time-sync.target
 
 [Service]
-Type=simple
+# gotwampd tells systemd when it has started. A start may take long, with a
+# large SQLite result store to open. "systemctl reload" waits for it: SIGHUP
+# ends a process that is not yet ready for signals.
+Type=notify
+TimeoutStartSec=infinity
 User=gotwamp
 Group=gotwamp
 ExecStart=/usr/bin/gotwampd --config /etc/gotwamp/gotwampd.yaml
