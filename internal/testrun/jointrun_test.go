@@ -257,20 +257,26 @@ func TestComparisonSeparate(t *testing.T) {
 	}
 }
 
-// slowListener makes the server take a while to notice the end of a connection.
-type slowListener struct{ net.Listener }
+// slowListener makes the server notice the end of a connection only after wait.
+type slowListener struct {
+	net.Listener
+	wait func()
+}
 
 func (l slowListener) Accept() (net.Conn, error) {
 	c, err := l.Listener.Accept()
-	return slowConn{c}, err
+	return slowConn{c, l.wait}, err
 }
 
-type slowConn struct{ net.Conn }
+type slowConn struct {
+	net.Conn
+	wait func()
+}
 
 func (c slowConn) Read(b []byte) (int, error) {
 	n, err := c.Conn.Read(b)
 	if errors.Is(err, io.EOF) {
-		time.Sleep(100 * time.Millisecond)
+		c.wait()
 	}
 	return n, err
 }
@@ -288,7 +294,7 @@ func TestComparisonSeparateWithinLimits(t *testing.T) {
 				cfg := jointServer()
 				cfg.MaxSessionsPerConnection = 1
 				limit(&cfg)
-				p := newSharedPeerOn(t, cfg, slowListener{closingAfter(t, 0)})
+				p := newSharedPeerOn(t, cfg, slowListener{closingAfter(t, 0), func() { time.Sleep(100 * time.Millisecond) }})
 				res := p.compare(t.Context(), t, jointDSCP, []uint32{0, 46}, func(s *gotwampv1.TestSpec) {
 					if isc {
 						s.RequireExtensions = []gotwampv1.Extension{gotwampv1.Extension_EXTENSION_INDIVIDUAL_SESSION_CONTROL}
@@ -302,6 +308,23 @@ func TestComparisonSeparateWithinLimits(t *testing.T) {
 			})
 		}
 	}
+}
+
+// TestComparisonRefusedAtOnce: when no other connections follow, the refusal is
+// told without a wait for the server, which here never lets go by itself.
+func TestComparisonRefusedAtOnce(t *testing.T) {
+	cfg := jointServer()
+	cfg.MaxPadding = 100
+	told := make(chan struct{})
+	p := newSharedPeerOn(t, cfg, slowListener{closingAfter(t, 0), func() { <-told }})
+	began := time.Now()
+	res := p.compare(t.Context(), t, jointPadding, []uint32{200, 1000}, nil)
+	took := time.Since(began)
+	close(told)
+	if accept := res.failure.GetError().GetAccept(); accept != 3 || took >= time.Second {
+		t.Errorf("accept %d after %v, want 3 at once; %v", accept, took, res.err)
+	}
+	p.accepted(t, 1)
 }
 
 // TestComparisonNotSetUp: what fails a comparison before it starts, how many

@@ -198,7 +198,7 @@ type Client struct {
 	//declscope:shared // Shared starts and stops the ones that are there
 	pending, active []*Session
 	shared          bool // a Shared drives it (share)
-	// joint tells that a Joint drives it, which closes it after a refusal.
+	// joint tells that a Joint drives it: a refusal leaves it open.
 	//
 	//declscope:shared // NewJoint sets it
 	joint bool
@@ -404,7 +404,7 @@ func (c *Client) Request(ctx context.Context, r Request) (*Session, error) {
 	if as.Accept != wire.AcceptOK {
 		err := rejected(StageRequest, "accept-session", as.Accept)
 		if c.isc() || c.joint {
-			// The other sessions of the connection go on, or hangUp closes it.
+			// The other sessions of the connection go on, or the callers of the Joint close it.
 			return nil, err
 		}
 		return nil, c.fail(err)
@@ -671,13 +671,14 @@ func (c *Client) Close() error {
 	return err
 }
 
-// hangUp closes the connection after the server has closed its end, or after
-// wait: by then the server does not count it any more.
+// hangUp closes the connection after the server has closed its end, by which
+// time the server does not count it any more, or when ctx ends.
 //
-//declscope:shared // Joint.Close makes room for the connections that follow
-func (c *Client) hangUp(wait time.Duration) error {
+//declscope:shared // Joint.HangUp makes room for the connections that follow
+func (c *Client) hangUp(ctx context.Context) error {
 	if half, ok := c.conn.(interface{ CloseWrite() error }); ok && c.state == StateIdle && half.CloseWrite() == nil {
-		_ = c.conn.SetReadDeadline(time.Now().Add(wait))
+		_ = c.conn.SetReadDeadline(time.Time{}) // ctx is the limit
+		defer context.AfterFunc(ctx, func() { _ = c.conn.SetReadDeadline(time.Unix(1, 0)) })()
 		_, _ = io.Copy(io.Discard, c.conn)
 	}
 	return c.Close()

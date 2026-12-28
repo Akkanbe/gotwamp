@@ -319,16 +319,15 @@ type halfConn struct {
 
 func (c halfConn) CloseWrite() error { c.half(); return nil }
 
-// TestJointCloseAfterRefusal: Close waits until the server has closed its end
-// too, but no longer than a second.
-func TestJointCloseAfterRefusal(t *testing.T) {
+// TestJointHangUp: after a refusal HangUp waits until the server has closed its
+// end too, but no longer than a second, and not after a cancellation.
+func TestJointHangUp(t *testing.T) {
 	for _, tt := range []struct {
-		accept        wire.Accept
-		server, close time.Duration // how long the server and Close take
+		server, cancel, hangUp time.Duration // when the server closes, the context ends and HangUp returns
 	}{
-		{wire.AcceptPermanentLimit, 300 * time.Millisecond, 300 * time.Millisecond},
-		{wire.AcceptPermanentLimit, time.Minute, time.Second},
-		{wire.AcceptOK, time.Minute, 0},
+		{300 * time.Millisecond, time.Hour, 300 * time.Millisecond},
+		{time.Minute, time.Hour, time.Second},
+		{time.Minute, 200 * time.Millisecond, 200 * time.Millisecond},
 	} {
 		synctest.Test(t, func(t *testing.T) {
 			cc, sc := pipe(clientAddr, serverAddr)
@@ -336,7 +335,7 @@ func TestJointCloseAfterRefusal(t *testing.T) {
 			wait := serve(t, sc, func(s script) {
 				s.handshake()
 				s.recv(wire.RequestTWSessionSize)
-				s.send(&wire.AcceptSession{Accept: tt.accept, Port: 1})
+				s.send(&wire.AcceptSession{Accept: wire.AcceptPermanentLimit})
 				<-ended
 				time.Sleep(tt.server)
 				_ = s.conn.Close()
@@ -346,16 +345,15 @@ func TestJointCloseAfterRefusal(t *testing.T) {
 				t.Fatal(err)
 			}
 			j := client.NewJoint(c, 2)
-			if _, err := j.Request(t.Context(), client.Request{SenderPort: 1}); (err == nil) != (tt.accept == wire.AcceptOK) {
+			if _, err := j.Request(t.Context(), client.Request{SenderPort: 1}); !errors.Is(err, client.ErrRejected) {
 				t.Errorf("request: %v", err)
 			}
+			ctx, cancel := context.WithTimeout(t.Context(), tt.cancel)
+			defer cancel()
 			began := time.Now()
-			_ = j.Close()
-			if d := time.Since(began); d != tt.close {
-				t.Errorf("accept %d, server closes after %v: Close took %v, want %v", tt.accept, tt.server, d, tt.close)
-			}
-			if tt.accept == wire.AcceptOK {
-				close(ended)
+			_ = j.HangUp(ctx)
+			if d := time.Since(began); d != tt.hangUp {
+				t.Errorf("server closes after %v, context ends after %v: HangUp took %v, want %v", tt.server, tt.cancel, d, tt.hangUp)
 			}
 			wait()
 		})

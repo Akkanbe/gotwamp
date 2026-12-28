@@ -62,8 +62,7 @@ func ConnectJoint(ctx context.Context, cfg Config, fc FullConfig, n int) (*Contr
 	if err != nil {
 		return nil, err
 	}
-	j := client.NewJoint(c.link.(ownLink).Client, n)
-	c.link, c.close = j, func() { _ = j.Close() }
+	c.link = client.NewJoint(c.link.(ownLink).Client, n)
 	return c, nil
 }
 
@@ -83,6 +82,15 @@ func (c *Control) Err() error { return c.link.Err() }
 
 // Close closes the connection. A run on it loses it.
 func (c *Control) Close() { c.close() }
+
+// HangUp is Close for a connection of ConnectJoint that the Server refused a
+// session on, when its runs connect again next, each for itself: it waits, a
+// second at most, until the Server has closed the connection too (SPEC §5.6.2).
+func (c *Control) HangUp(ctx context.Context) {
+	if j, ok := c.link.(*client.Joint); ok {
+		_ = j.HangUp(ctx)
+	}
+}
 
 // connect opens the control connection of a prepared run.
 //

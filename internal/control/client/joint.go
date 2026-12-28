@@ -14,7 +14,7 @@ import (
 // has no session, so that none can start. The other one has the cause.
 var ErrAbandoned = errors.New("another session of the control connection could not be set up")
 
-// farewellTimeout bounds the wait of Joint.Close for the server.
+// farewellTimeout bounds the wait of Joint.HangUp for the server.
 const farewellTimeout = time.Second
 
 // Joint is one control connection carrying the sessions of several callers
@@ -34,7 +34,6 @@ type Joint struct {
 
 	mu      sync.Mutex
 	missing int        // the callers that have not come to Start
-	refused bool       // the server refused a session
 	open    []*Session // accepted, and neither stopped nor released
 	ok      bool       // a session was stopped without a failure
 
@@ -44,7 +43,7 @@ type Joint struct {
 }
 
 // NewJoint makes c, which must be IDLE and without sessions, the connection
-// of n callers. Close closes c, after the last of them is done.
+// of n callers. c still has to be closed, after the last of them is done.
 func NewJoint(c *Client, n int) *Joint {
 	c.joint = true
 	return &Joint{
@@ -88,7 +87,6 @@ func (j *Joint) Request(ctx context.Context, r Request) (*Session, error) {
 	j.mu.Lock()
 	defer j.mu.Unlock()
 	if err != nil {
-		j.refused = errors.Is(err, ErrRejected)
 		j.abandonLocked()
 		return nil, err
 	}
@@ -219,18 +217,15 @@ func (j *Joint) leave(ctx context.Context, sess *Session, accept wire.Accept) bo
 	return true
 }
 
-// Close closes the connection. After a refusal the callers may connect again,
-// each for itself (SPEC §5.6.2). A server that limits the connections or the
-// sessions of a client could refuse them while it still counts this
-// connection, so Close waits a moment for it to let go.
-func (j *Joint) Close() error {
-	j.mu.Lock()
-	refused := j.refused
-	j.mu.Unlock()
-	if refused {
-		return j.c.hangUp(farewellTimeout)
-	}
-	return j.c.Close()
+// HangUp closes the connection after a refusal, for callers that connect again
+// next, each for itself (SPEC §5.6.2). A server that limits the connections or
+// the sessions of a client could refuse them while it still counts this
+// connection, so HangUp waits for it to let go: a second at most, and not
+// beyond the end of ctx. Closing the Client alone does not wait.
+func (j *Joint) HangUp(ctx context.Context) error {
+	ctx, cancel := context.WithTimeout(ctx, farewellTimeout)
+	defer cancel()
+	return j.c.hangUp(ctx)
 }
 
 func (j *Joint) stopAll(ctx context.Context, accept wire.Accept) error {
