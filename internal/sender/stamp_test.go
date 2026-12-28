@@ -230,18 +230,22 @@ func TestSTAMPAuthenticated(t *testing.T) {
 			})
 		})
 	}
-	// A reply of the unauthenticated mode is not one of the session.
-	synctest.Test(t, func(t *testing.T) {
-		l := newLink()
-		l.stamp = func(uint32, []byte) {}
-		l.tamper = func(b []byte) { clear(b[26:28]) }
-		cfg := testConfig(1)
-		cfg.STAMP, cfg.STAMPAuthenticated, cfg.STAMPKey, cfg.Padding = true, true, key, 0
-		sum, _, err := startRun(t.Context(), t, cfg, l)
-		if err != nil || sum.Received != 0 || sum.AuthFailed != 1 {
-			t.Errorf("%v: received %d, failed %d", err, sum.Received, sum.AuthFailed)
-		}
-	})
+	// A reply of the unauthenticated mode is not one of the session. It has a
+	// part of the Sender Sequence Number where the SSID would be, which must
+	// not make it one of another session.
+	for _, ssid := range []uint16{0, 2} {
+		synctest.Test(t, func(t *testing.T) {
+			l := newLink()
+			l.stamp = func(uint32, []byte) {}
+			l.tamper = func(b []byte) { clear(b[26:28]); b[27] = 1 }
+			cfg := testConfig(1)
+			cfg.STAMP, cfg.STAMPAuthenticated, cfg.STAMPKey, cfg.SSID, cfg.Padding = true, true, key, ssid, 0
+			sum, _, err := startRun(t.Context(), t, cfg, l)
+			if err != nil || sum.Received != 0 || sum.AuthFailed != 1 || sum.ForeignSource != 0 {
+				t.Errorf("SSID %d: %v: received %d, failed %d, foreign %d", ssid, err, sum.Received, sum.AuthFailed, sum.ForeignSource)
+			}
+		})
+	}
 }
 
 // TestSTAMPHMACTLV: an HMAC TLV in the unauthenticated mode, sealed anew for

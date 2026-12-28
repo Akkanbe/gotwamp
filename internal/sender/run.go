@@ -569,19 +569,25 @@ func (r *run) handle(n int, from netip.AddrPort, meta tstamp.RxMeta) bool {
 		newest.foreign++
 		return false
 	}
-	// A STAMP reply carrying another session's SSID is not ours (RFC 8972
-	// §3); a TWAMP reflector returns zero there.
-	ssid := replySSID(r.cfg, r.rbuf[:n])
-	if r.cfg.SSID != 0 && ssid != 0 && ssid != r.cfg.SSID {
-		newest.foreign++
-		return false
-	}
 	p, err := r.decodeReply(r.rbuf[:n])
 	if errors.Is(err, wire.ErrIntegrity) {
 		newest.authFailed++
 		return false
 	}
-	if err != nil || r.cfg.DropZeroMultiplier && !p.ErrorEstimate.Valid() {
+	if err != nil {
+		newest.malformed++
+		return false
+	}
+	// A STAMP reply carrying another session's SSID is not ours (RFC 8972
+	// §3); a TWAMP reflector returns zero there. The SSID says something only
+	// once the reply has passed its HMAC: one of another mode has other fields
+	// there.
+	ssid := replySSID(r.cfg, r.rbuf[:n])
+	if r.cfg.SSID != 0 && ssid != 0 && ssid != r.cfg.SSID {
+		newest.foreign++
+		return false
+	}
+	if r.cfg.DropZeroMultiplier && !p.ErrorEstimate.Valid() {
 		newest.malformed++
 		return false
 	}

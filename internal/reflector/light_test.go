@@ -705,6 +705,7 @@ func TestACL(t *testing.T) {
 				netip.MustParsePrefix("192.0.2.0/30"),
 				netip.MustParsePrefix("::ffff:198.51.100.0/120"), // IPv4-mapped form of 198.51.100.0/24
 				netip.MustParsePrefix("2001:db8:1::/48"),
+				netip.MustParsePrefix("fe80::2/128"),
 			},
 		}, reflector.Deps{})
 		meta := tstamp.RxMeta{TTL: 64, TOS: -1}
@@ -720,6 +721,8 @@ func TestACL(t *testing.T) {
 			{1, "[2001:db8:1::5]:1", true},
 			{1, "[2001:db8:2::5]:1", false},
 			{0, "203.0.113.1:1", false},
+			{1, "[fe80::2%eth0]:1", true}, // the kernel reports the zone
+			{1, "[fe80::3%eth0]:1", false},
 		}
 		var drops uint64
 		for _, tt := range tests {
@@ -734,8 +737,43 @@ func TestACL(t *testing.T) {
 		if got := h.dropped(reflector.DropACL); got != drops {
 			t.Errorf("acl drops = %d, want %d", got, drops)
 		}
-		if f := h.light.Flows(); len(f) != 4 {
+		if f := h.light.Flows(); len(f) != 5 {
 			t.Errorf("dropped packets created flows: %+v", f)
+		}
+	})
+}
+
+// TestLightLoop: a packet from an address and port that the reflector holds
+// would make it answer itself without end.
+func TestLightLoop(t *testing.T) {
+	addr := netip.MustParseAddrPort
+	synctest.Test(t, func(t *testing.T) {
+		h := start(t, reflector.Config{
+			Listeners: []netip.AddrPort{addr("0.0.0.0:862"), addr("[::]:862"), addr("192.0.2.9:64364")},
+		}, reflector.Deps{})
+		for _, tt := range []struct {
+			name     string
+			listener int
+			from, to string
+			answered bool
+		}{
+			{"itself", 0, "192.0.2.1:862", "192.0.2.1", false},
+			{"itself over IPv6", 1, "[2001:db8::1]:862", "2001:db8::1", false},
+			{"itself on a link", 1, "[fe80::1%eth0]:862", "fe80::1", false},
+			{"another listener", 0, "192.0.2.9:64364", "192.0.2.1", false},
+			// The first packet between two addresses teaches the reflector
+			// the one; the reply is the second.
+			{"another address, not seen yet", 0, "192.0.2.2:862", "192.0.2.1", true},
+			{"the reply to it", 0, "192.0.2.1:862", "192.0.2.2", false},
+			{"a sender on the host", 0, "192.0.2.1:50000", "192.0.2.1", true},
+			{"a sender on the port of the reflector", 0, "198.51.100.1:862", "192.0.2.1", true},
+		} {
+			meta := tstamp.RxMeta{TTL: 64, TOS: -1, Dst: netip.MustParseAddr(tt.to)}
+			before := h.dropped(reflector.DropLoop)
+			out := h.send(tt.listener, senderPacket(1, 41), addr(tt.from), meta)
+			if answered := len(out) == 1; answered != tt.answered || (h.dropped(reflector.DropLoop) == before) != tt.answered {
+				t.Errorf("%s: answered %v, want %v", tt.name, answered, tt.answered)
+			}
 		}
 	})
 }
@@ -828,8 +866,8 @@ func TestSendRetry(t *testing.T) {
 				c.writeErrs = tt.errs
 				h.send(0, senderPacket(1, 41), senderA, tstamp.RxMeta{TTL: 64, TOS: -1})
 				st := h.light.Status()
-				if c.writes != tt.writes || st.Counters.Reflected != tt.reflected || st.Counters.SendErrors != 1-tt.reflected {
-					t.Errorf("writes %d, reflected %d, send errors %d", c.writes, st.Counters.Reflected, st.Counters.SendErrors)
+				if c.writes != tt.writes || st.Counters.Reflected != tt.reflected || st.Counters.Dropped[reflector.DropSendFailed] != 1-tt.reflected {
+					t.Errorf("writes %d, reflected %d, send errors %d", c.writes, st.Counters.Reflected, st.Counters.Dropped[reflector.DropSendFailed])
 				}
 				if f := h.light.Flows(); len(f) != 1 || f[0].Reflected != tt.reflected || f[0].Received != 1 {
 					t.Errorf("flow = %+v", f)
@@ -1180,7 +1218,7 @@ func TestDropReasonNames(t *testing.T) {
 	for _, r := range reflector.DropReasons() {
 		names = append(names, r.String())
 	}
-	if !slices.Equal(names, []string{"acl", "malformed", "unknown_session", "rate_limit", "not_started", "drained", "auth", "reply_too_large"}) {
+	if !slices.Equal(names, []string{"acl", "malformed", "unknown_session", "rate_limit", "not_started", "drained", "auth", "reply_too_large", "send_failed", "loop"}) {
 		t.Errorf("names = %v", names)
 	}
 	if reflector.DropReason(200).String() != "unknown" {

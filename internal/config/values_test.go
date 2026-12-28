@@ -65,6 +65,11 @@ func TestParseAddrPortAndPrefix(t *testing.T) {
 	if p, err := ParsePrefix("10.1.2.3/8"); err != nil || p != netip.MustParsePrefix("10.0.0.0/8") {
 		t.Errorf("ParsePrefix(unmasked) = %v, %v", p, err)
 	}
+	for _, s := range []string{"fe80::1%eth0", "fe80::%eth0/10"} {
+		if p, err := ParsePrefix(s); err == nil {
+			t.Errorf("ParsePrefix(%s) = %v, which matches on every interface", s, p)
+		}
+	}
 }
 
 func TestFileMode(t *testing.T) {

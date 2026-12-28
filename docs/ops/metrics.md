@@ -152,6 +152,8 @@ Values of `reason`:
 | `drained` | Full | Arrived after Stop-Sessions + Timeout |
 | `auth` | Full / Light | Authenticated / Encrypted sessions: a valid length but an HMAC mismatch (a packet sealed with a different key, or tampered with). Light with `stamp_authenticated`: the same, or a packet whose SSID has no key, or one of a sender that is not in the authenticated mode |
 | `reply_too_large` | Both | With `reflector.dont_fragment`: the packet was accepted, but the reply exceeds the MTU of the outgoing interface |
+| `send_failed` | Both | The packet was accepted, but the reply could not be sent: a firewall rule for the output, a missing route or a full send buffer. The log has the error |
+| `loop` | Both | The source is an address and port of the reflector itself, so that the reply would be the next packet to answer |
 
 The security mode of Full sessions (authenticated / encrypted / mixed) and the RFC 6038 / RFC 5938 extensions are not metric labels. The `negotiation` of each result tells what the sender used and what the server did not offer (gRPC, JSON Lines, `gotwamp session show`). On the reflector, check each session's mode in the SECURITY column of `gotwamp reflector sessions`. The reasons for authentication failures on control connections (unknown KeyID, wrong passphrase, reused Client-IV) and HMAC mismatches are logged (troubleshooting.md §4, §5).
 

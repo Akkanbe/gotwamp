@@ -19,7 +19,7 @@ Every key and default value of the gotwampd configuration file, derived from the
 | Size | Number + unit (`B`; `KiB`/`MiB`/`GiB` are powers of 1024, `KB`/`MB`/`GB` are powers of 1000) | `100MiB` |
 | Port range | `first-last` (a single port is also allowed; 1 ≤ first ≤ last ≤ 65535) | `49152-57343` |
 | Listen address | `IP:port`. IPv6 in square brackets. IPv4-mapped addresses are treated as IPv4 | `0.0.0.0:862`, `[::]:862` |
-| ACL | A CIDR prefix or a single host address. An empty list allows everything | `192.0.2.0/24`, `2001:db8::/32`, `198.51.100.7` |
+| ACL | A CIDR prefix or a single host address. An empty list allows everything. A link-local address is written without a zone and matches on every interface | `192.0.2.0/24`, `2001:db8::/32`, `198.51.100.7` |
 | Integer | Without a fraction or an exponent: `99.9`, `10.0` and `1e3` are errors | `100` |
 | Text | Names, labels and paths have no control characters (U+0000–U+001F, U+007F–U+009F), such as a tab, a newline or an escape sequence, no bidirectional controls (U+061C, U+200E, U+200F, U+202A–U+202E, U+2066–U+2069) and no U+2028 or U+2029 | `tokyo` |
 

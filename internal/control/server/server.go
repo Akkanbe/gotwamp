@@ -534,10 +534,14 @@ func (s *Server) admit(c *conn) (refused string) {
 	return refused
 }
 
+// allowed applies the ACL to an unmapped client address. Its zone, which a
+// link-local address has, does not count: no prefix contains an address with
+// one.
 func (s *Server) allowed(a netip.Addr) bool {
 	if len(s.acl) == 0 {
 		return true
 	}
+	a = a.WithZone("")
 	for _, p := range s.acl {
 		if p.Contains(a) {
 			return true

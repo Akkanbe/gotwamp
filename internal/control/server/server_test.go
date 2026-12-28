@@ -530,6 +530,22 @@ func TestConnectionRefused(t *testing.T) {
 			_ = c.Close()
 		})
 	})
+	t.Run("acl of a link-local address", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			hs := newHarness(t, server.Config{ACL: []netip.Prefix{netip.MustParsePrefix("fe80::2/128")}})
+			for from, refused := range map[string]bool{"[fe80::2%eth0]:1": false, "[fe80::3%eth0]:1": true} {
+				conn, done := hs.dial(netip.MustParseAddrPort(from)) // the kernel reports the zone
+				c, err := client.Handshake(t.Context(), conn, client.Config{})
+				if errors.Is(err, client.ErrServerRefused) != refused {
+					t.Errorf("%s: %v, want refused %v", from, err, refused)
+				}
+				if c != nil {
+					_ = c.Close()
+				}
+				<-done
+			}
+		})
+	})
 }
 
 func TestSetupModes(t *testing.T) {

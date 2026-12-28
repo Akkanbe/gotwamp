@@ -42,12 +42,16 @@ func repliesTooLarge(t *testing.T, dontFragment bool, next uint32, c *fakeConn, 
 	n := counters()
 	const warning = "larger than the MTU"
 	if !dontFragment {
-		if n.SendErrors != 3 || n.Dropped[reflector.DropReplyTooLarge] != 0 || strings.Contains(logs.String(), warning) {
+		if n.Dropped[reflector.DropSendFailed] != 3 || n.Dropped[reflector.DropReplyTooLarge] != 0 || strings.Contains(logs.String(), warning) {
 			t.Errorf("without the option: %+v\n%s", n, logs)
+		}
+		// The first is logged at once, the others are not.
+		if text := logs.String(); strings.Count(text, "reply not sent") != 1 || !strings.Contains(text, "message too long") {
+			t.Errorf("log of a failed send:\n%s", text)
 		}
 		return
 	}
-	if n.SendErrors != 0 || n.Dropped[reflector.DropReplyTooLarge] != 3 || n.Reflected != 1 || n.Received != 4 {
+	if n.Dropped[reflector.DropSendFailed] != 0 || n.Dropped[reflector.DropReplyTooLarge] != 3 || n.Reflected != 1 || n.Received != 4 {
 		t.Errorf("counters %+v", n)
 	}
 	if text := logs.String(); strings.Count(text, warning) != 1 || !strings.Contains(text, "udp_payload=1473 mtu=1500 suppressed=0") {
