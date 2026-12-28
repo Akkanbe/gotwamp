@@ -52,6 +52,9 @@ func TestNoEffect(t *testing.T) {
 		{"frequency, continuous", "", "schedule: {type: continuous, frequency: 60s, window: 30s}", []string{"schedule.frequency: one run that does not end"}},
 		{"jitter, continuous", "", "schedule: {type: continuous, jitter: 1s, window: 30s}", []string{"schedule.jitter: one run that does not end"}},
 		{"window, continuous", "", "schedule: {type: continuous, window: 30s}", nil},
+		{"count, continuous", "", "count: 5, schedule: {type: continuous, window: 30s}", []string{"count: one run that does not end"}},
+		{"count, continuous, inherited", "count: 5", "schedule: {type: continuous, window: 30s}", nil},
+		{"count, continuous, the built-in value", "", "count: 100, schedule: {type: continuous, window: 30s}", nil},
 		{"window, periodic", "", "schedule: {frequency: 60s, window: 30s}", []string{"schedule.window: a summary for each run"}},
 		{"jitter, periodic", "", "schedule: {frequency: 60s, jitter: 1s}", nil},
 

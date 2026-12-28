@@ -117,6 +117,9 @@ func (s *Session) Warnings(own *TestParams) []Problem {
 	list := s.TestParams.Warnings(own)
 	if s.Schedule.Type == "continuous" {
 		const why = "has no effect: a continuous session has one run that does not end"
+		if own.Count != noEffectUnset.Count {
+			list = append(list, Problem{Path: "count", Message: why})
+		}
 		if s.Schedule.Frequency != 0 {
 			list = append(list, Problem{Path: "schedule.frequency", Message: why})
 		}

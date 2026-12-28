@@ -432,7 +432,7 @@ A session can set a key that it does not use. It runs all the same, and `gotwamp
 |------|------|
 | `key_id` | In TWAMP Full with `security: unauthenticated` |
 | `control_port`, `control_timeout`, `max_pbkdf2_count`, `control_dscp`, `end_delay`, `zero_addresses`, `start_time`, `accept_alternate_port` | In TWAMP Light, which has no control connection |
-| `schedule.frequency`, `schedule.jitter` | In a continuous session |
+| `count`, `schedule.frequency`, `schedule.jitter` | In a continuous session, which has one run that does not end |
 | `schedule.window` | In a periodic session |
 | `min_samples` | Without `thresholds` it decides no outcome. It still sets which metrics the results call usable |
 
