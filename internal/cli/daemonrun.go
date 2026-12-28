@@ -89,6 +89,8 @@ func (g *globals) resolved(ctx context.Context, conn *grpc.ClientConn, spec *got
 
 // controlSetup is how long the server of a Full test may take until
 // RunStarted, with control_timeout for each answer; 0 for a Light one.
+//
+//declscope:shared // run_test of "gotwamp mcp" waits as long
 func controlSetup(spec *gotwampv1.TestSpec) time.Duration {
 	if spec.GetMode() == gotwampv1.Mode_MODE_LIGHT {
 		return 0

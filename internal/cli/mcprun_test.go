@@ -5,6 +5,7 @@ import (
 	"io"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"google.golang.org/grpc/codes"
@@ -140,6 +141,44 @@ func TestMCPRunTestRefused(t *testing.T) {
 	h = newRunHarness(t, mcpRunMax+time.Second)
 	if a := h.runTest(t, `{"target":"192.0.2.1"}`); !a.IsError || !strings.Contains(a.Content[0].Text, "the test can take 5m1s, and a call at most 5m0s") || h.fake.lastSpec() != nil {
 		t.Errorf("too long: %+v", a)
+	}
+}
+
+// TestMCPRunTestControlTimeout: the call leaves the server of a Full test its
+// control timeout for each answer, as ping does, so that gotwampd can say what
+// did not come. A gotwampd that hangs ends it all the same.
+func TestMCPRunTestControlTimeout(t *testing.T) {
+	for _, tt := range []struct {
+		name  string
+		mode  gotwampv1.Mode
+		pause time.Duration
+		want  string
+	}{
+		{"a silent server", gotwampv1.Mode_MODE_FULL, 4 * time.Minute, "the test failed (RUN_STAGE_CONNECT, RUN_ERROR_REASON_CONTROL_TIMEOUT)"},
+		{"a gotwampd that hangs", gotwampv1.Mode_MODE_FULL, time.Hour, "the test did not end within 6m31s"},
+		{"a Light test", gotwampv1.Mode_MODE_LIGHT, 4 * time.Minute, "the test did not end within 1m31s"},
+	} {
+		synctest.Test(t, func(t *testing.T) {
+			h := newRunHarness(t, time.Second)
+			resolve := h.fake.resolve
+			h.fake.resolve = func(spec *gotwampv1.TestSpec) *gotwampv1.ResolveTestResponse {
+				resp := resolve(spec)
+				resp.Spec.Mode, resp.Spec.ControlTimeout = tt.mode, durationpb.New(time.Minute)
+				return resp
+			}
+			h.fake.events = []*gotwampv1.TestEvent{{RunId: "R1"}, {Event: &gotwampv1.TestEvent_Error{Error: &gotwampv1.RunError{
+				Stage: gotwampv1.RunStage_RUN_STAGE_CONNECT, Reason: gotwampv1.RunErrorReason_RUN_ERROR_REASON_CONTROL_TIMEOUT,
+			}}}}
+			h.fake.pause = tt.pause
+			more, end := io.Pipe() // the end of the input would cancel the call
+			time.AfterFunc(2*time.Hour, func() { _ = end.Close() })
+			a := callMCP(t, func(input io.Reader) (int, string, string) {
+				return h.runInput(t.Context(), io.MultiReader(input, strings.NewReader("\n"), more), "mcp", "--allow-tests")
+			}, "run_test", `{"target":"192.0.2.1"}`)
+			if !a.IsError || !strings.HasPrefix(a.Content[0].Text, tt.want) {
+				t.Errorf("%s: %+v", tt.name, a)
+			}
+		})
 	}
 }
 
