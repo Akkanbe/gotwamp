@@ -4,7 +4,6 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
-	"slices"
 	"strings"
 	"testing"
 
@@ -12,6 +11,8 @@ import (
 )
 
 // resolvedText is the resolved form of c, as a file.
+//
+//declscope:shared // diff_test.go compares it with the file
 func resolvedText(t *testing.T, c *Config) string {
 	t.Helper()
 	n, err := c.Resolved()
@@ -68,13 +69,8 @@ sender:
 			t.Errorf("%s: %v\n%s", name, err, text)
 			continue
 		}
-		if got, want := back.Reflector.Control.Modes, c.Reflector.Control.OfferedModes(); !slices.Equal(got, want) {
-			t.Errorf("%s: modes %v, want those offered: %v", name, got, want)
-		}
-		back.Reflector.Control.Modes, back.warnings = c.Reflector.Control.Modes, c.warnings
-		back.fromProfile = c.fromProfile // the resolved form states every value
-		normalizeEmpty(reflect.ValueOf(back).Elem())
-		normalizeEmpty(reflect.ValueOf(c).Elem())
+		// The resolved form states every value.
+		back.warnings, back.fromProfile = c.warnings, c.fromProfile
 		if !reflect.DeepEqual(back, c) {
 			t.Errorf("%s: read back as\n%+v\nwant\n%+v", name, back, c)
 		}
@@ -107,27 +103,6 @@ sender:
 	} {
 		if n := strings.Count(text, line); n != want {
 			t.Errorf("%q occurs %d times, want %d:\n%s", line, n, want, text)
-		}
-	}
-}
-
-// normalizeEmpty turns the empty lists and maps of v into nil ones, which
-// mean the same.
-func normalizeEmpty(v reflect.Value) {
-	switch v.Kind() {
-	case reflect.Struct:
-		for i := range v.NumField() {
-			if v.Type().Field(i).IsExported() {
-				normalizeEmpty(v.Field(i))
-			}
-		}
-	case reflect.Slice, reflect.Map:
-		if v.Len() == 0 {
-			v.SetZero()
-		} else if v.Kind() == reflect.Slice {
-			for i := range v.Len() {
-				normalizeEmpty(v.Index(i))
-			}
 		}
 	}
 }

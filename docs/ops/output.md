@@ -1335,7 +1335,7 @@ The lists in the next two examples are shortened to one entry each.
 {
   "name": "tokyo",
   "target": "192.0.2.10",
-  "ipv": "",
+  "ipv": "auto",
   "source": "",
   "control_group": "",
   "schedule": {

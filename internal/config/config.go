@@ -727,6 +727,7 @@ func Parse(b []byte) (*Config, error) {
 	if more {
 		c.warnings = append(c.warnings, Problem{Message: `only the first YAML document is read: what follows the "---" after it has no effect`})
 	}
+	c.normalize()
 	return c, nil
 }
 
