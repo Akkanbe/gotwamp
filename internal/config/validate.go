@@ -151,18 +151,40 @@ func (k *checker) readBuffer(path string, v Size) {
 	}
 }
 
-// hasControl reports whether s has a control character: U+0000 to U+001F and
-// U+007F to U+009F, which a terminal can act on.
+// notText names what r is if free text may not have it, and is empty for every
+// other character. Free text ends up in logs, on terminals and in the tools
+// that read the results: a control character (U+0000 to U+001F and U+007F to
+// U+009F) can make a terminal act, a bidirectional control (U+061C, U+200E,
+// U+200F, U+202A to U+202E and U+2066 to U+2069) shows the text around it in
+// another order, and U+2028 and U+2029 end a line for some readers.
+func notText(r rune) string {
+	switch {
+	case unicode.IsControl(r):
+		return "control character"
+	case unicode.Is(unicode.Bidi_Control, r):
+		return "bidirectional control"
+	case r == '\u2028':
+		return "line separator"
+	case r == '\u2029':
+		return "paragraph separator"
+	}
+	return ""
+}
+
+// hasNotText reports whether s has a character that free text may not have.
 //
 //declscope:shared // ParseAddrPort (values.go) checks the zone of an address with it
-func hasControl(s string) bool { return strings.ContainsFunc(s, unicode.IsControl) }
+func hasNotText(s string) bool {
+	return strings.ContainsFunc(s, func(r rune) bool { return notText(r) != "" })
+}
 
-// text refuses control characters in free text, which ends up in logs and on
-// terminals.
+// text refuses what free text may not have.
 func (k *checker) text(path, value string) {
-	if i := strings.IndexFunc(value, unicode.IsControl); i >= 0 {
-		r, _ := utf8.DecodeRuneInString(value[i:])
-		k.errorf(path, "holds the control character %U; remove it", r)
+	for _, r := range value {
+		if what := notText(r); what != "" {
+			k.errorf(path, "holds the %s %U; remove it", what, r)
+			return
+		}
 	}
 }
 
@@ -198,12 +220,12 @@ func (k *checker) freeText(c *Config) {
 	}
 }
 
-// entryPath is the path of the entry key of the map at path. A key with a
-// control character is quoted: the path is printed.
+// entryPath is the path of the entry key of the map at path. A key that is
+// not text is quoted: the path is printed.
 //
 //declscope:shared // the warnings of a session (noeffect.go) name its labels
 func entryPath(path, key string) string {
-	if hasControl(key) {
+	if hasNotText(key) {
 		key = strconv.Quote(key)
 	}
 	return path + "." + key
@@ -371,7 +393,7 @@ func (k *checker) daemon(d *Daemon) {
 // interfaceName checks the name of a network interface; empty means none.
 func (k *checker) interfaceName(path, name string) {
 	// IFNAMSIZ is 16 with the NUL; a name has no slash or white space.
-	if len(name) > 15 || strings.ContainsAny(name, "/ ") || hasControl(name) {
+	if len(name) > 15 || strings.ContainsAny(name, "/ ") || hasNotText(name) {
 		k.errorf(path, "%q is not an interface name", name)
 	}
 }
@@ -732,7 +754,7 @@ func (k *checker) atMost(path string, d, limit time.Duration) {
 // most 63 octets, 253 octets in all, with an optional trailing dot.
 func validTarget(s string) bool {
 	if a, err := netip.ParseAddr(s); err == nil {
-		return !hasControl(a.Zone())
+		return !hasNotText(a.Zone())
 	}
 	if len(s) > maxHostName {
 		return false

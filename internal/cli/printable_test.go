@@ -32,10 +32,10 @@ func TestPrintable(t *testing.T) {
 		"octet \x9b2J":           `octet \x9b2J`,
 		"\ufffd":                 "\ufffd",
 		// The bidirectional controls, and the neighbors of their ranges.
-		"\u061b\u061c\u061d":                         "\u061b" + `\u061c` + "\u061d",
-		"\u200d\u200e\u200f\u2010":                   "\u200d" + `\u200e\u200f` + "\u2010",
-		"\u2029\u202a\u202b\u202c\u202d\u202e\u202f": "\u2029" + `\u202a\u202b\u202c\u202d\u202e` + "\u202f",
-		"\u2065\u2066\u2067\u2068\u2069\u206a":       "\u2065" + `\u2066\u2067\u2068\u2069` + "\u206a",
+		"\u061b\u061c\u061d":                                     "\u061b" + `\u061c` + "\u061d",
+		"\u200d\u200e\u200f\u2010":                               "\u200d" + `\u200e\u200f` + "\u2010",
+		"\u2027\u2028\u2029\u202a\u202b\u202c\u202d\u202e\u202f": "\u2027" + `\u2028\u2029\u202a\u202b\u202c\u202d\u202e` + "\u202f",
+		"\u2065\u2066\u2067\u2068\u2069\u206a":                   "\u2065" + `\u2066\u2067\u2068\u2069` + "\u206a",
 	} {
 		if got := printable(in); got != want || printable(got) != want {
 			t.Errorf("printable(%q) = %q, want %q", in, got, want)
@@ -245,6 +245,22 @@ func TestHostileText(t *testing.T) {
 					t.Errorf("%v --output %s:\n%q", tc.args, output, all)
 				}
 			}
+		}
+	}
+}
+
+// TestHelpHostileEnvironment: the help shows the defaults that come from the
+// environment, quoted like the other text.
+func TestHelpHostileEnvironment(t *testing.T) {
+	env := map[string]string{}
+	for _, name := range []string{"GOTWAMP_SOCKET", "GOTWAMP_SERVER", "GOTWAMP_TLS_CA", "GOTWAMP_TLS_CERT", "GOTWAMP_TLS_KEY", "GOTWAMP_KEYS_FILE"} {
+		env[name] = hostileText
+	}
+	raw := func(r rune) bool { return actsOnTerminal(r) && r != '\n' }
+	for _, args := range [][]string{{"--help"}, {"ping", "--help"}, {"session", "add", "--help"}, {"mcp", "--help"}} {
+		o := gotwamp(t.Context(), nil, env, args...)
+		if text := o.stdout + o.stderr; o.code != ExitOK || strings.ContainsFunc(text, raw) || !strings.Contains(text, `x\x1b[2J\nforged\u009b31m`) {
+			t.Errorf("%v: exit %d\n%q", args, o.code, text)
 		}
 	}
 }

@@ -44,11 +44,11 @@ func escapeJSON(b []byte) []byte {
 }
 
 // escapedInJSON reports whether the JSON output has r as \uXXXX though JSON
-// lets it stand: DEL, the C1 characters and the bidirectional controls, as in
-// the text output (printable), and U+2028 and U+2029, which end a line for some
-// readers of lines. What is below U+007F is left to the encoders.
+// lets it stand: DEL, the C1 characters, the bidirectional controls, U+2028
+// and U+2029, as in the text output (printable). What is below U+007F is left
+// to the encoders.
 //
 //declscope:shared // the YAML output quotes the values that have one
 func escapedInJSON(r rune) bool {
-	return r >= 0x7F && (actsOnTerminal(r) || r == '\u2028' || r == '\u2029')
+	return r >= 0x7F && actsOnTerminal(r)
 }

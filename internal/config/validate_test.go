@@ -1068,6 +1068,20 @@ func TestControlCharacters(t *testing.T) {
 		{session + `labels: {site: "a\x80"}}]}`, "U+0080"},
 		{session + `labels: {site: "a\x9b31m"}}]}`, "U+009B"},
 		{session + `labels: {site: "a\x9f"}}]}`, "U+009F"},
+		{session + `labels: {site: "a\u202egnp"}}]}`, "sender.sessions[0].labels.site: holds the bidirectional control U+202E; remove it"},
+		{session + `labels: {site: "a\u061c"}}]}`, "bidirectional control U+061C"},
+		{session + `labels: {site: "a\u200e"}}]}`, "bidirectional control U+200E"},
+		{session + `labels: {site: "a\u200f"}}]}`, "bidirectional control U+200F"},
+		{session + `labels: {site: "a\u202a"}}]}`, "bidirectional control U+202A"},
+		{session + `labels: {site: "a\u2066"}}]}`, "bidirectional control U+2066"},
+		{session + `labels: {site: "a\u2069"}}]}`, "bidirectional control U+2069"},
+		{session + `labels: {site: "a\u2028b"}}]}`, "sender.sessions[0].labels.site: holds the line separator U+2028; remove it"},
+		{session + `labels: {site: "a\u2029b"}}]}`, "sender.sessions[0].labels.site: holds the paragraph separator U+2029; remove it"},
+		{session + `security: encrypted, key_id: "a\u202e"}]}`, "sender.sessions[0].key_id: holds the bidirectional control U+202E"},
+		{session + `interface: "e\u202e0"}]}`, `sender.sessions[0].interface: "e\u202e0" is not an interface name`},
+		{`sender: {enabled: true, sessions: [{name: a, target: "fe80::1%e\u202e", schedule: {frequency: 60s}}]}`, `sender.sessions[0].target: "fe80::1%e\u202e" is neither`},
+		{`export: {jsonl: {enabled: true, path: "/r\u2028"}}`, "export.jsonl.path: holds the line separator U+2028"},
+		{`export: {otlp: {enabled: true, endpoint: "c:4317", resource_attributes: {"a\u202e": b}}}`, `export.otlp.resource_attributes."a\u202e": holds`},
 		{session + `labels: {"a\e[31m": b}}]}`, `sender.sessions[0].labels."a\x1b[31m": label name does not match`},
 		{session + `security: encrypted, key_id: "a\e"}]}`, "sender.sessions[0].key_id: holds the control character U+001B"},
 		{session + `interface: "e\e0"}]}`, `sender.sessions[0].interface: "e\x1b0" is not an interface name`},
@@ -1089,12 +1103,12 @@ func TestControlCharacters(t *testing.T) {
 		_, err := Parse([]byte(tc.doc))
 		if err == nil || !strings.Contains(err.Error(), "(1 problem)") || !strings.Contains(err.Error(), tc.want) {
 			t.Errorf("%s:\n got %v\nwant one problem %q", tc.doc, err, tc.want)
-		} else if msg := strings.ReplaceAll(err.Error(), "\n", ""); hasControl(msg) {
+		} else if msg := strings.ReplaceAll(err.Error(), "\n", ""); hasNotText(msg) {
 			t.Errorf("%s: the error has a control character: %q", tc.doc, msg)
 		}
 	}
 	// The neighbors of the ranges, and other scripts, are text.
-	if _, err := Parse([]byte(session + `labels: {site: " ~\u00a0東京"}, security: encrypted, key_id: "東 京~"}]}`)); err != nil {
+	if _, err := Parse([]byte(session + `labels: {site: " ~\u00a0東京\u061b\u061d\u200d\u2027\u202f\u2065\u206a مرحبا"}, security: encrypted, key_id: "東 京~"}]}`)); err != nil {
 		t.Errorf("text without control characters: %v", err)
 	}
 

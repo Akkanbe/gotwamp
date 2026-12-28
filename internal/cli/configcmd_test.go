@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
-	"maps"
 	"os"
 	"path/filepath"
 	"strings"
@@ -88,12 +87,13 @@ func TestConfigSchema(t *testing.T) {
 }
 
 // TestConfigHostileText: the texts of a configuration that a terminal would act
-// on are escaped in every output, and read back as they are.
+// on are escaped in every output, and read back as they are. A configuration
+// can have them in a section that is disabled, which is not checked.
 func TestConfigHostileText(t *testing.T) {
-	const label = "a\u202eb\u2028c \u2066" + "東京 d: \"e\" \\ #f"
+	const text = "a\u202eb\u2028c \u2066" + "東京 d: \"e\" \\ #f"
 	dir := t.TempDir()
 	file := filepath.Join(dir, "x\u009b\u202e.yaml")
-	body := `sender: {enabled: true, sessions: [{name: tokyo, target: 192.0.2.1, schedule: {type: periodic, frequency: 60s}, labels: {site: "` + strings.NewReplacer(`\`, `\\`, `"`, `\"`).Replace(label+strings.Repeat(" "+label, 5)) + `"}}]}`
+	body := `export: {jsonl: {enabled: false, path: "` + strings.NewReplacer(`\`, `\\`, `"`, `\"`).Replace(text+strings.Repeat(" "+text, 5)) + `"}}`
 	if err := os.WriteFile(file, []byte(body), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -101,8 +101,8 @@ func TestConfigHostileText(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := want.Sender.Sessions[0].Labels["site"]; !strings.HasPrefix(got, label) {
-		t.Fatalf("the label is %q", got)
+	if got := want.Export.JSONL.Path; !strings.HasPrefix(got, text) {
+		t.Fatalf("the path is %q", got)
 	}
 	raw := func(r rune) bool { return actsOnTerminal(r) && r != '\n' }
 	for _, output := range outputFormats {
@@ -114,7 +114,7 @@ func TestConfigHostileText(t *testing.T) {
 		if err := os.WriteFile(resolved, []byte(o.stdout), 0o600); err != nil {
 			t.Fatal(err)
 		}
-		if got, err := config.Load(resolved); err != nil || !maps.Equal(got.Sender.Sessions[0].Labels, want.Sender.Sessions[0].Labels) {
+		if got, err := config.Load(resolved); err != nil || got.Export.JSONL.Path != want.Export.JSONL.Path {
 			t.Errorf("resolve %s does not read back: %v\n%q", output, err, o.stdout)
 		}
 

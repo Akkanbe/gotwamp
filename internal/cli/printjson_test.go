@@ -27,7 +27,7 @@ func TestPrintJSONReadsBack(t *testing.T) {
 		}
 	}
 	want := all.String()
-	raw := func(r rune) bool { return actsOnTerminal(r) || r == '\u2028' || r == '\u2029' }
+	raw := actsOnTerminal
 	check := func(name string, out *bytes.Buffer, got func([]byte) (string, error)) {
 		t.Helper()
 		line, ended := bytes.CutSuffix(out.Bytes(), []byte("\n"))
