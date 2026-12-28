@@ -347,7 +347,8 @@ func TestSoak(t *testing.T) {
 	})
 
 	sessions := specs(t, target)
-	sink := store.Fanout{st, col, jw, cnt}
+	results := newResultMeter(sessions, *flagWindow)
+	sink := store.Fanout{st, col, jw, cnt, results}
 	var meter *intervalMeter
 	if *flagIntervalStats || *flagIntervalP99 > 0 {
 		var names []string
@@ -411,6 +412,7 @@ func TestSoak(t *testing.T) {
 	}
 
 	// Shut down, then everything should be gone.
+	results.stop()
 	sched.Close()
 	stopScrape()
 	srv.Close()
@@ -440,6 +442,7 @@ func TestSoak(t *testing.T) {
 	after := settle(base)
 
 	report(t, base, samples, after, cnt)
+	results.report(t)
 	if meter != nil {
 		meter.report(t, *flagIntervalP99)
 	}

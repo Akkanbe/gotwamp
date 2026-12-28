@@ -4,7 +4,8 @@
 // Light reflector on loopback, all in one process, while goroutines, heap,
 // RSS, file descriptors and CPU are sampled. The test fails when goroutines,
 // file descriptors, the live heap or RSS keep growing once the result store
-// is full, or when anything is left behind after shutdown. On request it also
+// is full, when a session does not deliver the results and packets that were
+// due, or when anything is left behind after shutdown. On request it also
 // measures the send-interval error of NFR-02.
 //
 // It is behind the "soak" build tag:
