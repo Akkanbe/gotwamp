@@ -107,7 +107,8 @@ type Summary struct {
 	// (tx_timestamp_missing_total, SPEC §8.2).
 	TxMissing uint64
 	// TxInvalid counts accepted replies whose T1' was more than 100 µs
-	// before the user-space T1 or after T4, which used the user-space T1.
+	// before the user-space T1 or after T4, or came while the receive times
+	// of the network card were rejected, which used the user-space T1.
 	TxInvalid uint64
 	// ReflectedMismatch counts replies whose padding did not start with the
 	// octets to be reflected (RFC 6038 Reflect Octets): a reflector that

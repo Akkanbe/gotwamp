@@ -621,7 +621,7 @@ func (r *run) handle(n int, from netip.AddrPort, meta tstamp.RxMeta) bool {
 	// A T1 that could not be read cannot be compared with T1'.
 	paired := r.tx != nil && !rec.SenderClock.UnsupportedFormat
 	if paired {
-		rec.T1, outcome = r.tx.t1(p.SenderSeq, rec.T1, rec.T4)
+		rec.T1, outcome = r.tx.t1(p.SenderSeq, rec.T1, meta)
 	}
 
 	r.mu.Lock()

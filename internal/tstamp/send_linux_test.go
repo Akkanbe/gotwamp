@@ -251,7 +251,6 @@ func TestReadWhileSendBufferHalfFull(t *testing.T) {
 // a send that failed, wherever in the kernel it did.
 func TestNumberingAfterFailedSends(t *testing.T) {
 	n := ownNetwork(t)
-	filtered := netip.AddrPortFrom(families[0].loopback, 4000)
 	for _, tc := range []struct {
 		name string
 		to   netip.AddrPort
@@ -261,19 +260,12 @@ func TestNumberingAfterFailedSends(t *testing.T) {
 		{"no route", netip.MustParseAddrPort("198.51.100.1:9"), 1, syscall.ENETUNREACH},
 		{"no memory for the fragments", absent[0], 60000, syscall.ENOBUFS},
 		{"too large", absent[0], 65535, syscall.EMSGSIZE},
-		{"packet filter", filtered, 1, syscall.EPERM},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			// A subtest has a goroutine, and so a thread, of its own.
 			runtime.LockOSThread()
 			if err := unix.Setns(n.fd, unix.CLONE_NEWNET); err != nil {
 				t.Fatal(err)
-			}
-			if tc.to == filtered {
-				n := network{t, n.fd}
-				n.run("nft", "add table ip t")
-				n.run("nft", "add chain ip t out { type filter hook output priority 0; }")
-				n.run("nft", "add rule ip t out udp dport 4000 drop")
 			}
 			c := smallBuffer(t, families[0], 4<<10)
 			peer := listenLoopback(t, families[0], Options{})
@@ -298,6 +290,66 @@ func TestNumberingAfterFailedSends(t *testing.T) {
 	}
 }
 
+// TestNumberingAfterEPERM: the transmit timestamps end with a packet that the
+// kernel did not permit. A packet filter refuses it with a number and an IPsec
+// policy before that, with the same error, and a timestamp of another packet
+// would be worse than none.
+func TestNumberingAfterEPERM(t *testing.T) {
+	n := ownNetwork(t)
+	refused := absent[0] // IPsec leaves out the loopback interface
+	for _, tc := range []struct {
+		name  string
+		rules [][]string
+	}{
+		{"packet filter", [][]string{
+			{"nft", "add table ip t"},
+			{"nft", "add chain ip t out { type filter hook output priority 0; }"},
+			{"nft", "add rule ip t out ip daddr 192.0.2.8 drop"},
+		}},
+		{"IPsec policy", [][]string{
+			{"nft", "flush ruleset"},
+			{"ip", "xfrm", "policy", "add", "dir", "out", "dst", "192.0.2.8", "action", "block"},
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			// A subtest has a goroutine, and so a thread, of its own.
+			runtime.LockOSThread()
+			if err := unix.Setns(n.fd, unix.CLONE_NEWNET); err != nil {
+				t.Fatal(err)
+			}
+			n := network{t, n.fd}
+			for _, r := range tc.rules {
+				n.run(r[0], r[1:]...)
+			}
+			c := smallBuffer(t, families[0], 64<<10)
+			peer := listenLoopback(t, families[0], Options{})
+			send := func(to netip.AddrPort, want error) {
+				t.Helper()
+				if _, _, err := c.WriteToID([]byte{1}, to, -1); !errors.Is(err, want) {
+					t.Fatalf("a packet to %v: %v, want %v", to, err, want)
+				}
+			}
+			send(peer.LocalAddr(), nil)
+			if got := stamps(t, c, 1); !slices.Equal(got, []uint32{0}) {
+				t.Fatalf("transmit timestamps of packets %v, want of 0", got)
+			}
+			send(refused, syscall.EPERM)
+			send(peer.LocalAddr(), nil)
+			send(peer.LocalAddr(), nil)
+			readOne(t, peer, make([]byte, 8))
+			readOne(t, peer, make([]byte, 8))
+			readOne(t, peer, make([]byte, 8)) // all have left, and were stamped before
+			var got []uint32
+			if _, err := c.ReadTxTimestamps(func(id uint32, _ time.Time) { got = append(got, id) }); err != nil {
+				t.Fatal(err)
+			}
+			if len(got) != 0 || c.TxTimestamps() {
+				t.Errorf("transmit timestamps of packets %v, more to come: %v; want none", got, c.TxTimestamps())
+			}
+		})
+	}
+}
+
 // TestNumberingUnknown: without an answer about how the kernel numbers a packet
 // that it refused, the transmit timestamps end. One of another packet would be
 // worse.
@@ -313,8 +365,8 @@ func TestNumberingUnknown(t *testing.T) {
 			t.Fatalf("%d octets: %v", size, err)
 		}
 	}
-	if got := stamps(t, c, 1); len(got) != 0 {
-		t.Errorf("transmit timestamps of packets %v, want none", got)
+	if got := stamps(t, c, 1); len(got) != 0 || c.TxTimestamps() {
+		t.Errorf("transmit timestamps of packets %v, more to come: %v; want none", got, c.TxTimestamps())
 	}
 }
 

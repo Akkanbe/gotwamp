@@ -17,14 +17,16 @@ import (
 // false when that cannot be told.
 //
 // It numbers a packet when it builds it. What fails before that, such as the
-// route, takes no number; EPERM is the answer of a packet filter (netfilter, a
-// BPF program of the cgroup) that looks at the packet after it. A packet
-// refused while it is built, for its size or for want of memory, is where
-// kernels differ.
+// route, takes no number. EPERM can be either: an IPsec policy that blocks the
+// packet comes before, a packet filter (netfilter, a BPF program of the cgroup)
+// after. A packet refused while it is built, for its size or for want of
+// memory, is where kernels differ.
 func numberedByKernel(err error) (numbered, known bool) {
 	switch {
-	case err == nil, errors.Is(err, unix.EPERM):
+	case err == nil:
 		return true, true
+	case errors.Is(err, unix.EPERM):
+		return false, false
 	case errors.Is(err, unix.EMSGSIZE), errors.Is(err, unix.EAGAIN), errors.Is(err, unix.ENOBUFS):
 		return numbersRefused()
 	}
