@@ -23,32 +23,58 @@ host without root.
 
 ## Test
 
-```sh
-make test                                   # every test, with the race detector
-go test -race ./internal/reflector/         # one package
-make cover                                  # the same tests; fails below the coverage limits
-make fuzz FUZZTIME=30s                      # every fuzz target in turn
-```
-
-These need more than a Go toolchain; CI runs the first on every pull request and the second every night:
+While you work:
 
 ```sh
-make test-component   # network namespaces and netem; needs sudo
-make interop          # perfSONAR; needs Docker (docs/ops/interop.md)
+make test-quick                             # the tests without the slow ones: under a minute
+go test -race ./internal/reflector/         # one package, with its slow tests
+make lint
 ```
+
+`make test-quick` is `go test -race -short ./...`. It leaves out the tests whose cost is the size of their data, such
+as a table of 65,536 flows, or a wait in real time; each says so when it is skipped, with the command that runs it.
+
+CI runs everything else for every pull request, in parallel, so you do not have to. Run one of these yourself when
+you want its answer before you push, or to find the cause of a failure:
+
+| What | Locally | In CI |
+|------|---------|-------|
+| Every test, with the race detector and the coverage limits | `make test`, `make cover` (the same tests) | `test`, every pull request |
+| Network namespaces and netem | `make test-component` (needs sudo) | `component`, every pull request |
+| The binaries of the base with and against yours: the API, the wire, the configuration, the JSON output, the metrics | `make test-compat` ([test/compat/README.md](test/compat/README.md)) | `compat`, every pull request |
+| Five other implementations | `make interop`, `make interop-stamp` and the others (Docker, [docs/ops/interop.md](docs/ops/interop.md)) | `interop`, every pull request and every night |
+| The benchmarks against those of the base | `make bench-compare` (needs `make tools-bench`) | `bench`, every pull request |
+| Kernels from Linux 5.4 on, in QEMU | `make test-kernels` ([test/kernels/README.md](test/kernels/README.md)) | `kernels`, for a pull request that changes the sockets, the timestamps or the protocol, and every night |
+| A short soak and load | `make soak`, `make load` | `soak`, every pull request |
+| Fuzzing | `make fuzz FUZZTIME=30s` | `fuzz`, every night; the seeds run with the tests |
+
+What a change calls for, beyond `make test-quick`:
+
+- **The JSON output, a metric, a configuration key, the API or a packet**: `make test-compat`. When you break
+  compatibility on purpose, the failed test prints the line to add to `test/compat/accepted-differences.txt`, with
+  your reason.
+- **A socket option, the timestamps or `dont_fragment`**: `make test-kernels`.
+- **The path of a packet or of a result** (sender, reflector, store, exporters): `make bench-compare`. The job fails
+  when a benchmark allocates more often per operation, which does not depend on the machine; it shows the times and
+  fails nothing for them. If the allocation is the price of the change, say so in the pull request: a maintainer sets
+  the label `allocs-accepted`.
+- **A script in `.github/scripts/`**: `make test-scripts`, which needs `jq`.
 
 CI fails when the race detector does not start on its runner. On a platform without it, use `make test RACE=`.
 
 A test that needs IPv6 skips on a host without it. `GOTWAMP_REQUIRE_IPV6=1` makes it fail instead, as in the `test` job
 of CI, whose log and summary list every test that was skipped. For the component tests `-component.strict` does the
-same (`make test-component-ci`), since `sudo` drops the variable. After a change of a socket option or of the
-timestamps, `make test-kernels` runs the tests on kernels from Linux 5.4 on, with IPv6, in QEMU
-([test/kernels/README.md](test/kernels/README.md)).
+same (`make test-component-ci`), since `sudo` drops the variable. The guests of `make test-kernels` have IPv6.
 
 What is expected of the tests:
 
 - `go test -race ./...` passes. Coverage is 90% or more in `internal/twamp` and `internal/stats`, and 70% or more
   overall; `make cover` and CI check it.
+- A test that takes more than about two seconds is skipped with `-short` (`testing.Short()`; `internal/daemon` and
+  `internal/cli` have the helper `slow`), unless it is the only test of what it covers.
+- A test passes on a busy machine, beside other tests: it waits for the event and not for a time, and it keeps the
+  port that the kernel gave it instead of closing it and binding it again. Where a configuration has to name a port
+  beforehand, take one below the ports that the kernel and the senders choose from (`fixedPort` in `internal/daemon`).
 - Logic that depends on time is tested with `testing/synctest`, not with sleeps.
 - Decoders of anything that comes from outside, files and the command line included, have a fuzz test. `make fuzz` and
   the nightly workflow find every `Fuzz*` function by themselves (`.github/scripts/fuzz.sh list`).
@@ -120,8 +146,8 @@ Work on a branch and open the pull request against `main`. It needs:
 
 - one subject, and a title in the form of a Conventional Commit
 - tests that fail without the change
-- `make build`, `make test` and `make lint` without findings; say in the description what you ran, and what you could
-  not run
+- `make build`, `make test-quick` and `make lint` without findings; say in the description what you ran, and what you
+  could not run
 - SPEC and the documents in `docs/ops/` updated when behavior changes
 - an entry under "Unreleased" in [CHANGELOG.md](CHANGELOG.md) when a user would notice the change. Breaking changes are
   allowed during v0.x, but must be stated there. The JSON output is the exception: it only gains fields, and a rename

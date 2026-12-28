@@ -442,7 +442,10 @@ Requirements: Go 1.27 or later and GNU make. Tests with `-race` need a C compile
 ```sh
 make tools   # install the development tools into GOBIN (once)
 make build   # bin/gotwampd, bin/gotwamp (static, CGO_ENABLED=0)
+make test-quick  # go test -race -short ./...: without the slow tests, under a minute
 make test    # go test -race ./...
+make test-compat     # the binaries of the base commit with and against those of the tree (test/compat/README.md)
+make bench-compare   # the benchmarks against those of the base commit
 make test-component  # netns + veth + tc netem component tests (needs sudo, -tags integration)
 make test-kernels    # the socket tests on Linux 5.4 to 7.0 in QEMU, with IPv6 (test/kernels/README.md)
 make lint    # gofumpt, go vet, golangci-lint, declscope, buf lint, pinned Actions
@@ -506,6 +509,7 @@ gotwamp/
 │   ├── kernels/             # runs the socket tests on other kernels in QEMU
 │   ├── conformance/         # checks and generates the RFC inventory of docs/conformance
 │   ├── mcp/                 # gotwamp mcp against a daemon, with read-only access
+│   ├── compat/              # the binaries of a base commit with and against those of the tree (build tag compat)
 │   └── interop/             # interoperability tests (build tag interop): perfsonar, twamplight, twampy, emirica, stamp; fixtures
 ├── deploy/
 │   ├── systemd/             # gotwampd.service
@@ -520,7 +524,7 @@ gotwamp/
 │   ├── conformance/         # RFC requirements and evidence records
 │   ├── adr/                 # Architecture Decision Records
 │   └── ops/                 # operations guide (configuration, metrics, troubleshooting, interop)
-└── .github/workflows/       # CI, the nightly interop tests and fuzzing, the release
+└── .github/workflows/       # CI, the interop tests, the benchmarks, other kernels, nightly fuzzing, the release
 ```
 
 Dependencies point one way, from the outside in:
