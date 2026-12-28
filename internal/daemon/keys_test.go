@@ -3,10 +3,12 @@ package daemon
 import (
 	"context"
 	"encoding/hex"
+	"fmt"
 	"log/slog"
 	"net/netip"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -80,12 +82,19 @@ func TestSessionSecurityKeys(t *testing.T) {
 }
 
 // TestDefaultsKey: a key of sender.defaults that gotwampd does not have fails
-// the start and a reload alike, also when a profile there makes it needed.
+// the start and a reload alike, also when a profile there makes it needed or
+// the sender role is off.
 func TestDefaultsKey(t *testing.T) {
+	for _, enabled := range []bool{true, false} {
+		t.Run(fmt.Sprintf("sender enabled %v", enabled), func(t *testing.T) { testDefaultsKey(t, enabled) })
+	}
+}
+
+func testDefaultsKey(t *testing.T, enabled bool) {
 	path := filepath.Join(t.TempDir(), "gotwampd.yaml")
 	conf := func(defaults string) string {
 		return "daemon: {api: {socket: " + filepath.Join(t.TempDir(), "d.sock") + ", socket_group: \"\"}, metrics: {listen: \"\"}}\n" +
-			"reflector: {enabled: false}\nsender: {enabled: true, keys_file: " + writePFS(t) + ", defaults: {" + defaults + "}}\n"
+			"reflector: {light: {listeners: [{listen: \"127.0.0.1:0\"}]}, control: {listen: [\"127.0.0.1:0\"]}}\nsender: {enabled: " + strconv.FormatBool(enabled) + ", keys_file: " + writePFS(t) + ", defaults: {" + defaults + "}}\n"
 	}
 	good := conf("security: authenticated, key_id: alice")
 	c, err := config.Parse([]byte(good))
