@@ -56,7 +56,7 @@ var exitStatuses = []struct {
 	{ExitOK, "ok", "success; for ping, at least one reply arrived"},
 	{ExitFailure, "failure", "every packet of a ping was lost, or a general error"},
 	{ExitUsage, "usage", "invalid arguments or configuration"},
-	{ExitUnavailable, "unavailable", "gotwampd cannot be reached"},
+	{ExitUnavailable, "unavailable", "gotwampd cannot be reached, or has stopped during a watch"},
 	{ExitProtocol, "protocol", "protocol or control error: refused, timed out, no common mode, a required extension not offered, no SSID returned with --stamp-zero-ssid stop"},
 	{ExitBreached, "threshold_breached", "a threshold of a ping (--fail-on) was breached"},
 	{ExitNotEvaluated, "threshold_not_evaluated", "no threshold of a ping (--fail-on) was breached, and at least one could not be evaluated"},

@@ -142,6 +142,9 @@ func TestCapabilitiesLists(t *testing.T) {
 	}
 	for _, s := range exitStatuses {
 		listed = append(listed, fmt.Sprint(s.Code))
+		if s.Code == ExitUnavailable && !strings.Contains(s.Meaning, "stopped during a watch") {
+			t.Errorf("%d is %q, without the watch of SPEC §10.4", s.Code, s.Meaning)
+		}
 	}
 	if constants != len(listed) || !slices.Equal(documented, listed) {
 		t.Errorf("exit statuses %v, %d constants, SPEC §10.4 has %v", listed, constants, documented)
