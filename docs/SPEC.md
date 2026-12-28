@@ -2,9 +2,9 @@
 
 | Item | Value |
 |------|------|
-| Version | 0.20 (draft) |
+| Version | 0.21 (draft) |
 | Created | 2026-10-03 |
-| Updated | 2026-12-27 (0.20) |
+| Updated | 2026-12-28 (0.21) |
 | Subject | gotwamp (a TWAMP Sender / Reflector implementation in Go) |
 | Related documents | [docs/PLAN.md](PLAN.md) implementation plan, [docs/research/](research/) research notes |
 
@@ -42,6 +42,7 @@ Version history:
 | 0.18 | 2026-12-27 | Fifth update of the day. Delegated measurements are bounded per client and by port (ADR 0030), and a comparison in TWAMP Full uses one control connection (ADR 0031). Details in "Changes in 0.18" |
 | 0.19 | 2026-12-27 | Sixth update of the day. An audit of the whole implementation: no new key, flag or API field. Where the implementation did not do what this document says it is fixed, and this document says what it left open (clock steps, a full send buffer, broadcast addresses, what counts as a corrupt database, the buffer of a subscription, two exit codes). Details in "Changes in 0.19" |
 | 0.20 | 2026-12-27 | Seventh update of the day. What the audit of 0.19 left for a decision (docs/PLAN.md §11 #42–#49), and the document against the implementation. New: limits per source of the reflector and IPv6 sources counted by prefix, `GetSessionStats` in pages, time limits of the metrics server. Refused now: flags that had no effect, fractions for integer keys, control characters in free text, secret files that are not regular files. Clock steps no longer reach the sender's timeouts, the times of its windows and the Light flows. Sentences that the implementation did not match are corrected. Details in "Changes in 0.20" |
+| 0.21 | 2026-12-28 | What 0.20 found and left (docs/PLAN.md §11 #50–#52). New: `warnings` in the answers of `ResolveTest`, `CreateSession` and `UpdateSession` for settings without effect, which the configuration check, `gotwamp ping`, `session add\|update` and `gotwamp mcp` report. Refused now: `--light` with `--control-timeout`, `--zero-addresses` or `--start-time`, `--rpc-timeout 0`, a `--tls-key` that others can read. The outputs escape bidirectional controls, and the JSON output DEL and the C1 characters. `gotwamp stats` has `--rpc-timeout` for each page. `SESSION_STATE_CREATED` is deprecated and `Store.Range` is gone. The cost of a large scrape is corrected. Details in "Changes in 0.21" |
 
 Changes in 0.2:
 
@@ -185,6 +186,18 @@ Changes in 0.11 (2026-12-26, the sixth update of the day. Reflects the first ite
 | §5.4 / §6.4 / §6.6 / §7.6 / §8.3 / §8.4 / §8.7 (new) / §9 / §10 / §11.2 / §13 / Appendix A | PTPv2 timestamps (RFC 8186): Modes bit 9, `timestamp_format`, reply in kind (CMP-24), the TAI offset (`daemon.clock.tai_offset`), the format reported for each end | PLAN P4 |
 | §11.2 / §11.3 | Each compatibility knob names the peers it was verified against, or "from documentation". The perfSONAR items of §11.3 are closed, and the RFC 5938 / 6038 / 7750 / STAMP, IPv4-mapped and SR Linux items are narrowed | PLAN P2, docs/conformance |
 
+
+Changes in 0.21 (2026-12-28. What 0.20 found and left for a decision):
+
+| Section | Summary of changes | Source |
+|----|----------|------|
+| §9.2 / §9.5 / §10.2 / §10.3 / §10.8 | Settings without effect give warnings, by one set of rules for the configuration file, the API and `gotwamp ping --direct`, judged on the resolved test and only for what a session or request sets itself: `key_id` in a Full test with `security: unauthenticated`, the settings of TWAMP-Control in a Light test, `count`, `schedule.frequency` and `schedule.jitter` of a continuous session, `schedule.window` of a periodic one, `min_samples` without `thresholds`, label names that begin with `__`. `ResolveTestResponse`, `CreateSessionResponse` and `UpdateSessionResponse` have `warnings`; `gotwamp ping` and `session add\|update` print them on stderr, and the `resolve_test` and `run_test` tools return them. Nothing that was accepted is refused | PLAN §11 #50 |
+| §10.1 / §10.3 | Refused with exit code 2: `--control-timeout`, `--zero-addresses` and `--start-time` next to `--light` on the command line; `--rpc-timeout 0` (and `--timeout 0`); a file of `--tls-key` that group or others may access, which is checked like the secret files of gotwampd | PLAN §11 #50 |
+| §10.1 / §10.8 | The table output and stderr escape bidirectional controls too. The JSON output writes DEL, the C1 characters, the bidirectional controls, U+2028 and U+2029 as `\uXXXX`; the YAML of `config resolve` and the results of `gotwamp mcp` do the same | PLAN §11 #50 |
+| §10.2 | `gotwamp stats` gives each page of `GetSessionStats` the time of `--rpc-timeout` | PLAN §11 #51 |
+| §9.5 | `SESSION_STATE_CREATED` is deprecated: gotwampd never reported it. Its number stays | PLAN §11 #51 |
+| §9.4 / §12.4 | `Store.Range` is removed; `GetSessionStats` reads through `Store.Page`. With sqlite, a `since` before 1970 no longer starts at 1970 | PLAN §11 #51 |
+| §9.6 | The size and the time of a large scrape, measured again: 10,000 sessions with 8 labels have about 14 MB with gzip, not 6 MB, and take about 5 s on an idle host. The numbers per 1,000 sessions are in docs/ops/metrics.md | PLAN §11 #51 |
 
 Changes in 0.20 (2026-12-27, the seventh update of the day. The open decisions of the audit, and this document against the implementation):
 
@@ -1692,7 +1705,7 @@ Validation rules (excerpt):
   - `key_id`, in Full with `security: unauthenticated`
   - in Light, what only TWAMP-Control uses: `control_port`, `control_timeout`, `max_pbkdf2_count`, `control_dscp`, `end_delay`, `zero_addresses`, `start_time`, `accept_alternate_port`
   - an item that applies to only the other mode, or a `key_id` in Light without STAMP protection, whose value is the one it would inherit. Another value is an error, as above
-  - `schedule.frequency` and `schedule.jitter` of a continuous session, `schedule.window` of a periodic one
+  - `count`, `schedule.frequency` and `schedule.jitter` of a continuous session, `schedule.window` of a periodic one
   - `min_samples` in a test without `thresholds`. It decides no outcome there, but still sets which metrics the results call usable (§7.7), which the warning says
 - `profile` is empty or the name of a peer profile (§11.4), in `sender.defaults` and in a session. The values a session sets itself come before those of its profile, and these before `sender.defaults`. `profile: ""` in a session drops the profile it would inherit. A value that the profile excludes is an error, inherited or not. A key of `sender.defaults` that the profile next to it sets as well has no effect, which is a warning
 - `extensions` accepts only `individual_session_control` / `reflect_octets` / `symmetrical_size`, and `reflector.control.extensions` and `require_extensions` also `dscp_ecn_monitoring` and `ptpv2_timestamp`. Requiring an extension requests it: a resolved Full test has it in `extensions` as well, or `dscp_ecn_monitoring: true` or `timestamp_format: ptpv2`, also where the session says otherwise. `octets_to_reflect` / `padding_to_reflect` / `ssid` are 0–65535
