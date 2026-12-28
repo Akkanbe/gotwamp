@@ -35,6 +35,7 @@ func TestReadCertificates(t *testing.T) {
 		{"empty", "", 0},
 		{"no PEM", "garbage\n", 0},
 		{"cut off in the second", one + two[:300], -1},
+		{"cut off in the first marker of the second", one + two[:5], -1},
 		{"cut off in the last marker", strings.TrimSpace(one + two)[:len(one+two)-6], -1},
 		{"first damaged", damaged + two, -1},
 		{"second damaged", two + damaged, -1},

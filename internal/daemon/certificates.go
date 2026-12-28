@@ -14,7 +14,8 @@ import (
 // refuse the clients of the other half. Text between the blocks and blocks of
 // other types, such as the key of the certificate, are allowed.
 //
-// A file cut between two blocks is a complete one with fewer certificates.
+// A file cut exactly between two blocks is a complete one with fewer
+// certificates.
 //
 //declscope:shared // remote.go: the certificates of the API over TCP
 func readCertificates(path string) ([]byte, []*x509.Certificate, error) {
@@ -37,7 +38,11 @@ func readCertificates(path string) ([]byte, []*x509.Certificate, error) {
 		}
 		certs = append(certs, c)
 	}
-	// pem.Decode passes over what does not decode, so count the markers.
+	// pem.Decode passes over what does not decode, so count the markers. The
+	// file may also end in one.
+	if last := data[bytes.LastIndexByte(data, '\n')+1:]; len(last) > 0 && bytes.HasPrefix([]byte("-----BEGIN"), last) {
+		return nil, nil, fmt.Errorf("%s: cut off after PEM block %d, in the marker of the next one", path, blocks)
+	}
 	for _, marker := range []string{"-----BEGIN", "-----END"} {
 		n := 0
 		for line := range bytes.Lines(data) {
