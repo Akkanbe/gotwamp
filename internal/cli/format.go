@@ -165,14 +165,15 @@ func oneWayNotes(s *gotwampv1.RunSummary) (fwd, rev string) {
 		return "   (clocks synchronized, max error unknown)", ""
 	case s.GetOwdValid():
 		return fmt.Sprintf("   (clocks synchronized, max error %s ms)", msN(clk.GetMaxClockError())), ""
+	// First, because the others can follow from an unknown TAI offset (SPEC §10.3).
+	case ptpv2Used(s.GetTimestamps()) && s.GetTimestamps().TaiOffset == nil:
+		why = "not valid: TAI offset unknown"
 	case !clk.GetSenderSynced() || !clk.GetReflectorSynced():
 		why = "unsync: clocks not synchronized"
 	case clk.GetMaxClockErrorUnknown():
 		why = "not valid: clocks synchronized, max error unknown"
-	case s.GetNegativeOwd() > 0:
-		why = "not valid: clocks synchronized, but a delay is negative"
 	default:
-		why = "not valid: TAI offset unknown"
+		why = "not valid: clocks synchronized, but a delay is negative"
 	}
 	why = "   (" + why + ")"
 	return why, why

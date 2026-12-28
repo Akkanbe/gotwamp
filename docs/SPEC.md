@@ -1337,7 +1337,7 @@ A metric needs `min_samples` samples (default 1). The delay differences need one
 | `sender_not_synchronized` / `reflector_not_synchronized` | A packet or reply without the S bit (§7.4) |
 | `error_bound_unknown` | An end did not tell the error of its clock (§7.6) |
 | `negative_delay` | A one-way delay was negative (§7.4) |
-| `time_scale_unknown` | PTPv2 timestamps without a known TAI offset (§8.7) |
+| `time_scale_unknown` | PTPv2 timestamps without a known TAI offset (§8.7). It is there only when no other reason on the clocks is: without the offset a delay is often negative, or the sender not synchronized, and `timestamps` tells the cause |
 | `accuracy_budget_exceeded` | The error of the clocks is larger than `accuracy_budget` |
 | `reflector_sequence_unusable` | `loss_split_valid` is false (§7.2) |
 | `aborted_run` | The run was stopped before its end. For thresholds only: the metrics hold for the packets sent until then |
@@ -2542,7 +2542,7 @@ timestamps: kernel (sender), reflector synced: yes
 
 With an exponential schedule the first line reads `mean interval 100ms (exponential)`.
 
-When the one-way delays are not valid (§7.4), both the forward and the reverse line end in the first of these reasons that applies: `(unsync: clocks not synchronized)`, `(not valid: clocks synchronized, max error unknown)` for a Multiplier of 0 (`max_clock_error_unknown`), `(not valid: clocks synchronized, but a delay is negative)`, `(not valid: TAI offset unknown)`. A hop count that is not known (§7.1) reads `unknown`.
+When the one-way delays are not valid (§7.4), both the forward and the reverse line end in the first of these reasons that applies: `(not valid: TAI offset unknown)` for PTPv2 timestamps on either end (§8.7), `(unsync: clocks not synchronized)`, `(not valid: clocks synchronized, max error unknown)` for a Multiplier of 0 (`max_clock_error_unknown`), `(not valid: clocks synchronized, but a delay is negative)`. The TAI offset comes first because the others can follow from it: a sender that does not know it sends PTPv2 timestamps with S = 0, and reads those of the reflector 37 s ahead. A hop count that is not known (§7.1) reads `unknown`.
 
 - The one-line summaries (`session list`, `watch`, the NOTE column of `stats`) name what a reader has to know in the notes below; `invalid` stands first for a run whose control connection failed (§5.6), and `aborted` for one that was stopped
 - **Extensions not offered**: the measurement goes on without them and the exit code does not change (§5.4). ping warns on stderr, naming each one, in every output format; the `features` line of the summary lists what is in use and what is not offered; and the last-result column of `session list`, the lines of `watch` and the NOTE column of `stats` name them too. JSON output has them in `negotiation.skipped`

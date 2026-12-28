@@ -14,6 +14,10 @@ import (
 // both lines (SPEC §10.3), and an error bound that is not known is not shown as
 // a number.
 func TestSummaryClockNotes(t *testing.T) {
+	const (
+		ntp   = gotwampv1.TimestampFormat_TIMESTAMP_FORMAT_NTP
+		ptpv2 = gotwampv1.TimestampFormat_TIMESTAMP_FORMAT_PTPV2
+	)
 	synced := func(c *gotwampv1.ClockInfo) *gotwampv1.ClockInfo {
 		c.SenderSynced, c.ReflectorSynced = true, true
 		return c
@@ -29,7 +33,12 @@ func TestSummaryClockNotes(t *testing.T) {
 		{&gotwampv1.RunSummary{Clock: &gotwampv1.ClockInfo{ReflectorSynced: true}}, "(unsync: clocks not synchronized)", "same"},
 		{&gotwampv1.RunSummary{Clock: synced(&gotwampv1.ClockInfo{MaxClockErrorUnknown: true})}, "(not valid: clocks synchronized, max error unknown)", "same"},
 		{&gotwampv1.RunSummary{NegativeOwd: 1, Clock: synced(&gotwampv1.ClockInfo{})}, "(not valid: clocks synchronized, but a delay is negative)", "same"},
-		{&gotwampv1.RunSummary{Clock: synced(&gotwampv1.ClockInfo{})}, "(not valid: TAI offset unknown)", "same"},
+		// Without the TAI offset of the sender, T2 and T3 in TAI are 37 s ahead,
+		// and a sender that writes PTPv2 clears its S bit.
+		{&gotwampv1.RunSummary{NegativeOwd: 1, Clock: synced(&gotwampv1.ClockInfo{}), Timestamps: &gotwampv1.TimestampInfo{Sender: ntp, Reflector: ptpv2}}, "(not valid: TAI offset unknown)", "same"},
+		{&gotwampv1.RunSummary{NegativeOwd: 1, Clock: &gotwampv1.ClockInfo{ReflectorSynced: true}, Timestamps: &gotwampv1.TimestampInfo{Sender: ptpv2, Reflector: ptpv2}}, "(not valid: TAI offset unknown)", "same"},
+		{&gotwampv1.RunSummary{NegativeOwd: 1, Clock: synced(&gotwampv1.ClockInfo{}), Timestamps: &gotwampv1.TimestampInfo{Sender: ntp, Reflector: ptpv2, TaiOffset: durationpb.New(0)}}, "(not valid: clocks synchronized, but a delay is negative)", "same"},
+		{&gotwampv1.RunSummary{Clock: &gotwampv1.ClockInfo{}, Timestamps: &gotwampv1.TimestampInfo{Sender: ntp, Reflector: ntp}}, "(unsync: clocks not synchronized)", "same"},
 	} {
 		if tc.rev == "same" {
 			tc.rev = tc.fwd
