@@ -255,7 +255,8 @@ gotwamp --server 192.0.2.10:9443 --tls-ca ca.pem --tls-cert noc-admin.pem --tls-
 
 Replace the files of `ca`, `cert` and `key` in place and reload: `systemctl reload gotwampd` or `gotwamp config reload`, for example from the deploy hook of the renewal tool. New connections use the new files, open ones go on, and `API certificates reloaded` is logged with the serial number and expiry.
 
-- If a file cannot be used (unreadable, not PEM, a key that does not match the certificate or is readable by others, a new server certificate that has expired or is not valid yet), the **whole reload fails**: nothing changes, gotwampd keeps the certificates it has, and the error is logged and returned. Fix the files and reload again.
+- If a file cannot be used (unreadable, not PEM, a certificate in `ca` or `cert` that is damaged or cut off, a key that does not match the certificate or is readable by others, a new server certificate that has expired or is not valid yet), the **whole reload fails**: nothing changes, gotwampd keeps the certificates it has, and the error is logged and returned. Fix the files and reload again.
+- Write a new file next to the old one and rename it, so that a reload never reads half of it. gotwampd refuses a file that ends in the middle of a certificate, but one that ends between two certificates looks complete.
 - gotwampd does not watch the files. Without a reload it keeps serving the old certificate.
 - To change the client CA without an interruption, put the old and the new CA in the `ca` file, reload, replace the client certificates, then remove the old CA and reload again.
 - In a container, mount the directory of the files rather than each file: a file mounted by itself keeps its old contents when a tool replaces it by renaming.
