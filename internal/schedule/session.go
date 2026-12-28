@@ -266,7 +266,7 @@ func (s *session) run(ctx context.Context, continuous bool) {
 	}
 	re := store.RunError{Stage: "test", Message: err.Error()}
 	if se, ok := errors.AsType[*StageError](err); ok {
-		re.Stage, re.Accept = se.Stage, se.Accept
+		re.Stage, re.Message, re.Accept = se.Stage, se.Err.Error(), se.Accept
 	}
 	s.fail(runID, re, log, "run failed")
 }

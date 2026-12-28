@@ -247,9 +247,9 @@ func TestRunErrors(t *testing.T) {
 			t.Fatalf("%d errors", len(ev))
 		}
 		want := []store.RunError{
-			{Stage: "request", Accept: 5, Message: "request: temporary resource limitation"},
+			{Stage: "request", Accept: 5, Message: "temporary resource limitation"},
 			{Stage: "test", Message: "socket gone"},
-			{Stage: "internal", Message: "internal: panic: boom"},
+			{Stage: "internal", Message: "panic: boom"},
 		}
 		for i, e := range ev {
 			if *e.Error != want[i] {
@@ -257,7 +257,7 @@ func TestRunErrors(t *testing.T) {
 			}
 		}
 		st, _ := s.Get("a")
-		if st.RunsFailed != 3 || st.LastError != "internal: panic: boom" {
+		if st.RunsFailed != 3 || st.LastError != "panic: boom" {
 			t.Errorf("status %+v", st)
 		}
 		s.Close()

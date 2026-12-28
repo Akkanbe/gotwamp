@@ -1039,7 +1039,7 @@ What the peer supports cannot be known without asking it, so there is no `negoti
   "source": "SESSION_SOURCE_API",
   "last_error": {
     "stage": "RUN_STAGE_CONNECT",
-    "message": "connect: dial tcp 127.0.0.1:45073: connect: connection refused",
+    "message": "dial tcp 127.0.0.1:45073: connect: connection refused",
     "accept": 0,
     "reason": "RUN_ERROR_REASON_CONNECT_FAILED"
   },
@@ -1126,7 +1126,7 @@ What the peer supports cannot be known without asking it, so there is no `negoti
 {
   "error": {
     "stage": "RUN_STAGE_CONNECT",
-    "message": "connect: dial tcp 127.0.0.1:32887: connect: connection refused",
+    "message": "dial tcp 127.0.0.1:32887: connect: connection refused",
     "accept": 0,
     "reason": "RUN_ERROR_REASON_CONNECT_FAILED"
   },
