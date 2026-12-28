@@ -112,9 +112,13 @@ func TestDamagedIndex(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// The first entry is at the end of the page: its time, then its row.
-	_, err = f.WriteAt([]byte{0x55}, page*size-4)
-	if err := errors.Join(err, f.Close()); err != nil {
+	// The first entry is at the end of the page, and its time ends it. An
+	// octet of the time is inverted: a fixed value could be the one it has.
+	octet := make([]byte, 1)
+	_, err = f.ReadAt(octet, page*size-4)
+	octet[0] ^= 0xff
+	_, werr := f.WriteAt(octet, page*size-4)
+	if err := errors.Join(err, werr, f.Close()); err != nil {
 		t.Fatal(err)
 	}
 	cfg := Config{Path: path, Retention: 24 * time.Hour}
