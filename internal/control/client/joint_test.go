@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"net"
 	"slices"
 	"sync"
 	"testing"
@@ -306,6 +307,57 @@ func TestJointNotSetUp(t *testing.T) {
 					t.Errorf("request afterwards: %v", err)
 				}
 			})
+		})
+	}
+}
+
+// halfConn is a pipe that can close one direction, as a TCP connection.
+type halfConn struct {
+	net.Conn
+	half func()
+}
+
+func (c halfConn) CloseWrite() error { c.half(); return nil }
+
+// TestJointCloseAfterRefusal: Close waits until the server has closed its end
+// too, but no longer than a second.
+func TestJointCloseAfterRefusal(t *testing.T) {
+	for _, tt := range []struct {
+		accept        wire.Accept
+		server, close time.Duration // how long the server and Close take
+	}{
+		{wire.AcceptPermanentLimit, 300 * time.Millisecond, 300 * time.Millisecond},
+		{wire.AcceptPermanentLimit, time.Minute, time.Second},
+		{wire.AcceptOK, time.Minute, 0},
+	} {
+		synctest.Test(t, func(t *testing.T) {
+			cc, sc := pipe(clientAddr, serverAddr)
+			ended := make(chan struct{})
+			wait := serve(t, sc, func(s script) {
+				s.handshake()
+				s.recv(wire.RequestTWSessionSize)
+				s.send(&wire.AcceptSession{Accept: tt.accept, Port: 1})
+				<-ended
+				time.Sleep(tt.server)
+				_ = s.conn.Close()
+			})
+			c, err := client.Handshake(t.Context(), halfConn{cc, func() { close(ended) }}, client.Config{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			j := client.NewJoint(c, 2)
+			if _, err := j.Request(t.Context(), client.Request{SenderPort: 1}); (err == nil) != (tt.accept == wire.AcceptOK) {
+				t.Errorf("request: %v", err)
+			}
+			began := time.Now()
+			_ = j.Close()
+			if d := time.Since(began); d != tt.close {
+				t.Errorf("accept %d, server closes after %v: Close took %v, want %v", tt.accept, tt.server, d, tt.close)
+			}
+			if tt.accept == wire.AcceptOK {
+				close(ended)
+			}
+			wait()
 		})
 	}
 }

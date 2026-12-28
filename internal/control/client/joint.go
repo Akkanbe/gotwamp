@@ -5,6 +5,7 @@ import (
 	"errors"
 	"slices"
 	"sync"
+	"time"
 
 	"github.com/Akkanbe/gotwamp/internal/twamp/wire"
 )
@@ -12,6 +13,9 @@ import (
 // ErrAbandoned is what the callers of a Joint get when another one of them
 // has no session, so that none can start. The other one has the cause.
 var ErrAbandoned = errors.New("another session of the control connection could not be set up")
+
+// farewellTimeout bounds the wait of Joint.Close for the server.
+const farewellTimeout = time.Second
 
 // Joint is one control connection carrying the sessions of several callers
 // that start and stop together (SPEC §7.7.1): each requests one session, then
@@ -30,6 +34,7 @@ type Joint struct {
 
 	mu      sync.Mutex
 	missing int        // the callers that have not come to Start
+	refused bool       // the server refused a session
 	open    []*Session // accepted, and neither stopped nor released
 	ok      bool       // a session was stopped without a failure
 
@@ -39,8 +44,9 @@ type Joint struct {
 }
 
 // NewJoint makes c, which must be IDLE and without sessions, the connection
-// of n callers. c still has to be closed, after the last of them is done.
+// of n callers. Close closes c, after the last of them is done.
 func NewJoint(c *Client, n int) *Joint {
+	c.joint = true
 	return &Joint{
 		c: c, turn: make(chan struct{}, 1), missing: n,
 		abandoned: make(chan struct{}), started: make(chan struct{}), stopped: make(chan struct{}),
@@ -79,12 +85,13 @@ func (j *Joint) Request(ctx context.Context, r Request) (*Session, error) {
 	default:
 	}
 	sess, err := j.c.Request(ctx, r)
-	if err != nil {
-		j.abandon()
-		return nil, err
-	}
 	j.mu.Lock()
 	defer j.mu.Unlock()
+	if err != nil {
+		j.refused = errors.Is(err, ErrRejected)
+		j.abandonLocked()
+		return nil, err
+	}
 	j.open = append(j.open, sess)
 	return sess, nil
 }
@@ -210,6 +217,20 @@ func (j *Joint) leave(ctx context.Context, sess *Session, accept wire.Accept) bo
 		close(j.stopped)
 	}
 	return true
+}
+
+// Close closes the connection. After a refusal the callers may connect again,
+// each for itself (SPEC §5.6.2). A server that limits the connections or the
+// sessions of a client could refuse them while it still counts this
+// connection, so Close waits a moment for it to let go.
+func (j *Joint) Close() error {
+	j.mu.Lock()
+	refused := j.refused
+	j.mu.Unlock()
+	if refused {
+		return j.c.hangUp(farewellTimeout)
+	}
+	return j.c.Close()
 }
 
 func (j *Joint) stopAll(ctx context.Context, accept wire.Accept) error {

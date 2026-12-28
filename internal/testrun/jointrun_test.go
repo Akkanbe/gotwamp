@@ -257,6 +257,53 @@ func TestComparisonSeparate(t *testing.T) {
 	}
 }
 
+// slowListener makes the server take a while to notice the end of a connection.
+type slowListener struct{ net.Listener }
+
+func (l slowListener) Accept() (net.Conn, error) {
+	c, err := l.Listener.Accept()
+	return slowConn{c}, err
+}
+
+type slowConn struct{ net.Conn }
+
+func (c slowConn) Read(b []byte) (int, error) {
+	n, err := c.Conn.Read(b)
+	if errors.Is(err, io.EOF) {
+		time.Sleep(100 * time.Millisecond)
+	}
+	return n, err
+}
+
+// TestComparisonSeparateWithinLimits: the connections for each row wait until
+// the server has let go of the one that it refused them on, so that limits per
+// source as high as the number of rows are enough.
+func TestComparisonSeparateWithinLimits(t *testing.T) {
+	for name, limit := range map[string]func(*server.Config){
+		"connections": func(c *server.Config) { c.MaxConnectionsPerSource = 2 },
+		"sessions":    func(c *server.Config) { c.MaxSessionsPerSource = 2 },
+	} {
+		for _, isc := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s/isc=%v", name, isc), func(t *testing.T) {
+				cfg := jointServer()
+				cfg.MaxSessionsPerConnection = 1
+				limit(&cfg)
+				p := newSharedPeerOn(t, cfg, slowListener{closingAfter(t, 0)})
+				res := p.compare(t.Context(), t, jointDSCP, []uint32{0, 46}, func(s *gotwampv1.TestSpec) {
+					if isc {
+						s.RequireExtensions = []gotwampv1.Extension{gotwampv1.Extension_EXTENSION_INDIVIDUAL_SESSION_CONTROL}
+					}
+				})
+				if res.err != nil {
+					t.Fatal(res.err)
+				}
+				res.complete(t, 2)
+				p.accepted(t, 3)
+			})
+		}
+	}
+}
+
 // TestComparisonNotSetUp: what fails a comparison before it starts, how many
 // connections that took, and whether the error belongs to a row.
 func TestComparisonNotSetUp(t *testing.T) {

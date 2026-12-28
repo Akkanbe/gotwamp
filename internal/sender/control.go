@@ -62,7 +62,8 @@ func ConnectJoint(ctx context.Context, cfg Config, fc FullConfig, n int) (*Contr
 	if err != nil {
 		return nil, err
 	}
-	c.link = client.NewJoint(c.link.(ownLink).Client, n)
+	j := client.NewJoint(c.link.(ownLink).Client, n)
+	c.link, c.close = j, func() { _ = j.Close() }
 	return c, nil
 }
 
