@@ -1,6 +1,9 @@
 package daemon
 
 import (
+	"context"
+	"errors"
+	"io"
 	"slices"
 	"testing"
 	"time"
@@ -15,6 +18,7 @@ import (
 	"google.golang.org/protobuf/types/descriptorpb"
 	"google.golang.org/protobuf/types/dynamicpb"
 
+	gotwampv1 "github.com/Akkanbe/gotwamp/internal/api/gen/gotwamp/v1"
 	"github.com/Akkanbe/gotwamp/internal/config"
 	"github.com/Akkanbe/gotwamp/internal/testpki"
 )
@@ -154,5 +158,58 @@ func TestReflectionStreamEndsWithDaemon(t *testing.T) {
 	}
 	if err := client.stream.RecvMsg(&reflectionpb.ServerReflectionResponse{}); status.Code(err) != codes.Unavailable {
 		t.Errorf("the stream ended with %v, want Unavailable", err)
+	}
+}
+
+// TestReflectionStreamLimit: clients leave no more than maxReflectionStreams
+// streams open, on however many connections, and the end of one makes room.
+func TestReflectionStreamLimit(t *testing.T) {
+	r := start(t, testConfig(t), Options{})
+	defer r.stop(t)
+	var last *reflectionClient
+	for range maxReflectionStreams {
+		last = newReflectionClient(t, r.conn, "v1")
+		last.services(t)
+	}
+	next := func() error {
+		c := newReflectionClient(t, r.conn, "v1alpha")
+		if err := c.stream.CloseSend(); err != nil {
+			return err
+		}
+		return c.stream.RecvMsg(&reflectionpb.ServerReflectionResponse{})
+	}
+	if err := next(); status.Code(err) != codes.ResourceExhausted {
+		t.Errorf("stream %d ended with %v, want ResourceExhausted", maxReflectionStreams+1, err)
+	}
+	if err := last.stream.CloseSend(); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, "room for a stream", func() bool { return errors.Is(next(), io.EOF) })
+}
+
+// TestConnectionStreamLimit: one connection has no more RPCs in progress than
+// maxStreams, also of those that never send their request.
+func TestConnectionStreamLimit(t *testing.T) {
+	c := testConfig(t)
+	c.Daemon.Limits.MaxConcurrentTests, c.Daemon.Limits.MaxWatchers = 1, 1
+	r := start(t, c, Options{})
+	defer r.stop(t)
+	if _, err := gotwampv1.NewDaemonServiceClient(r.conn).GetStatus(t.Context(), &gotwampv1.GetStatusRequest{}); err != nil {
+		t.Fatal(err)
+	}
+	open := func(ctx context.Context) error {
+		_, err := r.conn.NewStream(ctx, &grpc.StreamDesc{ClientStreams: true}, gotwampv1.DaemonService_GetStatus_FullMethodName)
+		return err
+	}
+	limit := maxStreams(c.Daemon.Limits)
+	for i := range limit {
+		if err := open(t.Context()); err != nil {
+			t.Fatalf("RPC %d: %v", i+1, err)
+		}
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 200*time.Millisecond)
+	defer cancel()
+	if err := open(ctx); status.Code(err) != codes.DeadlineExceeded {
+		t.Errorf("RPC %d on one connection: %v, want it to wait", limit+1, err)
 	}
 }

@@ -39,7 +39,12 @@ func (p Problem) String() string {
 	return p.Path + ": " + p.Message
 }
 
-// Error is a configuration that failed validation. It lists every problem.
+// maxProblems is how many problems an Error lists. Nobody reads more, and the
+// request of a client can have any number.
+const maxProblems = 1000
+
+// Error is a configuration that failed validation. It lists every problem, up
+// to maxProblems.
 type Error struct {
 	Problems []Problem
 }
@@ -114,6 +119,9 @@ type checker struct {
 }
 
 func (k *checker) errorf(path, format string, args ...any) {
+	if len(k.problems) > maxProblems {
+		return
+	}
 	k.problems = append(k.problems, Problem{Path: path, Message: fmt.Sprintf(format, args...)})
 }
 
@@ -549,6 +557,9 @@ func ValidateTest(target, ipv, source string, p *TestParams) error {
 }
 
 func (k *checker) err() error {
+	if len(k.problems) > maxProblems {
+		k.problems = append(k.problems[:maxProblems], Problem{Message: fmt.Sprintf("there are more than these %d problems; the others are not listed", maxProblems)})
+	}
 	if len(k.problems) > 0 {
 		return &Error{Problems: k.problems}
 	}

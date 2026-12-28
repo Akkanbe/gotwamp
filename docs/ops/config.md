@@ -6,7 +6,7 @@ Every key and default value of the gotwampd configuration file, derived from the
 - If the file is missing or empty, every key takes its default and **only the reflector role** runs. If the file is missing, a file placed there later is loaded on reload (both for the default location and for a location given with `--config`)
 - Keys you omit keep their defaults. **Unknown keys are an error** (reported with the line number)
 - The file is one YAML document. What follows a `---` after it is not read; gotwampd and `gotwamp config validate` warn about it
-- Validation errors are reported all at once, each with the key path (example: `sender.sessions[2].interval: 500us is shorter than 1ms`). Problems that do not prevent startup are reported as warnings, such as [settings without effect](#settings-without-effect)
+- Validation errors are reported all at once (up to 1,000), each with the key path (example: `sender.sessions[2].interval: 500us is shorter than 1ms`). Problems that do not prevent startup are reported as warnings, such as [settings without effect](#settings-without-effect)
 - Checking changes: `gotwamp config validate -f /etc/gotwamp/gotwampd.yaml`. An editor can check while you type, with the [JSON Schema](#json-schema-for-editors-and-tools)
 - Reload: `systemctl reload gotwampd` (SIGHUP). Adding, changing, and removing monitoring sessions, `daemon.log.level`, `sender.defaults`, and `sender.read_buffer` (for the sockets opened from then on) take effect immediately, and so do renewed certificate files of `daemon.api.tcp` ([below](#renewing-certificates)). Changes to keys that open sockets or files (`daemon.api` / `metrics` / `log.format` / `timestamping` / `clock` / `realtime` / `limits` / `delegation`, `hardware_interface`, `sender.enabled`, `sender.keys_file`, all of `reflector`, `export`, `store`) do not take effect until restart. If the new configuration fails validation, the running configuration is kept and the error is logged (a failure through `gotwamp config reload` is logged as well)
 
@@ -173,7 +173,7 @@ A client in `read_only_names` may call the RPCs that change nothing and send no 
 |------|------|
 | `gotwamp status`, `capabilities`, `session list`, `session show`, `stats`, `watch`, `mcp`, `ping --dry-run`, `reflector status`, `reflector sessions` | `gotwamp ping` (it makes gotwampd send packets), `session add` / `update` / `remove` / `start` / `stop`, `config reload` |
 
-Such a client may also use gRPC server reflection, with which tools such as `grpcurl` list and describe the API without its proto files. It tells the definition of the API only, which is public. Reflection is always on, over the UDS as well.
+Such a client may also use gRPC server reflection, with which tools such as `grpcurl` list and describe the API without its proto files. It tells the definition of the API only, which is public. All clients together can have 32 reflection streams open. Reflection is always on, over the UDS as well.
 
 Refused calls are logged as a warning, `API call refused`, with the peer address and the RPC. A read-only client still sees targets, addresses, key IDs and results, and its `watch` streams count toward `limits.max_watchers`. Clients of the UDS are not affected.
 

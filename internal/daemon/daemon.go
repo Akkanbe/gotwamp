@@ -17,6 +17,7 @@ import (
 	"net/netip"
 	"os"
 	"os/signal"
+	"slices"
 	"sync"
 	"syscall"
 	"time"
@@ -247,7 +248,8 @@ func Start(ctx context.Context, cfg *config.Config, opts Options) (_ *Daemon, er
 	}
 
 	d.rl = &reloader{path: opts.ConfigPath, cfg: live, sched: d.sched, renewal: renewal, drop: drop, level: opts.LogLevel, log: d.log}
-	d.grpc = grpc.NewServer(append(accessServerOptions(d.log.With("component", "api")), reflectionServerOptions(d.runCtx)...)...)
+	d.grpc = grpc.NewServer(slices.Concat([]grpc.ServerOption{grpc.MaxConcurrentStreams(maxStreams(cfg.Daemon.Limits))}, statusServerOptions(),
+		accessServerOptions(d.log.With("component", "api")), reflectionServerOptions(d.runCtx))...)
 	gotwampv1.RegisterDaemonServiceServer(d.grpc, newDaemonService(live, opts, started, d.clock, d.tsMode, d.sched, d.rl, d.results, open, d.jsonl, d.otlp, dg))
 	gotwampv1.RegisterReflectorServiceServer(d.grpc, reflectorService(d.refl))
 	gotwampv1.RegisterSenderServiceServer(d.grpc, newSenderService(d.runCtx, live, run, d.sched, d.results, drop, thresholds.forget, dg, d.log))

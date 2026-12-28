@@ -163,6 +163,9 @@ func (s *senderService) planTest(spec *gotwampv1.TestSpec, delegated bool) (*tes
 	if !cfg.Sender.Enabled {
 		return nil, status.Error(codes.FailedPrecondition, "the sender role is disabled (sender.enabled: false)")
 	}
+	if err := checkSpecLists(spec); err != nil {
+		return nil, err
+	}
 	test, err := testrun.NewAdHoc(cfg, s.cfg.keys, spec)
 	if err != nil {
 		return nil, invalid("%v", err)
