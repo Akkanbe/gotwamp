@@ -515,12 +515,6 @@ func (k *checker) session(path string, ss *Session) {
 		k.errorf(path+".name", "%q does not match %s", ss.Name, sessionNameRE)
 	}
 	k.endpoints(path, ss.Target, ss.IPV, ss.Source)
-	if ss.Interface == "" && linkLocal(ss.Target) {
-		k.warnf(path+".target", "%s is a link-local address, which no run can reach without its interface: write that as a zone, as in %s%%eth0, or set interface", ss.Target, ss.Target)
-	}
-	if ss.Interface == "" && linkLocal(ss.Source) {
-		k.warnf(path+".source", linkLocalSource, ss.Source)
-	}
 	k.problems = append(k.problems, controlGroup(path, ss)...)
 	k.schedule(path, ss)
 	k.test(path, &ss.TestParams, ss.Schedule.Type != "continuous")
@@ -551,6 +545,23 @@ func (k *checker) endpoints(path, target, ipv, source string) {
 // linkLocalSource is what a link-local source address without an interface
 // means, to which the kernel refuses to bind a socket.
 const linkLocalSource = "%s is a link-local address, which no run can use without its interface: set interface"
+
+// linkLocalProblems lists the link-local addresses that s has without their
+// interface. They are no errors: a file with one has always loaded.
+//
+//declscope:shared // Session.Warnings has them for the file and for the API
+func linkLocalProblems(s *Session) (list []Problem) {
+	if s.Interface != "" {
+		return nil
+	}
+	if linkLocal(s.Target) {
+		list = append(list, Problem{Path: "target", Message: fmt.Sprintf("%s is a link-local address, which no run can reach without its interface: write that as a zone, as in %s%%eth0, or set interface", s.Target, s.Target)})
+	}
+	if linkLocal(s.Source) {
+		list = append(list, Problem{Path: "source", Message: fmt.Sprintf(linkLocalSource, s.Source)})
+	}
+	return list
+}
 
 // linkLocal reports whether s is an IPv6 link-local address without a zone.
 func linkLocal(s string) bool {

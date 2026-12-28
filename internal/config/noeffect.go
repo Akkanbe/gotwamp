@@ -112,9 +112,10 @@ func (p *TestParams) Warnings(own *TestParams) []Problem {
 }
 
 // Warnings is that of the test of s, with the settings of the schedule and the
-// labels, which a session always gives itself.
+// labels, which a session always gives itself, and the link-local addresses that
+// no run can use.
 func (s *Session) Warnings(own *TestParams) []Problem {
-	list := s.TestParams.Warnings(own)
+	list := append(s.TestParams.Warnings(own), linkLocalProblems(s)...)
 	if s.Schedule.Type == "continuous" {
 		const why = "has no effect: a continuous session has one run that does not end"
 		if own.Count != noEffectUnset.Count {
