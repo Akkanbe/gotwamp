@@ -214,8 +214,8 @@ func report(t *testing.T, c reflector.Counters, drops uint64, gen generatorResul
 	t.Logf("generator: sent %d in %v (%.0f pps), send errors %d; latest %v behind schedule; CPU %.1f%% of one core",
 		gen.Sent, gen.Elapsed.Round(time.Millisecond), rate, gen.SendErrors, gen.MaxLate.Round(time.Microsecond),
 		100*gen.CPU.Seconds()/gen.Elapsed.Seconds())
-	t.Logf("reflector: received %d, reflected %d, receive-buffer drops %d, other drops: %s, send errors %d",
-		c.Received, c.Reflected, drops, dropsByReason(c), c.SendErrors)
+	t.Logf("reflector: received %d, reflected %d, receive-buffer drops %d, other drops: %s",
+		c.Received, c.Reflected, drops, dropsByReason(c))
 	t.Logf("reflector: CPU %v (%.1f%% of one core, %.1f µs per packet); %.4f allocations per packet, %d GCs; threads waited %v for a CPU",
 		used.cpu.Round(time.Millisecond), 100*used.cpu.Seconds()/gen.Elapsed.Seconds(),
 		float64(used.cpu.Microseconds())/float64(max(c.Received, 1)),

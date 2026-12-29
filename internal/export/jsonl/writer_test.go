@@ -20,7 +20,7 @@ import (
 
 var session = &store.SessionInfo{Name: "s"}
 
-// failure returns a run error event whose record is exactly 130 octets.
+// failure returns a run error event whose record is exactly 130 octets in UTC.
 func failure(i int) store.Event {
 	msg := strings.Repeat("x", 2) + string(rune('a'+i%26))
 	return store.Event{
@@ -475,9 +475,10 @@ func waitFor(t *testing.T, cond func() bool) {
 }
 
 // TestRecoverAfterWriteError: a write that fails (a full disk, here a file
-// that cannot be written) loses its records, is logged once, and the
-// writer reopens the file after the retry delay instead of failing every
-// later record (maintenance review A).
+// that cannot be written) loses its records, is logged once however often
+// the file is opened again and still not written, and the writer reopens the
+// file after the retry delay instead of failing every later record
+// (maintenance review A).
 func TestRecoverAfterWriteError(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "results.jsonl")
 	clock := &fakeClock{t: time.Date(2026, 10, 4, 12, 0, 0, 0, time.UTC)}
@@ -511,6 +512,15 @@ func TestRecoverAfterWriteError(t *testing.T) {
 	}
 	w.Publish(failure(1)) // within the retry delay: dropped
 	waitFor(t, func() bool { return w.Dropped() == 2 })
+	// The file opens, as on a full disk, but the write fails again.
+	for i := range uint64(3) {
+		clock.set(clock.now().Add(2 * time.Second))
+		w.Publish(failure(1))
+		waitFor(t, func() bool { return w.Dropped() == 3+i })
+		if w.Err() == nil {
+			t.Error("no error while nothing is written")
+		}
+	}
 
 	mu.Lock()
 	broken = false
@@ -525,7 +535,54 @@ func TestRecoverAfterWriteError(t *testing.T) {
 		t.Errorf("file holds %v", lines)
 	}
 	out := logs.String()
-	if strings.Count(out, "JSON Lines output failing") != 1 || !strings.Contains(out, "JSON Lines output recovered") {
+	if strings.Count(out, "JSON Lines output failing") != 1 || strings.Count(out, "JSON Lines output recovered") != 1 {
+		t.Errorf("logs:\n%s", out)
+	}
+}
+
+// TestRotationAfterWriteError: records that a rotation cannot write to the old
+// file are lost, but the error does not outlast the first ones written to the
+// new file.
+func TestRotationAfterWriteError(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "results.jsonl")
+	if err := os.WriteFile(path, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	orig := openFile
+	first := true
+	openFile = func(name string, flag int, perm os.FileMode) (*os.File, error) {
+		if first {
+			first = false
+			return os.Open(name) // read only: every write fails
+		}
+		return orig(name, flag, perm)
+	}
+	t.Cleanup(func() { openFile = orig })
+	// The writer asks for the day of the first record, and waits there until
+	// the others are queued, so that it does not flush them one by one.
+	queued := make(chan struct{})
+	now := func() time.Time { <-queued; return time.Date(2026, 10, 4, 12, 0, 0, 0, time.UTC) }
+	var logs syncBuffer
+	w, err := Open(Config{Path: path, MaxSize: 300, MaxFiles: 1, Now: now, Logger: slog.New(slog.NewTextHandler(&logs, nil))})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := range 3 { // two records fit in 300 octets
+		w.Publish(failure(i))
+	}
+	close(queued)
+	waitWritten(t, w, 1)
+	if err := w.Err(); err != nil || w.Dropped() != 2 {
+		t.Errorf("after the rotation: %v, dropped %d", err, w.Dropped())
+	}
+	if err := w.Close(); err != nil {
+		t.Errorf("Close: %v", err)
+	}
+	if lines := readLines(t, path); len(lines) != 1 {
+		t.Errorf("new file holds %v", lines)
+	}
+	out := logs.String()
+	if strings.Count(out, "JSON Lines output failing") != 1 || strings.Count(out, "JSON Lines output recovered") != 1 {
 		t.Errorf("logs:\n%s", out)
 	}
 }

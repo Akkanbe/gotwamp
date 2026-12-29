@@ -693,7 +693,7 @@ requirements:
         status: implemented
         spec: ["6.7"]
         code: [internal/twamp/wire/stampauth.go#ReflectorPacket.DecodeSTAMPAuth]
-        tests: [internal/twamp/wire.TestSTAMPAuthBase]
+        tests: [internal/twamp/wire.TestGoldenSTAMPAuth]
         note: "The HMAC covers the field, so that one changed on the way fails it."
       session-reflector:
         status: implemented

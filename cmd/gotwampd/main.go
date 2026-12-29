@@ -54,6 +54,12 @@ func (e *exitError) Error() string { return e.err.Error() }
 
 // run runs gotwampd until ctx is done and returns the exit status.
 func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
+	// First of all: until then SIGHUP has its default action, which ends the
+	// process, and systemd takes that for a normal exit. One that comes during
+	// the start waits here for the reload after it.
+	hup := make(chan os.Signal, 1)
+	signal.Notify(hup, syscall.SIGHUP)
+	defer signal.Stop(hup)
 	var (
 		configPath string
 		logLevel   string
@@ -104,7 +110,7 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 			for _, w := range cfg.Warnings() {
 				log.Warn("configuration warning", "problem", w.String())
 			}
-			opts := daemon.Options{ConfigPath: configPath, Version: v, Commit: c, Logger: log, LogLevel: level}
+			opts := daemon.Options{ConfigPath: configPath, Version: v, Commit: c, Logger: log, LogLevel: level, Reload: hup}
 			if logLevel != "" {
 				// --log-level outlasts reloads, which would set the file's level.
 				opts.LogLevel = nil

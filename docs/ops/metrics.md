@@ -40,6 +40,7 @@ The size and the time of a scrape grow with the number of monitoring sessions, a
 ## Labels
 
 - Sender metrics (`gotwamp_sender_*`) are per monitoring session. Their labels are `session` (session name), `target`, `mode` (`full` / `light`), and each session's `labels` (up to 8). A user label that a session does not define is set to the empty string (all sessions share one label set, the union of all sessions' label names).
+- A session whose target, mode or labels change begins anew with its next result: the counters and histograms start at zero, and the `last_run_*` values of the old definition go.
 - **Ad-hoc measurements (`gotwamp ping`) are not included in the metrics.**
 - Cardinality control: per-packet values go only into histograms, and labeled gauges are updated once per run or window.
 
@@ -53,6 +54,7 @@ The size and the time of a scrape grow with the number of monitoring sessions, a
 | `gotwamp_sender_packets_received_total` | counter | | Reflected packets accepted (unique by Sender Sequence Number) |
 | `gotwamp_sender_packets_lost_total` | counter | | Packets with no response before the timeout |
 | `gotwamp_sender_packets_not_sent_too_large_total` | counter | | With `dont_fragment`: packets that this host refused to send because they exceed the MTU of its interface. They are among the sent and the lost ones |
+| `gotwamp_sender_packets_send_errors_total` | counter | | Packets that were due and that this host could not send, for example for want of a route or because its own packet filter refused them. They are neither among the sent nor among the lost ones, so the loss ratio does not show them. The log has the cause (`packets could not be sent`) |
 | `gotwamp_sender_packets_duplicate_total` | counter | `direction` = `forward` / `reverse` | Duplicate responses. If the Reflector Sequence Number is the same, the duplicate occurred on the reverse path (`reverse`); if it differs, on the forward path (`forward`) |
 | `gotwamp_sender_packets_reordered_total` | counter | | Reordering (RFC 4737) |
 | `gotwamp_sender_replies_discarded_total` | counter | `reason` | Datagrams received on the test socket but not used for measurement. See the table below for `reason` |
@@ -75,15 +77,15 @@ These indicate clock or path anomalies. They should stay at `0`.
 |------|----|------|
 | `gotwamp_sender_invalid_rtt_total` | counter | Responses with a negative RTT. Excluded from statistics. Indicates a clock step (time adjustment) during the run (SPEC §8.1) |
 | `gotwamp_sender_negative_owd_total` | counter | Responses with a negative one-way delay. Indicates that the clocks at the two ends disagree |
-| `gotwamp_sender_tx_timestamp_missing_total` | counter | Responses for which the kernel transmit timestamp (T1') did not arrive within `tx_timestamp_wait`, so the user-space T1 was used (SPEC §8.2) |
-| `gotwamp_sender_tx_timestamp_invalid_total` | counter | Responses whose kernel transmit timestamp was discarded as inconsistent: more than 100µs earlier than the user-space T1, or later than T4 |
+| `gotwamp_sender_tx_timestamp_missing_total` | counter | Responses for which the kernel transmit timestamp (T1') did not arrive within `tx_timestamp_wait`, so the user-space T1 was used (SPEC §8.2). If it begins to rise with every reply, look for [packets that could not be sent](troubleshooting.md#packets-could-not-be-sent) |
+| `gotwamp_sender_tx_timestamp_invalid_total` | counter | Responses whose kernel transmit timestamp was discarded as inconsistent: more than 100µs earlier than the user-space T1, later than T4, or, with `daemon.timestamping: hardware`, of a response whose NIC receive timestamp was not used |
 | `gotwamp_sender_reflected_mismatch_total` | counter | Responses where, with Reflect Octets (RFC 6038, `padding_to_reflect`), the padding requested for reflection did not come back. Still used for measurement |
 | `gotwamp_store_results_written_total` / `gotwamp_store_results_dropped_total` / `gotwamp_store_results_failed_total` | counter | With `store.backend: sqlite`: results written to the DB, results dropped because the writer could not keep up, and results rejected by the DB |
 | `gotwamp_sender_unsupported_timestamp_format_total` | counter | Responses whose timestamps could not be converted because the format indicator (Z bit) is inconsistent with them (SPEC §7.6). Excluded from delay statistics. Valid PTPv2 timestamps are converted and not counted |
 
 ### DSCP / ECN (RFC 7750)
 
-Only sessions with `dscp_ecn_monitoring` enabled have values, and of TWAMP Full ones only those whose server offers the mode.
+Only sessions with `dscp_ecn_monitoring`, or with `class_of_service` in `stamp_tlvs`, have values. Of TWAMP Full sessions, only those whose server offers the mode do.
 
 | Name | Type | Description |
 |------|----|------|
@@ -114,7 +116,7 @@ Bucket boundaries are set by `daemon.metrics.rtt_buckets`.
 | `gotwamp_sender_last_run_loss_ratio` | | Loss ratio (0–1) |
 | `gotwamp_sender_last_run_owd_valid` | | 1 if one-way delay is valid (S bit set at both ends and Error Estimate valid) |
 | `gotwamp_sender_last_run_thresholds` | `result` | Number of thresholds of the latest run or window that were `passed`, `breached` or `not_evaluated` ([SPEC §7.7](../SPEC.md#77-result-quality-and-thresholds)). Only for sessions with `thresholds` |
-| `gotwamp_sender_last_run_success` | | 1 if control and send/receive completed, 0 on failure |
+| `gotwamp_sender_last_run_success` | | 1 if control and send/receive completed, 0 on failure. A run or window of which no packet could be sent is a failure |
 | `gotwamp_sender_last_run_timestamp_seconds` | | End time of the latest run or window (Unix time) |
 | `gotwamp_sender_path_hops` | `direction` = `forward` / `reverse` | Most frequent hop count in the latest run. Forward is sent TTL − Sender TTL; reverse is 255 − received TTL |
 
@@ -145,13 +147,15 @@ Values of `reason`:
 | Value | Applies to | Meaning |
 |----|------|------|
 | `acl` | Light | The source is not in `reflector.light.acl` |
-| `malformed` | Both | Shorter than 14 octets, or larger than `max_packet_size`. For Full Authenticated / Encrypted sessions, also includes packets shorter than 48 octets. For Symmetrical Size (RFC 6038) sessions, also includes packets shorter than 41 octets (42 with DSCP / ECN monitoring, 112 in authenticated modes) |
+| `malformed` | Both | Shorter than 14 octets, or larger than `max_packet_size`. For Full Authenticated / Encrypted sessions, also includes packets shorter than 48 octets. For Symmetrical Size (RFC 6038) sessions, also includes packets shorter than 41 octets (42 with DSCP / ECN monitoring, 112 in authenticated modes). With `reflector.light.stamp_authenticated`, also includes packets shorter than 112 octets |
 | `unknown_session` | Full | The source does not match the session's Sender (`verify_sender`) |
 | `rate_limit` | Both | Exceeded a rate limit: `reflector.light.rate_limit_pps`, per source (`kind="light"`), or `reflector.control.rate_limit_pps`, per test session (`kind="full"`) |
 | `not_started` | Full | Arrived before Start-Sessions (or, when Start Time is enforced, before Start Time) |
 | `drained` | Full | Arrived after Stop-Sessions + Timeout |
 | `auth` | Full / Light | Authenticated / Encrypted sessions: a valid length but an HMAC mismatch (a packet sealed with a different key, or tampered with). Light with `stamp_authenticated`: the same, or a packet whose SSID has no key, or one of a sender that is not in the authenticated mode |
 | `reply_too_large` | Both | With `reflector.dont_fragment`: the packet was accepted, but the reply exceeds the MTU of the outgoing interface |
+| `send_failed` | Both | The packet was accepted, but the reply could not be sent: a firewall rule for the output, a missing route or a full send buffer. The log has the error |
+| `loop` | Both | The source is an address and port of the reflector itself, so that the reply would be the next packet to answer |
 
 The security mode of Full sessions (authenticated / encrypted / mixed) and the RFC 6038 / RFC 5938 extensions are not metric labels. The `negotiation` of each result tells what the sender used and what the server did not offer (gRPC, JSON Lines, `gotwamp session show`). On the reflector, check each session's mode in the SECURITY column of `gotwamp reflector sessions`. The reasons for authentication failures on control connections (unknown KeyID, wrong passphrase, reused Client-IV) and HMAC mismatches are logged (troubleshooting.md §4, §5).
 
@@ -162,7 +166,7 @@ The security mode of Full sessions (authenticated / encrypted / mixed) and the R
 | `gotwamp_clock_synchronized` | gauge | | 1 if the clock is synchronized (reflects the `daemon.clock.sync` override) |
 | `gotwamp_clock_max_error_seconds` | gauge | | Maximum clock error |
 | `gotwamp_timestamping_mode` | gauge | `mode` = `hardware` / `kernel` / `userspace` | Timestamping method actually in use (value is always 1) |
-| `gotwamp_timestamping_hardware_rejected_total` | counter | | Only with `daemon.timestamping: hardware`. NIC receive timestamps, over all test sockets, not used because they differed from the kernel's by more than 1ms: the PHC is not synchronized to CLOCK_REALTIME. Transmit timestamps are counted in `gotwamp_sender_tx_timestamp_invalid_total` |
+| `gotwamp_timestamping_hardware_rejected_total` | counter | | Only with `daemon.timestamping: hardware`. NIC receive timestamps, over all test sockets, not used because they differed from the kernel's by more than 1ms: the PHC is not synchronized to CLOCK_REALTIME. The transmit timestamps of the same responses are not used either and are counted in `gotwamp_sender_tx_timestamp_invalid_total` |
 | `gotwamp_delegated_tests_total` | counter | `result` = `completed` / `stopped` / `time_limit` / `failed` | Only with `daemon.delegation.destinations`, like those below. Ad hoc measurements of delegated clients that ended ([config.md](config.md#delegated-tests)). `time_limit` was stopped at `max_duration` |
 | `gotwamp_delegated_tests_refused_total` | counter | `reason` = `invalid` / `disabled` / `destination` / `port` / `path` / `rate` / `packets` / `duration` / `padding` / `client_concurrency` / `concurrency` / `client_budget` / `budget` | Those refused before anything was sent, by the bound they exceed; `client_concurrency` and `client_budget` are the limits of one client, `concurrency` and `budget` those of all. A growing `destination` or `port` can mean that a client is misled or misused: the audit records in the log have its name and the targets |
 | `gotwamp_delegated_tests_running` | gauge | | Those running now |
@@ -193,6 +197,7 @@ work.
 |-----------|------|------------------|-----------------|
 | `gotwamp.sender.packets.sent` / `.received` / `.lost` / `.reordered` | `{packet}` | | `gotwamp_sender_packets_sent_total` etc. |
 | `gotwamp.sender.packets.not_sent_too_large` | `{packet}` | | `gotwamp_sender_packets_not_sent_too_large_total` |
+| `gotwamp.sender.packets.send_errors` | `{packet}` | | `gotwamp_sender_packets_send_errors_total` |
 | `gotwamp.sender.packets.duplicate` | `{packet}` | `direction` | `gotwamp_sender_packets_duplicate_total` |
 | `gotwamp.sender.replies.discarded` | `{packet}` | `reason` | `gotwamp_sender_replies_discarded_total` |
 | `gotwamp.sender.invalid_rtt`, `.negative_owd`, `.tx_timestamp_missing`, `.tx_timestamp_invalid`, `.unsupported_timestamp_format`, `.reflected_mismatch`, `.dscp_remarked`, `.ecn_ce` | `{packet}` | | `gotwamp_sender_invalid_rtt_total` etc. |
@@ -210,7 +215,9 @@ work.
 - Every data point has the attributes `session`, `target` and `mode`, and the session's `labels`. A label the session does
   not have is left out, not empty.
 - The first eight rows are monotonic sums, the others gauges. With `temporality: cumulative` (default) a sum is the total since
-  gotwampd started; a result that was dropped is still in the totals of the next one. With `delta` it is the count of that
+  gotwampd started, or since the clock was set back to before then: the sums of a session then start anew. A result that was
+  dropped is still in the totals of the next one. A run or window that ended before the
+  last skipped run comes without `result="skipped"`, whose point would go back in time. With `delta` it is the count of that
   run or window alone, only the counters that it advanced are sent, and dropped results are missing from it.
 - Resource attributes: `service.name` = `gotwampd`, `service.version`, `host.name`, and `service.instance.id` = the host name.
   In Prometheus the first and last become `job` and `instance`. `export.otlp.resource_attributes` changes or adds to them.
@@ -260,6 +267,12 @@ groups:
         labels: { severity: warning }
         annotations:
           summary: "{{ $labels.session }}: loss {{ $value | humanizePercentage }}"
+      - alert: TwampSendErrors
+        # Packets that this host could not send are not in the loss ratio
+        expr: increase(gotwamp_sender_packets_send_errors_total[10m]) > 0
+        labels: { severity: warning }
+        annotations:
+          summary: "{{ $labels.session }}: packets could not be sent (see the log of gotwampd)"
       - alert: TwampRunFailing
         expr: gotwamp_sender_last_run_success == 0
         for: 10m

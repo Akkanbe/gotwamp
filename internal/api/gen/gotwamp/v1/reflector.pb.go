@@ -102,20 +102,28 @@ const (
 	// The packet was answered, but the reply exceeds the MTU of the outgoing
 	// interface and reflector.dont_fragment forbids to fragment it.
 	DropReason_DROP_REASON_REPLY_TOO_LARGE DropReason = 8
+	// The packet was answered, but the reply could not be sent: a firewall, a
+	// missing route or a full send buffer. The log has the error.
+	DropReason_DROP_REASON_SEND_FAILED DropReason = 9
+	// The source is an address and port of the reflector itself. The reply
+	// would arrive at the reflector as another packet to answer.
+	DropReason_DROP_REASON_LOOP DropReason = 10
 )
 
 // Enum value maps for DropReason.
 var (
 	DropReason_name = map[int32]string{
-		0: "DROP_REASON_UNSPECIFIED",
-		1: "DROP_REASON_ACL",
-		2: "DROP_REASON_MALFORMED",
-		3: "DROP_REASON_UNKNOWN_SESSION",
-		4: "DROP_REASON_RATE_LIMIT",
-		5: "DROP_REASON_NOT_STARTED",
-		6: "DROP_REASON_DRAINED",
-		7: "DROP_REASON_AUTH",
-		8: "DROP_REASON_REPLY_TOO_LARGE",
+		0:  "DROP_REASON_UNSPECIFIED",
+		1:  "DROP_REASON_ACL",
+		2:  "DROP_REASON_MALFORMED",
+		3:  "DROP_REASON_UNKNOWN_SESSION",
+		4:  "DROP_REASON_RATE_LIMIT",
+		5:  "DROP_REASON_NOT_STARTED",
+		6:  "DROP_REASON_DRAINED",
+		7:  "DROP_REASON_AUTH",
+		8:  "DROP_REASON_REPLY_TOO_LARGE",
+		9:  "DROP_REASON_SEND_FAILED",
+		10: "DROP_REASON_LOOP",
 	}
 	DropReason_value = map[string]int32{
 		"DROP_REASON_UNSPECIFIED":     0,
@@ -127,6 +135,8 @@ var (
 		"DROP_REASON_DRAINED":         6,
 		"DROP_REASON_AUTH":            7,
 		"DROP_REASON_REPLY_TOO_LARGE": 8,
+		"DROP_REASON_SEND_FAILED":     9,
+		"DROP_REASON_LOOP":            10,
 	}
 )
 
@@ -1081,7 +1091,7 @@ const file_gotwamp_v1_reflector_proto_rawDesc = "" +
 	"\rReflectorKind\x12\x1e\n" +
 	"\x1aREFLECTOR_KIND_UNSPECIFIED\x10\x00\x12\x17\n" +
 	"\x13REFLECTOR_KIND_FULL\x10\x01\x12\x18\n" +
-	"\x14REFLECTOR_KIND_LIGHT\x10\x02*\x83\x02\n" +
+	"\x14REFLECTOR_KIND_LIGHT\x10\x02*\xb6\x02\n" +
 	"\n" +
 	"DropReason\x12\x1b\n" +
 	"\x17DROP_REASON_UNSPECIFIED\x10\x00\x12\x13\n" +
@@ -1092,7 +1102,10 @@ const file_gotwamp_v1_reflector_proto_rawDesc = "" +
 	"\x17DROP_REASON_NOT_STARTED\x10\x05\x12\x17\n" +
 	"\x13DROP_REASON_DRAINED\x10\x06\x12\x14\n" +
 	"\x10DROP_REASON_AUTH\x10\a\x12\x1f\n" +
-	"\x1bDROP_REASON_REPLY_TOO_LARGE\x10\b*\x97\x01\n" +
+	"\x1bDROP_REASON_REPLY_TOO_LARGE\x10\b\x12\x1b\n" +
+	"\x17DROP_REASON_SEND_FAILED\x10\t\x12\x14\n" +
+	"\x10DROP_REASON_LOOP\x10\n" +
+	"*\x97\x01\n" +
 	"\x10FullSessionState\x12\"\n" +
 	"\x1eFULL_SESSION_STATE_UNSPECIFIED\x10\x00\x12\x1f\n" +
 	"\x1bFULL_SESSION_STATE_ACCEPTED\x10\x01\x12\x1d\n" +

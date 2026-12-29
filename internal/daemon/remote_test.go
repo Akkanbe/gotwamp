@@ -234,11 +234,16 @@ func TestRemoteHandshakeLimit(t *testing.T) {
 // copyFile replaces the contents of dst with those of src, as a renewal does.
 func copyFile(t *testing.T, dst, src string) {
 	t.Helper()
-	b, err := os.ReadFile(src)
+	writeFile(t, dst, readFile(t, src))
+}
+
+func readFile(t *testing.T, path string) string {
+	t.Helper()
+	b, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatal(err)
 	}
-	writeFile(t, dst, string(b))
+	return string(b)
 }
 
 // serverSerial returns the serial number of the certificate a new
@@ -326,6 +331,12 @@ func TestRemoteReload(t *testing.T) {
 		{"cert not PEM", func() { writeFile(t, tcp.Cert, "garbage") }, "daemon.api.tcp: "},
 		{"cert without its key", func() { copyFile(t, tcp.Cert, second.Cert) }, "private key does not match"},
 		{"CA not PEM", func() { writeFile(t, tcp.CA, "") }, "daemon.api.tcp.ca: no PEM certificate"},
+		{"CA cut off while it was copied", func() {
+			writeFile(t, tcp.CA, readFile(t, ca2.Path)+readFile(t, ca.Path)[:300])
+		}, "daemon.api.tcp.ca: "},
+		{"chain cut off while it was copied", func() {
+			writeFile(t, tcp.Cert, readFile(t, first.Cert)+readFile(t, ca.Path)[:300])
+		}, "daemon.api.tcp: "},
 		{"CA missing", func() {
 			if err := os.Remove(tcp.CA); err != nil {
 				t.Fatal(err)

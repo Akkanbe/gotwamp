@@ -51,6 +51,17 @@ type Deps struct {
 	//
 	//declscope:ignore overexported // the extension point of SPEC §13, exercised by the tests
 	Hook Hook
+	// HostAddresses lists the addresses of the interfaces of this host and
+	// their VRFs, to tell the reflector's own (SPEC §6.6); nil means
+	// tstamp.HostAddresses.
+	//
+	//declscope:ignore overexported // the tests replace the addresses of the machine they run on
+	HostAddresses func() ([]tstamp.HostAddress, map[int]int, error)
+	// InterfaceIndex returns the index of the interface that a listener is
+	// bound to; nil means tstamp.InterfaceIndex.
+	//
+	//declscope:ignore overexported // the tests replace the interfaces of the machine they run on
+	InterfaceIndex func(name string) (int, error)
 }
 
 // ListenerStatus is the state of one Light listener.
@@ -90,7 +101,8 @@ type Light struct {
 	limiter   *rateLimiter // nil when unlimited
 	acl       []netip.Prefix
 	hook      Hook
-	tooLarge  tooLargeReplies
+	unsent    unsentReplies
+	own       ownAddresses
 
 	// mu guards the lifecycle fields below it.
 	mu      sync.Mutex
@@ -108,6 +120,7 @@ type listener struct {
 	conn     tstamp.Conn
 	addr     netip.AddrPort
 	ifname   string // the interface it is bound to, or empty
+	own      *ownListener
 	counters counters
 }
 
@@ -134,7 +147,15 @@ func ListenLight(cfg Config, deps Deps) (*Light, error) {
 	if l.log == nil {
 		l.log = slog.New(slog.DiscardHandler)
 	}
-	l.tooLarge.log, l.tooLarge.enabled = l.log, cfg.DontFragment
+	l.own.log, l.own.read = l.log, deps.HostAddresses
+	if l.own.read == nil {
+		l.own.read = tstamp.HostAddresses
+	}
+	indexOf := deps.InterfaceIndex
+	if indexOf == nil {
+		indexOf = tstamp.InterfaceIndex
+	}
+	l.unsent.log, l.unsent.dontFragment = l.log, cfg.DontFragment
 	if cfg.RateLimitPPS > 0 {
 		l.limiter = newRateLimiter(cfg.RateLimitPPS)
 	}
@@ -157,7 +178,13 @@ func ListenLight(cfg Config, deps Deps) (*Light, error) {
 			err = fmt.Errorf("light reflector: listen %v: %w", addr, err)
 			return nil, errors.Join(err, l.Close())
 		}
-		l.listeners = append(l.listeners, &listener{conn: conn, addr: conn.LocalAddr(), ifname: opts.BindInterface})
+		ln := &listener{conn: conn, addr: conn.LocalAddr(), ifname: opts.BindInterface}
+		index := 0
+		if ln.ifname != "" {
+			index, _ = indexOf(ln.ifname) // the socket has just been bound to it
+		}
+		ln.own = l.own.add(ln.addr, index)
+		l.listeners = append(l.listeners, ln)
 	}
 	return l, nil
 }
@@ -315,6 +342,18 @@ func (l *Light) handle(ln *listener, est *estimator, keys *stampKeyring, buf []b
 		ln.counters.dropped[DropACL].Add(1)
 		return
 	}
+	// local is where the packet arrived: the listener's address, or for a
+	// listener on the wildcard the destination the socket reported. It keys
+	// the flow and is the source of the reply (SPEC §6.1, §6.6).
+	local, replyFrom := ln.addr, netip.Addr{}
+	if ln.addr.Addr().IsUnspecified() && rx.Dst.IsValid() {
+		replyFrom = rx.Dst.Unmap()
+		local = netip.AddrPortFrom(replyFrom, ln.addr.Port())
+	}
+	if l.own.has(from, local.Addr(), ln.own) {
+		ln.counters.dropped[DropLoop].Add(1)
+		return
+	}
 	if l.limiter != nil && !l.limiter.allow(server.Source(src, l.cfg.IPv6SourcePrefix), ln.ifname, rx.At) {
 		ln.counters.dropped[DropRateLimit].Add(1)
 		return
@@ -323,14 +362,6 @@ func (l *Light) handle(ln *listener, est *estimator, keys *stampKeyring, buf []b
 	if !ok {
 		ln.counters.dropped[reason].Add(1)
 		return
-	}
-	// local is where the packet arrived: the listener's address, or for a
-	// listener on the wildcard the destination the socket reported. It keys
-	// the flow and is the source of the reply (SPEC §6.1, §6.6).
-	local, replyFrom := ln.addr, netip.Addr{}
-	if ln.addr.Addr().IsUnspecified() && rx.Dst.IsValid() {
-		replyFrom = rx.Dst.Unmap()
-		local = netip.AddrPortFrom(replyFrom, ln.addr.Port())
 	}
 	var in *HookPacket // allocated only when a hook is installed
 	if l.hook != nil {
@@ -365,12 +396,7 @@ func (l *Light) handle(ln *listener, est *estimator, keys *stampKeyring, buf []b
 		if fp.stateful {
 			l.flows.unanswered(key, t3)
 		}
-		if l.tooLarge.refused(ln.conn, err, m, from, replyFrom, tos) {
-			ln.counters.dropped[DropReplyTooLarge].Add(1)
-			return
-		}
-		ln.counters.sendErrors.Add(1)
-		l.log.Debug("light reflector: send failed", "listener", ln.addr, "to", from, "err", err)
+		ln.counters.dropped[l.unsent.drop(ln.conn, err, m, from, replyFrom, tos)].Add(1)
 		return
 	}
 	ln.counters.reflected.Add(1)
@@ -379,11 +405,14 @@ func (l *Light) handle(ln *listener, est *estimator, keys *stampKeyring, buf []b
 	}
 }
 
-// allowed applies the ACL to an unmapped source address.
+// allowed applies the ACL to an unmapped source address. Its zone, which a
+// link-local address has, does not count: no prefix contains an address with
+// one.
 func (l *Light) allowed(src netip.Addr) bool {
 	if len(l.acl) == 0 {
 		return true
 	}
+	src = src.WithZone("")
 	for _, p := range l.acl {
 		if p.Contains(src) {
 			return true

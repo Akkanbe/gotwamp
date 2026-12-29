@@ -365,10 +365,9 @@ func TestLossSplitBaseline(t *testing.T) {
 	}
 }
 
-// TestHiddenTailReflection is the first case of the Codex re-review M5:
-// S1 overtook S0 and took R0; S0 took R1 and its reply was lost. The reply
-// to the last packet came, yet R1 is unseen, so the next window's base is
-// unknown and its split is not claimed.
+// TestHiddenTailReflection: S1 overtook S0 and took R0; S0 took R1 and its
+// reply was lost. The reply to the last packet came, yet R1 is unseen, so the
+// next window's base is unknown and its split is not claimed.
 func TestHiddenTailReflection(t *testing.T) {
 	prev := NewAccumulator(Config{})
 	prev.SetReflectorBase(0)
@@ -389,10 +388,9 @@ func TestHiddenTailReflection(t *testing.T) {
 	}
 }
 
-// TestUnknownBaseReorderedFirst is the second case of the Codex re-review
-// M5: in a window whose true base is R10, S11 overtook S10, took R10 and
-// its reply was lost. The replies cannot rule that out, so with a loss and
-// no given base the split is not claimed.
+// TestUnknownBaseReorderedFirst: in a window whose true base is R10, S11
+// overtook S10, took R10 and its reply was lost. The replies cannot rule that
+// out, so with a loss and no given base the split is not claimed.
 func TestUnknownBaseReorderedFirst(t *testing.T) {
 	a := NewAccumulator(Config{})
 	for i := uint32(10); i < 13; i++ {
@@ -809,7 +807,7 @@ func TestLateIsReportedLost(t *testing.T) {
 
 // TestHeadForwardLoss: when the first packet is lost forward, nothing in
 // the replies tells where the reflector started, so the direction of loss
-// is only given when the session tells the base (Codex review M5).
+// is only given when the session tells the base.
 func TestHeadForwardLoss(t *testing.T) {
 	run := func(base *uint32) Summary {
 		a := NewAccumulator(Config{})
@@ -887,9 +885,9 @@ func TestKnownReflectorBase(t *testing.T) {
 	}
 }
 
-// TestWindowBoundary covers the boundary between two windows of a session
-// (Codex review M5): a known base, the last reply of the previous window
-// missing, and a packet overtaken across the boundary.
+// TestWindowBoundary covers the boundary between two windows of a
+// session: a known base, the last reply of the previous window missing, and a
+// packet overtaken across the boundary.
 func TestWindowBoundary(t *testing.T) {
 	window := func(first uint32, replies [][2]uint32) *Accumulator {
 		a := NewAccumulator(Config{})
@@ -1051,6 +1049,77 @@ func TestForwardDuplicateExtendsWindow(t *testing.T) {
 		}
 		if base, ok := a.NextReflectorBase(); !ok || base != 2 {
 			t.Errorf("R%d first: next base = %d, %v", first, base, ok)
+		}
+	}
+}
+
+// TestForeignReflection: a number that the reflector gave to a packet of
+// another window leaves the direction of loss unknown when it is in the range
+// of this one, and the base of the next window when it is behind it.
+func TestForeignReflection(t *testing.T) {
+	for _, tc := range []struct {
+		foreign        uint32
+		stateless      bool
+		lose           bool
+		split, hasNext bool
+	}{
+		{foreign: 9, lose: true, split: true}, // of the window before
+		{foreign: 10, lose: true},
+		{foreign: 11, lose: true},
+		{foreign: 9, split: true, hasNext: true},
+		{foreign: 13, split: true}, // nothing is lost, but R 13 is taken
+		{foreign: 10, stateless: true, lose: true},
+	} {
+		a := NewAccumulator(Config{StatelessReflector: tc.stateless})
+		a.SetReflectorBase(10)
+		sendAll(t, a, 3)
+		r := uint32(10)
+		for i := range uint32(3) {
+			if tc.lose && i == 1 {
+				continue
+			}
+			a.Add(reply(i, r, float64(100*i), 10, 1, 10))
+			r++
+		}
+		a.ForeignReflection(tc.foreign)
+		a.ForeignReflection(3)
+		a.Expire(t0.Add(ms(200)+DefaultTimeout), nil)
+		if s := a.Summary(); s.LossSplitValid != tc.split || s.LostReverse != 0 {
+			t.Errorf("%+v: split %v, reverse %d", tc, s.LossSplitValid, s.LostReverse)
+		}
+		if base, ok := a.NextReflectorBase(); ok != tc.hasNext {
+			t.Errorf("%+v: next base %d, %v", tc, base, ok)
+		}
+	}
+}
+
+// TestLaterReflections: a number of this window that a packet of a later one
+// took leaves the direction of loss unknown. One behind the window is the rule,
+// and one before it is of a reflector that has restarted.
+func TestLaterReflections(t *testing.T) {
+	for _, tc := range []struct {
+		later []uint32
+		split bool
+	}{{nil, true}, {[]uint32{14, 13}, true}, {[]uint32{14, 12}, false}, {[]uint32{10}, false}, {[]uint32{0}, true}} {
+		a, later, idle := NewAccumulator(Config{}), NewAccumulator(Config{}), NewAccumulator(Config{})
+		a.SetReflectorBase(10)
+		sendAll(t, a, 4) // S1 is lost forward
+		a.Add(reply(0, 10, 0, 10, 1, 10))
+		a.Add(reply(2, 11, 200, 10, 1, 10))
+		if tc.split {
+			a.Add(reply(3, 12, 300, 10, 1, 10))
+		} else {
+			a.Add(reply(3, 13, 300, 10, 1, 10)) // after the packet of the later window
+		}
+		for i, r := range tc.later {
+			later.Sent(uint32(4+i), t0.Add(ms(400)))
+			later.Add(reply(uint32(4+i), r, 400, 10, 1, 10))
+		}
+		a.LaterReflections(later)
+		a.LaterReflections(idle)
+		a.Expire(t0.Add(ms(300)+DefaultTimeout), nil)
+		if s := a.Summary(); s.LossSplitValid != tc.split || s.LostReverse != 0 || tc.split && s.LostForward != 1 {
+			t.Errorf("%v: %+v", tc.later, s)
 		}
 	}
 }

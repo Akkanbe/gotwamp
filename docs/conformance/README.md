@@ -25,21 +25,23 @@ protocol: what is missing there says nothing about TWAMP, and the other way roun
 | Verified | Implemented, and a passed run against other software exercised it in the role, with the security mode, the features and the settings it needs. A skipped test, a fallback, a missing peer or gotwamp against itself never counts. **NOS** and **Hardware** are the part of it seen on a virtual network OS and on a device |
 
 The level STATED marks a rule the RFC states without a keyword of RFC 2119, such as a packet format. "Tested" means that a test
-looks at the behaviour, not that it covers every case. "Verified" means that the peer accepted it or measured it, in at least one of
+looks at the behaviour, not that it covers every case. The tests were named by hand: of 74 tested entries drawn at random before
+v0.9.0, 6 named no test that would have failed without the behaviour, and 7 more only tests of a part of it. Those are corrected;
+the entries outside the sample may have the same fault. "Verified" means that the peer accepted it or measured it, in at least one of
 the security modes the requirement applies to.
 
 ## Totals by role
 
 | Profile, role | Applicable | Implemented | Partial | Not implemented | Unreviewed | Tested | Verified | NOS | Hardware | Not applicable |
 |---|--:|--:|--:|--:|--:|--:|--:|--:|--:|--:|
-| full, Control-Client | 103 | 96 | 4 | 3 | 0 | 90 | 31 | 0 | 0 | 0 |
-| full, Server | 120 | 107 | 7 | 6 | 0 | 106 | 33 | 0 | 0 | 2 |
+| full, Control-Client | 103 | 95 | 5 | 3 | 0 | 90 | 31 | 0 | 0 | 0 |
+| full, Server | 120 | 107 | 7 | 6 | 0 | 107 | 33 | 0 | 0 | 2 |
 | full, Session-Sender | 64 | 61 | 3 | 0 | 0 | 52 | 22 | 0 | 0 | 0 |
-| full, Session-Reflector | 98 | 93 | 4 | 1 | 0 | 83 | 36 | 0 | 0 | 3 |
-| **All of full** | 385 | 357 | 18 | 10 | 0 | 331 | 122 | 0 | 0 | 5 |
+| full, Session-Reflector | 98 | 93 | 4 | 1 | 0 | 86 | 36 | 0 | 0 | 3 |
+| **All of full** | 385 | 356 | 19 | 10 | 0 | 335 | 122 | 0 | 0 | 5 |
 | light, Session-Sender | 28 | 26 | 2 | 0 | 0 | 24 | 15 | 0 | 0 | 0 |
-| light, Session-Reflector | 50 | 49 | 0 | 1 | 0 | 44 | 24 | 0 | 0 | 6 |
-| **All of light** | 78 | 75 | 2 | 1 | 0 | 68 | 39 | 0 | 0 | 6 |
+| light, Session-Reflector | 50 | 49 | 0 | 1 | 0 | 47 | 24 | 0 | 0 | 6 |
+| **All of light** | 78 | 75 | 2 | 1 | 0 | 71 | 39 | 0 | 0 | 6 |
 | stamp, Session-Sender | 116 | 111 | 3 | 2 | 0 | 111 | 63 | 0 | 0 | 15 |
 | stamp, Session-Reflector | 125 | 111 | 9 | 5 | 0 | 108 | 50 | 0 | 0 | 3 |
 | **All of stamp** | 241 | 222 | 12 | 7 | 0 | 219 | 113 | 0 | 0 | 18 |
@@ -52,16 +54,16 @@ the security modes the requirement applies to.
 | 4656, Server | 45 | 39 | 3 | 3 | 0 | 39 | 9 | 0 | 0 | 0 |
 | 4656, Session-Sender | 13 | 12 | 1 | 0 | 0 | 10 | 3 | 0 | 0 | 0 |
 | 4656, Session-Reflector | 11 | 9 | 1 | 1 | 0 | 8 | 2 | 0 | 0 | 0 |
-| 5357, Control-Client | 23 | 20 | 1 | 2 | 0 | 19 | 6 | 0 | 0 | 0 |
+| 5357, Control-Client | 23 | 19 | 2 | 2 | 0 | 19 | 6 | 0 | 0 | 0 |
 | 5357, Server | 24 | 20 | 1 | 3 | 0 | 20 | 8 | 0 | 0 | 0 |
 | 5357, Session-Sender | 21 | 21 | 0 | 0 | 0 | 19 | 13 | 0 | 0 | 0 |
-| 5357, Session-Reflector | 46 | 45 | 1 | 0 | 0 | 41 | 19 | 0 | 0 | 0 |
+| 5357, Session-Reflector | 46 | 45 | 1 | 0 | 0 | 44 | 19 | 0 | 0 | 0 |
 | 5618, Control-Client | 5 | 5 | 0 | 0 | 0 | 5 | 4 | 0 | 0 | 0 |
 | 5618, Server | 3 | 3 | 0 | 0 | 0 | 3 | 3 | 0 | 0 | 0 |
 | 5618, Session-Sender | 3 | 3 | 0 | 0 | 0 | 0 | 3 | 0 | 0 | 0 |
 | 5618, Session-Reflector | 3 | 3 | 0 | 0 | 0 | 3 | 2 | 0 | 0 | 0 |
 | 5938, Control-Client | 21 | 20 | 0 | 1 | 0 | 19 | 0 | 0 | 0 | 0 |
-| 5938, Server | 27 | 27 | 0 | 0 | 0 | 26 | 0 | 0 | 0 | 0 |
+| 5938, Server | 27 | 27 | 0 | 0 | 0 | 27 | 0 | 0 | 0 | 0 |
 | 5938, Session-Sender | 2 | 2 | 0 | 0 | 0 | 1 | 0 | 0 | 0 | 0 |
 | 5938, Session-Reflector | 6 | 6 | 0 | 0 | 0 | 6 | 0 | 0 | 0 | 0 |
 | 6038, Control-Client | 12 | 12 | 0 | 0 | 0 | 9 | 4 | 0 | 0 | 0 |
@@ -88,7 +90,7 @@ the security modes the requirement applies to.
 | 4656, Session-Sender | 9 | 8 | 1 | 0 | 0 | 7 | 3 | 0 | 0 | 0 |
 | 4656, Session-Reflector | 7 | 6 | 0 | 1 | 0 | 5 | 2 | 0 | 0 | 0 |
 | 5357, Session-Sender | 11 | 10 | 1 | 0 | 0 | 9 | 5 | 0 | 0 | 0 |
-| 5357, Session-Reflector | 29 | 29 | 0 | 0 | 0 | 25 | 16 | 0 | 0 | 4 |
+| 5357, Session-Reflector | 29 | 29 | 0 | 0 | 0 | 28 | 16 | 0 | 0 | 4 |
 | 7750, Session-Sender | 1 | 1 | 0 | 0 | 0 | 1 | 0 | 0 | 0 | 0 |
 | 7750, Session-Reflector | 8 | 8 | 0 | 0 | 0 | 8 | 0 | 0 | 0 | 1 |
 | 8186, Session-Sender | 5 | 5 | 0 | 0 | 0 | 5 | 5 | 0 | 0 | 0 |
@@ -113,15 +115,15 @@ the security modes the requirement applies to.
 
 | Profile, level | Applicable | Implemented | Partial | Not implemented | Unreviewed | Tested | Verified | NOS | Hardware | Not applicable |
 |---|--:|--:|--:|--:|--:|--:|--:|--:|--:|--:|
-| full, MUST | 204 | 193 | 9 | 2 | 0 | 175 | 51 | 0 | 0 | 4 |
+| full, MUST | 204 | 193 | 9 | 2 | 0 | 177 | 51 | 0 | 0 | 4 |
 | full, MUST NOT | 22 | 18 | 4 | 0 | 0 | 18 | 6 | 0 | 0 | 0 |
-| full, SHOULD | 48 | 40 | 3 | 5 | 0 | 37 | 6 | 0 | 0 | 0 |
+| full, SHOULD | 48 | 39 | 4 | 5 | 0 | 38 | 6 | 0 | 0 | 0 |
 | full, SHOULD NOT | 6 | 4 | 0 | 2 | 0 | 4 | 0 | 0 | 0 | 0 |
 | full, MAY | 31 | 28 | 2 | 1 | 0 | 26 | 8 | 0 | 0 | 0 |
-| full, STATED | 74 | 74 | 0 | 0 | 0 | 71 | 51 | 0 | 0 | 1 |
-| light, MUST | 27 | 27 | 0 | 0 | 0 | 24 | 8 | 0 | 0 | 2 |
+| full, STATED | 74 | 74 | 0 | 0 | 0 | 72 | 51 | 0 | 0 | 1 |
+| light, MUST | 27 | 27 | 0 | 0 | 0 | 25 | 8 | 0 | 0 | 2 |
 | light, MUST NOT | 4 | 4 | 0 | 0 | 0 | 4 | 4 | 0 | 0 | 0 |
-| light, SHOULD | 13 | 10 | 2 | 1 | 0 | 8 | 4 | 0 | 0 | 3 |
+| light, SHOULD | 13 | 10 | 2 | 1 | 0 | 10 | 4 | 0 | 0 | 3 |
 | light, SHOULD NOT | 3 | 3 | 0 | 0 | 0 | 3 | 1 | 0 | 0 | 0 |
 | light, MAY | 7 | 7 | 0 | 0 | 0 | 7 | 1 | 0 | 0 | 0 |
 | light, STATED | 24 | 24 | 0 | 0 | 0 | 22 | 21 | 0 | 0 | 1 |
@@ -154,6 +156,7 @@ What gotwamp does not do, or not in full. A MAY that is not used is not a deviat
 | RFC5357-3.1-11 | MUST NOT | full, Control-Client; full, Server | partial | It MUST not contain newlines (any combination of Carriage-Return (CR) and/or Line-Feed (LF) characters) | A passphrase that is printable text but for a CR or LF is refused when the keys file is loaded. A key of other octets, such as a random one, is accepted with a CR or LF in it, as in perfSONAR (SPEC 5.4). |
 | RFC5357-3.1-12 | SHOULD NOT | full, Control-Client; full, Server | not-implemented | control characters SHOULD be avoided. | The keys file holds the passphrase as hexadecimal octets, and control characters other than a CR or LF in a text are accepted without a report, as in perfSONAR. SPEC 5.4 gives the reasons. |
 | RFC5357-3.5-11 | MUST | full, Session-Reflector | partial | In TWAMP, Timeout is the interval that the Session-Reflector MUST wait after receiving a Stop-Sessions message. In case there are test packets still in transit, the Session-Reflector MUST reflect them if they arrive within the Timeout interval following the reception of the Stop-Sessions message. | A Timeout longer than REFWAIT (900 s by default) is cut to REFWAIT, so that a client cannot hold a session for ever. SPEC 5.7 records the deviation. |
+| RFC5357-3.8-03 | SHOULD | full, Control-Client | partial | If Accept has a non-zero value, results of all TWAMP-Test sessions spawned by this TWAMP-Control session SHOULD be considered invalid. | gotwamp sends a non-zero Accept in one case: its test socket failed. The run then has a run error, and its results are marked aborted: they hold for the packets sent until then. Only the run of a periodic monitoring session is marked invalid as well. SPEC 5.6 gives the reason. |
 | RFC5357-4.2.1-13 | SHOULD | light, Session-Sender | partial | Packet Padding in TWAMP-Test SHOULD be pseudo-random | Light pads with zeros by default (padding_fill auto), because a STAMP reflector may read random octets as TLVs. padding_fill random gives pseudo-random octets. SPEC 6.2 records the choice. |
 | RFC6038-3-01 | MUST | full, Server | partial | When the Server and Control-Client have agreed to use the Reflect Octets mode during control connection setup, then the Control-Client, the Server, the Session-Sender, and the Session-Reflector MUST all conform to the requirements of that mode, as identified below. | See RFC6038-4.3-06 for the difference. |
 | RFC6038-4.3-06 | MUST | full, Server | partial | if calculations on the Padding lengths reveal that there are insufficient octets supplied to produce equal-length Session-Sender and Session-Reflector test packets, then the Accept field MUST be set to 3 to indicate that some aspect of the request is not supported. | Refused with Accept 3, with one exception: with DSCP and ECN Monitoring in unauthenticated mode a padding that leaves 27 to 29 octets is accepted although the reply is up to 3 octets longer. RFC 7750 recommends 28 octets there and did not update this rule (SPEC 5.5). |
@@ -199,22 +202,14 @@ The tests named exist but do not count, and – means that there is none. Most o
 | RFC4656-6.2-03 | full, Session-Reflector | OWAMP-Test packets with a given source address MUST only be sent from the node that has been assigned that address (i.e., address spoofing is not permitted). | internal/reflector.TestFullLoopback, internal/tstamp.TestSourceAddress |
 | RFC4656-6.2-03 | light, Session-Sender | OWAMP-Test packets with a given source address MUST only be sent from the node that has been assigned that address (i.e., address spoofing is not permitted). | internal/sender.TestLoopback |
 | RFC4656-6.2-03 | light, Session-Reflector | OWAMP-Test packets with a given source address MUST only be sent from the node that has been assigned that address (i.e., address spoofing is not permitted). | internal/reflector.TestLoopbackWildcardSource, internal/tstamp.TestSourceAddress |
-| RFC5357-3.1-01 | full, Control-Client | A Client opens a TCP connection to the Server on well-known port 862. | internal/sender.TestRunFull |
 | RFC5357-3.5-06 | full, Session-Sender | the Session-Sender will use the same UDP port to send and receive packets | internal/sender.TestRunFullFixedPorts, internal/sender.TestRunFull |
 | RFC5357-3.5-06 | light, Session-Sender | the Session-Sender will use the same UDP port to send and receive packets | internal/sender.TestLoopback |
 | RFC5357-3.5-07 | full, Session-Reflector | the Session-Reflector will use the same UDP port to send and receive packets | internal/reflector.TestFullLoopback |
 | RFC5357-3.5-07 | light, Session-Reflector | the Session-Reflector will use the same UDP port to send and receive packets | internal/reflector.TestLoopback |
 | RFC5357-3.5-09 | full, Session-Sender | in which case the IP addresses used for the Control-Client to Server TWAMP-Control message exchange MUST be used in the test packets. | internal/sender.TestRunFullFixedPorts |
-| RFC5357-3.6-02 | full, Session-Reflector | The Session-Reflector SHOULD return each test packet to the Session-Sender as quickly as possible. | internal/reflector.TestFullLoopback |
-| RFC5357-3.6-02 | light, Session-Reflector | The Session-Reflector SHOULD return each test packet to the Session-Sender as quickly as possible. | internal/reflector.TestLoopback |
-| RFC5357-4.2-08 | full, Session-Reflector | The response MUST be generated as immediately as possible. | internal/reflector.TestFullLoopback |
-| RFC5357-4.2-08 | light, Session-Reflector | The response MUST be generated as immediately as possible. | internal/reflector.TestLoopback |
-| RFC5357-4.2.1-02 | full, Session-Reflector | The Session-Reflector SHOULD transmit the packets as immediately as possible. | internal/reflector.TestFullLoopback |
-| RFC5357-4.2.1-02 | light, Session-Reflector | The Session-Reflector SHOULD transmit the packets as immediately as possible. | internal/reflector.TestLoopback |
 | RFC5618-1-01 | full, Session-Sender | the Control-Client, the Server, the Session-Sender, and the Session-Reflector MUST all conform to the requirements of this mode as described in Sections 3, 4, and 5. | internal/sender.TestRunFullSecurity |
 | RFC5618-4.1.2-01 | full, Session-Sender | The Session-Sender packet format and content MUST follow the same procedure and guidelines as defined in Section 4.1.2 of [RFC4656] and Section 4.1.2 of [RFC5357] | internal/sender.TestRunFullSecurity |
 | RFC5618-4.1.2-02 | full, Session-Sender | the Session-Sender MUST support the mixed security mode (Unauthenticated TEST, Encrypted CONTROL, value 8, bit position 3) defined in Section 3.1 of this memo. | internal/sender.TestRunFullSecurity |
-| RFC5938-1-02 | full, Server | the HMAC (Hashed Message Authentication Code) MUST be calculated as defined in Section 3.2 of [RFC4656]. | internal/sender.TestRunFullExtensions |
 | RFC5938-2-01 | full, Session-Sender | the Control-Client, the Server, the Session-Sender, and the Session-Reflector MUST all conform to the requirements of that mode, as identified below. | internal/sender.TestRunFullExtensions |
 | RFC5938-3.1-06 | full, Control-Client | The Control-Client MAY also set Modes field bit 4 with other features and bit positions (such as the reflect octets feature). | internal/sender.TestRunFullExtensions |
 | RFC6038-3-01 | full, Control-Client; full, Session-Reflector | When the Server and Control-Client have agreed to use the Reflect Octets mode during control connection setup, then the Control-Client, the Server, the Session-Sender, and the Session-Reflector MUST all conform to the requirements of that mode, as identified below. | internal/sender.TestRunFullExtensions |

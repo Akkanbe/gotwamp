@@ -72,7 +72,8 @@ func (r *Runner) listen(network string, local netip.AddrPort, opts tstamp.Option
 
 // Run carries out one run of p with the test parameters cfg (the plan's, or
 // the scheduler's for a continuous session). Control protocol failures come
-// back as *schedule.StageError.
+// back as *schedule.StageError. A run with a Count of which no packet could be
+// sent fails too, after its summary.
 func (r *Runner) Run(ctx context.Context, p *Plan, cfg sender.Config, hooks sender.Hooks, obs Observer) (sender.Summary, error) {
 	if obs.Started == nil {
 		obs.Started = func(Start) {}
@@ -99,7 +100,7 @@ func (r *Runner) Run(ctx context.Context, p *Plan, cfg sender.Config, hooks send
 		return sender.Summary{}, &schedule.StageError{Stage: "connect", Err: err}
 	}
 	if p.Full {
-		return r.runFull(ctx, p, cfg, addr, opts, obs)
+		return unlessNothingSent(r.runFull(ctx, p, cfg, addr, opts, obs))
 	}
 
 	target := netip.AddrPortFrom(addr, p.receiverPort)
@@ -117,8 +118,38 @@ func (r *Runner) Run(ctx context.Context, p *Plan, cfg sender.Config, hooks send
 	}
 	defer snd.Close()
 	obs.Started(Start{Local: displayLocal(conn.LocalAddr(), target, cfg.Interface), Remote: target, Negotiation: snd.Negotiation()})
-	return snd.Run(ctx)
+	return unlessNothingSent(snd.Run(ctx))
 }
+
+// unlessNothingSent makes a run without an error a failure when no packet of it
+// could be sent, and adds the cause to the error of one that was stopped.
+func unlessNothingSent(sum sender.Summary, err error) (sender.Summary, error) {
+	switch {
+	case err == nil:
+		err = sum.NothingSent()
+	case errors.Is(err, context.Canceled):
+		s := sum
+		s.Aborted = false // NothingSent leaves out an aborted run
+		if cause := s.NothingSent(); cause != nil {
+			err = nothingSentError{err, cause}
+		}
+	}
+	return sum, err
+}
+
+// nothingSentError is that of a run which was stopped while the host could
+// send none of its packets. To errors.Is it is that of a stopped run.
+//
+//declscope:shared // the end of an ad hoc test tells the cause
+type nothingSentError struct {
+	//declscope:private
+	stopped error
+	cause   error
+}
+
+func (e nothingSentError) Error() string { return fmt.Sprintf("%v: %v", e.stopped, e.cause) }
+
+func (e nothingSentError) Unwrap() error { return e.stopped }
 
 func (r *Runner) runFull(ctx context.Context, p *Plan, cfg sender.Config, addr netip.Addr, opts []sender.Option, obs Observer) (sender.Summary, error) {
 	cfg, fc := fullSettings(p, cfg, addr)

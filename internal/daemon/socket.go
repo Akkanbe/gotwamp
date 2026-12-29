@@ -23,17 +23,22 @@ const socketDirMode = 0o750
 
 // listenUnix listens on the Unix domain socket at path with permission mode
 // and, unless empty, group (SPEC §9.10). A missing parent directory is
-// created with mode 0750; an existing one is left as it is, with a warning
-// when anyone may replace the socket in it. A stale socket left by a crashed
+// created with mode 0750 and the same group, which has to pass it to reach the
+// socket; an existing one is left as it is, with a warning when anyone may
+// replace the socket in it. A stale socket left by a crashed
 // daemon is removed; a socket another daemon still serves, or a file that is
 // not a socket, is an error. The socket is removed when the listener closes.
 //
 //declscope:shared // Start opens the API socket through it
 func listenUnix(path string, mode fs.FileMode, group string, log *slog.Logger) (net.Listener, error) {
+	own, err := socketGroup(group, log)
+	if err != nil {
+		return nil, err
+	}
 	dir := filepath.Dir(path)
 	switch di, err := os.Stat(dir); {
 	case errors.Is(err, fs.ErrNotExist):
-		if err := os.MkdirAll(dir, socketDirMode); err != nil {
+		if err := makeSocketDir(dir, own); err != nil {
 			return nil, fmt.Errorf("api socket directory: %w", err)
 		}
 		log.Info("created the api socket directory", "dir", dir, "mode", fs.FileMode(socketDirMode))
@@ -61,22 +66,6 @@ func listenUnix(path string, mode fs.FileMode, group string, log *slog.Logger) (
 		return nil, fmt.Errorf("api socket: %w", err)
 	}
 
-	gid := -1
-	if group != "" {
-		g, err := user.LookupGroup(group)
-		switch {
-		case err != nil && group == config.DefaultSocketGroup:
-			// The default group is there once the package is installed.
-			log.Warn("api socket group missing; keeping the process's group", "group", group, "error", err)
-		case err != nil:
-			return nil, fmt.Errorf("api socket group: %w", err)
-		default:
-			if gid, err = strconv.Atoi(g.Gid); err != nil {
-				return nil, fmt.Errorf("api socket group %s: gid %q: %w", group, g.Gid, err)
-			}
-		}
-	}
-
 	ln, err := listenMasked(path, mode)
 	if err != nil {
 		return nil, fmt.Errorf("api socket: %w", err)
@@ -85,17 +74,67 @@ func listenUnix(path string, mode fs.FileMode, group string, log *slog.Logger) (
 		_ = ln.Close()
 		return nil, fmt.Errorf("api socket mode: %w", err)
 	}
-	if gid >= 0 {
-		err := os.Chown(path, -1, gid)
-		switch {
-		case err != nil && group == config.DefaultSocketGroup:
-			log.Warn("api socket group not applied; keeping the process's group", "group", group, "error", err)
-		case err != nil:
-			_ = ln.Close()
-			return nil, fmt.Errorf("api socket group: %w", err)
-		}
+	if err := own(path); err != nil {
+		_ = ln.Close()
+		return nil, fmt.Errorf("api socket group: %w", err)
 	}
 	return ln, nil
+}
+
+// socketGroup returns what gives a file to the group of the socket, which is
+// nothing for an empty name.
+func socketGroup(name string, log *slog.Logger) (own func(path string) error, err error) {
+	none := func(string) error { return nil }
+	if name == "" {
+		return none, nil
+	}
+	g, err := user.LookupGroup(name)
+	switch {
+	case err != nil && name == config.DefaultSocketGroup:
+		// The default group is there once the package is installed.
+		log.Warn("api socket group missing; keeping the process's group", "group", name, "error", err)
+		return none, nil
+	case err != nil:
+		return nil, fmt.Errorf("api socket group: %w", err)
+	}
+	gid, err := strconv.Atoi(g.Gid)
+	if err != nil {
+		return nil, fmt.Errorf("api socket group %s: gid %q: %w", name, g.Gid, err)
+	}
+	return func(path string) error {
+		err := os.Lchown(path, -1, gid)
+		if err != nil && name == config.DefaultSocketGroup {
+			log.Warn("api socket group not applied; keeping the process's group", "group", name, "error", err)
+			return nil
+		}
+		return err
+	}, nil
+}
+
+// makeSocketDir creates dir and the directories above it that are missing, and
+// gives them to the group of the socket.
+func makeSocketDir(dir string, own func(path string) error) error {
+	if _, err := os.Stat(dir); !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	if err := makeSocketDir(filepath.Dir(dir), own); err != nil {
+		return err
+	}
+	switch err := os.Mkdir(dir, socketDirMode); {
+	case errors.Is(err, fs.ErrExist): // created meanwhile, by another program
+		return nil
+	case err != nil:
+		return err
+	}
+	// The umask may have taken the access of the group.
+	fi, err := os.Stat(dir)
+	if err != nil {
+		return err
+	}
+	if err := os.Chmod(dir, fi.Mode()|socketDirMode); err != nil {
+		return err
+	}
+	return own(dir)
 }
 
 // umaskMu keeps two sockets from changing the umask at once, which would leave

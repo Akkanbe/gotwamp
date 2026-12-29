@@ -77,9 +77,9 @@ func testService(t *testing.T) (*senderService, *store.Memory) {
 	live.p.Store(c)
 	memory := store.NewMemory(10, 10)
 	run := newRunner(func() (bool, time.Duration) { return true, time.Millisecond }, nil, nil, newRunSink(memory), nil)
-	sched := schedule.New(schedule.Config{Runner: run, Sink: memory, Logger: slog.New(slog.DiscardHandler)})
+	sched := schedule.New(schedule.Config{Runner: run, Sink: memory, Removed: memory.Delete, Logger: slog.New(slog.DiscardHandler)})
 	t.Cleanup(sched.Close)
-	return newSenderService(t.Context(), live, run, sched, memory, memory.Delete, func(string) {}, &delegation{}, slog.New(slog.DiscardHandler)), memory
+	return newSenderService(t.Context(), live, run, sched, memory, func(string) {}, &delegation{}, slog.New(slog.DiscardHandler)), memory
 }
 
 // runID waits for the one ad-hoc run of s and returns its ID.
@@ -99,7 +99,7 @@ func (s *senderService) runID(t *testing.T) string {
 
 // TestStoppedHandlersEnd: RunTest, never read, StopTest, again and again:
 // each RPC ends within the delivery wait, so neither handlers nor their
-// senders pile up beyond max_concurrent_tests (Codex re-review M1).
+// senders pile up beyond max_concurrent_tests.
 func TestStoppedHandlersEnd(t *testing.T) {
 	r := start(t, testConfig(t), Options{})
 	defer r.stop(t)
@@ -176,7 +176,7 @@ func TestDeliveryCap(t *testing.T) {
 
 // TestWatchKeepsNoDefinitions: a watch that sees generation after
 // generation of a session, each deleted after its result, keeps none of
-// them (Codex re-review M8).
+// them.
 func TestWatchKeepsNoDefinitions(t *testing.T) {
 	s, memory := testService(t)
 	ctx, cancel := context.WithCancel(t.Context())

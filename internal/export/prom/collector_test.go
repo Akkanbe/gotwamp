@@ -331,7 +331,7 @@ func TestDaemonMetrics(t *testing.T) {
 		Clock:        clockFunc(func() (bool, time.Duration) { return true, 250 * time.Microsecond }),
 		Reflector:    ReflectorSourceFunc(snapshot),
 		Timestamping: "userspace",
-		Version:      "v0.1.0",
+		Version:      "v0.9.0",
 		Commit:       "abc1234",
 		JSONLDropped: func() uint64 { return 3 },
 
@@ -340,7 +340,7 @@ func TestDaemonMetrics(t *testing.T) {
 	want := `
 # HELP gotwamp_build_info Build information.
 # TYPE gotwamp_build_info gauge
-gotwamp_build_info{commit="abc1234",go_version="` + runtime.Version() + `",version="v0.1.0"} 1
+gotwamp_build_info{commit="abc1234",go_version="` + runtime.Version() + `",version="v0.9.0"} 1
 # HELP gotwamp_clock_max_error_seconds Maximum error of the local clock.
 # TYPE gotwamp_clock_max_error_seconds gauge
 gotwamp_clock_max_error_seconds 0.00025
@@ -404,7 +404,7 @@ func everything(t *testing.T) *Collector {
 		Clock:            clockFunc(func() (bool, time.Duration) { return true, 250 * time.Microsecond }),
 		Reflector:        ReflectorSourceFunc(snapshot),
 		Timestamping:     "hardware",
-		Version:          "v0.1.0",
+		Version:          "v0.9.0",
 		Commit:           "abc1234",
 		HardwareRejected: func() uint64 { return 37 },
 		JSONLDropped:     func() uint64 { return 3 },
@@ -432,7 +432,7 @@ func everything(t *testing.T) *Collector {
 	c.Publish(store.Event{Kind: store.EventRunSummary, Time: end, Session: gamma, Summary: &sender.Summary{
 		Summary: stats.Summary{
 			Sent: 100, Received: 97, Lost: 3, DupForward: 1, DupReverse: 2, Reordered: 4, LossRatio: 0.03,
-			InvalidRTT: 5, NegativeOWD: 6, Unsupported: 7, Late: 8, Stray: 9,
+			InvalidRTT: 5, NegativeOWD: 6, Unsupported: 7, Late: 8, Stray: 9, SendErrors: 19,
 			OWDValid: true, RTT: d, Forward: d, Reverse: d,
 			Jitter:      stats.Jitter{IPDVRTT: d, PDV: d, RFC3550: ms(1), P95P50: ms(0.5)},
 			ForwardHops: stats.Hops{Count: 97, Mode: 4}, ReverseHops: stats.Hops{Count: 97, Mode: 5},
@@ -446,6 +446,9 @@ func everything(t *testing.T) *Collector {
 	}
 	return c
 }
+
+// The first argument of each descriptor constructor in collector.go.
+const metricNamePattern = `(?:desc|newStatDescs)\("(gotwamp_[a-z0-9_]+)"`
 
 // TestExposition: a scrape of every metric has the octets of
 // testdata/exposition.txt: names, help, types, labels, values and their order.
@@ -482,7 +485,7 @@ func TestExposition(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, m := range regexp.MustCompile(`desc\("(gotwamp_[a-z0-9_]+)"`).FindAllSubmatch(src, -1) {
+	for _, m := range regexp.MustCompile(metricNamePattern).FindAllSubmatch(src, -1) {
 		if !strings.Contains(got, "# TYPE "+string(m[1])+" ") {
 			t.Errorf("the fixture has no series of %s", m[1])
 		}
@@ -518,6 +521,45 @@ func TestLabelsFollowSession(t *testing.T) {
 	c.Forget("a")
 	publish("a", "192.0.2.4", "light", nil)
 	series(`mode="light",session="a",target="192.0.2.4"`)
+}
+
+// TestRedefinedSession: a session with another target does not show the values
+// of the old one, and one with another packet count keeps its own.
+func TestRedefinedSession(t *testing.T) {
+	c := New(Config{Buckets: []time.Duration{10 * time.Millisecond}})
+	names := []string{
+		"gotwamp_sender_packets_sent_total", "gotwamp_sender_last_run_loss_ratio", "gotwamp_sender_last_run_success", "gotwamp_sender_rtt_seconds",
+	}
+	const oldLabels, newLabels = `mode="light",session="alpha",site="tokyo",target="192.0.2.10"`, `mode="light",session="alpha",site="tokyo",target="192.0.2.99"`
+	const (
+		sent    = "# HELP gotwamp_sender_packets_sent_total Test packets sent.\n# TYPE gotwamp_sender_packets_sent_total counter\ngotwamp_sender_packets_sent_total{%s} %d\n"
+		loss    = "# HELP gotwamp_sender_last_run_loss_ratio Loss ratio of the latest run or window.\n# TYPE gotwamp_sender_last_run_loss_ratio gauge\ngotwamp_sender_last_run_loss_ratio{%s} 0.2\n"
+		success = "# HELP gotwamp_sender_last_run_success 1 when the latest run completed, 0 when it failed.\n# TYPE gotwamp_sender_last_run_success gauge\ngotwamp_sender_last_run_success{%s} %d\n"
+		rtt     = "# HELP gotwamp_sender_rtt_seconds Round-trip time excluding the reflector's processing time.\n# TYPE gotwamp_sender_rtt_seconds histogram\n" +
+			"gotwamp_sender_rtt_seconds_bucket{%[1]s,le=\"0.01\"} %[2]d\ngotwamp_sender_rtt_seconds_bucket{%[1]s,le=\"+Inf\"} %[2]d\ngotwamp_sender_rtt_seconds_sum{%[1]s} %[3]s\ngotwamp_sender_rtt_seconds_count{%[1]s} %[2]d\n"
+	)
+	check := func(want string) {
+		t.Helper()
+		if err := testutil.CollectAndCompare(c, strings.NewReader(want), names...); err != nil {
+			t.Error(err)
+		}
+	}
+	run := func(info *store.SessionInfo) {
+		c.Publish(store.Event{Kind: store.EventRunSummary, Time: end, Session: info, Summary: &sender.Summary{
+			Summary: stats.Summary{Sent: 10, Received: 8, Lost: 2, LossRatio: 0.2}, EndedAt: end,
+		}})
+	}
+	c.Publish(packet(stats.KindAccepted, 5, 2, 3, true))
+	run(alpha)
+	count := *alpha
+	count.Count = 5
+	run(&count)
+	check(fmt.Sprintf(sent+loss+success, oldLabels, 20, oldLabels, oldLabels, 1) + fmt.Sprintf(rtt, oldLabels, 1, "0.005"))
+
+	moved := *alpha
+	moved.Target = "192.0.2.99"
+	c.Publish(store.Event{Kind: store.EventRunError, Time: end, Session: &moved, Error: &store.RunError{Stage: "connect"}})
+	check(fmt.Sprintf(sent+success, newLabels, 0, newLabels, 0) + fmt.Sprintf(rtt, newLabels, 0, "0"))
 }
 
 func TestHandler(t *testing.T) {
@@ -636,7 +678,7 @@ func TestAnomalyCounters(t *testing.T) {
 	c := New(Config{})
 	info := &store.SessionInfo{Name: "x", Target: "192.0.2.1", Mode: "full"}
 	c.Publish(store.Event{Kind: store.EventRunSummary, Time: end, Session: info, Summary: &sender.Summary{
-		Summary:   stats.Summary{Sent: 5, InvalidRTT: 1, NegativeOWD: 2, Unsupported: 4, Stray: 1, Late: 2},
+		Summary:   stats.Summary{Sent: 5, InvalidRTT: 1, NegativeOWD: 2, Unsupported: 4, Stray: 1, Late: 2, SendErrors: 6},
 		TxMissing: 3, TxInvalid: 7, Invalid: true, EndedAt: end, Malformed: 3, AuthFailed: 4, ForeignSource: 5, ReflectedMismatch: 8, NotSentTooLarge: 9, NotSentMTU: 1500,
 	}})
 	lv := `mode="full",session="x",target="192.0.2.1"`
@@ -669,6 +711,9 @@ gotwamp_sender_reflected_mismatch_total{` + lv + `} 8
 # HELP gotwamp_sender_packets_not_sent_too_large_total Test packets that the host refused to send for their size, with dont_fragment. They are among the sent and the lost ones.
 # TYPE gotwamp_sender_packets_not_sent_too_large_total counter
 gotwamp_sender_packets_not_sent_too_large_total{` + lv + `} 9
+# HELP gotwamp_sender_packets_send_errors_total Test packets that were due and that the host could not send. They are neither among the sent nor among the lost ones.
+# TYPE gotwamp_sender_packets_send_errors_total counter
+gotwamp_sender_packets_send_errors_total{` + lv + `} 6
 # HELP gotwamp_sender_runs_total Runs and windows, by result.
 # TYPE gotwamp_sender_runs_total counter
 gotwamp_sender_runs_total{` + sortedLabels(lv, `result="error"`) + `} 0
@@ -678,7 +723,7 @@ gotwamp_sender_runs_total{` + sortedLabels(lv, `result="success"`) + `} 0
 	names := []string{
 		"gotwamp_sender_invalid_rtt_total", "gotwamp_sender_negative_owd_total", "gotwamp_sender_tx_timestamp_missing_total",
 		"gotwamp_sender_tx_timestamp_invalid_total", "gotwamp_sender_unsupported_timestamp_format_total", "gotwamp_sender_runs_total", "gotwamp_sender_replies_discarded_total",
-		"gotwamp_sender_reflected_mismatch_total", "gotwamp_sender_packets_not_sent_too_large_total",
+		"gotwamp_sender_reflected_mismatch_total", "gotwamp_sender_packets_not_sent_too_large_total", "gotwamp_sender_packets_send_errors_total",
 	}
 	if err := testutil.CollectAndCompare(c, strings.NewReader(want), names...); err != nil {
 		t.Error(err)
@@ -901,7 +946,7 @@ func TestDocumentedMetrics(t *testing.T) {
 		}
 		return slices.Sorted(maps.Keys(set))
 	}
-	code := names("collector.go", `desc\("(gotwamp_[a-z0-9_]+)"`)
+	code := names("collector.go", metricNamePattern)
 	doc := names("../../../docs/ops/metrics.md", "`(gotwamp_[a-z0-9_]+[a-z0-9])[`{]")
 	if len(code) < 50 {
 		t.Fatalf("found only %d metrics in the code", len(code))
@@ -930,14 +975,14 @@ func TestDocumentsNameMetrics(t *testing.T) {
 		return string(b)
 	}
 	exists := map[string]bool{}
-	for _, m := range regexp.MustCompile(`desc\("(gotwamp_[a-z0-9_]+)"`).FindAllStringSubmatch(read("collector.go"), -1) {
+	for _, m := range regexp.MustCompile(metricNamePattern).FindAllStringSubmatch(read("collector.go"), -1) {
 		exists[m[1]] = true
 	}
 	files, err := filepath.Glob("../../../docs/ops/*")
 	if err != nil {
 		t.Fatal(err)
 	}
-	// "gotwamp_sender_*" and the names of the packages (gotwamp_0.1.0_…) are
+	// "gotwamp_sender_*" and the names of the packages (gotwamp_0.9.0_…) are
 	// no metrics: a name ends in a letter or digit, and has a letter first.
 	name := regexp.MustCompile(`\bgotwamp_[a-z][a-z0-9_]*[a-z0-9]\b`)
 	series := regexp.MustCompile(`_(bucket|sum|count)$`)

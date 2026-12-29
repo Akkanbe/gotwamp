@@ -121,6 +121,32 @@ func TestTwpingGolden(t *testing.T) {
 	}
 }
 
+// A negative round-trip time, after a clock step, counts in the TTLs, in
+// MAXERR and in SYNC, but in no delay.
+func TestTwpingNegativeRTT(t *testing.T) {
+	summary := func(events []*gotwampv1.TestEvent) (delays, ttls string) {
+		h := newHarness(t)
+		h.fake.events = events
+		code, out, errs := h.run(t.Context(), "ping", "-M", "192.0.2.10")
+		delays, ttls, ok := strings.Cut(out, "MINTTL_FWD")
+		if code != ExitOK || !ok {
+			t.Fatalf("exit %d: %s%s", code, out, errs)
+		}
+		return delays, ttls
+	}
+	events := twpingRun(t)
+	want, ttls := summary(events)
+	packet := proto.CloneOf(events[1].GetPacket())
+	packet.Rtt, packet.ReflectorDelay = durationpb.New(-5*time.Second), durationpb.New(5*time.Second)
+	got, more := summary(slices.Insert(events, 2, &gotwampv1.TestEvent{Event: &gotwampv1.TestEvent_Packet{Packet: packet}}))
+	if got != want {
+		t.Errorf("with a negative round-trip time\n%s\nwithout\n%s", got, want)
+	}
+	if more == ttls {
+		t.Errorf("its TTLs do not count:\n%s", more)
+	}
+}
+
 // Go's %.6g is C's %g.
 func TestTwpingNumbers(t *testing.T) {
 	for v, want := range map[float64]string{

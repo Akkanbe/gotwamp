@@ -113,7 +113,7 @@ func TestRunTestLight(t *testing.T) {
 		}
 	}
 	sum := evs[6].GetSummary()
-	// The daemon's socket asks for T1' (Codex M2): in kernel mode, some
+	// The daemon's socket asks for T1': in kernel mode, some
 	// packet carries a kernel transmit time.
 	if sum.GetClock().GetTimestampingMode() == gotwampv1.TimestampingMode_TIMESTAMPING_MODE_KERNEL && fromKernel == 0 {
 		t.Error("kernel timestamping, but no packet has T1 from the kernel")

@@ -194,7 +194,7 @@ func TestRequiredExtension(t *testing.T) {
 		}
 		name := []string{"isc", "octets", "size", "dscp", "ptpv2"}[i]
 		s := firstResult(t, bare, name, only(bare), hourly)
-		if last := s.GetLastError(); last.GetReason() != reason || last.GetStage() != got.GetStage() || s.GetLastSummary() != nil || s.GetRunsFailed() != 1 {
+		if last := s.GetLastError(); last.GetReason() != reason || last.GetStage() != got.GetStage() || last.GetMessage() != got.GetMessage() || s.GetLastSummary() != nil || s.GetRunsFailed() != 1 {
 			t.Errorf("%v not offered, session: %v; want error %v", e, s, got)
 		}
 

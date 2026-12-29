@@ -12,8 +12,9 @@ import (
 )
 
 // TestPingWarnings: what gotwampd warns of is on standard error, printable,
-// and changes neither the output nor the exit status. gotwampd is asked only
-// about a test that can have a warning, and an older one is no obstacle.
+// and changes neither the output nor the exit status. gotwampd is not
+// asked about a Light test that can have no warning, and an older one is no
+// obstacle.
 func TestPingWarnings(t *testing.T) {
 	const line = "gotwamp: warning: key_id has no effect\\x1b\n"
 	for _, output := range []string{"table", "json", "jsonl"} {
@@ -41,7 +42,7 @@ func TestPingWarnings(t *testing.T) {
 		if _, plain, errs := ping(nil, "--key-id", "alice"); errs != "" || plain != warned {
 			t.Errorf("%s: an older gotwampd: %q\n%s\nwith a warning\n%s", output, errs, plain, warned)
 		}
-		if _, _, errs := ping([]string{"not asked for"}, "-c", "2"); errs != "" {
+		if _, _, errs := ping([]string{"not asked for"}, "--light", "-c", "2"); errs != "" {
 			t.Errorf("%s: standard error %q", output, errs)
 		}
 	}

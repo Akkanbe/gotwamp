@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # test.sh: test the scripts that guard CI and the release (make test-scripts):
 # actions-pinned.sh, bench-allocs.sh, bench-compare.sh, checkout-credentials.sh,
-# ci-passed.sh and race-detector.sh. Commands in a directory at the front of
-# PATH stand in for gh, git, go, benchstat and sudo.
+# ci-passed.sh, race-detector.sh and release-notes.sh. Commands in a directory at
+# the front of PATH stand in for gh, git, go, benchstat and sudo.
 set -euo pipefail
 
 cd "$(dirname "$0")/../.."
@@ -263,5 +263,15 @@ compare() {
 expect "bench-compare: ignore failed runs" 1 "1 -> 2 allocs/op" compare 0
 expect "bench-compare: benchstat failure is not an allocation increase" 2 "benchstat failed" compare 1
 expect "bench-compare: all base runs failed" 2 "failed in every round (base)" compare 0 yes
+
+### release-notes.sh
+
+printf '%s\n' '# Changelog' '## [Unreleased]' '- new' '## [0.9.0] - 2026-12-31' '- first' '### Fixed' '- bug' \
+	'## [0.8.0] - 2026-01-01' '- old' >"$tmp/CHANGELOG.md"
+notes() { "$scripts/release-notes.sh" "$1" "$tmp/CHANGELOG.md" | tr '\n' '|'; }
+expect "release-notes: the section of the version alone" 0 "- first|### Fixed|- bug|" notes v0.9.0
+expect "release-notes: a candidate takes the section of its version" 0 "- first|" notes v0.9.0-rc.1
+expect "release-notes: a candidate before the entries have moved" 0 "- new|" notes v0.10.0-rc.1
+expect "release-notes: a release without a section" 1 "no section [0.10.0]" notes v0.10.0
 
 exit "$failed"

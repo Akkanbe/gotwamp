@@ -253,7 +253,7 @@ func TestReloadFixedLogLevel(t *testing.T) {
 	for _, fixed := range []bool{true, false} {
 		live := &liveConfig{}
 		live.p.Store(cur)
-		r := &reloader{path: path, cfg: live, drop: func(string) {}, log: slog.New(slog.NewTextHandler(&logs, nil))}
+		r := &reloader{path: path, cfg: live, log: slog.New(slog.NewTextHandler(&logs, nil))}
 		var lv slog.LevelVar
 		lv.Set(slog.LevelDebug)
 		if !fixed {
@@ -287,6 +287,7 @@ func TestReloadReadBufferBeforeSessions(t *testing.T) {
 		got <- opts.ReadBuffer
 		return nil, errors.New("no socket")
 	})
+	opened := 0
 	sched := schedule.New(schedule.Config{
 		Logger: slog.New(slog.DiscardHandler),
 		Runner: schedule.RunnerFunc(func(ctx context.Context, spec *schedule.SessionSpec, _ sender.Hooks) (sender.Summary, error) {
@@ -296,6 +297,14 @@ func TestReloadReadBufferBeforeSessions(t *testing.T) {
 			<-ctx.Done()
 			return sender.Summary{}, ctx.Err()
 		}),
+		// The reload removes "old" after it started "new": holding it here
+		// until the socket opens lets the session win any race.
+		Removed: func(string) {
+			select {
+			case opened = <-got:
+			case <-time.After(10 * time.Second):
+			}
+		},
 	})
 	defer sched.Close()
 	session := func(name string) schedule.SessionSpec {
@@ -312,18 +321,7 @@ func TestReloadReadBufferBeforeSessions(t *testing.T) {
 	write := func(name string) {
 		writeFile(t, path, "sender: {enabled: true, read_buffer: 128KiB, sessions: [{name: "+name+", target: 192.0.2.1, mode: light, schedule: {frequency: 1h, jitter: 0s}}]}\n")
 	}
-	opened := 0
-	r := &reloader{
-		path: path, cfg: live, sched: sched, log: slog.New(slog.DiscardHandler),
-		// The reload drops "old" after it started "new": holding it here
-		// until the socket opens lets the session win any race.
-		drop: func(string) {
-			select {
-			case opened = <-got:
-			case <-time.After(10 * time.Second):
-			}
-		},
-	}
+	r := &reloader{path: path, cfg: live, sched: sched, log: slog.New(slog.DiscardHandler)}
 	write("api") // taken by the session of the API
 	if _, err := r.reload(); err == nil || live.get() != cur {
 		t.Errorf("a refused reload: %v, configuration replaced: %v", err, live.get() != cur)
@@ -357,6 +355,50 @@ func TestReloadShuttingDown(t *testing.T) {
 	_, err := gotwampv1.NewDaemonServiceClient(r.conn).ReloadConfig(t.Context(), &gotwampv1.ReloadConfigRequest{})
 	if status.Code(err) != codes.Aborted {
 		t.Errorf("ReloadConfig = %v, want Aborted", err)
+	}
+}
+
+// TestSessionsShuttingDown: while gotwampd shuts down, its sessions are still
+// there: they are shown, and a change answers Aborted and not NotFound.
+func TestSessionsShuttingDown(t *testing.T) {
+	r := start(t, testConfig(t), Options{})
+	defer r.stop(t)
+	client := gotwampv1.NewSenderServiceClient(r.conn)
+	spec := &gotwampv1.SessionSpec{
+		Name: "s", Spec: &gotwampv1.TestSpec{Target: "127.0.0.1"},
+		Schedule: &gotwampv1.Schedule{Type: gotwampv1.ScheduleType_SCHEDULE_TYPE_PERIODIC, Frequency: durationpb.New(time.Hour), Jitter: durationpb.New(time.Minute)},
+	}
+	if _, err := client.CreateSession(t.Context(), &gotwampv1.CreateSessionRequest{Spec: spec}); err != nil {
+		t.Fatal(err)
+	}
+	r.d.sched.Close() // as the shutdown begins
+	if resp, err := client.ListSessions(t.Context(), &gotwampv1.ListSessionsRequest{}); err != nil || len(resp.GetSessions()) != 1 {
+		t.Errorf("ListSessions = %v, %v, want the session", resp, err)
+	}
+	if st, err := gotwampv1.NewDaemonServiceClient(r.conn).GetStatus(t.Context(), &gotwampv1.GetStatusRequest{}); err != nil || st.GetSessionCount() != 1 {
+		t.Errorf("GetStatus = %v, %v, want 1 session", st, err)
+	}
+	for name, change := range map[string]func() error{
+		"CreateSession": func() error { // of a name that is taken until the restart
+			_, err := client.CreateSession(t.Context(), &gotwampv1.CreateSessionRequest{Spec: spec})
+			return err
+		},
+		"UpdateSession": func() error {
+			_, err := client.UpdateSession(t.Context(), &gotwampv1.UpdateSessionRequest{Spec: spec})
+			return err
+		},
+		"StopSession": func() error {
+			_, err := client.StopSession(t.Context(), &gotwampv1.StopSessionRequest{Name: "s"})
+			return err
+		},
+		"DeleteSession": func() error {
+			_, err := client.DeleteSession(t.Context(), &gotwampv1.DeleteSessionRequest{Name: "s"})
+			return err
+		},
+	} {
+		if err := change(); status.Code(err) != codes.Aborted {
+			t.Errorf("%s = %v, want Aborted", name, err)
+		}
 	}
 }
 

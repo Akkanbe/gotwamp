@@ -264,17 +264,22 @@ func (s *session) run(ctx context.Context, continuous bool) {
 		}
 		return
 	}
-	re := &store.RunError{Stage: "test", Message: err.Error()}
+	re := store.RunError{Stage: "test", Message: err.Error()}
 	if se, ok := errors.AsType[*StageError](err); ok {
-		re.Stage, re.Accept = se.Stage, se.Accept
+		re.Stage, re.Message, re.Accept = se.Stage, se.Err.Error(), se.Accept
 	}
+	s.fail(runID, re, log, "run failed")
+}
+
+// fail counts, logs as msg and publishes the failure of a run or window.
+func (s *session) fail(runID string, re store.RunError, log *slog.Logger, msg string) {
 	now := time.Now()
 	s.failed.Add(1)
 	s.mu.Lock()
-	s.lastRun, s.lastErr = now, err.Error()
+	s.lastRun, s.lastErr = now, re.Message
 	s.mu.Unlock()
-	log.Warn("run failed", "stage", re.Stage, "error", err)
-	s.deps.sink.Publish(store.Event{Kind: store.EventRunError, Time: now, Session: s.info, RunID: runID, Error: re})
+	log.Warn(msg, "stage", re.Stage, "error", re.Message)
+	s.deps.sink.Publish(store.Event{Kind: store.EventRunError, Time: now, Session: s.info, RunID: runID, Error: &re})
 }
 
 // hooks turns the results of a run into events. The summary of a
@@ -293,17 +298,24 @@ func (s *session) hooks(runID string, continuous bool, log *slog.Logger, held **
 			})
 		},
 		Summary: func(sum sender.Summary) {
-			if continuous {
-				s.summarize(runID, store.EventWindowSummary, sum, log, "window ended")
+			if !continuous {
+				*held = &sum
 				return
 			}
-			*held = &sum
+			nothing := sum.NothingSent()
+			sum.Invalid = sum.Invalid || nothing != nil
+			s.summarize(runID, store.EventWindowSummary, sum, log, "window ended")
+			if nothing != nil { // the run goes on
+				s.fail(runID, store.RunError{Stage: "test", Message: nothing.Error(), Reason: "local_failure"}, log, "window failed")
+			}
 		},
 	}
 }
 
 // summarize counts, logs as msg and publishes one summary. Only a summary
-// neither aborted nor invalid counts as a completed run.
+// neither aborted nor invalid counts as a completed run. Packets that could not
+// be sent are in no other count: one line tells their number and the cause of
+// the first, also when none could be sent.
 func (s *session) summarize(runID string, kind store.EventKind, sum sender.Summary, log *slog.Logger, msg string) {
 	if !sum.Aborted && !sum.Invalid {
 		s.success.Add(1)
@@ -318,5 +330,8 @@ func (s *session) summarize(runID string, kind store.EventKind, sum sender.Summa
 	log.Info(msg, "window", sum.Window, "aborted", sum.Aborted, "invalid", sum.Invalid,
 		"local", sum.Local, "remote", sum.Remote, "sid", hex.EncodeToString(e.SID),
 		"sent", sum.Sent, "received", sum.Received, "lost", sum.Lost)
+	if sum.SendErrors > 0 {
+		log.Warn("packets could not be sent", "window", sum.Window, "send_errors", sum.SendErrors, "error", sum.SendError)
+	}
 	s.deps.sink.Publish(e)
 }

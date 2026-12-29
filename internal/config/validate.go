@@ -39,7 +39,12 @@ func (p Problem) String() string {
 	return p.Path + ": " + p.Message
 }
 
-// Error is a configuration that failed validation. It lists every problem.
+// maxProblems is how many problems an Error lists. Nobody reads more, and the
+// request of a client can have any number.
+const maxProblems = 1000
+
+// Error is a configuration that failed validation. It lists every problem, up
+// to maxProblems.
 type Error struct {
 	Problems []Problem
 }
@@ -114,6 +119,9 @@ type checker struct {
 }
 
 func (k *checker) errorf(path, format string, args ...any) {
+	if len(k.problems) > maxProblems {
+		return
+	}
 	k.problems = append(k.problems, Problem{Path: path, Message: fmt.Sprintf(format, args...)})
 }
 
@@ -460,12 +468,19 @@ func (k *checker) security(path string, p *TestParams, keysFile string) {
 func (k *checker) sender(s *Sender) {
 	k.readBuffer("sender.read_buffer", s.ReadBuffer)
 	k.params("sender.defaults", &s.Defaults, true)
+	// A test starts from the defaults with their profile in them, which can
+	// supply what another key needs, such as stamp.
+	applied := s.Defaults.Profiled()
+	k.combined("sender.defaults", &applied)
+	if applied.Mode == s.Defaults.Mode {
+		// Otherwise the defaults hold keys for the tests of both modes.
+		k.otherMode("sender.defaults", &s.Defaults)
+	}
 	k.security("sender.defaults", &s.Defaults, s.KeysFile)
-	k.stampSessions(s)
-	applied := s.Defaults.WithProfile(s.Defaults.Profile)
+	k.stampSessions(s, &applied)
 	applied.Resolve(applied)
 	k.profile("sender.defaults", &applied)
-	if s.Defaults.Mode == "light" && s.Defaults.Security != "unauthenticated" {
+	if s.Defaults.Mode == "light" && applied.Mode == "light" && s.Defaults.Security != "unauthenticated" {
 		k.errorf("sender.defaults.security", "TWAMP Light is unauthenticated only")
 	}
 	if len(s.Sessions) > 0 && !s.Enabled {
@@ -502,7 +517,7 @@ func (k *checker) session(path string, ss *Session) {
 	k.endpoints(path, ss.Target, ss.IPV, ss.Source)
 	k.problems = append(k.problems, controlGroup(path, ss)...)
 	k.schedule(path, ss)
-	k.params(path, &ss.TestParams, ss.Schedule.Type != "continuous")
+	k.test(path, &ss.TestParams, ss.Schedule.Type != "continuous")
 	k.lightKey(path, &ss.TestParams)
 	k.profile(path, &ss.TestParams)
 	k.labels(path+".labels", ss.Labels)
@@ -519,8 +534,39 @@ func (k *checker) endpoints(path, target, ipv, source string) {
 		k.oneOf(path+".ipv", ipv, "auto", "4", "6")
 	}
 	if source != "" && net.ParseIP(source) == nil {
+		if a, err := netip.ParseAddr(source); err == nil {
+			k.errorf(path+".source", "%q has a zone, which a source address cannot have: write %s, and set interface to its interface", source, a.WithZone(""))
+			return
+		}
 		k.errorf(path+".source", "%q is not an IP address", source)
 	}
+}
+
+// linkLocalSource is what a link-local source address without an interface
+// means, to which the kernel refuses to bind a socket.
+const linkLocalSource = "%s is a link-local address, which no run can use without its interface: set interface"
+
+// linkLocalProblems lists the link-local addresses that s has without their
+// interface. They are no errors: a file with one has always loaded.
+//
+//declscope:shared // Session.Warnings has them for the file and for the API
+func linkLocalProblems(s *Session) (list []Problem) {
+	if s.Interface != "" {
+		return nil
+	}
+	if linkLocal(s.Target) {
+		list = append(list, Problem{Path: "target", Message: fmt.Sprintf("%s is a link-local address, which no run can reach without its interface: write that as a zone, as in %s%%eth0, or set interface", s.Target, s.Target)})
+	}
+	if linkLocal(s.Source) {
+		list = append(list, Problem{Path: "source", Message: fmt.Sprintf(linkLocalSource, s.Source)})
+	}
+	return list
+}
+
+// linkLocal reports whether s is an IPv6 link-local address without a zone.
+func linkLocal(s string) bool {
+	a, err := netip.ParseAddr(s)
+	return err == nil && a.Unmap().Is6() && a.IsLinkLocalUnicast() && a.Zone() == ""
 }
 
 // ValidName reports whether name is a valid monitoring session name:
@@ -541,7 +587,10 @@ func ValidateSession(s *Session) error {
 func ValidateTest(target, ipv, source string, p *TestParams) error {
 	var k checker
 	k.endpoints("test", target, ipv, source)
-	k.params("test", p, true)
+	if p.Interface == "" && linkLocal(source) {
+		k.errorf("test.source", linkLocalSource, source)
+	}
+	k.test("test", p, true)
 	k.lightKey("test", p)
 	k.evaluable("test", p, int64(p.Count))
 	k.profile("test", p)
@@ -549,6 +598,9 @@ func ValidateTest(target, ipv, source string, p *TestParams) error {
 }
 
 func (k *checker) err() error {
+	if len(k.problems) > maxProblems {
+		k.problems = append(k.problems[:maxProblems], Problem{Message: fmt.Sprintf("there are more than these %d problems; the others are not listed", maxProblems)})
+	}
 	if len(k.problems) > 0 {
 		return &Error{Problems: k.problems}
 	}
@@ -587,8 +639,15 @@ func (k *checker) schedule(path string, s *Session) {
 	}
 }
 
-// params checks test parameters. checkCount is false for continuous
-// sessions, whose count follows from the window.
+// test checks the parameters of a test: params, and what they are together.
+func (k *checker) test(path string, p *TestParams, checkCount bool) {
+	k.params(path, p, checkCount)
+	k.combined(path, p)
+	k.otherMode(path, p)
+}
+
+// params checks each test parameter by itself. checkCount is false for
+// continuous sessions, whose count follows from the window.
 func (k *checker) params(path string, p *TestParams, checkCount bool) {
 	k.oneOf(path+".mode", p.Mode, "full", "light")
 	k.between(path+".control_port", p.ControlPort, 1, 65535)
@@ -608,21 +667,6 @@ func (k *checker) params(path string, p *TestParams, checkCount bool) {
 	k.atMost(path+".timeout", p.Timeout, maxTestDuration)
 	if p.Padding != paddingUnset {
 		k.between(path+".padding", p.Padding, 0, maxPadding)
-	}
-	// Symmetrical Size is left out: it applies only where the server offers
-	// it.
-	header := p.header()
-	size, sent := header+p.Padding, header+p.Padding
-	// With DSCP and ECN Monitoring the reply holds every octet to reflect
-	// after its 44-octet header, and can be longer than the test packet.
-	if p.Mode == "full" && p.DSCPECNMonitoring && !p.STAMP && header == 14 && !slices.Contains(p.Extensions, "symmetrical_size") {
-		size = max(size, 44+p.PaddingToReflect)
-	}
-	switch {
-	case p.DontFragment && sent > unfragmentedLimit:
-		k.warnf(path+".padding", "%d makes the packet larger than %d octets, which with dont_fragment is lost on a 1500-octet IPv4 path, or not sent", p.Padding, unfragmentedLimit)
-	case size > unfragmentedLimit:
-		k.warnf(path+".padding", "%d makes the packet larger than %d octets, which fragments on a 1500-octet IPv4 path", p.Padding, unfragmentedLimit)
 	}
 	k.oneOf(path+".padding_fill", p.PaddingFill, "auto", "random", "zero")
 	k.between(path+".ttl", p.TTL, 1, 255)
@@ -648,6 +692,30 @@ func (k *checker) params(path string, p *TestParams, checkCount bool) {
 	k.oneOf(path+".timestamp_format", p.TimestampFormat, "ntp", "ptpv2")
 	k.criteria(path, p)
 	k.stamp(path, p)
+}
+
+// combined checks the parameters of a test against each other.
+func (k *checker) combined(path string, p *TestParams) {
+	// Symmetrical Size is left out: it applies only where the server offers
+	// it.
+	header := p.header()
+	size, sent := header+p.Padding, header+p.Padding
+	// With DSCP and ECN Monitoring the reply holds every octet to reflect
+	// after its 44-octet header, and can be longer than the test packet.
+	if p.Mode == "full" && p.DSCPECNMonitoring && !p.STAMP && header == 14 && !slices.Contains(p.Extensions, "symmetrical_size") {
+		size = max(size, 44+p.PaddingToReflect)
+	}
+	switch {
+	case p.DontFragment && sent > unfragmentedLimit:
+		k.warnf(path+".padding", "%d makes the packet larger than %d octets, which with dont_fragment is lost on a 1500-octet IPv4 path, or not sent", p.Padding, unfragmentedLimit)
+	case size > unfragmentedLimit:
+		k.warnf(path+".padding", "%d makes the packet larger than %d octets, which fragments on a 1500-octet IPv4 path", p.Padding, unfragmentedLimit)
+	}
+	k.combinedSTAMP(path, p)
+}
+
+// otherMode refuses the keys that p sets and that apply to the other mode only.
+func (k *checker) otherMode(path string, p *TestParams) {
 	for _, key := range p.otherModeKeys() {
 		k.errorf(path+"."+key, "does not apply to %s mode", p.Mode)
 	}

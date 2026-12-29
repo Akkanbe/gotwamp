@@ -1,6 +1,10 @@
 package cli
 
 import (
+	"fmt"
+	"net"
+	"path/filepath"
+	"strings"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -9,6 +13,7 @@ import (
 	"google.golang.org/protobuf/types/known/durationpb"
 
 	gotwampv1 "github.com/Akkanbe/gotwamp/internal/api/gen/gotwamp/v1"
+	"github.com/Akkanbe/gotwamp/internal/config"
 )
 
 func TestRunDeadline(t *testing.T) {
@@ -75,4 +80,39 @@ func TestComparisonDeadline(t *testing.T) {
 			t.Error("no deadline after all rows should have ended")
 		}
 	})
+}
+
+// TestPingControlTimeout: a server that does not answer is one of the control
+// timeout, given or that of sender.defaults, and not a slow gotwampd, however
+// short --rpc-timeout is next to it.
+func TestPingControlTimeout(t *testing.T) {
+	t.Parallel()
+	p := startPeer(t, func(c *config.Config) { c.Sender.Defaults.ControlTimeout = 1300 * time.Millisecond })
+	port := silentServer(t)
+	for _, flags := range [][]string{{"--control-timeout", "1300ms"}, nil} {
+		t.Run(fmt.Sprint(flags), func(t *testing.T) {
+			t.Parallel()
+			args := append([]string{"--socket", p.socket, "--rpc-timeout", "400ms", "ping", "-p", port}, flags...)
+			o := gotwamp(t.Context(), nil, nil, append(args, "127.0.0.1")...)
+			if o.code != ExitProtocol || !strings.Contains(o.stdout, "[control_timeout]") {
+				t.Errorf("exit %d, want %d: %s%s", o.code, ExitProtocol, o.stdout, o.stderr)
+			}
+		})
+	}
+}
+
+// TestPingHungDaemon: a gotwampd whose socket is there and that does not answer
+// is told as by any other command, not as a canceled test.
+func TestPingHungDaemon(t *testing.T) {
+	t.Parallel()
+	socket := filepath.Join(t.TempDir(), "s")
+	l, err := new(net.ListenConfig).Listen(t.Context(), "unix", socket)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer l.Close()
+	o := gotwamp(t.Context(), nil, nil, "--socket", socket, "--rpc-timeout", "100ms", "ping", "--light", "127.0.0.1")
+	if want := "gotwampd did not answer within --rpc-timeout 100ms"; o.code != ExitFailure || !strings.Contains(o.stderr, want) {
+		t.Errorf("exit %d, %q, want %d, %q", o.code, o.stderr, ExitFailure, want)
+	}
 }

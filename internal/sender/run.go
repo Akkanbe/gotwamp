@@ -149,6 +149,8 @@ type window struct {
 	// they are read after that or after the transmitter has ended.
 	notSentTooLarge uint64
 	notSentMTU      int
+	// sendError is Summary.SendError, written and read like them.
+	sendError string
 	// The other counters are used by the receiver only.
 	malformed, foreign   uint64
 	authFailed           uint64
@@ -208,7 +210,7 @@ type run struct {
 	lostEvents []LostPacket
 	done       []*window
 	last       Summary
-	// failure ends the run once handle has set it.
+	// failure ends the run once handle or closeDecided has set it.
 	failure error
 }
 
@@ -392,8 +394,11 @@ func (r *run) send(w *window, seq uint32) {
 		r.refused(w, len(b))
 	default:
 		r.mu.Lock()
-		w.acc.Unsent(seq)
+		unsent := w.acc.Unsent(seq)
 		r.mu.Unlock()
+		if unsent && w.sendError == "" {
+			w.sendError = err.Error()
+		}
 	}
 	if r.tx != nil {
 		// Collect T1' every iteration (SPEC §8.2), which also keeps the
@@ -503,6 +508,9 @@ func (r *run) receive(ctx context.Context, t0 time.Time) error {
 					until = now
 				}
 				r.expire(until)
+				if r.failure != nil {
+					return r.failure
+				}
 				mark = until
 				until = now.Add(period)
 				next = until
@@ -569,19 +577,25 @@ func (r *run) handle(n int, from netip.AddrPort, meta tstamp.RxMeta) bool {
 		newest.foreign++
 		return false
 	}
-	// A STAMP reply carrying another session's SSID is not ours (RFC 8972
-	// §3); a TWAMP reflector returns zero there.
-	ssid := replySSID(r.cfg, r.rbuf[:n])
-	if r.cfg.SSID != 0 && ssid != 0 && ssid != r.cfg.SSID {
-		newest.foreign++
-		return false
-	}
 	p, err := r.decodeReply(r.rbuf[:n])
 	if errors.Is(err, wire.ErrIntegrity) {
 		newest.authFailed++
 		return false
 	}
-	if err != nil || r.cfg.DropZeroMultiplier && !p.ErrorEstimate.Valid() {
+	if err != nil {
+		newest.malformed++
+		return false
+	}
+	// A STAMP reply carrying another session's SSID is not ours (RFC 8972
+	// §3); a TWAMP reflector returns zero there. The SSID says something only
+	// once the reply has passed its HMAC: one of another mode has other fields
+	// there.
+	ssid := replySSID(r.cfg, r.rbuf[:n])
+	if r.cfg.SSID != 0 && ssid != 0 && ssid != r.cfg.SSID {
+		newest.foreign++
+		return false
+	}
+	if r.cfg.DropZeroMultiplier && !p.ErrorEstimate.Valid() {
 		newest.malformed++
 		return false
 	}
@@ -615,11 +629,16 @@ func (r *run) handle(n int, from netip.AddrPort, meta tstamp.RxMeta) bool {
 	// A T1 that could not be read cannot be compared with T1'.
 	paired := r.tx != nil && !rec.SenderClock.UnsupportedFormat
 	if paired {
-		rec.T1, outcome = r.tx.t1(p.SenderSeq, rec.T1, rec.T4)
+		rec.T1, outcome = r.tx.t1(p.SenderSeq, rec.T1, meta)
 	}
 
 	r.mu.Lock()
 	res := w.acc.Add(rec)
+	if p.SenderSeq-w.first >= r.perWindow { // of a window that has been summarized
+		for _, open := range r.windows {
+			open.acc.ForeignReflection(p.Seq)
+		}
+	}
 	r.mu.Unlock()
 	if res.Kind == stats.KindAccepted {
 		w.format.accepted(p.ErrorEstimate)
@@ -745,6 +764,14 @@ func (r *run) closeDecided(now time.Time) {
 				r.windows[i+1].acc.SetReflectorBase(base)
 			}
 		}
+		// Windows can end out of order: each pair is compared when the
+		// first of the two does.
+		for _, earlier := range open {
+			earlier.acc.LaterReflections(w.acc)
+		}
+		for _, later := range r.windows[i+1:] {
+			w.acc.LaterReflections(later.acc)
+		}
 		r.done = append(r.done, w)
 	}
 	clear(r.windows[len(open):])
@@ -765,9 +792,20 @@ func (r *run) closeDecided(now time.Time) {
 			}
 		}
 		r.emit(w, now, false)
+		if r.cfg.Count == 0 && r.last.NothingSent() != nil && r.bindingLost() {
+			r.failure = fmt.Errorf("sender: the interface %s that the socket is bound to was removed or replaced", r.cfg.Interface)
+		}
 	}
 	// A later batch may be smaller. Release all completed windows now.
 	clear(r.done)
+}
+
+// bindingLost reports whether the interface that the socket is bound to is gone.
+// The socket would send nothing for as long as a continuous run goes on, also
+// once there is an interface of that name again (SPEC §6.1.1).
+func (r *run) bindingLost() bool {
+	b, ok := r.conn.(tstamp.BindingReporter)
+	return ok && b.BindingLost()
 }
 
 func (r *run) emit(w *window, now time.Time, aborted bool) {
@@ -789,6 +827,7 @@ func (r *run) emit(w *window, now time.Time, aborted bool) {
 		Aborted:           aborted,
 		NotSentTooLarge:   w.notSentTooLarge,
 		NotSentMTU:        w.notSentMTU,
+		SendError:         w.sendError,
 		Malformed:         w.malformed,
 		AuthFailed:        w.authFailed,
 		ReflectedMismatch: w.reflectedMismatch,

@@ -2,7 +2,7 @@
 
 # Survey of open-source TWAMP / TWAMP Light / STAMP implementations — design input for `gotwamp`
 
-Date of survey: 2026-10-03. Method: GitHub search API + topic pages for discovery; every substantive repo was shallow-cloned into the session scratchpad (`/tmp/claude-1000/-home-yoichis-project-gotwamp/fc257f91-cc6f-4949-9c61-3dc478077325/scratchpad/repos/`, plus RFC texts under `../rfc/`) and grepped/read directly, so statements about code below come from the actual sources on the default branch as of today. Issue-tracker summaries come from the GitHub issues API. Anything I could not confirm from source is marked **UNVERIFIED**.
+Date of survey: 2026-10-03. Method: GitHub search API + topic pages for discovery; every substantive repo was shallow-cloned and grepped/read directly, so statements about code below come from the actual sources on the default branch as of today. Issue-tracker summaries come from the GitHub issues API. Anything I could not confirm from source is marked **UNVERIFIED**.
 
 ---
 

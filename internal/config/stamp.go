@@ -25,11 +25,21 @@ func (p *TestParams) STAMPHMAC() bool {
 	return p.STAMP && (p.STAMPHMACTLV || p.STAMPAuthenticated && len(p.STAMPTLVs) > 0)
 }
 
-// clearInheritedSTAMP makes a test without STAMP do without the defaults of
-// its integrity protection and of the zero SSID.
+// clearInheritedSTAMP makes a test without STAMP do without what it inherits
+// of it. What it sets itself stays, and the validation refuses it.
 //
 //declscope:shared // Resolve (config.go) clears what a test inherits
 func (p *TestParams) clearInheritedSTAMP(defaults *TestParams) {
+	if p.SSID == defaults.SSID {
+		p.SSID = 0
+	}
+	// A request through the API has no way to name no TLV.
+	if slices.Equal(p.STAMPTLVs, defaults.STAMPTLVs) {
+		p.STAMPTLVs = nil
+	}
+	if p.STAMPReplyDSCP == defaults.STAMPReplyDSCP {
+		p.STAMPReplyDSCP = ""
+	}
 	if p.STAMPAuthenticated == defaults.STAMPAuthenticated {
 		p.STAMPAuthenticated = false
 	}
@@ -86,7 +96,7 @@ func (p *TestParams) PacketSize() int {
 	return header + p.Padding
 }
 
-// stamp checks the STAMP parameters of a test at path.
+// stamp checks each STAMP parameter of a test by itself.
 func (k *checker) stamp(path string, p *TestParams) {
 	k.between(path+".ssid", p.SSID, 0, 65535)
 	k.list(path+".stamp_tlvs", p.STAMPTLVs, stampTLVs)
@@ -96,6 +106,10 @@ func (k *checker) stamp(path string, p *TestParams) {
 		}
 	}
 	k.oneOf(path+".stamp_zero_ssid", p.STAMPZeroSSID, stampZeroSSID...)
+}
+
+// combinedSTAMP checks the STAMP parameters of a test against the others.
+func (k *checker) combinedSTAMP(path string, p *TestParams) {
 	switch {
 	case p.STAMP && p.DSCPECNMonitoring:
 		k.errorf(path+".stamp", "excludes dscp_ecn_monitoring: STAMP keeps offset 41 MBZ (RFC 8762 §4.3.1)")
@@ -137,10 +151,10 @@ func (p *TestParams) stampKeyUser() string {
 }
 
 // stampSessions checks the STAMP sessions against each other and against the
-// keys file.
-func (k *checker) stampSessions(s *Sender) {
-	if s.Defaults.STAMPProtected() && s.KeysFile == "" {
-		k.errorf("sender.keys_file", "is required with %s at sender.defaults", s.Defaults.stampKeyUser())
+// keys file. defaults are those of s with their profile.
+func (k *checker) stampSessions(s *Sender, defaults *TestParams) {
+	if defaults.STAMPProtected() && s.KeysFile == "" {
+		k.errorf("sender.keys_file", "is required with %s at sender.defaults", defaults.stampKeyUser())
 	}
 	first := map[int]int{}
 	for i := range s.Sessions {

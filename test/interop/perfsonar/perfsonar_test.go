@@ -204,20 +204,19 @@ func startGotwampd(t *testing.T, addr netip.Addr, cfg server.Config) (netip.Addr
 
 // reflectorView is what the Full reflector did during one twping run.
 type reflectorView struct {
-	received, reflected, sendErrors uint64
-	dropped                         []string
-	startLead, timeout              time.Duration
+	received, reflected uint64
+	dropped             []string
+	startLead, timeout  time.Duration
 }
 
 // view returns what the reflector did since before, once it has counted
 // the replies of the packets it received: it counts a reply after sending
 // it, so twping may have it first.
 func (r *recording) view(before reflector.Counters) reflectorView {
-	// Every packet received is, once handled, reflected, failed to send or
-	// dropped.
+	// Every packet received is, once handled, reflected or dropped.
 	handled := func(a reflector.Counters) bool {
 		got := a.Received - before.Received
-		done := a.Reflected - before.Reflected + a.SendErrors - before.SendErrors + sumDropped(a) - sumDropped(before)
+		done := a.Reflected - before.Reflected + sumDropped(a) - sumDropped(before)
 		return done >= got
 	}
 	after := r.full.Counters()
@@ -225,9 +224,8 @@ func (r *recording) view(before reflector.Counters) reflectorView {
 		time.Sleep(10 * time.Millisecond)
 	}
 	v := reflectorView{
-		received:   after.Received - before.Received,
-		reflected:  after.Reflected - before.Reflected,
-		sendErrors: after.SendErrors - before.SendErrors,
+		received:  after.Received - before.Received,
+		reflected: after.Reflected - before.Reflected,
 	}
 	for _, reason := range reflector.DropReasons() {
 		if d := after.Dropped[reason] - before.Dropped[reason]; d > 0 {
@@ -251,12 +249,12 @@ func sumDropped(c reflector.Counters) uint64 {
 
 // clean reports whether the reflector answered each of sent packets.
 func (v reflectorView) clean(sent uint64) bool {
-	return v.received == sent && v.reflected == sent && v.sendErrors == 0 && len(v.dropped) == 0
+	return v.received == sent && v.reflected == sent && len(v.dropped) == 0
 }
 
 func (v reflectorView) String() string {
-	return fmt.Sprintf("reflector received %d, reflected %d, send errors %d, dropped %v (Start Time %v after the request, Timeout %v)",
-		v.received, v.reflected, v.sendErrors, v.dropped, v.startLead, v.timeout)
+	return fmt.Sprintf("reflector received %d, reflected %d, dropped %v (Start Time %v after the request, Timeout %v)",
+		v.received, v.reflected, v.dropped, v.startLead, v.timeout)
 }
 
 // twpingToGotwampd runs twping against gotwampd and judges any loss by what
@@ -524,7 +522,7 @@ func TestJudgeTwping(t *testing.T) {
 		{"twping's loss twice fails", "1", clean, 2, false, true},
 		{"packet never reached gotwampd", "1", reflectorView{received: 99, reflected: 99}, 1, false, true},
 		{"gotwampd dropped one", "1", reflectorView{received: 100, reflected: 99, dropped: []string{"not_started=1"}}, 1, false, true},
-		{"gotwampd failed to send one", "1", reflectorView{received: 100, reflected: 99, sendErrors: 1}, 1, false, true},
+		{"gotwampd failed to send one", "1", reflectorView{received: 100, reflected: 99, dropped: []string{"send_failed=1"}}, 1, false, true},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			retry, err := judgeTwping(map[string]string{"SENT": "100", "LOST": tt.lost}, tt.v, tt.attempt)

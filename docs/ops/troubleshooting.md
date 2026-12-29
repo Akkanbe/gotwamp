@@ -37,7 +37,7 @@ By default the Light reflector listens on `0.0.0.0:862` and `[::]:862`. Even on 
 - **When listing specific addresses is better**:
   - To restrict the addresses you listen on (reduce exposure).
   - To pin the NIC for `timestamping: hardware` (a wildcard listener needs `hardware_interface`).
-- **When replies come from a different address**: in environments where the socket does not report the destination, the kernel picks the reply's source address from the route (the old behavior). If a multihomed host shows total loss and the sender counts replies from another address as `foreign`, list specific addresses in `reflector.light.listeners`.
+- **When replies come from a different address**: in environments where the socket does not report the destination, the kernel picks the reply's source address from the route (the old behavior). If a multihomed host shows total loss and the sender counts replies from another address as `foreign_source`, list specific addresses in `reflector.light.listeners`.
 
 ### Loops between reflectors
 
@@ -45,6 +45,7 @@ If someone sends a single packet with its source spoofed as `reflector A:862` an
 
 - On hosts that expose a Light reflector, restrict the measuring hosts with `reflector.light.acl`. If you do not allow the addresses of other reflectors, no loop occurs.
 - With `reflector.light.rate_limit_pps` set, a loop is capped at the per-source rate.
+- A packet that claims to come from the reflector itself, from the address and port of a listener or, for a wildcard listener, from its port and any address that an interface of the host has (in the same VRF), is dropped (`loop`), so that a reflector does not loop with itself. This does not cover two different addresses of a prefix that is routed to the host as a whole (`ip route add local PREFIX dev lo`): use the ACL or the rate limit there.
 - gotwampd does not drop all packets with source port 862. Some senders, such as SONiC, can use 862 as their source port, and dropping them could break interoperability.
 
 TWAMP Full can loop in the same way. A Request-TW-Session names the Sender Address, and by default (`reflector.control.sender_address: any`) the reflector accepts any. A client that the ACL allows can set up one unauthenticated session on reflector A that names B, and one on B that names A. One spoofed packet then bounces between the two sessions at full speed (about 200,000 reflections per second on each side over loopback), and REFWAIT does not end them, because they keep receiving packets. In the same way a client can name a third party as the sender.
@@ -99,6 +100,8 @@ By default the reflector answers every packet of an accepted Full session, howev
 | Control connection drop | - | Sessions not yet started are released immediately; started sessions are released after the Timeout |
 | `reflector.light.flow_timeout` | 900s | Discards the state (Sequence Number) of an idle Light flow. The next packet starts again from 0. Setting the clock does not discard it |
 
+A client is not told that REFWAIT ended its session. gotwamp asks for a new one by itself: after the reflector has closed the connection (SERVWAIT), or, on the shared connection of a `control_group`, after 10 minutes without a reply, or as many whole windows as fit in them, at least one. With a `window` of more than 7 minutes this can take longer than the default REFWAIT, and the loss is reported until then although the path works again.
+
 Even if a client disappears without sending Stop-Sessions, its sessions are released after REFWAIT (default 15 minutes). To shorten this, lower `refwait` (keep it well above the measurement interval).
 
 ## 2. Privileges
@@ -121,7 +124,10 @@ Even if a client disappears without sending Stop-Sessions, its sessions are rele
   - `bind to interface "vrf-a" needs CAP_NET_RAW before Linux 5.7: operation not permitted` -> grant it as above.
   - `bind to interface "vrf-a": no such device` -> the interface does not exist in the network namespace of the process (`ip link show`; for VRFs `ip vrf show`). A run fails and the next one tries again; gotwampd does not start when it is the interface of a listener. If the VRF is created at boot, order gotwampd after it.
   - A listener stops receiving after its interface or VRF was deleted and created again -> restart gotwampd: the socket belongs to the old device.
+  - `the interface a0 that the socket is bound to was removed or replaced` -> a continuous session could send nothing in a whole window. It tries again every 5 seconds and goes on when the interface is there: nothing to do.
   - `cannot assign requested address` with `source` -> the address is not in that VRF.
+  - `link-local address fe80::1 needs the interface it is on` -> write the target as `fe80::1%eth0`, or set `interface` (`--interface`). `link-local address fe80::1%eth9: interface "eth9": no such device` -> the zone names no interface of this host. `no interface has a name of more than 15 octets` -> an alternative name (`altname`) that long cannot be used: write the name that `ip link` shows first.
+  - `fe80::1 is a link-local address, which no run can use without its interface` with `source`, or `bind: invalid argument` -> set `interface` too, also when the target has a zone. `source` itself has none.
   - `link-local address fe80::1 cannot be measured in a VRF` -> use a global or unique local address of the target. On an interface outside VRFs, link-local addresses work.
   - No replies in a VRF although the interface is right -> name the VRF, not a physical port of it that the return path does not use, and look at the routes of the VRF (`ip route show vrf vrf-a`).
 - Symptoms: `bind: permission denied` in the startup log -> do one of the above. `bind: address already in use` -> another process (twampd, for example) is using the same port (`ss -lntup | grep 862`).
@@ -139,13 +145,15 @@ Even if a client disappears without sending Stop-Sessions, its sessions are rele
 
 ### Hardware timestamping (`timestamping: hardware`)
 
+**Not yet verified on a NIC.** The mode is tested with a simulated driver and on loopback only, where it falls back to kernel timestamps. Compare its results with `timestamping: kernel` before you rely on them, and please [report](https://github.com/Akkanbe/gotwamp/issues) what you find, with the NIC and its driver.
+
 The NIC stamps receive (and transmit) times with its PTP hardware clock (PHC). This is more precise than kernel software timestamps by the amount of interrupt and driver latency.
 
 **Prerequisite: the PHC must be synchronized to CLOCK_REALTIME.** gotwamp uses the PHC time as-is for T2 / T4 (and T1' on transmit) and does not correct for the offset between the PHC and CLOCK_REALTIME. T1 / T3, on the other hand, come from the system clock, so any PHC offset shifts the delays by the same amount.
 
 - Hosts whose system clock is set by NTP: sync the PHC to the system clock with `phc2sys -s CLOCK_REALTIME -c <interface> -O 0`.
 - Hosts where ptp4l syncs the PHC to a grandmaster: the PHC runs on TAI (37 seconds ahead of UTC), and gotwamp (v0.x) does not correct for this. The protection below only makes receive times fall back to software, so use `kernel`. Measuring and correcting the PHC/CLOCK_REALTIME offset with PTP_SYS_OFFSET is a possible future extension.
-- Protection: if a received packet's NIC time differs from the kernel software time of the same packet by more than 1ms, the NIC time is discarded and the software time is used (the PHC is not synchronized, or is still on TAI). These are counted in `gotwamp_timestamping_hardware_rejected_total` and the `timestamping` line of `gotwamp status`, and logged at Warn (`hardware receive timestamp rejected`) at most once a minute. The transmit time T1' is discarded by the sender's sanity check (SPEC §8.2) and counted as `tx_timestamp_invalid`. If one-way delay is off by tens of seconds, or either count keeps increasing, check the PHC synchronization.
+- Protection: if a received packet's NIC time differs from the kernel software time of the same packet by more than 1ms, the NIC time is discarded and the software time is used (the PHC is not synchronized, or is still on TAI). These are counted in `gotwamp_timestamping_hardware_rejected_total` and the `timestamping` line of `gotwamp status`, and logged at Warn (`hardware receive timestamp rejected`) at most once a minute. The sender then does not use the transmit time T1' of that packet either, and counts it as `tx_timestamp_invalid` (SPEC §8.2). If one-way delay is off by tens of seconds, or either count keeps increasing, check the PHC synchronization.
 
 **Checking NIC support** (`ethtool -T <interface>`):
 
@@ -205,7 +213,7 @@ Hardware Receive Filter Modes:
 
 PTPv2 timestamps (RFC 8186, `timestamp_format: ptpv2` / `--timestamp-format ptpv2`) count TAI, which is ahead of UTC by a whole number of seconds (37 since 2017). The format says nothing about how good a clock is or how a timestamp was taken: the results report the three apart (`timestamps`, `clock.*_synced`, `clock.timestamping`).
 
-- **`TAI offset unknown: one-way delays not valid`** (`gotwamp ping`), or `timestamps.tai_offset: null` in the results of a PTPv2 test: the sender's kernel does not know the offset. RTT is not affected. If instead the summary shows an offset but `reflector synced: no`, the same may be the case on the reflector: gotwampd then sends PTPv2 timestamps with S=0 and an error of 64 s or more, and answers NTP senders as usual.
+- **`TAI offset unknown: one-way delays not valid`** (`gotwamp ping`), or `timestamps.tai_offset: null` in the results of a PTPv2 test: the sender's kernel does not know the offset. RTT is not affected. The one-way delays are then off by the offset (37 s), so that `negative_owd` counts, and a threshold on them can give `negative_delay` or `sender_not_synchronized` as the reason. If instead the summary shows an offset but `reflector synced: no`, the same may be the case on the reflector: gotwampd then sends PTPv2 timestamps with S=0 and an error of 64 s or more, and answers NTP senders as usual.
 - **Checking the kernel**: `adjtimex --print` (package adjtimex) shows the offset as `tai`; 0 means that nobody set it. gotwampd logs it (`tai_offset`) at startup and when it changes.
 - **Setting it**: chrony with `leapsectz right/UTC` in `chrony.conf` (3.5 and later; needs the `right/` time zones of tzdata) or `leapseclist` with the path of `leap-seconds.list` (4.6 and later), neither with leap-smeared time sources; ntpd with `leapfile`; with PTP, phc2sys sets it when the grandmaster announces its UTC offset as traceable. gotwampd follows a change within a second.
 - **Overriding it**: `daemon.clock.tai_offset: 37s` (restart), or `--direct --tai-offset 37s`. A fixed value must be changed by hand when a leap second is announced.
@@ -287,6 +295,7 @@ When `gotwamp ping` exits with code 4 (or `gotwamp_sender_run_errors_total{stage
 | `request: server offered an alternate port` | `accept_alternate_port: false` and the peer returned a different port | Revert to the default (`true`), or set a port the peer accepts with `receiver_port` |
 | `... control timeout in STAGE (after 15s)` | The peer does not respond. Juniper ACX has a known bug where Start-Ack is delayed by about 10 seconds | Increase `control_timeout` |
 | `test: control connection lost` | The control connection dropped during the measurement (peer restart, NAT timeout) | The result is treated as invalid. Across NAT, check the keepalive interval. Sessions with the same `control_group` get it together: they share the connection |
+| `test: no reply for 10m0s, the server may have ended the session` | A continuous session with a `control_group` had only windows with 100% loss for 10 minutes, or for the whole windows that fit in them (at least one); the message tells the time. The next run, 5 seconds later, asks for a new session on the same connection, because a reflector ends a session that gets no packets (REFWAIT) without telling | Look for the cause of the loss, as below. The error comes back after the same time until the path works. The windows are valid results |
 | Total packet loss (exit code 1) | Test packets do not arrive, or replies do not come back | See "Total loss" below |
 
 ### TWAMP extensions (RFC 5938 / RFC 6038 / RFC 7750 / RFC 8186) and STAMP
@@ -296,16 +305,26 @@ When `gotwamp ping` exits with code 4 (or `gotwamp_sender_run_errors_total{stage
 - **A Full session with `timestamp_format: ptpv2` reports `ntp`**: the peer does not offer Modes bit 9 (RFC 8186), and both directions use NTP (`negotiation.skipped` lists `ptpv2_timestamp`). On gotwampd, `reflector.control.extensions` must include `ptpv2_timestamp` (the default does). `--require-extension ptpv2_timestamp` makes such a run fail instead.
 - **A Light session with `timestamp_format: ptpv2` gets `ntp` replies**, or the other way round: Light negotiates nothing. The format of the replies is up to the reflector (`reflector.light.timestamp_format` on gotwampd), and gotwamp reads either.
 - **Stop with ISC**: in runs that use Individual Session Control, Stop-N-Sessions has no Accept field. So even if a socket fails during the measurement, gotwamp cannot send the peer a Stop that "invalidates the results" (gotwamp records that run as failed on its side).
+- **A test socket failed during a Full measurement**: gotwamp tells the peer with Accept 1 in Stop-Sessions that the results are not valid, but shows its own as aborted, not as invalid. They hold for the packets sent until the failure (run error with stage `test`; exit code 1 of `gotwamp ping`).
 - **Sessions with a `control_group` do not share a connection**: `gotwamp session show NAME` says why in the row `control`, and gotwampd logs `session has a control connection of its own`. Either the peer does not offer Individual Session Control (on gotwampd, `reflector.control.extensions` must include `individual_session_control`), or the settings of the connection differ (the detail names them), or the peer refused one more session on the connection (`accept=4`; on gotwampd, raise `reflector.control.max_sessions_per_connection`). The measurement runs in all three cases. See [config.md](config.md#sharing-a-control-connection).
+- **A session of a `control_group` fails with `the shared control connection is busy`**: the peer was so slow over the commands of the other sessions that this one did not get its turn within `control_timeout`. The connection and the other sessions go on, and the session tries again with its next run. Raise `control_timeout` for the group, or split it.
 - **One session of a `control_group` fails with a control timeout, and then all do**: a command without an answer makes the connection unusable for all of its sessions. Each reconnects with its next run. If the peer often answers late, raise `control_timeout` for the whole group, or take the sessions out of the group.
 - **`reflected_mismatch` increases**: the peer accepted Reflect Octets but the reflected padding does not match the request. This is a defect in the peer's implementation; the measurement still runs.
-- **STAMP replies counted as "foreign"**: when sending with `stamp` and `ssid`, the SSID in the reply is neither your own SSID nor 0. These are replies for another sender sharing the same reflector, so pick non-overlapping `ssid` values.
+- **STAMP replies counted as `foreign_source`**: when sending with `stamp` and `ssid`, the SSID in the reply is neither your own SSID nor 0. These are replies for another sender sharing the same reflector, so pick non-overlapping `ssid` values.
 - **Reply length of a reflector in STAMP mode**: with `reflector.light.stamp: true`, a 41-octet TWAMP request also gets a 44-octet reply (the STAMP base packet). For senders that compare reply lengths strictly, use a request padding of 30 or more.
 - **`stamp …: … not understood`** in the summary: the reflector does not know that TLV of `stamp_tlvs`, or gotwampd has no room in its flow table (Direct Measurement) or no key for a packet with an HMAC TLV (`reflector.light.stamp_keys_file`). RTT and loss are not affected. `missing` means that the reply does not hold the TLV.
 - **`stamp …: … not verified`**: the two ends have different keys for the HMAC TLV (`key_id` here, the line of the SSID or `default` in `reflector.light.stamp_keys_file` there), or the TLVs were changed on the way. The delays do not depend on the TLVs, but nothing else of them is used.
-- **STAMP in the authenticated mode gets no reply** (100% loss): nothing is negotiated, and a reflector drops what it cannot verify. On gotwampd, `reflector.light.stamp_authenticated` and `stamp_keys_file` must be set, and the drops with reason `auth` (`gotwamp reflector status`, `gotwamp_reflector_packets_dropped_total`) tell that packets arrive with another key or from another mode. If instead `replies_discarded.auth` counts on the sender, the replies arrive and it is they that cannot be verified: another key, or a reflector in the unauthenticated mode. A test with `security: authenticated` is TWAMP Full and never works with a STAMP reflector.
+- **STAMP in the authenticated mode gets no reply** (100% loss): nothing is negotiated, and a reflector drops what it cannot verify. On gotwampd, `reflector.light.stamp_authenticated` and `stamp_keys_file` must be set, and the drops with reason `auth` (`gotwamp reflector status`, `gotwamp_reflector_packets_dropped_total`) tell that packets arrive with another key or from another mode. Packets of another mode under 112 octets count as `malformed` instead. If instead `replies_discarded.auth` counts on the sender, the replies arrive and it is they that cannot be verified: another key, or a reflector in the unauthenticated mode. A test with `security: authenticated` is TWAMP Full and never works with a STAMP reflector.
 - **`ssid_not_returned`**: the reflector returns SSID 0. It is a TWAMP Light or RFC 8762 reflector that knows no SSID. The test goes on, unless `stamp_zero_ssid` is `stop`.
 - **`stamp location` differs from the sender's own address**: there is a NAT on the way. Changes during a run mean that its mapping changed.
+
+### Packets could not be sent
+
+`N could not be sent` in a summary, `packets could not be sent` in the log of gotwampd or a rising `gotwamp_sender_packets_send_errors_total` mean that the kernel of the sending host refused the packets. They never left, and are not in the loss. The log of gotwampd has the cause, and so has the error of a `gotwamp ping` that could send none:
+
+- `operation not permitted`: a packet filter on this host (nftables, iptables, a BPF program) or an IPsec policy blocks them. One such packet also ends the transmit timestamps of the kernel for this run, and `tx_timestamp_missing` rises with every reply from then on: the round-trip times then include the time from the program to the interface. For a continuous session that lasts until `gotwamp session stop NAME` and `gotwamp session start NAME`, or a restart
+- `network is unreachable`, `no route to host`: there is no route to the target
+- `no buffer space available`, `resource temporarily unavailable`: the queue of the interface or the send buffer is full. Send less
 
 ### Total loss (control succeeds but no replies come back)
 
@@ -336,6 +355,7 @@ Exit status 5 means that a value is worse than allowed, 6 that none is but one c
 | A class has the loss and delay of `be`, and `DSCP AT` shows another value at the reflector | The path remarks it: look for the first hop that does not trust the marking. Without `--dscp-ecn` (or, with STAMP, `--stamp-tlv class_of_service`) the reflector does not tell, and the column has `-` |
 | Only the DSCP at the sender differs | The way back remarks it, or the reflector does not copy the DSCP of the test packets to its replies |
 | All loss begins at a size, and it is total | MTU. With `--dont-fragment`, that size is the limit of the path: [Finding the path MTU](#finding-the-path-mtu). Without it, fragments are dropped, usually by a firewall or the reflector |
+| `N could not be sent` | This host refused packets for another reason: [Packets could not be sent](#packets-could-not-be-sent). A threshold on the loss of that value is then `not evaluated`, unless it is breached whatever had become of them |
 | `N not sent, above the MTU of M` | With `--dont-fragment`: this host's own interface does not take that size, and nothing left the host |
 | Loss grows with the size | A policer counts octets, or the line has bit errors |
 | Delay grows with the size, no loss | Normal on a slow link: a larger packet takes longer to send |
@@ -408,6 +428,8 @@ Check `gotwamp_reflector_packets_dropped_total{reason}`.
 | `drained` | Full: arrived after Stop-Sessions + Timeout | Increase the sender's Timeout |
 | `auth` | Full Authenticated / Encrypted: an HMAC mismatch. With `light.stamp_authenticated` also a packet without a key for its SSID | Light: see [STAMP](#twamp-extensions-rfc-5938--rfc-6038--rfc-7750--rfc-8186-and-stamp). Full: the test packet key (derived from the control connection key and the SID) does not match, or packets are changed or forged on the way. If every packet of a session is dropped, suspect an interoperability problem in the peer's implementation |
 | `reply_too_large` | `reflector.dont_fragment` is set, and the reply exceeds the MTU of the outgoing interface. The log has the size and the MTU | Expected while the path MTU is tested. Otherwise unset the key, or use a smaller `padding` |
+| `send_failed` | The packet was accepted, but the reply could not be sent. The log has the error, the first at once and later ones at most once a minute | `operation not permitted`: a firewall rule for the output. `network is unreachable`: no route back to the sender. `no buffer space available`: the send queue of the interface is full |
+| `loop` | The source is an address and port that the reflector itself answers from | Forged, as a rule. gotwampd drops these packets, so nothing has to be done on this host; filter packets from outside whose source is an address inside. If a real sender is dropped, it has an address that this host has as well, and the port of a listener as its source port: remove the address from one of the two hosts (an address that moved away counts for a second more), or give the sender another source port |
 
 On the sender side, replies that arrive but are not measured are counted in `gotwamp_sender_replies_discarded_total{reason}` ([metrics.md](metrics.md)): `late` means the `timeout` is shorter than the round trip, `auth` a key mismatch or tampering, `foreign_source` that replies come from another address or port than the target (NAT, or a reflector answering from another address).
 
@@ -450,6 +472,7 @@ Operational notes for `store.backend: sqlite` (ADR 0013, [config.md, "`store`"](
   - With `fail`, gotwampd does not start.
 - **`result database has a newer schema` at startup**: a DB created by a newer gotwampd was opened by an older one. The file is not modified. Go back to the newer version, or use a different path.
 - **`sqlite store: writer behind; results not kept`**: the disk is slow and writes cannot keep up. To avoid stopping measurements, those results are not saved. Reduce the disk load or move the DB to another disk.
+- **`sqlite store: results of a deleted session not deleted; will be tried again`**: another process, such as `sqlite3` with a transaction open, held the DB for more than 5 seconds, or the disk is full. gotwampd deletes them with the next results, every hour and on shutdown; there is nothing to do but to remove the cause. The reload or the call that deleted the session takes those 5 seconds longer, and as much again for each result that was waiting to be written before the deletion; it waits once, however many sessions it deletes. Their metrics are gone at once.
 - **`result database above its size limit`**: shorten the retention. Free space in the DB is not reclaimed automatically, so stop gotwampd and run `sqlite3 results.db VACUUM`.
 - **Backup**: while running, use `sqlite3 results.db ".backup /path/backup.db"` (gives a consistent copy even in WAL mode). A plain file copy misses the latest results unless it includes the `-wal` file.
 - **Inspecting the DB**: read results with `gotwamp stats NAME --since 720h` (from the DB, back to the retention limit). With `sqlite3`, the table `infos` (session descriptions) is readable as JSON, but the result rows `results.data` are compressed and cannot be read directly (the format is in the table `payload_formats`; counts and times can be seen with `SELECT session, COUNT(*), datetime(MAX(time_ns)/1e9, 'unixepoch') FROM results GROUP BY session`).

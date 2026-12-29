@@ -2,7 +2,7 @@ package reflector
 
 import "sync/atomic"
 
-// DropReason is why the reflector discarded a test packet. The values follow
+// DropReason is why the reflector did not answer a test packet. The values follow
 // the DropReason enum of the gRPC API and the reason label of
 // gotwamp_reflector_packets_dropped_total (SPEC §9.6).
 type DropReason uint8
@@ -17,6 +17,8 @@ const (
 	DropDrained                          // after Stop-Sessions plus Timeout (Full)
 	DropAuth                             // failed its HMAC: another key, or changed on the way (Full, STAMP)
 	DropReplyTooLarge                    // the reply exceeds the MTU, with DontFragment
+	DropSendFailed                       // the reply could not be sent, after the one retry
+	DropLoop                             // the source is the reflector itself
 	numDropReasons
 )
 
@@ -29,6 +31,8 @@ var dropReasonNames = [numDropReasons]string{
 	DropDrained:        "drained",
 	DropAuth:           "auth",
 	DropReplyTooLarge:  "reply_too_large",
+	DropSendFailed:     "send_failed",
+	DropLoop:           "loop",
 }
 
 // String returns the metric label of r.
@@ -41,7 +45,7 @@ func (r DropReason) String() string {
 
 // DropReasons lists every reason, in label order for metrics.
 func DropReasons() []DropReason {
-	return []DropReason{DropACL, DropMalformed, DropUnknownSession, DropRateLimit, DropNotStarted, DropDrained, DropAuth, DropReplyTooLarge}
+	return []DropReason{DropACL, DropMalformed, DropUnknownSession, DropRateLimit, DropNotStarted, DropDrained, DropAuth, DropReplyTooLarge, DropSendFailed, DropLoop}
 }
 
 // Counters is a snapshot of packet counters.
@@ -50,10 +54,7 @@ type Counters struct {
 	Received uint64
 	// Reflected counts replies sent.
 	Reflected uint64
-	// SendErrors counts replies that could not be sent, after the one retry,
-	// other than those of DropReplyTooLarge.
-	SendErrors uint64
-	// Dropped counts discarded packets, indexed by DropReason.
+	// Dropped counts the packets without a reply, indexed by DropReason.
 	Dropped [numDropReasons]uint64
 }
 
@@ -63,7 +64,6 @@ type Counters struct {
 func (c *Counters) add(o Counters) {
 	c.Received += o.Received
 	c.Reflected += o.Reflected
-	c.SendErrors += o.SendErrors
 	for i := range c.Dropped {
 		c.Dropped[i] += o.Dropped[i]
 	}
@@ -73,10 +73,9 @@ func (c *Counters) add(o Counters) {
 //
 //declscope:shared // updated by every listener of light.go
 type counters struct {
-	received   atomic.Uint64
-	reflected  atomic.Uint64
-	sendErrors atomic.Uint64
-	dropped    [numDropReasons]atomic.Uint64
+	received  atomic.Uint64
+	reflected atomic.Uint64
+	dropped   [numDropReasons]atomic.Uint64
 }
 
 // snapshot reads the counters. Each field is read atomically; the set is not.
@@ -84,9 +83,8 @@ type counters struct {
 //declscope:shared // read by Light.Status
 func (c *counters) snapshot() Counters {
 	s := Counters{
-		Received:   c.received.Load(),
-		Reflected:  c.reflected.Load(),
-		SendErrors: c.sendErrors.Load(),
+		Received:  c.received.Load(),
+		Reflected: c.reflected.Load(),
 	}
 	for i := range c.dropped {
 		s.Dropped[i] = c.dropped[i].Load()

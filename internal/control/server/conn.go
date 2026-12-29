@@ -46,6 +46,9 @@ type conn struct {
 	features     wire.Modes           // the extension bits negotiated with it
 	keys         wire.SessionKeys     // of the authenticated, encrypted and mixed modes
 	expired      int                  // sessions REFWAIT ended since the last Stop-Sessions
+	// expiredSIDs are the latest of them that Stop-N-Sessions has not named,
+	// at most as many as the connection can have sessions.
+	expiredSIDs []wire.SID
 	// buf holds one message: the largest is a Set-Up-Response, or an RFC
 	// 5938 message listing every session the connection may have.
 	buf []byte
@@ -276,6 +279,8 @@ func (c *conn) accept(r *wire.RequestTWSession) (wire.Accept, uint16, wire.SID, 
 	// the test socket needs to bind to it.
 	if !local.IsValid() || local == c.local.Addr().WithZone("") {
 		local = c.local.Addr()
+	} else if kind := notUnicast(local); kind != "" {
+		return wire.AcceptNotSupported, 0, wire.SID{}, fmt.Errorf("receiver address %v is a %s address, not one of this host", local, kind)
 	}
 	sender := requestAddr(r.IPVN, r.SenderAddress)
 	switch {
@@ -347,6 +352,56 @@ func requestAddr(ipvn uint8, a [16]byte) netip.Addr {
 		return netip.AddrFrom4([4]byte(a[:4]))
 	}
 	return netip.AddrFrom16(a).Unmap()
+}
+
+// notUnicast returns what kind of address a is if no host can have it, although
+// a socket can be bound to it, so that bind does not refuse it (SPEC §5.8). For
+// a multicast address package net even binds the wildcard one, with
+// SO_REUSEADDR, and so could take the packets of another service.
+func notUnicast(a netip.Addr) string {
+	switch {
+	case a.IsMulticast():
+		return "multicast"
+	case a.IsUnspecified():
+		return "wildcard"
+	case a == netip.AddrFrom4([4]byte{255, 255, 255, 255}), a.Is4() && isSubnetBroadcast(a):
+		return "broadcast"
+	}
+	return ""
+}
+
+// isSubnetBroadcast reports whether a, an IPv4 address, is the broadcast
+// address of a network of this host, as its interfaces' addresses and masks have
+// it: one that was set to another value is not found. Whether a is one of the
+// host is left to bind: some are not on an interface, such as those of
+// 127.0.0.0/8.
+func isSubnetBroadcast(a netip.Addr) bool {
+	addrs, err := net.InterfaceAddrs()
+	if err != nil {
+		return false
+	}
+	found := false
+	for _, ia := range addrs {
+		n, ok := ia.(*net.IPNet)
+		if !ok {
+			continue
+		}
+		ip, mask := n.IP.To4(), n.Mask
+		if ip == nil || len(mask) != net.IPv4len {
+			continue
+		}
+		if a.As4() == [4]byte(ip) {
+			return false
+		}
+		if ones, _ := mask.Size(); ones > 30 {
+			continue // RFC 3021: no broadcast address
+		}
+		for i := range ip {
+			ip[i] |= ^mask[i]
+		}
+		found = found || a.As4() == [4]byte(ip)
+	}
+	return found
 }
 
 // sidAddr returns the 4 octets of a that go in a SID (RFC 4656 §3.5): the
@@ -496,6 +551,8 @@ func (c *conn) onTimer(now time.Time) error {
 				c.s.log.Info("control server: refwait expired", "sid", ss.info.SID)
 				c.s.release(ss)
 				c.expired++
+				c.expiredSIDs = append(c.expiredSIDs, ss.info.SID)
+				c.expiredSIDs = c.expiredSIDs[max(0, len(c.expiredSIDs)-c.s.cfg.MaxSessionsPerConnection):]
 			} else {
 				active++
 			}

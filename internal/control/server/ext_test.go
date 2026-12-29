@@ -4,8 +4,10 @@ package server_test
 
 import (
 	"errors"
+	"io"
 	"testing"
 	"testing/synctest"
+	"time"
 
 	"github.com/Akkanbe/gotwamp/internal/control/client"
 	"github.com/Akkanbe/gotwamp/internal/control/server"
@@ -118,6 +120,78 @@ func TestIndividualSessionControlStopAccepted(t *testing.T) {
 	})
 }
 
+// TestIndividualSessionControlStopAfterRefWait: a client is not told that
+// REFWAIT ended a session. Its first Stop-N-Sessions for it is acknowledged,
+// and the results of the run stay valid; a second one is refused.
+func TestIndividualSessionControlStopAfterRefWait(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		hs := newHarness(t, server.Config{Modes: wire.ModeUnauthenticated | server.FeatureModes, RefWait: 30 * time.Second, MaxSessionsPerConnection: 2})
+		conn, done := hs.dial(clientAddr)
+		r := raw{t, conn}
+		r.recv(wire.ServerGreetingSize)
+		r.send((&wire.SetUpResponse{Mode: wire.ModeUnauthenticated | wire.ModeIndividualSessionControl}).Append(nil))
+		r.recv(wire.ServerStartSize)
+		// command sends cmd for sids and returns the Accept of each.
+		command := func(cmd wire.Command, sids ...wire.SID) map[wire.SID]wire.Accept {
+			r.send((&wire.SessionControl{Command: cmd, SIDs: sids}).Append(nil))
+			accept := map[wire.SID]wire.Accept{}
+			for n := 0; n < len(sids); {
+				head := r.recv(wire.ControlHeaderSize)
+				count := int(wire.SessionControlCount(head))
+				var ack wire.SessionControl
+				if err := ack.Decode(append(head, r.recv(wire.SessionControlSize(count)-len(head))...)); err != nil || ack.Command != cmd+1 {
+					t.Fatalf("ack %+v, %v", ack, err)
+				}
+				for _, sid := range ack.SIDs {
+					accept[sid] = ack.Accept
+				}
+				n += count
+			}
+			return accept
+		}
+		// lose starts a session that gets no packet until REFWAIT.
+		lose := func() wire.SID {
+			sid := r.request(validRequest()).SID
+			if command(wire.CommandStartNSessions, sid)[sid] != wire.AcceptOK {
+				t.Fatal("not started")
+			}
+			for range 4 {
+				hs.h.session(0).touch()
+				time.Sleep(10 * time.Second)
+			}
+			return sid
+		}
+		busy := r.request(validRequest()).SID
+		command(wire.CommandStartNSessions, busy)
+		first := lose()
+		if n := hs.s.Status().SessionsActive; n != 1 {
+			t.Fatalf("%d sessions after REFWAIT, want 1", n)
+		}
+		unknown := wire.SID{9}
+		if a := command(wire.CommandStopNSessions, first, unknown); a[first] != wire.AcceptOK || a[unknown] != wire.AcceptFailure {
+			t.Errorf("stop of a session that REFWAIT ended: accept %d, of an unknown one %d; want 0 and 1", a[first], a[unknown])
+		}
+		if a := command(wire.CommandStopNSessions, first); a[first] != wire.AcceptFailure {
+			t.Errorf("second stop: accept %d, want 1", a[first])
+		}
+		// The connection remembers as many as it can have sessions.
+		var lost []wire.SID
+		for range 3 {
+			lost = append(lost, lose())
+		}
+		for i, want := range []wire.Accept{wire.AcceptFailure, wire.AcceptOK, wire.AcceptOK} {
+			if a := command(wire.CommandStopNSessions, lost[i]); a[lost[i]] != want {
+				t.Errorf("stop of lost session %d: accept %d, want %d", i, a[lost[i]], want)
+			}
+		}
+		if s := stateOf(t, hs, busy); s != server.SessionActive {
+			t.Errorf("the session that receives is %v", s)
+		}
+		_ = conn.Close()
+		<-done
+	})
+}
+
 // TestIndividualSessionControlLost checks that the client notices the
 // server going away while sessions run under individual session control.
 func TestIndividualSessionControlLost(t *testing.T) {
@@ -177,10 +251,7 @@ func TestIndividualSessionControlRaw(t *testing.T) {
 						t.Errorf("answer %+v, %v; want Accept-Session with Accept 3 (RFC 5357 §3.5)", as, err)
 					}
 				}
-				<-done // a protocol violation closes the connection
-				if !r.closed() {
-					t.Error("connection still open")
-				}
+				r.closedAtOnce(done) // a protocol violation closes the connection
 			})
 		})
 	}
@@ -208,7 +279,7 @@ func TestIndividualSessionControlRaw(t *testing.T) {
 			if as.Accept != wire.AcceptNotSupported {
 				t.Errorf("answer %+v, want Accept-Session 3 (RFC 5357 §3.5)", as)
 			}
-			<-done
+			r.closedAtOnce(done)
 		})
 	})
 }
@@ -242,6 +313,51 @@ func TestReflectOctetsAndSymmetricalSize(t *testing.T) {
 		_ = c.Close()
 		<-done
 	})
+	// The test packets of these modes need 64 octets besides those to be
+	// reflected (RFC 6038 §4.2, EID 6409).
+	for _, mode := range []wire.Modes{wire.ModeAuthenticated, wire.ModeEncrypted} {
+		cfg := authConfig(mode | wire.ModeReflectOctets)
+		t.Run("client, "+mode.String(), func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				hs := newHarness(t, cfg)
+				conn, done := hs.dial(clientAddr)
+				as := aliceClient(mode)
+				as.Features = wire.ModeReflectOctets
+				c, err := client.Handshake(t.Context(), conn, as)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if _, err := c.Request(t.Context(), client.Request{SenderPort: 50000, PaddingLength: 64 + 7, PaddingToReflect: 8}); err == nil || c.State() != client.StateIdle {
+					t.Errorf("padding 71 reflecting 8: %v", err)
+				}
+				if _, err := c.Request(t.Context(), client.Request{SenderPort: 50000, PaddingLength: 64 + 8, PaddingToReflect: 8}); err != nil {
+					t.Errorf("padding 72 reflecting 8: %v", err)
+				}
+				_ = c.Close()
+				<-done
+			})
+		})
+		t.Run("server, "+mode.String(), func(t *testing.T) {
+			for padding, opened := range map[uint32]int{64 + 7: 0, 64 + 8: 1} {
+				synctest.Test(t, func(t *testing.T) {
+					hs := newHarness(t, cfg)
+					conn, done := hs.dial(clientAddr)
+					go func() { _, _ = io.Copy(io.Discard, conn) }()
+					req := validRequest()
+					req.PaddingLength, req.PaddingToReflect = padding, 8
+					if _, err := conn.Write(authExchange(mode|wire.ModeReflectOctets, req)); err != nil {
+						t.Fatal(err)
+					}
+					synctest.Wait()
+					if n := len(hs.h.tried); n != opened {
+						t.Errorf("padding %d reflecting 8: %d sessions opened, want %d", padding, n, opened)
+					}
+					_ = conn.Close()
+					<-done
+				})
+			}
+		})
+	}
 	t.Run("server checks", func(t *testing.T) {
 		synctest.Test(t, func(t *testing.T) {
 			hs := extHarness(t)

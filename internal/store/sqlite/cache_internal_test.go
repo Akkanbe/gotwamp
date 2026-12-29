@@ -29,7 +29,7 @@ func resultOf(info *store.SessionInfo, at time.Time, runID string) store.Event {
 	return store.Event{Kind: store.EventRunSummary, Time: at, Session: info, RunID: runID, Summary: &sender.Summary{}}
 }
 
-// TestReaderWriterLockOrder (Codex M10): a reader looking up a description
+// TestReaderWriterLockOrder: a reader looking up a description
 // no one holds waits for the one connection while the writer, holding it
 // in a transaction, writes a new description. Both, and the store after
 // them, finish.
@@ -98,7 +98,7 @@ func TestReaderWriterLockOrder(t *testing.T) {
 	within(t, "Close", closed)
 }
 
-// TestDeletedDefinitionsCollected (Codex M11): the description caches keep
+// TestDeletedDefinitionsCollected: the description caches keep
 // no generation alive once no event holds it: after 100 generations are
 // published and deleted, all of them are collected with the store open.
 func TestDeletedDefinitionsCollected(t *testing.T) {
@@ -136,7 +136,7 @@ func TestDeletedDefinitionsCollected(t *testing.T) {
 	}
 }
 
-// TestCommitFailureRecovery (Codex M12): a commit that fails takes back the
+// TestCommitFailureRecovery: a commit that fails takes back the
 // descriptions it wrote; once the cause is gone, the next results of the
 // same description are kept, without waiting for a sweep.
 func TestCommitFailureRecovery(t *testing.T) {

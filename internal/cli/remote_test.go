@@ -2,6 +2,7 @@ package cli
 
 import (
 	"bytes"
+	"context"
 	"crypto/tls"
 	"crypto/x509"
 	"errors"
@@ -11,10 +12,15 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
+	"testing/synctest"
+	"time"
 
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials"
+	"google.golang.org/grpc/credentials/insecure"
 	"google.golang.org/protobuf/proto"
 
 	gotwampv1 "github.com/Akkanbe/gotwamp/internal/api/gen/gotwamp/v1"
@@ -24,6 +30,17 @@ import (
 // remoteDaemon serves fake over TCP with mutual TLS, accepting
 // client certificates ca signed, and returns its address.
 func remoteDaemon(t *testing.T, ca *testpki.CA, fake *fakeDaemon) string {
+	t.Helper()
+	ln, err := net.Listen("tcp4", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	serveRemote(t, ln, ca, fake)
+	return ln.Addr().String()
+}
+
+// serveRemote is remoteDaemon on ln.
+func serveRemote(t *testing.T, ln net.Listener, ca *testpki.CA, fake *fakeDaemon) {
 	t.Helper()
 	server := ca.Server("gotwampd")
 	pair, err := tls.LoadX509KeyPair(server.Cert, server.Key)
@@ -41,13 +58,8 @@ func remoteDaemon(t *testing.T, ca *testpki.CA, fake *fakeDaemon) string {
 	})))
 	gotwampv1.RegisterDaemonServiceServer(srv, fake)
 	gotwampv1.RegisterSenderServiceServer(srv, fake)
-	ln, err := net.Listen("tcp4", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
 	go func() { _ = srv.Serve(ln) }()
 	t.Cleanup(srv.Stop)
-	return ln.Addr().String()
 }
 
 // runRemote runs gotwamp with args and the environment env, with no
@@ -96,6 +108,164 @@ func TestRemoteServer(t *testing.T) {
 			t.Errorf("%v: exit %d, want %d", args, code, ExitUsage)
 		}
 	}
+}
+
+// TestRemoteServerZone: --server takes the zone of a link-local address, which
+// is no part of what the certificate is checked against.
+func TestRemoteServerZone(t *testing.T) {
+	ln, err := net.Listen("tcp6", "[::1]:0")
+	if err != nil {
+		t.Skipf("no IPv6 loopback: %v", err)
+	}
+	ca := testpki.NewCA(t, "test")
+	serveRemote(t, ln, ca, newFakeDaemon())
+	admin := ca.Client("admin")
+	server := fmt.Sprintf("[::1%%lo]:%d", ln.Addr().(*net.TCPAddr).Port)
+	args := []string{"--server", server, "--tls-ca", ca.Path, "--tls-cert", admin.Cert, "--tls-key", admin.Key, "status"}
+	if code, out, errs := runRemote(t, nil, args...); code != ExitOK || !strings.Contains(out, "v0.2.0") {
+		t.Errorf("--server %s: exit %d: %s", server, code, errs)
+	}
+	// Another name in the certificate still has to be asked for, and holds.
+	if code, _, errs := runRemote(t, nil, append(args, "--tls-server-name", "other.example")...); code != ExitUnavailable || !strings.Contains(errs, "other.example") {
+		t.Errorf("--tls-server-name other.example: exit %d: %s", code, errs)
+	}
+}
+
+// TestRemoteTarget: gRPC dials --server as it was given, with or without a
+// zone, and the certificate is verified without the zone. It needs no IPv6.
+func TestRemoteTarget(t *testing.T) {
+	ca := testpki.NewCA(t, "test")
+	daemon := remoteDaemon(t, ca, newFakeDaemon())
+	pem, err := os.ReadFile(ca.Path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pool := x509.NewCertPool()
+	pool.AppendCertsFromPEM(pem)
+	admin := ca.Client("admin")
+	pair, err := tls.LoadX509KeyPair(admin.Cert, admin.Key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct{ server, serverName, verified string }{
+		{"127.0.0.1:9443", "", ""},
+		{"[::1]:9443", "", ""},
+		{"[::1%eth0]:9443", "", "::1"},
+		{"[fe80::1%eth0]:9443", "localhost", "localhost"},
+	} {
+		r := &remoteFlags{server: tc.server, serverName: tc.serverName}
+		target, serverName := r.target()
+		if serverName != tc.verified {
+			t.Errorf("%s: verified as %q, want %q", tc.server, serverName, tc.verified)
+		}
+		var dialed string
+		creds := credentials.NewTLS(&tls.Config{MinVersion: tls.VersionTLS13, RootCAs: pool, Certificates: []tls.Certificate{pair}, ServerName: serverName})
+		conn, err := grpc.NewClient(target, append(remoteOptions(creds), grpc.WithContextDialer(func(ctx context.Context, addr string) (net.Conn, error) {
+			dialed = addr
+			return (&net.Dialer{}).DialContext(ctx, "tcp", daemon)
+		}))...)
+		if err != nil {
+			t.Errorf("%s: %v", tc.server, err)
+			continue
+		}
+		if _, err := gotwampv1.NewDaemonServiceClient(conn).GetStatus(t.Context(), &gotwampv1.GetStatusRequest{}); err != nil || dialed != tc.server {
+			t.Errorf("%s: dialed %q, %v", tc.server, dialed, err)
+		}
+		_ = conn.Close()
+	}
+}
+
+// oneConn is a listener with one connection.
+type oneConn struct {
+	conns  chan net.Conn
+	closed chan struct{}
+	once   sync.Once
+}
+
+func (l *oneConn) Accept() (net.Conn, error) {
+	select {
+	case c := <-l.conns:
+		return c, nil
+	case <-l.closed:
+		return nil, net.ErrClosed
+	}
+}
+
+func (l *oneConn) Close() error {
+	l.once.Do(func() { close(l.closed) })
+	return nil
+}
+
+func (l *oneConn) Addr() net.Addr { return &net.UnixAddr{} }
+
+// lostPath is a connection whose writes get lost once cut is set, without an
+// error.
+type lostPath struct {
+	net.Conn
+	cut atomic.Bool
+}
+
+func (c *lostPath) Write(b []byte) (int, error) {
+	if c.cut.Load() {
+		return len(b), nil
+	}
+	return c.Conn.Write(b)
+}
+
+// idleDaemon has no results for a watch.
+type idleDaemon struct{ *fakeDaemon }
+
+func (idleDaemon) WatchResults(_ *gotwampv1.WatchResultsRequest, stream gotwampv1.SenderService_WatchResultsServer) error {
+	<-stream.Context().Done()
+	return nil
+}
+
+// TestRemoteKeepalive: a watch over TCP lasts while gotwampd has nothing to
+// say, whose gRPC server does not take the pings for abuse, and ends when the
+// path to it is gone.
+func TestRemoteKeepalive(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		lis := &oneConn{conns: make(chan net.Conn), closed: make(chan struct{})}
+		srv := grpc.NewServer()
+		gotwampv1.RegisterSenderServiceServer(srv, idleDaemon{newFakeDaemon()})
+		go func() { _ = srv.Serve(lis) }()
+		defer srv.Stop()
+
+		here, there := net.Pipe()
+		path := &lostPath{Conn: here}
+		var errs bytes.Buffer
+		ended := make(chan int, 1)
+		go func() {
+			ended <- Main(t.Context(), []string{"watch"}, BuildInfo{}, Env{
+				Stderr: &errs, Getenv: func(string) string { return "" },
+				Dial: func(string) (*grpc.ClientConn, error) {
+					return grpc.NewClient("passthrough:///d", append(remoteOptions(insecure.NewCredentials()),
+						grpc.WithContextDialer(func(ctx context.Context, _ string) (net.Conn, error) {
+							select {
+							case lis.conns <- there:
+								return path, nil
+							case <-ctx.Done():
+								return nil, ctx.Err()
+							}
+						}))...)
+				},
+			})
+		}()
+		select {
+		case code := <-ended:
+			t.Fatalf("the idle watch ended: exit %d: %s", code, errs.String())
+		case <-time.After(3 * time.Hour):
+		}
+		path.cut.Store(true)
+		select {
+		case code := <-ended:
+			if code != ExitUnavailable {
+				t.Errorf("exit %d, want %d: %s", code, ExitUnavailable, errs.String())
+			}
+		case <-time.After(10 * time.Minute):
+			t.Error("the watch goes on without gotwampd")
+		}
+	})
 }
 
 // TestTLSKeyFile: the private key of the CLI is a file of secrets like the

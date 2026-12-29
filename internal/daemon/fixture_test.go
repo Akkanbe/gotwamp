@@ -6,10 +6,12 @@ import (
 	"log/slog"
 	"net"
 	"os"
+	"os/signal"
 	"path/filepath"
 	"strconv"
 	"sync"
 	"sync/atomic"
+	"syscall"
 	"testing"
 	"time"
 
@@ -96,6 +98,10 @@ func start(t *testing.T, c *config.Config, opts Options) *running {
 	if opts.Version == "" {
 		opts.Version, opts.Commit = "v0.0.0-test", "abc1234"
 	}
+	hup := make(chan os.Signal, 1)
+	signal.Notify(hup, syscall.SIGHUP)
+	t.Cleanup(func() { signal.Stop(hup) })
+	opts.Reload = hup
 	ctx, cancel := context.WithCancel(t.Context())
 	d, err := Start(ctx, c, opts)
 	if err != nil {

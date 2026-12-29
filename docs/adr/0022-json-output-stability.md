@@ -8,11 +8,11 @@
 
 Scripts, exporters' consumers and AI agents read what `gotwamp` prints with `--output json` and `jsonl`, and the JSON Lines files of `export.jsonl`. `docs/ops/output.md` documents the output of every command, and CI compares its examples with real runs. What a reader could rely on from one release to the next was only the general rule of v0.x: breaking changes are allowed and are listed in the CHANGELOG. A reader who learns of a rename from the release that made it finds out when the script fails.
 
-Most changes of the output so far have added something: `negotiation`, `reason`, `replies_discarded`, `timestamps`. Renames are rare, and most of the documents are messages of `gotwamp.v1`, whose fields are reserved rather than deleted (SPEC §9.5). So a stronger promise costs little, but it has to be made before v0.1.0, the first release that others build on.
+Most changes of the output so far have added something: `negotiation`, `reason`, `replies_discarded`, `timestamps`. Renames are rare, and most of the documents are messages of `gotwamp.v1`, whose fields are reserved rather than deleted (SPEC §9.5). So a stronger promise costs little, but it has to be made before v0.9.0, the first release that others build on.
 
 ## Decision
 
-From v0.1.0 on, between releases of v0.x, the JSON and JSON Lines output is **additive**.
+From v0.9.0 on, between releases of v0.x, the JSON and JSON Lines output is **additive**.
 
 - **Additions come at any time**: new fields, new enum values, new record types (the `type` of a JSON Lines record, a new kind of event of `ping` and `watch`). A consumer must ignore what it does not know.
 - **A rename or a removal is announced first**: under "Deprecated" in the CHANGELOG, at least one minor version before it happens. What v0.N announces is gone in v0.N+1 at the earliest, and never in a patch release. Until then the old name keeps working, beside the new one where there is one. The change itself is listed under "Changed" or "Removed" as before.

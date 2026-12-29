@@ -1408,6 +1408,9 @@ const (
 	// The first row of a comparison has no usable value to compare with. For
 	// thresholds only.
 	QualityReason_QUALITY_REASON_BASELINE_UNUSABLE QualityReason = 23
+	// The sending host could not send some of the packets (send_errors), so that
+	// the loss is not that of the test that was asked for.
+	QualityReason_QUALITY_REASON_SEND_ERRORS QualityReason = 24
 )
 
 // Enum value maps for QualityReason.
@@ -1428,6 +1431,7 @@ var (
 		12: "QUALITY_REASON_ABORTED_RUN",
 		13: "QUALITY_REASON_INVALID_RUN",
 		23: "QUALITY_REASON_BASELINE_UNUSABLE",
+		24: "QUALITY_REASON_SEND_ERRORS",
 	}
 	QualityReason_value = map[string]int32{
 		"QUALITY_REASON_UNSPECIFIED":                 0,
@@ -1445,6 +1449,7 @@ var (
 		"QUALITY_REASON_ABORTED_RUN":                 12,
 		"QUALITY_REASON_INVALID_RUN":                 13,
 		"QUALITY_REASON_BASELINE_UNUSABLE":           23,
+		"QUALITY_REASON_SEND_ERRORS":                 24,
 	}
 )
 
@@ -2458,7 +2463,9 @@ type Endpoint struct {
 	Address string `protobuf:"bytes,1,opt,name=address,proto3" json:"address,omitempty"`
 	// UDP port of the test stream.
 	Port uint32 `protobuf:"varint,2,opt,name=port,proto3" json:"port,omitempty"`
-	// TCP port of the control connection (Full only).
+	// TCP port of the TWAMP-Control server, for the remote end of a Full test
+	// (RunStarted.remote, RunSummary.remote). Zero in every other endpoint: the
+	// port that this host has on the control connection is not reported.
 	ControlPort   uint32 `protobuf:"varint,3,opt,name=control_port,json=controlPort,proto3" json:"control_port,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -3498,21 +3505,24 @@ func (x *JitterStats) GetIpdvRevP95() *durationpb.Duration {
 	return nil
 }
 
-// HopStats summarizes the hop counts derived from TTLs.
+// HopStats summarizes the hop counts derived from TTLs. Those of a direction are
+// unset when they are not known: no reply arrived, the kernel did not tell the
+// TTL of the replies (reverse), or the reflector reported a TTL larger than the
+// one sent, such as 255 for one that it cannot read (forward).
 type HopStats struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// Minimum forward hop count.
-	FwdMin uint32 `protobuf:"varint,1,opt,name=fwd_min,json=fwdMin,proto3" json:"fwd_min,omitempty"`
+	FwdMin *uint32 `protobuf:"varint,1,opt,name=fwd_min,json=fwdMin,proto3,oneof" json:"fwd_min,omitempty"`
 	// Maximum forward hop count.
-	FwdMax uint32 `protobuf:"varint,2,opt,name=fwd_max,json=fwdMax,proto3" json:"fwd_max,omitempty"`
+	FwdMax *uint32 `protobuf:"varint,2,opt,name=fwd_max,json=fwdMax,proto3,oneof" json:"fwd_max,omitempty"`
 	// Minimum reverse hop count.
-	RevMin uint32 `protobuf:"varint,3,opt,name=rev_min,json=revMin,proto3" json:"rev_min,omitempty"`
+	RevMin *uint32 `protobuf:"varint,3,opt,name=rev_min,json=revMin,proto3,oneof" json:"rev_min,omitempty"`
 	// Maximum reverse hop count.
-	RevMax uint32 `protobuf:"varint,4,opt,name=rev_max,json=revMax,proto3" json:"rev_max,omitempty"`
+	RevMax *uint32 `protobuf:"varint,4,opt,name=rev_max,json=revMax,proto3,oneof" json:"rev_max,omitempty"`
 	// Most frequent forward hop count.
-	Fwd uint32 `protobuf:"varint,5,opt,name=fwd,proto3" json:"fwd,omitempty"`
+	Fwd *uint32 `protobuf:"varint,5,opt,name=fwd,proto3,oneof" json:"fwd,omitempty"`
 	// Most frequent reverse hop count.
-	Rev           uint32 `protobuf:"varint,6,opt,name=rev,proto3" json:"rev,omitempty"`
+	Rev           *uint32 `protobuf:"varint,6,opt,name=rev,proto3,oneof" json:"rev,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -3548,43 +3558,43 @@ func (*HopStats) Descriptor() ([]byte, []int) {
 }
 
 func (x *HopStats) GetFwdMin() uint32 {
-	if x != nil {
-		return x.FwdMin
+	if x != nil && x.FwdMin != nil {
+		return *x.FwdMin
 	}
 	return 0
 }
 
 func (x *HopStats) GetFwdMax() uint32 {
-	if x != nil {
-		return x.FwdMax
+	if x != nil && x.FwdMax != nil {
+		return *x.FwdMax
 	}
 	return 0
 }
 
 func (x *HopStats) GetRevMin() uint32 {
-	if x != nil {
-		return x.RevMin
+	if x != nil && x.RevMin != nil {
+		return *x.RevMin
 	}
 	return 0
 }
 
 func (x *HopStats) GetRevMax() uint32 {
-	if x != nil {
-		return x.RevMax
+	if x != nil && x.RevMax != nil {
+		return *x.RevMax
 	}
 	return 0
 }
 
 func (x *HopStats) GetFwd() uint32 {
-	if x != nil {
-		return x.Fwd
+	if x != nil && x.Fwd != nil {
+		return *x.Fwd
 	}
 	return 0
 }
 
 func (x *HopStats) GetRev() uint32 {
-	if x != nil {
-		return x.Rev
+	if x != nil && x.Rev != nil {
+		return *x.Rev
 	}
 	return 0
 }
@@ -4544,11 +4554,17 @@ type RunSummary struct {
 	EndedAt *timestamppb.Timestamp `protobuf:"bytes,8,opt,name=ended_at,json=endedAt,proto3" json:"ended_at,omitempty"`
 	// Packets sent, excluding send errors.
 	Sent uint32 `protobuf:"varint,9,opt,name=sent,proto3" json:"sent,omitempty"`
+	// Packets that were due and that the sending host could not send, for
+	// example for want of a route or because a packet filter of its own refused
+	// them. They are in no other count.
+	SendErrors uint32 `protobuf:"varint,56,opt,name=send_errors,json=sendErrors,proto3" json:"send_errors,omitempty"`
 	// Unique Sender Sequence Numbers received.
 	Received uint32 `protobuf:"varint,10,opt,name=received,proto3" json:"received,omitempty"`
 	// Packets not received within the timeout.
 	Lost uint32 `protobuf:"varint,11,opt,name=lost,proto3" json:"lost,omitempty"`
-	// lost / sent.
+	// lost / (sent - pending). The pending packets are those of an aborted run
+	// that were still within their timeout: sent - received - lost. A run that
+	// came to its end has none.
 	LossRatio float64 `protobuf:"fixed64,12,opt,name=loss_ratio,json=lossRatio,proto3" json:"loss_ratio,omitempty"`
 	// Test packets that the sending host refused to send because they exceed
 	// the MTU of the outgoing interface, with TestSpec.dont_fragment only. They
@@ -4592,7 +4608,9 @@ type RunSummary struct {
 	Clock *ClockInfo `protobuf:"bytes,27,opt,name=clock,proto3" json:"clock,omitempty"`
 	// The run was interrupted before completion.
 	Aborted bool `protobuf:"varint,28,opt,name=aborted,proto3" json:"aborted,omitempty"`
-	// The results are unreliable (for example, the control connection was lost).
+	// The results are unreliable (for example, the control connection was lost),
+	// or there are none, as the sending host could send no packet of a
+	// monitoring session.
 	Invalid bool `protobuf:"varint,29,opt,name=invalid,proto3" json:"invalid,omitempty"`
 	// Whether this summarizes a run or a window.
 	Kind SummaryKind `protobuf:"varint,30,opt,name=kind,proto3,enum=gotwamp.v1.SummaryKind" json:"kind,omitempty"`
@@ -4604,7 +4622,8 @@ type RunSummary struct {
 	// used instead).
 	TxTimestampMissing uint64 `protobuf:"varint,33,opt,name=tx_timestamp_missing,json=txTimestampMissing,proto3" json:"tx_timestamp_missing,omitempty"`
 	// Replies whose kernel TX timestamp was more than 100us before the
-	// user-space T1 or after T4 (user-space T1 used instead).
+	// user-space T1 or after T4, or that of a network card whose receive
+	// timestamp was not used (user-space T1 used instead).
 	TxTimestampInvalid uint64 `protobuf:"varint,34,opt,name=tx_timestamp_invalid,json=txTimestampInvalid,proto3" json:"tx_timestamp_invalid,omitempty"`
 	// DSCP and ECN at the reflector, as the replies reported them; unset when
 	// none did (RFC 7750, or the Class of Service TLV of RFC 8972). Whether they
@@ -4723,6 +4742,13 @@ func (x *RunSummary) GetEndedAt() *timestamppb.Timestamp {
 func (x *RunSummary) GetSent() uint32 {
 	if x != nil {
 		return x.Sent
+	}
+	return 0
+}
+
+func (x *RunSummary) GetSendErrors() uint32 {
+	if x != nil {
+		return x.SendErrors
 	}
 	return 0
 }
@@ -5367,7 +5393,8 @@ type TestEvent_Error struct {
 }
 
 type TestEvent_Dropped struct {
-	// Events were dropped for a slow subscriber (WatchResults only).
+	// Events were dropped for a slow reader. In RunTest these are packet and
+	// lost events only.
 	Dropped *EventsDropped `protobuf:"bytes,6,opt,name=dropped,proto3,oneof"`
 }
 
@@ -6017,14 +6044,24 @@ const file_gotwamp_v1_types_proto_rawDesc = "" +
 	"\fipdv_rev_max\x18\x0e \x01(\v2\x19.google.protobuf.DurationR\n" +
 	"ipdvRevMax\x12;\n" +
 	"\fipdv_rev_p95\x18\x0f \x01(\v2\x19.google.protobuf.DurationR\n" +
-	"ipdvRevP95\"\x92\x01\n" +
-	"\bHopStats\x12\x17\n" +
-	"\afwd_min\x18\x01 \x01(\rR\x06fwdMin\x12\x17\n" +
-	"\afwd_max\x18\x02 \x01(\rR\x06fwdMax\x12\x17\n" +
-	"\arev_min\x18\x03 \x01(\rR\x06revMin\x12\x17\n" +
-	"\arev_max\x18\x04 \x01(\rR\x06revMax\x12\x10\n" +
-	"\x03fwd\x18\x05 \x01(\rR\x03fwd\x12\x10\n" +
-	"\x03rev\x18\x06 \x01(\rR\x03rev\"\xc5\x02\n" +
+	"ipdvRevP95\"\xf0\x01\n" +
+	"\bHopStats\x12\x1c\n" +
+	"\afwd_min\x18\x01 \x01(\rH\x00R\x06fwdMin\x88\x01\x01\x12\x1c\n" +
+	"\afwd_max\x18\x02 \x01(\rH\x01R\x06fwdMax\x88\x01\x01\x12\x1c\n" +
+	"\arev_min\x18\x03 \x01(\rH\x02R\x06revMin\x88\x01\x01\x12\x1c\n" +
+	"\arev_max\x18\x04 \x01(\rH\x03R\x06revMax\x88\x01\x01\x12\x15\n" +
+	"\x03fwd\x18\x05 \x01(\rH\x04R\x03fwd\x88\x01\x01\x12\x15\n" +
+	"\x03rev\x18\x06 \x01(\rH\x05R\x03rev\x88\x01\x01B\n" +
+	"\n" +
+	"\b_fwd_minB\n" +
+	"\n" +
+	"\b_fwd_maxB\n" +
+	"\n" +
+	"\b_rev_minB\n" +
+	"\n" +
+	"\b_rev_maxB\x06\n" +
+	"\x04_fwdB\x06\n" +
+	"\x04_rev\"\xc5\x02\n" +
 	"\tClockInfo\x12#\n" +
 	"\rsender_synced\x18\x01 \x01(\bR\fsenderSynced\x12)\n" +
 	"\x10reflector_synced\x18\x02 \x01(\bR\x0freflectorSynced\x12A\n" +
@@ -6111,7 +6148,7 @@ const file_gotwamp_v1_types_proto_rawDesc = "" +
 	"\x0enot_understood\x18\x03 \x01(\x04R\rnotUnderstood\x12\x1c\n" +
 	"\tmalformed\x18\x04 \x01(\x04R\tmalformed\x12!\n" +
 	"\fnot_verified\x18\x05 \x01(\x04R\vnotVerified\x12\x18\n" +
-	"\amissing\x18\x06 \x01(\x04R\amissing\"\x9c\x0f\n" +
+	"\amissing\x18\x06 \x01(\x04R\amissing\"\xbd\x0f\n" +
 	"\n" +
 	"RunSummary\x12\x18\n" +
 	"\asession\x18\x01 \x01(\tR\asession\x12\x15\n" +
@@ -6123,7 +6160,9 @@ const file_gotwamp_v1_types_proto_rawDesc = "" +
 	"\n" +
 	"started_at\x18\a \x01(\v2\x1a.google.protobuf.TimestampR\tstartedAt\x125\n" +
 	"\bended_at\x18\b \x01(\v2\x1a.google.protobuf.TimestampR\aendedAt\x12\x12\n" +
-	"\x04sent\x18\t \x01(\rR\x04sent\x12\x1a\n" +
+	"\x04sent\x18\t \x01(\rR\x04sent\x12\x1f\n" +
+	"\vsend_errors\x188 \x01(\rR\n" +
+	"sendErrors\x12\x1a\n" +
 	"\breceived\x18\n" +
 	" \x01(\rR\breceived\x12\x12\n" +
 	"\x04lost\x18\v \x01(\rR\x04lost\x12\x1d\n" +
@@ -6351,7 +6390,7 @@ const file_gotwamp_v1_types_proto_rawDesc = "" +
 	"Assumption\x12\x1a\n" +
 	"\x16ASSUMPTION_UNSPECIFIED\x10\x00\x12\"\n" +
 	"\x1eASSUMPTION_DSCP_ECN_MONITORING\x10\x01\x12\x14\n" +
-	"\x10ASSUMPTION_STAMP\x10\x02*\xc9\x04\n" +
+	"\x10ASSUMPTION_STAMP\x10\x02*\xe9\x04\n" +
 	"\rQualityReason\x12\x1e\n" +
 	"\x1aQUALITY_REASON_UNSPECIFIED\x10\x00\x12\x1d\n" +
 	"\x19QUALITY_REASON_NO_PACKETS\x10\x01\x12\x1d\n" +
@@ -6368,7 +6407,8 @@ const file_gotwamp_v1_types_proto_rawDesc = "" +
 	"*QUALITY_REASON_REFLECTOR_SEQUENCE_UNUSABLE\x10\v\x12\x1e\n" +
 	"\x1aQUALITY_REASON_ABORTED_RUN\x10\f\x12\x1e\n" +
 	"\x1aQUALITY_REASON_INVALID_RUN\x10\r\x12$\n" +
-	" QUALITY_REASON_BASELINE_UNUSABLE\x10\x17*\x98\x01\n" +
+	" QUALITY_REASON_BASELINE_UNUSABLE\x10\x17\x12\x1e\n" +
+	"\x1aQUALITY_REASON_SEND_ERRORS\x10\x18*\x98\x01\n" +
 	"\x10ThresholdOutcome\x12!\n" +
 	"\x1dTHRESHOLD_OUTCOME_UNSPECIFIED\x10\x00\x12\x1c\n" +
 	"\x18THRESHOLD_OUTCOME_PASSED\x10\x01\x12\x1e\n" +
@@ -6635,6 +6675,7 @@ func file_gotwamp_v1_types_proto_init() {
 	file_gotwamp_v1_types_proto_msgTypes[4].OneofWrappers = []any{}
 	file_gotwamp_v1_types_proto_msgTypes[11].OneofWrappers = []any{}
 	file_gotwamp_v1_types_proto_msgTypes[12].OneofWrappers = []any{}
+	file_gotwamp_v1_types_proto_msgTypes[16].OneofWrappers = []any{}
 	file_gotwamp_v1_types_proto_msgTypes[22].OneofWrappers = []any{}
 	file_gotwamp_v1_types_proto_msgTypes[24].OneofWrappers = []any{}
 	file_gotwamp_v1_types_proto_msgTypes[31].OneofWrappers = []any{

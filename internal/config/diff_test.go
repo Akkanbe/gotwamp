@@ -293,3 +293,38 @@ func change(t *testing.T, path string, v reflect.Value) {
 		t.Errorf("%s: cannot change a %v", path, v.Type())
 	}
 }
+
+// TestDiffOfOneMeaning: a value that a key has without being written changes
+// nothing when it is written, and nor does the resolved form of the file.
+func TestDiffOfOneMeaning(t *testing.T) {
+	parse := func(doc string) *Config {
+		t.Helper()
+		c, err := Parse([]byte(doc))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return c
+	}
+	const doc = `
+sender:
+  enabled: true
+  defaults: {mode: light, stamp: true}
+  sessions:
+    - {name: a, target: 192.0.2.1, schedule: {%s frequency: 60s} %s}
+`
+	plain := parse(fmt.Sprintf(doc, "", ""))
+	for name, c := range map[string]*Config{
+		"written out": parse(fmt.Sprintf(doc, "type: periodic,", ", labels: {}, ipv: auto, stamp_tlvs: [], extensions: []") +
+			"reflector: {control: {modes: [unauthenticated]}}\nexport: {otlp: {headers: {}}}\ndaemon: {delegation: {destinations: []}, api: {tcp: {read_only_names: []}}}\n"),
+		"empty type and ipv": parse(fmt.Sprintf(doc, `type: "",`, `, ipv: ""`)),
+		"resolved":           parse(resolvedText(t, plain)),
+	} {
+		if ch := Diff(plain, c); len(ch.SessionsUnchanged) != 1 || len(ch.Applied)+len(ch.Restart) != 0 {
+			t.Errorf("%s: %+v", name, ch)
+		}
+	}
+	// gotwampd without a file runs on Default.
+	if ch := Diff(Default(), parse("")); len(ch.Applied)+len(ch.Restart) != 0 {
+		t.Errorf("an empty file: %+v", ch)
+	}
+}

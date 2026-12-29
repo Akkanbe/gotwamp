@@ -104,22 +104,25 @@ func summaryText(target string, s *gotwampv1.RunSummary) string {
 		if s.GetSpec().GetMode() == gotwampv1.Mode_MODE_LIGHT { // it has none
 			cause = "the run failed"
 		}
+		if nothingSent(s) {
+			cause = "no packet could be sent"
+		}
 		title += " (invalid: " + cause + ")"
 	}
 	fmt.Fprintf(&b, "--- %s %s ---\n", printable(target), title)
-	fmt.Fprintf(&b, "%d sent, %d lost (%.3f%%), %d dup (fwd %d / rev %d), %d reordered\n",
+	fmt.Fprintf(&b, "%d sent, %d lost (%.3f%%), %d dup (fwd %d / rev %d), %d reordered",
 		s.GetSent(), s.GetLost(), 100*s.GetLossRatio(), s.GetDupForward()+s.GetDupReverse(),
 		s.GetDupForward(), s.GetDupReverse(), s.GetReordered())
+	if n := sendErrorNote(s); n != "" {
+		b.WriteString(", " + n)
+	}
+	b.WriteString("\n")
 	b.WriteString(notSentText(s))
 	discarded := discardText(s)
 	b.WriteString(discarded)
 	rtt := s.GetRtt()
 	if rtt.GetSamples() == 0 {
-		none := "no replies"
-		if discarded != "" {
-			none = "no reply could be used"
-		}
-		fmt.Fprintf(&b, "rtt      %s\n", none)
+		fmt.Fprintf(&b, "rtt      %s\n", noDelayText(s, discarded != ""))
 		b.WriteString(featuresText(s) + stampText(s))
 		b.WriteString(thresholdsText(s))
 		return b.String()
@@ -127,16 +130,7 @@ func summaryText(target string, s *gotwampv1.RunSummary) string {
 	fmt.Fprintf(&b, "rtt      min/median/mean/max = %s/%s/%s/%s ms, p95 %s ms, stddev %s ms\n",
 		msN(rtt.GetMin()), msN(rtt.GetMedian()), msN(rtt.GetMean()), msN(rtt.GetMax()), msN(rtt.GetP95()), msN(rtt.GetStddev()))
 	clk := s.GetClock()
-	fwdNote := fmt.Sprintf("   (clocks synchronized, max error %s ms)", msN(clk.GetMaxClockError()))
-	if clk.GetMaxClockErrorUnknown() {
-		fwdNote = "   (clocks synchronized, max error unknown)"
-	}
-	var revNote string
-	if !s.GetOwdValid() {
-		// Both one-way delays are invalid (SPEC §10.3).
-		fwdNote = "   (unsync: clocks not synchronized)"
-		revNote = fwdNote
-	}
+	fwdNote, revNote := oneWayNotes(s)
 	fwd, rev := s.GetFwdDelay(), s.GetRevDelay()
 	fmt.Fprintf(&b, "forward  min/median/max = %s/%s/%s ms%s\n", msN(fwd.GetMin()), msN(fwd.GetMedian()), msN(fwd.GetMax()), fwdNote)
 	fmt.Fprintf(&b, "reverse  min/median/max = %s/%s/%s ms%s\n", msN(rev.GetMin()), msN(rev.GetMedian()), msN(rev.GetMax()), revNote)
@@ -145,7 +139,11 @@ func summaryText(target string, s *gotwampv1.RunSummary) string {
 	j := s.GetJitter()
 	fmt.Fprintf(&b, "jitter   ipdv mean %s ms, max %s ms; pdv p95 %s ms; rfc3550 %s ms\n",
 		msN(j.GetIpdvRttMean()), msN(j.GetIpdvRttMax()), msN(j.GetPdvRttP95()), msN(j.GetJitterRfc3550()))
-	fmt.Fprintf(&b, "hops     forward %d, reverse %d\n", s.GetHops().GetFwd(), s.GetHops().GetRev())
+	hops := s.GetHops()
+	if hops == nil {
+		hops = &gotwampv1.HopStats{}
+	}
+	fmt.Fprintf(&b, "hops     forward %s, reverse %s\n", hopCount(hops.Fwd), hopCount(hops.Rev))
 	b.WriteString(featuresText(s) + stampText(s))
 	if n := s.GetReflectedMismatch(); n > 0 {
 		fmt.Fprintf(&b, "reflect octets: %d replies did not return the padding asked to be reflected\n", n)
@@ -155,6 +153,63 @@ func summaryText(target string, s *gotwampv1.RunSummary) string {
 	b.WriteString(timestampFormatText(s.GetTimestamps()))
 	b.WriteString(thresholdsText(s))
 	return b.String()
+}
+
+// oneWayNotes tells after the forward and the reverse delays of a summary what
+// they are worth, or why they are not valid (SPEC §7.4). A cause applies to both.
+func oneWayNotes(s *gotwampv1.RunSummary) (fwd, rev string) {
+	clk := s.GetClock()
+	why := ""
+	switch {
+	case s.GetOwdValid() && clk.GetMaxClockErrorUnknown():
+		return "   (clocks synchronized, max error unknown)", ""
+	case s.GetOwdValid():
+		return fmt.Sprintf("   (clocks synchronized, max error %s ms)", msN(clk.GetMaxClockError())), ""
+	// First, because the others can follow from an unknown TAI offset (SPEC §10.3).
+	case ptpv2Used(s.GetTimestamps()) && s.GetTimestamps().TaiOffset == nil:
+		why = "not valid: TAI offset unknown"
+	case !clk.GetSenderSynced() || !clk.GetReflectorSynced():
+		why = "unsync: clocks not synchronized"
+	case clk.GetMaxClockErrorUnknown():
+		why = "not valid: clocks synchronized, max error unknown"
+	default:
+		why = "not valid: clocks synchronized, but a delay is negative"
+	}
+	why = "   (" + why + ")"
+	return why, why
+}
+
+// hopCount renders a hop count, which is unset when it is not known.
+func hopCount(n *uint32) string {
+	if n == nil {
+		return "unknown"
+	}
+	return strconv.FormatUint(uint64(*n), 10)
+}
+
+// noDelayText tells why a summary has no delays; discarded says that datagrams
+// arrived that were not measured.
+func noDelayText(s *gotwampv1.RunSummary, discarded bool) string {
+	switch {
+	case s.GetReceived() > 0:
+		var why []string
+		if n := s.GetInvalidRtt(); n > 0 {
+			why = append(why, fmt.Sprintf("%d with a negative round trip", n))
+		}
+		if n := s.GetUnsupportedTimestampFormat(); n > 0 {
+			why = append(why, fmt.Sprintf("%d with an inconsistent format", n))
+		}
+		text := "the timestamps gave no usable delay"
+		if len(why) > 0 {
+			text += ": " + strings.Join(why, ", ")
+		}
+		return text
+	case nothingSent(s):
+		return "no packet could be sent"
+	case discarded:
+		return "no reply could be used"
+	}
+	return "no replies"
 }
 
 // errorText renders a run error as "stage: message [reason]", without the
@@ -229,6 +284,9 @@ func summaryLine(s *gotwampv1.RunSummary) string {
 //declscope:shared // stats has a column for them
 func summaryNotes(s *gotwampv1.RunSummary) []string {
 	var notes []string
+	if s.GetInvalid() {
+		notes = append(notes, "invalid")
+	}
 	if s.GetAborted() {
 		notes = append(notes, "aborted")
 	}

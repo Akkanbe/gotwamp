@@ -12,36 +12,89 @@ import (
 // netInterfaces is net.Interfaces. Tests replace it.
 var netInterfaces = net.Interfaces
 
-// masterOf is linkMaster, and isVRF is IsVRF. Tests replace them.
+// masterOf is linkMaster, isVRF is IsVRF and nameOf is interfaceName. Tests
+// replace them.
 var (
 	masterOf = linkMaster
 	isVRF    = IsVRF
+	nameOf   = interfaceName
 )
 
+// interfaceName returns the name of the interface that name, its own or an
+// alternative one (altname), stands for.
+func interfaceName(name string) (string, error) {
+	i, err := InterfaceIndex(name)
+	if err != nil {
+		return "", fmt.Errorf("interface %q: %w", name, err)
+	}
+	ifi, err := net.InterfaceByIndex(i)
+	if err != nil {
+		return "", fmt.Errorf("interface %q: %w", name, err)
+	}
+	return ifi.Name, nil
+}
+
 // BoundTarget returns the address that a socket bound to the interface bind,
-// or to none when it is empty, sends to for dst. An IPv6 link-local address is
-// one of a link: without a zone it gets bind as its zone, which the replies
-// then carry too. Another zone is an error, because the kernel would let it
-// override the binding, and so is any link-local address in a VRF: there the
+// or to none when it is empty, sends to for dst, in the form that the replies
+// carry, whose source has to be equal to it.
+//
+// An IPv6 link-local address is one of a link. Its zone becomes the name of
+// the interface, if it is an index or an alternative name. Without a zone it
+// gets bind, and with neither it is an error, as is a zone that names no
+// interface: the kernel would choose a link, and the loss measured on it would
+// say nothing. Another zone than bind is an error, because the kernel would let
+// it override the binding, and so is any link-local address in a VRF: there the
 // kernel gives the VRF for the zone of what it receives, and does not send to
 // that.
+//
+// The zone of an address of another scope means nothing to the kernel, which
+// gives none for the replies. It is dropped. That of a multicast address stays.
 func BoundTarget(dst netip.Addr, bind string) (netip.Addr, error) {
-	if bind == "" || !dst.Is6() || !dst.IsLinkLocalUnicast() {
+	if !dst.Unmap().Is6() || dst.IsMulticast() {
 		return dst, nil
+	}
+	if !dst.IsLinkLocalUnicast() {
+		return dst.WithZone(""), nil
+	}
+	if zone := dst.Zone(); zone != "" {
+		name, err := zoneInterface(zone)
+		if err != nil {
+			return dst, fmt.Errorf("tstamp: link-local address %s: %w", dst, err)
+		}
+		dst = dst.WithZone(name)
+	}
+	if bind == "" {
+		if dst.Zone() == "" {
+			return dst, fmt.Errorf("tstamp: link-local address %s needs the interface it is on: write it as a zone, as in %s%%eth0, or name it with interface", dst, dst)
+		}
+		return dst, nil
+	}
+	if name, err := nameOf(bind); err == nil { // a missing one fails the binding, which says so
+		bind = name
 	}
 	if isVRF(bind) || isVRF(masterOf(bind)) {
 		return dst, fmt.Errorf("tstamp: link-local address %s cannot be measured in a VRF (interface %s); use another address of the host", dst, bind)
 	}
-	zone := dst.Zone()
-	if i, err := strconv.Atoi(zone); err == nil {
-		if ifi, err := net.InterfaceByIndex(i); err == nil {
-			zone = ifi.Name
-		}
-	}
-	if zone != "" && zone != bind {
+	if zone := dst.Zone(); zone != "" && zone != bind {
 		return dst, fmt.Errorf("tstamp: the zone of %s is not the interface %s", dst, bind)
 	}
 	return dst.WithZone(bind), nil
+}
+
+// zoneInterface returns the name of the interface that an IPv6 zone means: the
+// one of that name, else the one with that index, as for the kernel address of
+// a packet (zoneIndexes).
+func zoneInterface(zone string) (string, error) {
+	name, err := nameOf(zone)
+	if err == nil {
+		return name, nil
+	}
+	if i, aerr := strconv.Atoi(zone); aerr == nil {
+		if ifi, ierr := net.InterfaceByIndex(i); ierr == nil {
+			return ifi.Name, nil
+		}
+	}
+	return "", err
 }
 
 // RouteSource returns the source address of packets to dst that leave a
@@ -81,14 +134,11 @@ func RouteInterface(dst netip.Addr, bind string) (string, error) {
 //declscope:shared // Listen finds the card to set up in hardware mode with it
 func interfaceOf(addr netip.Addr, bind string) (string, error) {
 	if zone := addr.Zone(); zone != "" {
-		if i, err := strconv.Atoi(zone); err == nil {
-			ifi, err := net.InterfaceByIndex(i)
-			if err != nil {
-				return "", fmt.Errorf("tstamp: interface of %s: %w", addr, err)
-			}
-			return ifi.Name, nil
+		name, err := zoneInterface(zone)
+		if err != nil {
+			return "", fmt.Errorf("tstamp: interface of %s: %w", addr, err)
 		}
-		return zone, nil
+		return name, nil
 	}
 	addr = addr.Unmap()
 	ifs, err := netInterfaces()

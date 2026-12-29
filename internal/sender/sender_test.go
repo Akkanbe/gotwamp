@@ -103,6 +103,13 @@ func TestRandomPadding(t *testing.T) {
 	if bytes.Equal(s.packet[wire.SenderHeaderSize:], make([]byte, 64)) {
 		t.Error("default random padding is all zero")
 	}
+	other := &Sender{cfg: s.cfg}
+	if err := other.fillPadding(); err != nil {
+		t.Fatal(err)
+	}
+	if bytes.Equal(s.packet, other.packet) {
+		t.Error("two senders have the same random padding")
+	}
 	s.opts.rand = bytes.NewReader(nil)
 	if err := s.fillPadding(); err == nil {
 		t.Error("padding from an empty random source succeeded")

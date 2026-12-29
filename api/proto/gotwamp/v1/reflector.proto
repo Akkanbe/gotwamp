@@ -50,6 +50,12 @@ enum DropReason {
   // The packet was answered, but the reply exceeds the MTU of the outgoing
   // interface and reflector.dont_fragment forbids to fragment it.
   DROP_REASON_REPLY_TOO_LARGE = 8;
+  // The packet was answered, but the reply could not be sent: a firewall, a
+  // missing route or a full send buffer. The log has the error.
+  DROP_REASON_SEND_FAILED = 9;
+  // The source is an address and port of the reflector itself. The reply
+  // would arrive at the reflector as another packet to answer.
+  DROP_REASON_LOOP = 10;
 }
 
 // FullSessionState is the state of a Full test session on the reflector.

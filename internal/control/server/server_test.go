@@ -257,6 +257,36 @@ func (r raw) closed() bool {
 	return errors.Is(err, io.EOF)
 }
 
+// closedAtOnce requires that the server closes the connection now, by itself.
+// The fake time of synctest moves on as soon as every goroutine waits: a
+// server that goes on reading would close too, when SERVWAIT or another timer
+// runs out, so that waiting for the close alone proves nothing.
+func (r raw) closedAtOnce(done <-chan struct{}) {
+	r.t.Helper()
+	start := time.Now()
+	if !r.closed() {
+		r.t.Error("the server sent more instead of closing the connection")
+	}
+	<-done
+	if d := time.Since(start); d != 0 {
+		r.t.Errorf("the server closed the connection after %v, want at once", d)
+	}
+}
+
+// refusedAtOnce requires that the server refuses a connection from the given
+// address: Modes 0 in the greeting, and the close.
+func (hs *harness) refusedAtOnce(from string) {
+	hs.t.Helper()
+	conn, done := hs.dial(netip.MustParseAddrPort(from))
+	r := raw{hs.t, conn}
+	var g wire.ServerGreeting
+	_ = g.Decode(r.recv(wire.ServerGreetingSize))
+	if g.Modes != 0 {
+		hs.t.Errorf("%s: modes %v, want 0", from, g.Modes)
+	}
+	r.closedAtOnce(done)
+}
+
 func (hs *harness) rawHandshake() (raw, <-chan struct{}) {
 	hs.t.Helper()
 	conn, done := hs.dial(clientAddr)
@@ -450,6 +480,58 @@ func TestRequestAddresses(t *testing.T) {
 	})
 }
 
+// TestReceiverAddressNotUnicast: the kernel binds a socket to these addresses
+// although no host has them, so the server refuses them itself (SPEC §5.8). For
+// a multicast one the socket would answer on every address of the host.
+func TestReceiverAddressNotUnicast(t *testing.T) {
+	ip := func(s string) (a [16]byte) {
+		copy(a[:], netip.MustParseAddr(s).AsSlice())
+		return a
+	}
+	for _, tt := range []struct {
+		name    string
+		ipvn    uint8
+		address [16]byte
+		want    wire.Accept
+	}{
+		{"multicast", wire.IPVN4, ip("224.0.0.1"), wire.AcceptNotSupported},
+		{"administratively scoped multicast", wire.IPVN4, ip("239.1.2.3"), wire.AcceptNotSupported},
+		{"limited broadcast", wire.IPVN4, ip("255.255.255.255"), wire.AcceptNotSupported},
+		{"broadcast address of the loopback network", wire.IPVN4, ip("127.255.255.255"), wire.AcceptNotSupported},
+		{"other loopback address", wire.IPVN4, ip("127.0.0.7"), wire.AcceptOK}, // local, though no interface lists it
+		{"IPv6 multicast", wire.IPVN6, ip("ff02::1"), wire.AcceptNotSupported},
+		{"IPv4-mapped unspecified", wire.IPVN6, ip("::ffff:0.0.0.0"), wire.AcceptNotSupported},
+		{"IPv6 loopback", wire.IPVN6, ip("::1"), wire.AcceptOK},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				hs := newHarness(t, server.Config{})
+				from, to := clientAddr, serverAddr
+				if tt.ipvn == wire.IPVN6 {
+					from, to = netip.MustParseAddrPort("[2001:db8::1]:40000"), netip.MustParseAddrPort("[2001:db8::2]:862")
+				}
+				conn, _ := hs.dialTo(from, to)
+				r := hs.rawHandshakeOn(conn)
+				req := validRequest()
+				req.IPVN, req.ReceiverAddress = tt.ipvn, tt.address
+				if netip.AddrFrom16(tt.address).Is4In6() {
+					req.SenderAddress = ip("::ffff:192.0.2.7") // of the same family
+				}
+				if as := r.request(req); as.Accept != tt.want || (as.Port == 0) != (tt.want != wire.AcceptOK) {
+					t.Errorf("Accept-Session = %+v, want accept %d", as, tt.want)
+				}
+				if refused := len(hs.h.tried) == 0; refused != (tt.want != wire.AcceptOK) {
+					t.Errorf("handler opened ports %v", hs.h.tried)
+				}
+				req.SenderAddress, req.ReceiverAddress = [16]byte{}, [16]byte{}
+				if as := r.request(req); as.Accept != wire.AcceptOK {
+					t.Errorf("the next request: %+v", as)
+				}
+			})
+		})
+	}
+}
+
 func TestRequestValidation(t *testing.T) {
 	tests := []struct {
 		name   string
@@ -502,16 +584,14 @@ func TestSessionLimits(t *testing.T) {
 	})
 }
 
+// TestConnectionRefused: above the limit, or outside the ACL, a client gets
+// Modes 0 and the close at once (RFC 4656 §3.1).
 func TestConnectionRefused(t *testing.T) {
 	t.Run("connection limit", func(t *testing.T) {
 		synctest.Test(t, func(t *testing.T) {
 			hs := newHarness(t, server.Config{MaxConnections: 1})
 			c1, _, _ := hs.handshake()
-			conn, done := hs.dial(clientAddr)
-			if _, err := client.Handshake(t.Context(), conn, client.Config{}); !errors.Is(err, client.ErrServerRefused) {
-				t.Errorf("second connection: %v", err)
-			}
-			<-done
+			hs.refusedAtOnce("192.0.2.1:40001")
 			if st := hs.s.Status(); st.ConnectionsAccepted != 1 || st.ConnectionsRejected != 1 || st.ConnectionsActive != 1 {
 				t.Errorf("status = %+v", st)
 			}
@@ -522,12 +602,22 @@ func TestConnectionRefused(t *testing.T) {
 		synctest.Test(t, func(t *testing.T) {
 			hs := newHarness(t, server.Config{ACL: []netip.Prefix{netip.MustParsePrefix("::ffff:192.0.2.0/120")}})
 			c, _, _ := hs.handshake() // 192.0.2.1 is allowed
-			conn, done := hs.dial(netip.MustParseAddrPort("203.0.113.1:1"))
-			if _, err := client.Handshake(t.Context(), conn, client.Config{}); !errors.Is(err, client.ErrServerRefused) {
-				t.Errorf("connection outside the ACL: %v", err)
-			}
-			<-done
+			hs.refusedAtOnce("203.0.113.1:1")
 			_ = c.Close()
+		})
+	})
+	t.Run("acl of a link-local address", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			hs := newHarness(t, server.Config{ACL: []netip.Prefix{netip.MustParsePrefix("fe80::2/128")}})
+			// The kernel reports the zone.
+			hs.refusedAtOnce("[fe80::3%eth0]:1")
+			conn, done := hs.dial(netip.MustParseAddrPort("[fe80::2%eth0]:1"))
+			c, err := client.Handshake(t.Context(), conn, client.Config{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			_ = c.Close()
+			<-done
 		})
 	})
 }
@@ -560,10 +650,7 @@ func TestSetupModes(t *testing.T) {
 						t.Errorf("Server-Start accept %v, want %v", ss.Accept, tt.accept)
 					}
 				}
-				if !r.closed() {
-					t.Error("connection left open")
-				}
-				<-done
+				r.closedAtOnce(done)
 			})
 		})
 	}
@@ -717,10 +804,7 @@ func TestCommandHandling(t *testing.T) {
 				r, done := hs.rawHandshake()
 				tt.run(r)
 				if tt.closed {
-					if !r.closed() {
-						t.Error("connection left open")
-					}
-					<-done
+					r.closedAtOnce(done)
 					return
 				}
 				synctest.Wait()

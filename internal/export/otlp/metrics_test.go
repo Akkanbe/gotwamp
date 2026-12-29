@@ -116,6 +116,31 @@ func TestCumulativeCounters(t *testing.T) {
 	}
 }
 
+// TestCumulativeSkippedRun: a run skipped during another one is sent before
+// the summary of that one, whose time is earlier. No sum goes back in time.
+func TestCumulativeSkippedRun(t *testing.T) {
+	at := func(s int) time.Time { return t0.Add(time.Duration(s) * time.Second) }
+	ps := points(convert(false,
+		store.Event{Kind: store.EventRunSkipped, Time: at(20), Session: alpha},
+		summaryEvent(store.EventRunSummary, alpha, at(18)), // began at 8 s
+		summaryEvent(store.EventRunSummary, alpha, at(30)),
+	))
+	for key, p := range ps {
+		for i := 1; i < len(p); i++ {
+			if p[i].GetTimeUnixNano() < p[i-1].GetTimeUnixNano() {
+				t.Errorf("%s[%d] goes back in time", key, i)
+			}
+		}
+	}
+	runs := func(result string) string {
+		return "gotwamp.sender.runs{link=a,mode=light,result=" + result + ",session=alpha,site=tokyo,target=192.0.2.10}"
+	}
+	intPoint(t, ps, runs("skipped"), 0, 1, t0, at(20))
+	intPoint(t, ps, runs("skipped"), 1, 1, t0, at(30)) // the next result has it again
+	intPoint(t, ps, runs("success"), 0, 1, t0, at(18))
+	intPoint(t, ps, runs("error"), 0, 0, t0, at(18))
+}
+
 // TestDeltaCounters: windows overlap by the time of their last replies; the
 // time ranges of the delta points do not.
 func TestDeltaCounters(t *testing.T) {

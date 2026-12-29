@@ -554,7 +554,9 @@ message Endpoint {
   string address = 1;
   // UDP port of the test stream.
   uint32 port = 2;
-  // TCP port of the control connection (Full only).
+  // TCP port of the TWAMP-Control server, for the remote end of a Full test
+  // (RunStarted.remote, RunSummary.remote). Zero in every other endpoint: the
+  // port that this host has on the control connection is not reported.
   uint32 control_port = 3;
 }
 
@@ -761,20 +763,23 @@ message JitterStats {
   google.protobuf.Duration ipdv_rev_p95 = 15;
 }
 
-// HopStats summarizes the hop counts derived from TTLs.
+// HopStats summarizes the hop counts derived from TTLs. Those of a direction are
+// unset when they are not known: no reply arrived, the kernel did not tell the
+// TTL of the replies (reverse), or the reflector reported a TTL larger than the
+// one sent, such as 255 for one that it cannot read (forward).
 message HopStats {
   // Minimum forward hop count.
-  uint32 fwd_min = 1;
+  optional uint32 fwd_min = 1;
   // Maximum forward hop count.
-  uint32 fwd_max = 2;
+  optional uint32 fwd_max = 2;
   // Minimum reverse hop count.
-  uint32 rev_min = 3;
+  optional uint32 rev_min = 3;
   // Maximum reverse hop count.
-  uint32 rev_max = 4;
+  optional uint32 rev_max = 4;
   // Most frequent forward hop count.
-  uint32 fwd = 5;
+  optional uint32 fwd = 5;
   // Most frequent reverse hop count.
-  uint32 rev = 6;
+  optional uint32 rev = 6;
 }
 
 // ClockInfo records the clock state both ends reported during a run.
@@ -877,6 +882,9 @@ enum QualityReason {
   // The first row of a comparison has no usable value to compare with. For
   // thresholds only.
   QUALITY_REASON_BASELINE_UNUSABLE = 23;
+  // The sending host could not send some of the packets (send_errors), so that
+  // the loss is not that of the test that was asked for.
+  QUALITY_REASON_SEND_ERRORS = 24;
 }
 
 // MetricQuality says whether a metric of a RunSummary can be used.
@@ -1057,11 +1065,17 @@ message RunSummary {
   google.protobuf.Timestamp ended_at = 8;
   // Packets sent, excluding send errors.
   uint32 sent = 9;
+  // Packets that were due and that the sending host could not send, for
+  // example for want of a route or because a packet filter of its own refused
+  // them. They are in no other count.
+  uint32 send_errors = 56;
   // Unique Sender Sequence Numbers received.
   uint32 received = 10;
   // Packets not received within the timeout.
   uint32 lost = 11;
-  // lost / sent.
+  // lost / (sent - pending). The pending packets are those of an aborted run
+  // that were still within their timeout: sent - received - lost. A run that
+  // came to its end has none.
   double loss_ratio = 12;
   // Test packets that the sending host refused to send because they exceed
   // the MTU of the outgoing interface, with TestSpec.dont_fragment only. They
@@ -1105,7 +1119,9 @@ message RunSummary {
   ClockInfo clock = 27;
   // The run was interrupted before completion.
   bool aborted = 28;
-  // The results are unreliable (for example, the control connection was lost).
+  // The results are unreliable (for example, the control connection was lost),
+  // or there are none, as the sending host could send no packet of a
+  // monitoring session.
   bool invalid = 29;
   // Whether this summarizes a run or a window.
   SummaryKind kind = 30;
@@ -1117,7 +1133,8 @@ message RunSummary {
   // used instead).
   uint64 tx_timestamp_missing = 33;
   // Replies whose kernel TX timestamp was more than 100us before the
-  // user-space T1 or after T4 (user-space T1 used instead).
+  // user-space T1 or after T4, or that of a network card whose receive
+  // timestamp was not used (user-space T1 used instead).
   uint64 tx_timestamp_invalid = 34;
   // DSCP and ECN at the reflector, as the replies reported them; unset when
   // none did (RFC 7750, or the Class of Service TLV of RFC 8972). Whether they
@@ -1194,7 +1211,8 @@ message TestEvent {
     RunSummary summary = 4;
     // The run failed.
     RunError error = 5;
-    // Events were dropped for a slow subscriber (WatchResults only).
+    // Events were dropped for a slow reader. In RunTest these are packet and
+    // lost events only.
     EventsDropped dropped = 6;
     // All rows of a comparison ended. It takes the place of summary.
     ComparisonSummary comparison = 21;

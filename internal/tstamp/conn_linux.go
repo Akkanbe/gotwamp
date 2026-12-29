@@ -258,6 +258,18 @@ func (u *udpConn) Hardware() HardwareStatus { return u.hw }
 
 func (u *udpConn) ReadBuffer() int { return u.rbuf }
 
+func (u *udpConn) BindingLost() bool {
+	if u.bound == "" {
+		return false
+	}
+	var serr error
+	err := u.tx.rc.Control(func(fd uintptr) {
+		// The kernel turns the index that the socket keeps into a name.
+		_, serr = unix.GetsockoptString(int(fd), unix.SOL_SOCKET, unix.SO_BINDTODEVICE)
+	})
+	return err == nil && errors.Is(serr, unix.ENODEV)
+}
+
 func (u *udpConn) RefusingMTU(to netip.AddrPort, from netip.Addr, tos, size int) (int, error) {
 	if !u.v6 {
 		to = netip.AddrPortFrom(to.Addr().Unmap(), to.Port())
@@ -282,7 +294,7 @@ func (u *udpConn) WriteToFrom(b []byte, to netip.AddrPort, from netip.Addr, tos 
 	return at, err
 }
 
-func (u *udpConn) TxTimestamps() bool { return u.tx.txq != nil }
+func (u *udpConn) TxTimestamps() bool { return u.tx.txq != nil && !u.tx.txq.stopped.Load() }
 
 func (u *udpConn) WriteToID(b []byte, to netip.AddrPort, tos int) (time.Time, uint32, error) {
 	if u.tx.txq == nil {

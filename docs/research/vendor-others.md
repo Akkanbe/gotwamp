@@ -2,7 +2,7 @@
 
 # TWAMP vendor survey — gap-fill: Nokia SR Linux, Arista EOS, Nokia SR OS, Huawei, SONiC/VyOS/OpenWrt, containerlab
 
-Scope note: Cisco and Juniper deliberately excluded (covered elsewhere). "UNVERIFIED" marks anything I could not confirm from a primary source within the tool budget. Dates: research done 2026-10-03.
+Scope note: Cisco and Juniper deliberately excluded (covered elsewhere). "UNVERIFIED" marks anything I could not confirm from a primary source. Dates: research done 2026-10-03.
 
 ## 1. Nokia SR Linux (free container `ghcr.io/nokia/srlinux`)
 

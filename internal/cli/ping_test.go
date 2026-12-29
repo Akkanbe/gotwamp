@@ -72,7 +72,7 @@ func scriptedRun() []*gotwampv1.TestEvent {
 			ReflectorDelay: delays(9*time.Microsecond, 10*time.Microsecond, 10*time.Microsecond, 15*time.Microsecond),
 			OwdValid:       true,
 			Jitter:         &gotwampv1.JitterStats{IpdvRttMean: dur(40 * time.Microsecond), IpdvRttMax: dur(310 * time.Microsecond), PdvRttP95: dur(490 * time.Microsecond), JitterRfc3550: dur(50 * time.Microsecond)},
-			Hops:           &gotwampv1.HopStats{Fwd: 4, Rev: 4},
+			Hops:           &gotwampv1.HopStats{Fwd: proto.Uint32(4), Rev: proto.Uint32(4)},
 			Clock:          &gotwampv1.ClockInfo{ReflectorSynced: true, MaxClockError: dur(210 * time.Microsecond), TimestampingMode: gotwampv1.TimestampingMode_TIMESTAMPING_MODE_USERSPACE},
 			Negotiation:    configured,
 		}),
@@ -370,6 +370,32 @@ func TestPingStopOnInterrupt(t *testing.T) {
 	}
 }
 
+// TestPingInterruptedFailure: an interrupted ping of which no packet could be
+// sent tells the cause in every output, and its exit status stays 130.
+func TestPingInterruptedFailure(t *testing.T) {
+	failed := &gotwampv1.TestEvent{Event: &gotwampv1.TestEvent_Error{Error: &gotwampv1.RunError{
+		Stage: gotwampv1.RunStage_RUN_STAGE_TEST, Message: "no packet could be sent: operation not permitted",
+	}}}
+	for _, output := range []string{"table", "json", "jsonl"} {
+		h := newHarness(t)
+		run := scriptedRun()
+		h.fake.events = run[:1]
+		aborted := proto.Clone(run[5]).(*gotwampv1.TestEvent)
+		aborted.GetSummary().Aborted = true
+		h.fake.stopEvents = []*gotwampv1.TestEvent{aborted, failed}
+		interrupts := make(chan struct{}, 2)
+		time.AfterFunc(200*time.Millisecond, func() { interrupts <- struct{}{} })
+		code, out, errOut := h.runInterrupted(t.Context(), interrupts, "ping", "--light", "--output", output, "192.0.2.10")
+		told := errOut
+		if output == "table" {
+			told = out
+		}
+		if code != ExitInterrupted || !strings.Contains(told, "test: no packet could be sent: operation not permitted") {
+			t.Errorf("%s: exit %d, stderr %q:\n%s", output, code, errOut, out)
+		}
+	}
+}
+
 // TestPingSecondInterrupt: when the run does not stop, a second interrupt
 // gives up on it.
 func TestPingSecondInterrupt(t *testing.T) {
@@ -424,6 +450,16 @@ func TestPingDeadlineFromResolvedSpec(t *testing.T) {
 	if code, _, errs := h.run(t.Context(), "--rpc-timeout", "100ms", "ping", "--light", "-q", "x"); code != ExitOK {
 		t.Errorf("exponential run longer than its mean length: exit %d: %s", code, errs)
 	}
+	// The answer to Start-Sessions may take the control timeout, after the
+	// started event.
+	full := started(1, time.Millisecond, time.Millisecond)
+	full.GetStarted().GetSpec().Mode = gotwampv1.Mode_MODE_FULL
+	full.GetStarted().GetSpec().ControlTimeout = dur(5 * time.Second)
+	h.fake.events = []*gotwampv1.TestEvent{full, summary}
+	h.fake.pause = 400 * time.Millisecond
+	if code, _, errs := h.run(t.Context(), "--rpc-timeout", "100ms", "ping", "-q", "x"); code != ExitOK {
+		t.Errorf("late Start-Ack within the control timeout: exit %d: %s", code, errs)
+	}
 	// A run that overstays its resolved length is cut off.
 	h.fake.events = []*gotwampv1.TestEvent{started(1, time.Millisecond, time.Millisecond), summary}
 	h.fake.pause = time.Second
@@ -434,6 +470,53 @@ func TestPingDeadlineFromResolvedSpec(t *testing.T) {
 	// Without -c the count is left to gotwampd.
 	if s := h.fake.lastSpec(); s.Count != nil {
 		t.Errorf("count sent without -c: %v", s.GetCount())
+	}
+}
+
+// TestPingDropped: packet lines that the reader was too slow for are missing,
+// which a warning tells where there would have been lines.
+func TestPingDropped(t *testing.T) {
+	h := newHarness(t)
+	h.fake.events = slices.Insert(scriptedRun(), 1, &gotwampv1.TestEvent{Event: &gotwampv1.TestEvent_Dropped{Dropped: &gotwampv1.EventsDropped{Count: 7}}})
+	const warning = "gotwamp: warning: 7 packets are missing in the output: gotwamp was too slow to take them\n"
+	for flag, want := range map[string]string{"": warning, "-M": warning, "-R": warning, "-q": "", "--json": ""} {
+		code, _, errs := h.run(t.Context(), slices.DeleteFunc([]string{"ping", "--light", flag, "x"}, func(a string) bool { return a == "" })...)
+		if code != ExitOK || errs != want {
+			t.Errorf("%q: exit %d, %q, want %q", flag, code, errs, want)
+		}
+	}
+}
+
+// TestExtensionOff: --isc=false and --symmetrical=false hold, or are refused.
+func TestExtensionOff(t *testing.T) {
+	h := newHarness(t)
+	const inherits = "a request to gotwampd cannot ask for no extension, and a TWAMP Full test then uses those of sender.defaults"
+	for _, tc := range []struct{ flags, errs string }{
+		{"--isc=false", "--isc=false: " + inherits},
+		{"--symmetrical=false", "--symmetrical=false: " + inherits},
+		{"--isc=false --symmetrical=false", "--isc=false: " + inherits},
+		{"--isc=false --symmetrical", ""},
+		{"--symmetrical=false --isc", ""},
+		{"--isc=false --symmetrical --require-extension individual_session_control", "--isc=false excludes --require-extension individual_session_control"},
+	} {
+		want := ExitOK
+		if tc.errs != "" {
+			want = ExitUsage
+		}
+		for _, command := range [][]string{{"ping", "192.0.2.10"}, {"session", "add", "a", "--target", "192.0.2.10"}} {
+			h.fake.events = scriptedRun()
+			code, _, errs := h.run(t.Context(), append(command, strings.Fields(tc.flags)...)...)
+			if code != want || !strings.Contains(errs, tc.errs) {
+				t.Errorf("%s %s: exit %d, want %d: %s", command[0], tc.flags, code, want, errs)
+			}
+		}
+	}
+	if got := h.fake.lastSpec().GetExtensions(); !slices.Equal(got, []gotwampv1.Extension{gotwampv1.Extension_EXTENSION_INDIVIDUAL_SESSION_CONTROL}) {
+		t.Errorf("--symmetrical=false --isc asks for %v", got)
+	}
+	// The built-in defaults have no extension.
+	if code, _, errs := h.run(t.Context(), "ping", "--direct", "--dry-run", "--isc=false", "--symmetrical=false", "192.0.2.10"); code != ExitOK {
+		t.Errorf("--direct: exit %d: %s", code, errs)
 	}
 }
 

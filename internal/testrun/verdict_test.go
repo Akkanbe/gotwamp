@@ -100,7 +100,7 @@ func TestQualityEnums(t *testing.T) {
 		stats.ReasonNoPackets, stats.ReasonNoReplies, stats.ReasonUnusableTimestamps, stats.ReasonTooFewSamples,
 		stats.ReasonSenderNotSynchronized, stats.ReasonReflectorNotSynchronized, stats.ReasonErrorBoundUnknown, stats.ReasonNegativeDelay,
 		stats.ReasonTimeScaleUnknown, stats.ReasonAccuracyBudgetExceeded, stats.ReasonReflectorSequenceUnusable, stats.ReasonAbortedRun, stats.ReasonInvalidRun,
-		stats.ReasonBaselineUnusable,
+		stats.ReasonBaselineUnusable, stats.ReasonSendErrors,
 	}
 	seen := map[gotwampv1.QualityReason]bool{}
 	for i, r := range reasonsProto(reasons) {

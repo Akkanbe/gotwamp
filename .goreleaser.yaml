@@ -42,8 +42,10 @@ archives:
     name_template: "{{ .ProjectName }}_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
     files:
       - LICENSE
+      - THIRD_PARTY_LICENSES
       - README.md
       - CHANGELOG.md
+      - deploy/demo.sh
       - deploy/systemd/gotwampd.service
       - deploy/config/gotwampd.yaml
 
@@ -74,6 +76,25 @@ nfpms:
         file_info:
           mode: 0640
           group: gotwamp
+      - src: LICENSE
+        dst: /usr/share/doc/gotwamp/copyright
+        file_info: &public_doc
+          mode: 0644
+        packager: deb
+      - src: LICENSE
+        dst: /usr/share/licenses/gotwamp/LICENSE
+        file_info: *public_doc
+        type: license
+        packager: rpm
+      - src: THIRD_PARTY_LICENSES
+        dst: /usr/share/doc/gotwamp/THIRD_PARTY_LICENSES
+        file_info: *public_doc
+        packager: deb
+      - src: THIRD_PARTY_LICENSES
+        dst: /usr/share/licenses/gotwamp/THIRD_PARTY_LICENSES
+        file_info: *public_doc
+        type: license
+        packager: rpm
       - dst: /etc/gotwamp
         type: dir
         file_info:
@@ -91,13 +112,8 @@ checksum:
 snapshot:
   version_template: "{{ incpatch .Version }}-next"
 
-changelog:
-  sort: asc
-  filters:
-    exclude:
-      - "^docs:"
-      - "^test:"
-      - "^chore:"
+# The notes of a release are its section of CHANGELOG.md, which release.yml
+# passes with --release-notes (.github/scripts/release-notes.sh).
 
 release:
   github:
@@ -107,9 +123,8 @@ release:
   # are verified. A rerun replaces the draft a failed run left.
   draft: true
   replace_existing_draft: true
-  # Tags with a pre-release part (v0.1.0-rc.1) become GitHub pre-releases.
+  # Tags with a pre-release part (v0.9.0-rc.1) become GitHub pre-releases.
   prerelease: auto
   footer: |
-    Notable changes: [CHANGELOG.md](https://github.com/Akkanbe/gotwamp/blob/{{ .Tag }}/CHANGELOG.md).
     Container image: `ghcr.io/akkanbe/gotwamp:{{ .Version }}` (linux amd64 / arm64).
     Signatures: [how to verify them](https://github.com/Akkanbe/gotwamp/blob/{{ .Tag }}/docs/ops/release.md#verifying-a-release).

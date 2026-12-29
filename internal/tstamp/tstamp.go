@@ -188,12 +188,12 @@ type SourceWriter interface {
 
 // TxTimestamper is implemented by every Conn of Listen; its methods work when
 // the Conn was opened with Options.TxTimestamps and runs in kernel or
-// hardware mode (TxTimestamps reports true), and return ErrUnsupported
-// otherwise. In hardware mode a packet's timestamp is the card's, or the
+// hardware mode, and return ErrUnsupported otherwise. In hardware mode a packet's timestamp is the card's, or the
 // kernel's software one when the card did not take it. It is separate from
 // Conn so that other implementations of Conn need not provide it.
 type TxTimestamper interface {
-	// TxTimestamps reports whether kernel transmit timestamps are enabled.
+	// TxTimestamps reports whether the socket gives transmit timestamps. It
+	// turns false when they end (see ReadTxTimestamps).
 	TxTimestamps() bool
 	// WriteToID is WriteTo that also returns the identifier the kernel
 	// gives the packet's transmit timestamp (SOF_TIMESTAMPING_OPT_ID): a
@@ -219,6 +219,16 @@ type MTUReporter interface {
 	// route, and so the MTU. It asks the kernel, with a socket of its own
 	// that is refused in the same way, and fails when that one is not.
 	RefusingMTU(to netip.AddrPort, from netip.Addr, tos, size int) (int, error)
+}
+
+// BindingReporter is implemented by every Conn of Listen. It is separate from
+// Conn so that other implementations of Conn need not provide it.
+type BindingReporter interface {
+	// BindingLost reports that the interface the socket is bound to
+	// (Options.BindInterface) no longer exists. The socket does not follow
+	// one that was created again under the same name: it has to be opened
+	// again.
+	BindingLost() bool
 }
 
 // ReadBufferReporter is implemented by every Conn of Listen. It is separate

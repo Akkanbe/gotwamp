@@ -80,11 +80,7 @@ func (k *checker) delegatedDefaults(c *Config) {
 	if len(l.Destinations) == 0 || !c.Sender.Enabled {
 		return
 	}
-	p := c.Sender.Defaults
-	if p.Profile != "" {
-		p = p.WithProfile(p.Profile)
-		p.takeProfileMode()
-	}
+	p := c.Sender.Defaults.Profiled()
 	key, port, allowed := "control_port", p.ControlPort, l.ControlPorts
 	list := "control_ports"
 	if p.Mode == "light" {

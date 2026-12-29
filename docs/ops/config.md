@@ -6,9 +6,9 @@ Every key and default value of the gotwampd configuration file, derived from the
 - If the file is missing or empty, every key takes its default and **only the reflector role** runs. If the file is missing, a file placed there later is loaded on reload (both for the default location and for a location given with `--config`)
 - Keys you omit keep their defaults. **Unknown keys are an error** (reported with the line number)
 - The file is one YAML document. What follows a `---` after it is not read; gotwampd and `gotwamp config validate` warn about it
-- Validation errors are reported all at once, each with the key path (example: `sender.sessions[2].interval: 500us is shorter than 1ms`). Problems that do not prevent startup are reported as warnings, such as [settings without effect](#settings-without-effect)
+- Validation errors are reported all at once (up to 1,000), each with the key path (example: `sender.sessions[2].interval: 500us is shorter than 1ms`). Problems that do not prevent startup are reported as warnings, such as [settings without effect](#settings-without-effect)
 - Checking changes: `gotwamp config validate -f /etc/gotwamp/gotwampd.yaml`. An editor can check while you type, with the [JSON Schema](#json-schema-for-editors-and-tools)
-- Reload: `systemctl reload gotwampd` (SIGHUP). Adding, changing, and removing monitoring sessions, `daemon.log.level`, `sender.defaults`, and `sender.read_buffer` (for the sockets opened from then on) take effect immediately, and so do renewed certificate files of `daemon.api.tcp` ([below](#renewing-certificates)). Changes to keys that open sockets or files (`daemon.api` / `metrics` / `log.format` / `timestamping` / `clock` / `realtime` / `limits` / `delegation`, `hardware_interface`, `sender.enabled`, `sender.keys_file`, all of `reflector`, `export`, `store`) do not take effect until restart. If the new configuration fails validation, the running configuration is kept and the error is logged (a failure through `gotwamp config reload` is logged as well)
+- Reload: `systemctl reload gotwampd` (SIGHUP). While gotwampd still starts, it reloads once it has started. Adding, changing, and removing monitoring sessions, `daemon.log.level`, `sender.defaults`, and `sender.read_buffer` (for the sockets opened from then on) take effect immediately, and so do renewed certificate files of `daemon.api.tcp` ([below](#renewing-certificates)). Changes to keys that open sockets or files (`daemon.api` / `metrics` / `log.format` / `timestamping` / `clock` / `realtime` / `limits` / `delegation`, `hardware_interface`, `sender.enabled`, `sender.keys_file`, all of `reflector`, `export`, `store`) do not take effect until restart. If the new configuration fails validation, the running configuration is kept and the error is logged (a failure through `gotwamp config reload` is logged as well)
 
 ## Value Formats
 
@@ -19,7 +19,7 @@ Every key and default value of the gotwampd configuration file, derived from the
 | Size | Number + unit (`B`; `KiB`/`MiB`/`GiB` are powers of 1024, `KB`/`MB`/`GB` are powers of 1000) | `100MiB` |
 | Port range | `first-last` (a single port is also allowed; 1 ≤ first ≤ last ≤ 65535) | `49152-57343` |
 | Listen address | `IP:port`. IPv6 in square brackets. IPv4-mapped addresses are treated as IPv4 | `0.0.0.0:862`, `[::]:862` |
-| ACL | A CIDR prefix or a single host address. An empty list allows everything | `192.0.2.0/24`, `2001:db8::/32`, `198.51.100.7` |
+| ACL | A CIDR prefix or a single host address. An empty list allows everything. A link-local address is written without a zone and matches on every interface | `192.0.2.0/24`, `2001:db8::/32`, `198.51.100.7` |
 | Integer | Without a fraction or an exponent: `99.9`, `10.0` and `1e3` are errors | `100` |
 | Text | Names, labels and paths have no control characters (U+0000–U+001F, U+007F–U+009F), such as a tab, a newline or an escape sequence, no bidirectional controls (U+061C, U+200E, U+200F, U+202A–U+202E, U+2066–U+2069) and no U+2028 or U+2029 | `tokyo` |
 
@@ -108,7 +108,7 @@ At least one of `sender.enabled` and `reflector.enabled` must be `true`.
 |------|------|------|------|
 | `api.socket` | `/run/gotwamp/gotwampd.sock` | Absolute path, at most 107 bytes | Unix domain socket of the gRPC API. The `gotwamp` CLI connects here (`--socket` / `GOTWAMP_SOCKET`) |
 | `api.socket_mode` | `"0660"` | Octal permissions | Socket permissions |
-| `api.socket_group` | `gotwamp` | — | Socket group. Add users of the CLI to this group. If empty, the process group is used. If the default `gotwamp` does not exist (or cannot be applied), a warning is logged and startup continues with the process group; if an explicitly set group does not exist, startup fails |
+| `api.socket_group` | `gotwamp` | — | Group of the socket, and of its directory if gotwampd creates that. Add users of the CLI to this group. A directory that exists is left as it is: the group must be able to pass it. If empty, the process group is used. If the default `gotwamp` does not exist (or cannot be applied), a warning is logged and startup continues with the process group; if an explicitly set group does not exist, startup fails |
 | `api.tcp.listen` | (empty) | IP address and port | Also expose the gRPC API over TCP (remote management, ADR 0010). Empty disables it. **Never exposed without mTLS** (the three keys below are required). The UDS keeps working as before |
 | `api.tcp.ca` | (empty) | Absolute path. Required when `listen` is set | Certificate(s) of the CA that signed the client certificates (PEM, multiple allowed) |
 | `api.tcp.cert` | (empty) | Absolute path. Required when `listen` is set | gotwampd server certificate (PEM, may include intermediate certificates) |
@@ -173,7 +173,7 @@ A client in `read_only_names` may call the RPCs that change nothing and send no 
 |------|------|
 | `gotwamp status`, `capabilities`, `session list`, `session show`, `stats`, `watch`, `mcp`, `ping --dry-run`, `reflector status`, `reflector sessions` | `gotwamp ping` (it makes gotwampd send packets), `session add` / `update` / `remove` / `start` / `stop`, `config reload` |
 
-Such a client may also use gRPC server reflection, with which tools such as `grpcurl` list and describe the API without its proto files. It tells the definition of the API only, which is public. Reflection is always on, over the UDS as well.
+Such a client may also use gRPC server reflection, with which tools such as `grpcurl` list and describe the API without its proto files. It tells the definition of the API only, which is public. All clients together can have 32 reflection streams open. Reflection is always on, over the UDS as well.
 
 Refused calls are logged as a warning, `API call refused`, with the peer address and the RPC. A read-only client still sees targets, addresses, key IDs and results, and its `watch` streams count toward `limits.max_watchers`. Clients of the UDS are not affected.
 
@@ -255,7 +255,8 @@ gotwamp --server 192.0.2.10:9443 --tls-ca ca.pem --tls-cert noc-admin.pem --tls-
 
 Replace the files of `ca`, `cert` and `key` in place and reload: `systemctl reload gotwampd` or `gotwamp config reload`, for example from the deploy hook of the renewal tool. New connections use the new files, open ones go on, and `API certificates reloaded` is logged with the serial number and expiry.
 
-- If a file cannot be used (unreadable, not PEM, a key that does not match the certificate or is readable by others, a new server certificate that has expired or is not valid yet), the **whole reload fails**: nothing changes, gotwampd keeps the certificates it has, and the error is logged and returned. Fix the files and reload again.
+- If a file cannot be used (unreadable, not PEM, a certificate in `ca` or `cert` that is damaged or cut off, a key that does not match the certificate or is readable by others, a new server certificate that has expired or is not valid yet), the **whole reload fails**: nothing changes, gotwampd keeps the certificates it has, and the error is logged and returned. Fix the files and reload again.
+- Write a new file next to the old one and rename it, so that a reload never reads half of it. gotwampd refuses a file that ends in the middle of a certificate, but one that ends between two certificates looks complete.
 - gotwampd does not watch the files. Without a reload it keeps serving the old certificate.
 - To change the client CA without an interruption, put the old and the new CA in the `ca` file, reload, replace the client certificates, then remove the old CA and reload again.
 - In a container, mount the directory of the files rather than each file: a file mounted by itself keeps its old contents when a tool replaces it by renaming.
@@ -325,7 +326,7 @@ With `stamp_authenticated: true`, a packet whose SSID has no key, or whose HMAC 
 | `receiver_port` | `0` | 0–65535 | Reflector UDP port. 0 requests the same value as the Sender Port for Full, and means 862 for Light | CMP-03 |
 | `sender_port` | `0` | 0–65535 | Fixed source UDP port. 0 picks one from `sender_port_range` | CMP-14 |
 | `sender_port_range` | `49152-57343` | Port range | Range from which the source port is picked | CMP-21 |
-| `interface` | (empty) | Interface name, at most 15 octets | Network interface or VRF (the VRF device, e.g. `vrf-blue`) that the TWAMP-Control connection and the test socket are bound to with `SO_BINDTODEVICE`. Empty binds to none; `interface: ""` in a session drops the one of `sender.defaults`. Looked up at each run: one that is missing fails the run (`connect_failed` in Full, `local_failure` in Light). In a VRF, `source`, if set, must be an address of the VRF. The lookup of a host name in `target` is not bound. Not the same as `daemon.hardware_interface`. Privileges: [troubleshooting.md](troubleshooting.md#2-privileges) | |
+| `interface` | (empty) | Interface name, at most 15 octets | Network interface or VRF (the VRF device, e.g. `vrf-blue`) that the TWAMP-Control connection and the test socket are bound to with `SO_BINDTODEVICE`. Empty binds to none; `interface: ""` in a session drops the one of `sender.defaults`. Looked up at each run: one that is missing fails the run (`connect_failed` in Full, `local_failure` in Light). A continuous session whose interface was deleted starts a new run after the first window in which it could send nothing. In a VRF, `source`, if set, must be an address of the VRF. The lookup of a host name in `target` is not bound. Not the same as `daemon.hardware_interface`. Privileges: [troubleshooting.md](troubleshooting.md#2-privileges) | |
 | `count` | `100` | 1–1,000,000 (not checked for continuous) | Number of packets per run | |
 | `interval` | `100ms` | 1ms–1h | Send interval; the mean interval with `interval_distribution: exponential` | |
 | `interval_distribution` | `fixed` | `fixed` / `exponential` | Times between the packets. `fixed`: always `interval`. `exponential`: random with the mean `interval`, which makes the packets a Poisson stream (RFC 4656 §5, what twping does by default): it does not fall into step with periodic events on the path. Gaps of up to 22 times `interval` are possible | |
@@ -343,7 +344,7 @@ With `stamp_authenticated: true`, a packet whose SSID has no key, or whose HMAC 
 | `start_time` | `zero` | `zero` / `now` | Start Time in Request-TW-Session. `zero` means start immediately | CMP-02 |
 | `accept_alternate_port` | `true` | — | Accept an alternate Receiver Port returned by the Server | CMP-04 |
 | `tolerate_zero_multiplier` | `true` | — | Accept replies with Error Estimate Multiplier=0 as "error unknown" | CMP-05 |
-| `tx_timestamp_wait` | `1ms` | 0–1s | Maximum time to wait for a kernel TX timestamp (SPEC §8.2) | |
+| `tx_timestamp_wait` | `1ms` | 0–1s | Maximum time after the arrival of a reply to wait for the kernel TX timestamp of its packet (SPEC §8.2) | |
 | `reflector_sequence` | `stateful` | `stateful` / `copy_sender` | How the peer reflector assigns Sequence Numbers. With `copy_sender` (a stateless reflector that copies the Sender's value), per-direction loss and reverse-path reordering are not computed (SPEC §7.2) | CMP-10 |
 | `dscp_ecn_monitoring` | `false` | — | Read the DSCP / ECN received by the peer reflector from the RFC 7750 reply. Full: requested from the server; if the server does not offer it, the measurement runs without it and the results have no DSCP / ECN. Light: the reflector side must also enable it (`reflector.light.dscp_ecn_monitoring` for gotwampd). Unauthenticated replies then have a 44-octet header, so use a `padding` of 30 or more for equal lengths both ways | |
 | `security` | `unauthenticated` | `unauthenticated` / `authenticated` / `encrypted` / `mixed` | TWAMP-Control mode (Full only). Anything other than unauthenticated requires `key_id` and `sender.keys_file`. Fails with `no common mode` if the peer does not offer the mode. TWAMP Light supports unauthenticated only: a value inherited from `defaults` is ignored (the session resolves to `unauthenticated`, without `key_id`, and reports that), and setting it on the session itself is an error | |
@@ -363,7 +364,7 @@ With `stamp_authenticated: true`, a packet whose SSID has no key, or whose HMAC 
 | `min_samples` | `1` | 1–1,000,000. With `thresholds`, at most the packets of a run or window | Fewest samples with which a metric counts as usable. A threshold on a metric with fewer is not evaluated, which is no pass | |
 | `accuracy_budget` | `0s` (none) | 0–1h | Largest error of the two clocks together with which the one-way delays count as usable. An error that is not known exceeds every budget. RTT needs none | |
 
-Full-only keys (`security`, `extensions`, `require_extensions`, `octets_to_reflect`, `padding_to_reflect`) and Light-only keys (`stamp`, `ssid`, `stamp_tlvs`, `stamp_reply_dscp`, `stamp_authenticated`, `stamp_hmac_tlv`, `stamp_zero_ssid`) are ignored in the other mode when inherited from `defaults`, and are an error when set on the session itself. A Light session that sets `stamp: false` likewise drops the other STAMP keys it inherits.
+Full-only keys (`security`, `extensions`, `require_extensions`, `octets_to_reflect`, `padding_to_reflect`) and Light-only keys (`stamp`, `ssid`, `stamp_tlvs`, `stamp_reply_dscp`, `stamp_authenticated`, `stamp_hmac_tlv`, `stamp_zero_ssid`) are ignored in the other mode when inherited from `defaults`, and are an error when set on the session itself. A session that sets `stamp: false` likewise drops the other STAMP keys it inherits, the `ssid` included.
 
 #### Thresholds
 
@@ -414,9 +415,9 @@ In addition to the test parameters, each session has the following keys. Test pa
 | Key | Default | Validation | Description |
 |------|------|------|------|
 | `name` | (required) | `^[a-z0-9][a-z0-9_-]{0,62}$`, unique | Session name. The `session` label in metrics |
-| `target` | (required) | Not empty | Host name or IP address of the reflector |
+| `target` | (required) | Not empty | Host name or IP address of the reflector. An IPv6 link-local address needs its interface, as a zone (`fe80::1%eth0`) or with `interface` |
 | `ipv` | `auto` | `auto` / `4` / `6` | Address family |
-| `source` | (empty) | IP address | Source address |
+| `source` | (empty) | IP address, without a zone | Source address. An IPv6 link-local one needs `interface` |
 | `control_group` | (empty) | `^(?:[a-z0-9][a-z0-9_-]{0,62})?$`. Full only. The sessions of a group agree on the settings of the connection ([below](#sharing-a-control-connection)) | Sessions with the same name here share one TWAMP-Control connection. Empty: every run has a connection of its own. Not a key of `sender.defaults` |
 | `schedule.type` | `periodic` | `periodic` / `continuous` | Run periodically, or send continuously and aggregate per window |
 | `schedule.frequency` | — | Positive for periodic. At least `count × interval + timeout + 1s`, with `interval_distribution: exponential` at least `(count + 6√count + 18) × interval + timeout + 1s`. At most 24h | Interval between runs |
@@ -455,6 +456,7 @@ sender:
 - These settings belong to the connection, and a difference within a group is an error: `target` (two IP addresses), `control_port`, `source`, `interface`, `security`, `key_id`, `control_timeout`, `max_pbkdf2_count`, `control_dscp`, `extensions`, `require_extensions`, `dscp_ecn_monitoring`, `timestamp_format`, and whether `octets_to_reflect` or `padding_to_reflect` is used while `reflect_octets` is not in `extensions`. All others can differ
 - A difference that shows only at run time (host names with different addresses), and one of a session added with `gotwamp session add`, gives that session a connection of its own, with a warning in the log
 - Each session starts, stops and reports for itself. But if the connection is lost, the runs of all its sessions end as invalid at that moment. Sessions that must not fail together should not share
+- A continuous session of a group that gets no reply for 10 minutes (counted in whole windows: as many as fit, at least one) ends its run with the error `test: no reply for 10m0s ...` and asks the reflector for a new session: the reflector may have ended the old one (its `refwait`) without telling. The windows of the outage report the loss, and the other sessions go on
 - The reflector's `max_sessions_per_connection` (default 16) bounds a group. It also counts the sessions of ended runs for their `timeout`. A run beyond it gets a connection of its own
 - The connection stays open between runs. It closes when none of its sessions is left, or 10 minutes after the last run
 
@@ -515,7 +517,7 @@ sender:
 | `stamp` | `false` | Cannot be combined with `dscp_ecn_monitoring` | Reply in the STAMP (RFC 8762) format: copy the SSID (RFC 8972), set offsets 41–43 to MBZ, and answer requests shorter than 44 octets with 44 octets. The TLVs Extra Padding, Location, Timestamp Information, Class of Service, Direct Measurement and Follow-Up Telemetry are answered ([SPEC §6.7](../SPEC.md#67-stamp-rfc-8762--rfc-8972) says with what), those not understood are returned with the U flag set and malformed ones with the M flag. Sessions with different SSIDs count as different flows, also from one address and port. With `dscp_policy: copy`, a Class of Service TLV decides the DSCP of its reply; with `fixed` it is refused and `dscp_fixed` stays. Data is treated as TLVs only when the byte right after the base is `100xxxxx`, so TWAMP Light senders are still answered as before | |
 | `stamp_location` | `true` | — | Answer the STAMP Location TLV with the addresses and ports the packet arrived with. `false` answers with zeros (RFC 8972 §4.2.2), for a reflector that should not tell its address behind a NAT | |
 | `stamp_keys_file` | (empty) | Path. Needs `stamp` | File with the keys of STAMP sessions ([STAMP keys](#stamp-keys)). **Permissions 0600 or stricter**; read only once at startup. With it, gotwampd verifies the HMAC TLV of a request and adds one to the reply (RFC 8972 §4.8) | |
-| `stamp_authenticated` | `false` | Requires `stamp` and `stamp_keys_file` | Authenticated mode of STAMP (RFC 8762 §4.3.2) on every Light listener. Packets that the keys do not verify are dropped and counted as `auth`, those of TWAMP Light and of unauthenticated STAMP senders among them | |
+| `stamp_authenticated` | `false` | Requires `stamp` and `stamp_keys_file` | Authenticated mode of STAMP (RFC 8762 §4.3.2) on every Light listener. Packets that the keys do not verify are dropped and counted as `auth`. Packets under 112 octets, such as those of TWAMP Light and unauthenticated STAMP senders with little padding, are too short for the mode and count as `malformed` | |
 | `timestamp_format` | `match_sender` | `match_sender` / `ntp` / `ptpv2` | Timestamp format of the replies, STAMP ones too (RFC 8186). `match_sender` answers each packet in the format its Z bit names, so NTP and PTPv2 senders can share a listener. `ntp` / `ptpv2` fix it, for senders that expect one format whatever they send. For PTPv2 replies see `daemon.clock.tai_offset` | CMP-24 |
 
 ## `export.jsonl`
@@ -523,7 +525,7 @@ sender:
 | Key | Default | Validation | Description |
 |------|------|------|------|
 | `enabled` | `false` | — | Export results to JSON Lines |
-| `path` | `/var/lib/gotwamp/results.jsonl` | Required when `enabled` | Output file |
+| `path` | `/var/lib/gotwamp/results.jsonl` | Required when `enabled` | Output file. A FIFO, a device, `/dev/stdout` and `/dev/stderr` work too, and are never rotated. While no process reads the FIFO, the records are dropped and counted. `/dev/stdout` and `/dev/stderr` are what gotwampd was started with: a file, a pipe or the systemd journal. The log goes to the standard error, so `/dev/stdout` keeps the records apart from it |
 | `records` | `[run_summary, window_summary, run_error]` | `run_summary` / `window_summary` / `run_error` / `packet` | Record types to export. Adding `packet` also exports per-packet records. `[]` means the default, with a warning: remove the key for the default, or set `enabled: false` to write nothing |
 | `rotate.max_size` | `100MiB` | Size. `0`: the default, 100MiB | Size at which the file is rotated |
 | `rotate.max_files` | `10` | 0–1,000,000 | Number of rotated files to keep. `0` keeps none: a rotation removes the full file, with its records, and begins a new one. Files that an earlier, higher value left behind are not removed |
@@ -538,7 +540,7 @@ Sends the results of the monitoring sessions as metrics to an OpenTelemetry Coll
 |------|------|------|------|
 | `enabled` | `false` | — | Export results over OTLP |
 | `protocol` | `grpc` | `grpc` / `http` | OTLP/gRPC, or OTLP/HTTP with protobuf bodies |
-| `endpoint` | (empty) | `host:port`. Required when `enabled` | The receiver. By convention port 4317 for gRPC and 4318 for HTTP |
+| `endpoint` | (empty) | `host:port`. Required when `enabled` | The receiver, such as `otel.example.net:4317` or `[fe80::1%eth0]:4317`. By convention port 4317 for gRPC and 4318 for HTTP |
 | `url_path` | `/v1/metrics` | Starts with `/` | Path of the metrics service; `http` only |
 | `compression` | `gzip` | `gzip` / `none` | Compression of the requests |
 | `tls.insecure` | `false` | Excludes the other `tls` keys | Plaintext, for a receiver on the same host or a trusted network |
@@ -586,12 +588,12 @@ The result store (run / window summaries and run_error). The default is in memor
 | Key | Default | Validation | Description |
 |------|------|------|------|
 | `backend` | `memory` | `memory` / `sqlite` | Result store type |
-| `sqlite.path` | `/var/lib/gotwamp/results.db` | Absolute path; the parent directory must exist | DB file (under the systemd `StateDirectory`). `-wal` / `-shm` are created in the same place. The path is the name of the file as written, `#`, `?` and `%` included |
+| `sqlite.path` | `/var/lib/gotwamp/results.db` | Absolute path. Its directory must exist when gotwampd starts; `gotwamp config validate` does not check it, since it can run on another host | DB file (under the systemd `StateDirectory`). `-wal` / `-shm` are created in the same place. The path is the name of the file as written, `#`, `?`, `%` and a doubled `/` included |
 | `sqlite.retention` | `720h` | 0 or greater. 0 means forever | How long results are kept. Old entries are deleted at startup and every hour |
 | `sqlite.max_size` | `0` | Size. 0 disables the warning | A warning is logged when the DB plus WAL exceeds this (a hint to shorten `retention`) |
 | `sqlite.on_corrupt` | `reset` | `reset` / `fail` | Handling of a corrupt DB. `reset` moves it aside to `<path>.corrupt-<UTC time>` and starts with an empty DB (Warn). `fail` does not start (exit code 2). A DB with a schema from a newer version does not start in either case. Nor does one that is locked by another process, that may not be opened or written, or whose disk is full: that says nothing about its content, and the file is left where it is |
 
-- Right after a restart, the most recent `daemon.limits.result_history` entries per session are loaded from the DB into memory.
+- Right after a restart, the `daemon.limits.result_history` entries that each session got last are loaded from the DB into memory. For 100 sessions with a full history of 1440 that took about 10 seconds on a busy machine with 4 vCPUs.
 - `gotwamp stats NAME --since 24h` (`since` in the API's `GetSessionStats`) goes back as far as `retention` in the DB with sqlite. With memory, it covers only the `result_history` entries of history. `--since` alone returns everything in the range; `--last N` narrows it to the N summaries that ended last; run errors do not count. With `--since`, results are in order of their end time, with either backend. Without `--since`, the in-memory history is used (the most recent 10 entries by default).
 - `GetSessionStats` answers with at most 4 MiB in one message, about 7,000 summaries, and refuses more with `ResourceExhausted`. For more, a client asks in pages: `page_size` (at most 1,000 summaries), then `page_token` with the `next_page_token` of each answer until there is none (SPEC §9.5). `gotwamp stats` does so; one older than gotwampd does not, and needs a shorter `--since` or a `--last`.
 - Writes are asynchronous; entries that overflow are counted in `gotwamp_store_results_dropped_total`. On shutdown, the queue is flushed before closing.

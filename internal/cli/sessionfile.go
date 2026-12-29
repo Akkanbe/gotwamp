@@ -93,6 +93,9 @@ func parseSessionFile(b []byte) (*gotwampv1.SessionSpec, error) {
 		}
 		return nil, err // which begins with "yaml: "
 	}
+	if err := onlyDocument(dec); err != nil {
+		return nil, err
+	}
 	if err := config.CheckIntegers(b, &f); err != nil {
 		return nil, err
 	}
@@ -121,6 +124,18 @@ func parseSessionFile(b []byte) (*gotwampv1.SessionSpec, error) {
 			return nil, fmt.Errorf("mode %q is not full or light", *f.Mode)
 		}
 		t.Mode = gotwampv1.Mode(m)
+	}
+	// The API would take an empty list for the one of sender.defaults, which
+	// a test leaves aside if it asks for the other mode itself.
+	light, noSTAMP := t.Mode == gotwampv1.Mode_MODE_LIGHT, t.Mode == gotwampv1.Mode_MODE_FULL || f.STAMP != nil && !*f.STAMP
+	for _, l := range []struct {
+		key    string
+		names  []string
+		unused bool
+	}{{"extensions", f.Extensions, light}, {"require_extensions", f.RequireExtensions, light}, {"stamp_tlvs", f.STAMPTLVs, noSTAMP}} {
+		if l.names != nil && len(l.names) == 0 && !l.unused {
+			return nil, fmt.Errorf("%s: the API cannot ask for an empty list, which stands for the one of sender.defaults. Leave the key out, or define the session in the configuration file of gotwampd", l.key)
+		}
 	}
 	if f.ControlPort != nil {
 		if *f.ControlPort == 0 { // the API would take it for the default
@@ -254,6 +269,21 @@ func parseSessionFile(b []byte) (*gotwampv1.SessionSpec, error) {
 		return nil, fmt.Errorf("schedule.type %q is not periodic or continuous", f.Schedule.Type)
 	}
 	return &gotwampv1.SessionSpec{Name: f.Name, Spec: t, Schedule: s, Labels: f.Labels, ControlGroup: f.ControlGroup}, nil
+}
+
+// onlyDocument returns an error if dec has anything after the document it has
+// read: the file has one session, and another would go unnoticed. A "---" with
+// nothing behind it does not count.
+func onlyDocument(dec *yaml.Decoder) error {
+	for {
+		var more any
+		switch err := dec.Decode(&more); {
+		case errors.Is(err, io.EOF):
+			return nil
+		case err != nil || more != nil:
+			return errors.New("the file has more than one YAML document (after \"---\"): give one session per file")
+		}
+	}
 }
 
 func optDuration(d *time.Duration) *durationpb.Duration {

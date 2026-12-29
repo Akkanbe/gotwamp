@@ -79,6 +79,9 @@ func (p *sharedPeer) compare(ctx context.Context, t *testing.T, dimension gotwam
 				t.Errorf("row %d started twice", ev.GetRow())
 			}
 			res.started[ev.GetRow()] = string(ev.GetStarted().GetSid())
+			if got := ev.GetStarted().GetRemote().GetControlPort(); got != uint32(p.port) {
+				t.Errorf("row %d started with the control port %d, want %d", ev.GetRow(), got, p.port)
+			}
 		case ev.GetComparison() != nil:
 			res.comparison = ev.GetComparison()
 		case ev.GetError() != nil:
@@ -255,6 +258,76 @@ func TestComparisonSeparate(t *testing.T) {
 			p.drained(t)
 		})
 	}
+}
+
+// slowListener makes the server notice the end of a connection only after wait.
+type slowListener struct {
+	net.Listener
+	wait func()
+}
+
+func (l slowListener) Accept() (net.Conn, error) {
+	c, err := l.Listener.Accept()
+	return slowConn{c, l.wait}, err
+}
+
+type slowConn struct {
+	net.Conn
+	wait func()
+}
+
+func (c slowConn) Read(b []byte) (int, error) {
+	n, err := c.Conn.Read(b)
+	if errors.Is(err, io.EOF) {
+		c.wait()
+	}
+	return n, err
+}
+
+// TestComparisonSeparateWithinLimits: the connections for each row wait until
+// the server has let go of the one that it refused them on, so that limits per
+// source as high as the number of rows are enough.
+func TestComparisonSeparateWithinLimits(t *testing.T) {
+	for name, limit := range map[string]func(*server.Config){
+		"connections": func(c *server.Config) { c.MaxConnectionsPerSource = 2 },
+		"sessions":    func(c *server.Config) { c.MaxSessionsPerSource = 2 },
+	} {
+		for _, isc := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s/isc=%v", name, isc), func(t *testing.T) {
+				cfg := jointServer()
+				cfg.MaxSessionsPerConnection = 1
+				limit(&cfg)
+				p := newSharedPeerOn(t, cfg, slowListener{closingAfter(t, 0), func() { time.Sleep(100 * time.Millisecond) }})
+				res := p.compare(t.Context(), t, jointDSCP, []uint32{0, 46}, func(s *gotwampv1.TestSpec) {
+					if isc {
+						s.RequireExtensions = []gotwampv1.Extension{gotwampv1.Extension_EXTENSION_INDIVIDUAL_SESSION_CONTROL}
+					}
+				})
+				if res.err != nil {
+					t.Fatal(res.err)
+				}
+				res.complete(t, 2)
+				p.accepted(t, 3)
+			})
+		}
+	}
+}
+
+// TestComparisonRefusedAtOnce: when no other connections follow, the refusal is
+// told without a wait for the server, which here never lets go by itself.
+func TestComparisonRefusedAtOnce(t *testing.T) {
+	cfg := jointServer()
+	cfg.MaxPadding = 100
+	told := make(chan struct{})
+	p := newSharedPeerOn(t, cfg, slowListener{closingAfter(t, 0), func() { <-told }})
+	began := time.Now()
+	res := p.compare(t.Context(), t, jointPadding, []uint32{200, 1000}, nil)
+	took := time.Since(began)
+	close(told)
+	if accept := res.failure.GetError().GetAccept(); accept != 3 || took >= time.Second {
+		t.Errorf("accept %d after %v, want 3 at once; %v", accept, took, res.err)
+	}
+	p.accepted(t, 1)
 }
 
 // TestComparisonNotSetUp: what fails a comparison before it starts, how many

@@ -68,8 +68,7 @@ func (t *httpTransport) send(ctx context.Context, msg *colmetricspb.ExportMetric
 	req.Header = t.header.Clone()
 	resp, err := t.client.Do(req)
 	if err != nil {
-		// The path may have died without a word: connect anew next time.
-		t.client.CloseIdleConnections()
+		t.reconnect()
 		return nil, &sendError{err: err, retry: true}
 	}
 	defer func() { _ = resp.Body.Close() }()
@@ -86,6 +85,17 @@ func (t *httpTransport) send(ctx context.Context, msg *colmetricspb.ExportMetric
 		return &colmetricspb.ExportMetricsServiceResponse{}, nil //nolint:nilerr // see above
 	}
 	return out, nil
+}
+
+// reconnect makes the next request use a new connection: the path of the old
+// one may have died without a word. A connection of HTTP/2 is not idle yet when
+// its request has just failed, so closing the idle ones does not end it, and
+// the old transport would use it again. The old transport closes it itself
+// after IdleConnTimeout.
+func (t *httpTransport) reconnect() {
+	old := t.client.Transport.(*http.Transport) //nolint:forcetypeassert // newHTTPTransport made it
+	t.client.Transport = old.Clone()
+	old.CloseIdleConnections()
 }
 
 func (t *httpTransport) encode(msg *colmetricspb.ExportMetricsServiceRequest) ([]byte, error) {

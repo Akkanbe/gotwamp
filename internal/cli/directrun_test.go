@@ -347,6 +347,8 @@ func TestDirectInterrupted(t *testing.T) {
 }
 
 // silentServer accepts TWAMP-Control connections and never greets.
+//
+//declscope:shared // daemonrun_test.go measures against it through gotwampd
 func silentServer(t *testing.T) string {
 	t.Helper()
 	l, err := net.Listen("tcp4", "127.0.0.1:0")

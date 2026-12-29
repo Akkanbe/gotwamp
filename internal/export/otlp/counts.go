@@ -32,6 +32,7 @@ var counters = [...]counter{
 	{"gotwamp.sender.packets.received", "Distinct test packets reflected back.", "", "", func(s *sender.Summary) uint64 { return s.Received }},
 	{"gotwamp.sender.packets.lost", "Test packets with no reply within the timeout.", "", "", func(s *sender.Summary) uint64 { return s.Lost }},
 	{"gotwamp.sender.packets.not_sent_too_large", "Test packets that the host refused to send for their size, with dont_fragment. They are among the sent and the lost ones.", "", "", func(s *sender.Summary) uint64 { return s.NotSentTooLarge }},
+	{"gotwamp.sender.packets.send_errors", "Test packets that were due and that the host could not send. They are neither among the sent nor among the lost ones.", "", "", func(s *sender.Summary) uint64 { return s.SendErrors }},
 	{"gotwamp.sender.packets.duplicate", "Duplicate replies, by the path that duplicated them.", "direction", "forward", func(s *sender.Summary) uint64 { return s.DupForward }},
 	{"gotwamp.sender.packets.duplicate", "Duplicate replies, by the path that duplicated them.", "direction", "reverse", func(s *sender.Summary) uint64 { return s.DupReverse }},
 	{"gotwamp.sender.packets.reordered", "Replies reordered (RFC 4737).", "", "", func(s *sender.Summary) uint64 { return s.Reordered }},
@@ -94,6 +95,10 @@ type result struct {
 	// cumulative, or of the event.
 	since time.Time
 	tally tally
+	// beforeSkip reports, for cumulative counters, that the session has
+	// skipped a run since end, so that the point of the skipped runs would go
+	// back in time.
+	beforeSkip bool
 	// verdict is the outcome of the thresholds of a good summary.
 	verdict stats.Verdict
 }
@@ -146,7 +151,7 @@ func (c *counts) add(e store.Event) result {
 		// A failure is an instant, but a data point covers a time range.
 		r.start = r.end.Add(-time.Nanosecond)
 	}
-	t := c.session(e.Session, r.start)
+	t := c.session(e.Session, r.start, r.end)
 
 	kind := runOK
 	switch e.Kind {
@@ -198,15 +203,18 @@ func (c *counts) add(e store.Event) result {
 		t.last[kind] = r.end
 		return r
 	}
+	r.beforeSkip = r.end.Before(t.last[runSkipped])
+	t.last[kind] = r.end
 	r.since = t.since
 	r.tally = t.total
 	return r
 }
 
-// session returns the totals of the session info, whose latest event began
-// at start. A session whose target, mode or labels changed is another series
-// and starts from zero.
-func (c *counts) session(info *store.SessionInfo, start time.Time) *sessionCounts {
+// session returns the totals of the session info, whose latest event lasted
+// from start to end. A session whose target, mode or labels changed is another
+// series and starts from zero. So does one whose clock was set back to before
+// the start of its counters: a sum that starts after its own time is not valid.
+func (c *counts) session(info *store.SessionInfo, start, end time.Time) *sessionCounts {
 	t := c.sessions[info.Name]
 	switch {
 	case t == nil:
@@ -216,7 +224,7 @@ func (c *counts) session(info *store.SessionInfo, start time.Time) *sessionCount
 		}
 		t = &sessionCounts{since: since}
 		c.sessions[info.Name] = t
-	case t.info != info && (t.info.Target != info.Target || t.info.Mode != info.Mode || !maps.Equal(t.info.Labels, info.Labels)):
+	case !t.info.SameSeries(info), !c.delta && end.Before(t.since):
 		t = &sessionCounts{since: start}
 		c.sessions[info.Name] = t
 	}

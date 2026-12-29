@@ -150,6 +150,58 @@ func TestReflectLocation(t *testing.T) {
 	}
 }
 
+// TestReflectLocationReserved: both ends ignore the I flag of the sub-TLVs
+// and what stands in their MBZ octets (RFC 8972 §4.2.1).
+func TestReflectLocationReserved(t *testing.T) {
+	const integrity = 0x20
+	req := wire.TLVRequest{Types: []wire.TLVType{wire.TLVLocation}}
+	sent := make([]byte, req.Size())
+	_ = req.Put(sent)
+	f := tlvFacts()
+	f.Location.Destination, f.Location.Source = netip.MustParseAddr("192.0.2.1"), netip.MustParseAddr("192.0.2.2")
+	f.Location.SourceMAC = []byte{1, 2, 3, 4, 5, 6}
+	want := bytes.Clone(sent)
+	f.ReflectTLVs(want)
+
+	each := func(b []byte, do func(sub wire.TLV)) {
+		tlv, _ := wire.NextTLV(b)
+		for s, rest := wire.NextTLV(tlv.Value()[4:]); s != nil; s, rest = wire.NextTLV(rest) {
+			do(s)
+		}
+	}
+	got := bytes.Clone(sent)
+	each(got, func(s wire.TLV) {
+		s[0] |= integrity
+		copy(s.Value(), bytes.Repeat([]byte{0xff}, len(s.Value())))
+	})
+	f.ReflectTLVs(got)
+	if !bytes.Equal(got, want) {
+		t.Errorf("answer\n got  %x\n want %x", got, want)
+	}
+	addressSize := map[byte]int{2: 6, 5: 4, 8: 4} // of the sub-TLVs in the answer: source EUI-48, destination and source IPv4
+	each(got, func(s wire.TLV) {
+		s[0] |= integrity
+		n := addressSize[s[1]]
+		if n == 0 {
+			t.Fatalf("sub-TLV %x", []byte(s))
+		}
+		delete(addressSize, s[1])
+		mbz := s.Value()[n:]
+		copy(mbz, bytes.Repeat([]byte{0xff}, len(mbz)))
+	})
+	if len(addressSize) != 0 {
+		t.Errorf("sub-TLVs %v not in the answer", addressSize)
+	}
+	wire.ReadTLVs(sent, got, nil, 0, func(_ wire.TLVType, status wire.TLVStatus, v wire.TLV) {
+		if status != wire.TLVAnswered {
+			t.Fatalf("status %v", status)
+		}
+		if l := v.Location(); !reflect.DeepEqual(l, f.Location) {
+			t.Errorf("location %+v, want %+v", l, f.Location)
+		}
+	})
+}
+
 // TestReadTLVs: what a Session-Sender makes of the flags of a reply (RFC 8972
 // §4), and of a reply that does not hold the TLVs it sent.
 func TestReadTLVs(t *testing.T) {

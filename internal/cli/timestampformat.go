@@ -20,14 +20,22 @@ func parseTimestampFormat(name string) (gotwampv1.TimestampFormat, error) {
 	}
 }
 
+// ptpv2Used reports whether an end is known to have used PTPv2 timestamps,
+// for which the sender needs the TAI offset.
+//
+//declscope:shared // the notes on the one-way delays depend on it
+func ptpv2Used(t *gotwampv1.TimestampInfo) bool {
+	const ntp = gotwampv1.TimestampFormat_TIMESTAMP_FORMAT_NTP
+	return t != nil && (t.GetSender() != ntp || t.GetReflector() > ntp)
+}
+
 // timestampFormatText renders the line of a summary on the timestamp formats
 // on the wire (SPEC §10.3). It is empty when both ends used NTP, or when the
 // formats are not known.
 //
 //declscope:shared // the summary block holds it
 func timestampFormatText(t *gotwampv1.TimestampInfo) string {
-	const ntp = gotwampv1.TimestampFormat_TIMESTAMP_FORMAT_NTP
-	if t == nil || t.GetSender() == ntp && t.GetReflector() <= ntp {
+	if !ptpv2Used(t) {
 		return ""
 	}
 	formats := enumName(t.GetSender(), "TIMESTAMP_FORMAT_") + " (sender)"

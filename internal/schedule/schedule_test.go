@@ -247,9 +247,9 @@ func TestRunErrors(t *testing.T) {
 			t.Fatalf("%d errors", len(ev))
 		}
 		want := []store.RunError{
-			{Stage: "request", Accept: 5, Message: "request: temporary resource limitation"},
+			{Stage: "request", Accept: 5, Message: "temporary resource limitation"},
 			{Stage: "test", Message: "socket gone"},
-			{Stage: "internal", Message: "internal: panic: boom"},
+			{Stage: "internal", Message: "panic: boom"},
 		}
 		for i, e := range ev {
 			if *e.Error != want[i] {
@@ -257,7 +257,7 @@ func TestRunErrors(t *testing.T) {
 			}
 		}
 		st, _ := s.Get("a")
-		if st.RunsFailed != 3 || st.LastError != "internal: panic: boom" {
+		if st.RunsFailed != 3 || st.LastError != "panic: boom" {
 			t.Errorf("status %+v", st)
 		}
 		s.Close()
@@ -657,7 +657,7 @@ func TestUpdateWith(t *testing.T) {
 
 // TestEnded: Config.Ended is told of every session that was stopped, removed
 // or redefined, after its run and before a session of the same operation
-// starts, and of no other.
+// starts, and of no other. Config.Removed is told of those that are gone.
 func TestEnded(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		var mu sync.Mutex
@@ -672,7 +672,7 @@ func TestEnded(t *testing.T) {
 			<-ctx.Done()
 			step("stop " + spec.Name)
 			return sender.Summary{}, ctx.Err()
-		}), Ended: func(name string) { step("ended " + name) }, Logger: slog.New(slog.DiscardHandler)})
+		}), Ended: func(name string) { step("ended " + name) }, Removed: func(name string) { step("removed " + name) }, Logger: slog.New(slog.DiscardHandler)})
 		for _, tc := range []struct {
 			name string
 			do   func() error
@@ -685,8 +685,8 @@ func TestEnded(t *testing.T) {
 			{"replace", func() error { return s.Replace(periodic("a", 2*time.Hour)) }, []string{"stop a", "ended a", "start a"}},
 			{"stop", func() error { return s.Stop("a") }, []string{"stop a", "ended a"}},
 			{"start", func() error { return s.Start("a") }, []string{"start a"}},
-			{"remove", func() error { return s.Remove("a") }, []string{"stop a", "ended a"}},
-			{"reload without b", func() error { _, err := s.Update(nil); return err }, []string{"stop b", "ended b"}},
+			{"remove", func() error { return s.Remove("a") }, []string{"stop a", "ended a", "removed a"}},
+			{"reload without b", func() error { _, err := s.Update(nil); return err }, []string{"stop b", "ended b", "removed b"}},
 		} {
 			mu.Lock()
 			steps = nil
@@ -703,6 +703,150 @@ func TestEnded(t *testing.T) {
 		}
 		s.Close()
 	})
+}
+
+// TestRemovedHoldsUpItsName: while Config.Removed frees what a session leaves,
+// an operation that gives its name to another one waits, and no other does:
+// freeing the results of a database can take seconds.
+func TestRemovedHoldsUpItsName(t *testing.T) {
+	a, keep := periodic("a", time.Hour), periodic("keep", time.Hour)
+	for _, tc := range []struct {
+		name         string
+		remove, give func(*Scheduler) error
+	}{
+		{
+			"remove, then add",
+			func(s *Scheduler) error { return s.Remove("a") },
+			func(s *Scheduler) error { return s.Add(a) },
+		},
+		{
+			"remove, then reload",
+			func(s *Scheduler) error { return s.Remove("a") },
+			func(s *Scheduler) error { _, err := s.Update([]SessionSpec{a}); return err },
+		},
+		{
+			"reload, then add",
+			func(s *Scheduler) error { _, err := s.Update(nil); return err },
+			func(s *Scheduler) error { return s.Add(a) },
+		},
+	} {
+		for _, closed := range []bool{false, true} {
+			synctest.Test(t, func(t *testing.T) {
+				freed := make(chan struct{})
+				s := New(Config{Runner: newFakeRunner(lasting(time.Second)), Removed: func(string) { <-freed }, Logger: slog.New(slog.DiscardHandler)})
+				defer s.Close()
+				if _, err := s.Update([]SessionSpec{a}); err != nil {
+					t.Fatal(err)
+				}
+				if err := s.Add(keep); err != nil {
+					t.Fatal(err)
+				}
+				removed, given := make(chan error, 1), make(chan error, 1)
+				go func() { removed <- tc.remove(s) }()
+				synctest.Wait()
+				if !s.op.TryLock() {
+					close(freed)
+					t.Fatalf("%s: every operation waits until a is freed", tc.name)
+				}
+				s.op.Unlock()
+				go func() { given <- tc.give(s) }()
+				synctest.Wait()
+				if err := s.Stop("keep"); err != nil {
+					t.Errorf("%s: stop of another session: %v", tc.name, err)
+				}
+				var want error
+				if closed {
+					s.Close()
+					want = ErrClosed
+				}
+				select {
+				case err := <-given:
+					t.Errorf("%s: the name was given before it was freed (%v)", tc.name, err)
+				case err := <-removed:
+					t.Errorf("%s: removed before it was freed (%v)", tc.name, err)
+				default:
+				}
+				close(freed)
+				if err := <-removed; err != nil {
+					t.Errorf("%s: %v", tc.name, err)
+				}
+				if err := <-given; !errors.Is(err, want) {
+					t.Errorf("%s, closed %v: %v, want %v", tc.name, closed, err, want)
+				}
+			})
+		}
+	}
+}
+
+// TestForgetComesFirst: every session that an operation removed is forgotten
+// before the first is freed, which may take long.
+func TestForgetComesFirst(t *testing.T) {
+	var calls []string
+	s := New(Config{
+		Runner:  newFakeRunner(lasting(time.Second)),
+		Forget:  func(name string) { calls = append(calls, "forget "+name) },
+		Removed: func(name string) { calls = append(calls, "remove "+name) },
+		Logger:  slog.New(slog.DiscardHandler),
+	})
+	defer s.Close()
+	if _, err := s.Update([]SessionSpec{periodic("a", time.Hour), periodic("b", time.Hour), periodic("c", time.Hour)}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Remove("c"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Update(nil); err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"forget c", "remove c", "forget a", "forget b", "remove a", "remove b"}
+	if !slices.Equal(calls, want) {
+		t.Errorf("%v, want %v", calls, want)
+	}
+}
+
+// TestCloseDuringStop: Close ends every run at once, also while an operation
+// waits for a run to end, and the operations that wait for that one fail.
+func TestCloseDuringStop(t *testing.T) {
+	started, ended, release := make(chan string, 2), make(chan string, 2), make(chan struct{})
+	r := newFakeRunner(func(ctx context.Context, spec *SessionSpec, _ sender.Hooks, _ int) (sender.Summary, error) {
+		started <- spec.Name
+		<-ctx.Done()
+		ended <- spec.Name
+		if spec.Name == "slow" {
+			<-release
+		}
+		return sender.Summary{}, ctx.Err()
+	})
+	s := New(Config{Runner: r, Logger: slog.New(slog.DiscardHandler)})
+	if _, err := s.Update([]SessionSpec{periodic("slow", time.Hour), periodic("other", time.Hour)}); err != nil {
+		t.Fatal(err)
+	}
+	<-started
+	<-started
+	stopped, queued, closed := make(chan error, 1), make(chan error, 1), make(chan struct{})
+	go func() { stopped <- s.Stop("slow") }()
+	if name := <-ended; name != "slow" {
+		t.Fatalf("%s ended first", name)
+	}
+	go func() { s.Close(); close(closed) }()
+	select {
+	case <-ended:
+	case <-time.After(2 * time.Second):
+		t.Error("the run of the other session goes on during Close")
+	}
+	go func() { queued <- s.Remove("other") }()
+	close(release)
+	if err := <-stopped; err != nil {
+		t.Errorf("the operation in progress: %v", err)
+	}
+	if err := <-queued; !errors.Is(err, ErrClosed) {
+		t.Errorf("an operation after Close was called: %v, want ErrClosed", err)
+	}
+	<-closed
+	// The sessions are still there to be seen.
+	if st, err := s.Get("other"); err != nil || st.Running || st.RunsFailed != 0 || s.Len() != 2 || len(s.List()) != 2 {
+		t.Errorf("after Close: %+v, %v, %d sessions", st, err, s.Len())
+	}
 }
 
 // TestFailureAfterSummary: a run whose runner fails after reporting its
@@ -793,4 +937,70 @@ func TestRunLogLines(t *testing.T) {
 			t.Errorf("want the summary and the failure of the second run:\n%s", out)
 		}
 	})
+}
+
+// TestSendErrors: a run or window whose packets could not all be sent logs the
+// count and the cause once. One in which none could be sent is a failure too.
+func TestSendErrors(t *testing.T) {
+	some := sender.Summary{SendError: "a filter refused it"}
+	some.Sent, some.Received, some.SendErrors = 7, 7, 3
+	none := sender.Summary{SendError: "no route"}
+	none.SendErrors = 10
+	for _, tc := range []struct {
+		name string
+		spec SessionSpec
+		do   func(ctx context.Context, spec *SessionSpec, hooks sender.Hooks, n int) (sender.Summary, error)
+		kind store.EventKind
+	}{
+		{"periodic", periodic("a", 10*time.Second), func(_ context.Context, _ *SessionSpec, hooks sender.Hooks, n int) (sender.Summary, error) {
+			s := []sender.Summary{some, none}[n]
+			s.EndedAt = time.Now()
+			hooks.Summary(s)
+			return s, s.NothingSent() // as testrun.Runner does
+		}, store.EventRunSummary},
+		{"continuous", SessionSpec{Name: "a", Schedule: Schedule{Type: Continuous, Window: time.Second}}, func(ctx context.Context, _ *SessionSpec, hooks sender.Hooks, _ int) (sender.Summary, error) {
+			for _, s := range []sender.Summary{some, none} {
+				time.Sleep(time.Second)
+				s.EndedAt = time.Now()
+				hooks.Summary(s)
+			}
+			<-ctx.Done()
+			return sender.Summary{}, ctx.Err()
+		}, store.EventWindowSummary},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				var logs bytes.Buffer
+				sink := &recordSink{}
+				s := New(Config{Runner: newFakeRunner(tc.do), Sink: sink, Logger: slog.New(slog.NewTextHandler(&logs, nil))})
+				if err := s.Add(tc.spec); err != nil {
+					t.Fatal(err)
+				}
+				time.Sleep(15 * time.Second)
+				synctest.Wait()
+				st, _ := s.Get("a")
+				s.Close()
+
+				sums, errs := sink.of(tc.kind), sink.of(store.EventRunError)
+				if len(sums) != 2 || sums[0].Summary.Invalid || !sums[1].Summary.Invalid {
+					t.Errorf("summaries %+v", sums)
+				}
+				const cause = "no packet could be sent: no route"
+				if len(errs) != 1 || errs[0].Error.Stage != "test" || errs[0].Error.Message != cause || errs[0].RunID != sums[1].RunID {
+					t.Errorf("errors %+v", errs)
+				}
+				if st.RunsOK != 1 || st.RunsFailed != 1 || st.LastError != cause {
+					t.Errorf("status %+v", st)
+				}
+				out := logs.String()
+				const msg = `msg="packets could not be sent"`
+				if strings.Count(out, msg) != 2 || !strings.Contains(out, `send_errors=3 error="a filter refused it"`) || !strings.Contains(out, `send_errors=10 error="no route"`) {
+					t.Errorf("want the number and the cause for each:\n%s", out)
+				}
+				if strings.Count(out, "level=WARN") != 3 || !strings.Contains(out, `error="`+cause+`"`) {
+					t.Errorf("want one failure:\n%s", out)
+				}
+			})
+		})
+	}
 }

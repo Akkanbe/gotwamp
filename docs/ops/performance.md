@@ -121,11 +121,16 @@ The command needs no attention while it runs, but it must survive the end of the
 | Largest RSS in any sample | 80MiB + sessions × history × 3KiB, the bound of SPEC §12.1 (`-soak.max-rss` sets another) |
 | Average CPU | 50% of one core (`-soak.max-cpu`) |
 | Loss | 1% (`-soak.max-loss`); 0 in the command above |
-| Runs that failed, results that SQLite or JSON Lines dropped | none |
+| Results of each session that are neither aborted nor missing, and the packets in them | 99% of those that were due (`-soak.min-results`), and never more than three windows without a result |
+| Runs that failed, that were skipped, or that were aborted before the shutdown | none |
+| Results that SQLite or JSON Lines dropped | none |
 | Goroutines and file descriptors after the shutdown | back to where they started |
 
 The trend is the median slope between all pairs of samples, multiplied by the length of the second half. A single peak, such as RSS during a
 garbage collection, does not count as growth. The run must last at least four sampling periods. The report also gives the slope per hour.
+
+A session has one result per window. The time before its first one, up to two windows, is not counted as due. The run in progress at the
+shutdown is aborted and does not count either.
 
 The second half starts after the result history is full. The harness keeps up to 120 results per session in memory, which 10-second windows
 fill in 20 minutes; `-soak.history` changes that. gotwampd's own default is 1,440 (`daemon.limits.result_history`).

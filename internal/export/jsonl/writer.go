@@ -13,6 +13,7 @@ import (
 	"strconv"
 	"sync"
 	"sync/atomic"
+	"syscall"
 	"time"
 
 	"github.com/Akkanbe/gotwamp/internal/store"
@@ -26,6 +27,9 @@ const (
 
 // reopenDelay is the pause between attempts to open the file again.
 const reopenDelay = time.Second
+
+// errNoReader means that the output is a FIFO that no process reads now.
+var errNoReader = errors.New("no process reads the FIFO")
 
 // openFile is os.OpenFile; tests replace it to make opening fail.
 var openFile = os.OpenFile
@@ -82,7 +86,8 @@ func (r Records) has(k store.EventKind) bool {
 // Config parameterizes a Writer.
 type Config struct {
 	// Path is the file written to. Rotated files are Path.1 (the newest)
-	// to Path.MaxFiles.
+	// to Path.MaxFiles. A FIFO, a device and the standard output or error of
+	// the process, whatever it is, are written to as well, and never rotated.
 	Path string
 	// Records selects what is written. Zero means DefaultRecords.
 	Records Records
@@ -129,19 +134,22 @@ type Writer struct {
 	// reopen is pending. After a failed open, write or rotation, the next
 	// attempt to open or rotate the file waits until retryAt.
 	retryAt time.Time
-	// failing is set from a write, open or rotation failure until the file
-	// is open again.
-	failing bool
+	// failing is set from a write, open or rotation failure until records
+	// are written to a file opened or rotated since; reopened reports that
+	// there is one, which a full disk lets open but not write to.
+	failing, reopened bool
 	// pending counts the records in buf, not yet known to be written.
 	pending uint64
 	f       *os.File
 	buf     *bufio.Writer
+	rotates bool // f is a file of its own: moving it away cuts no reader off
 	size    int64
 	day     time.Time // of the first record of the file; unset while it is empty
 }
 
 // Open opens or creates cfg.Path for appending and starts the writer
-// goroutine.
+// goroutine. A FIFO that no process reads yet is an output that fails: its
+// records are dropped until one does.
 func Open(cfg Config) (*Writer, error) {
 	if cfg.Path == "" {
 		return nil, errors.New("jsonl: path is empty")
@@ -165,7 +173,10 @@ func Open(cfg Config) (*Writer, error) {
 		cfg.Logger = slog.New(slog.DiscardHandler)
 	}
 	w := &Writer{cfg: cfg, ch: make(chan store.Event, cfg.Buffer), done: make(chan struct{}), abort: make(chan struct{})}
-	if err := w.open(); err != nil {
+	if err := w.open(); errors.Is(err, errNoReader) {
+		w.fail(err)
+		w.retryAt = cfg.Now().Add(reopenDelay)
+	} else if err != nil {
 		return nil, err
 	}
 	go w.loop()
@@ -220,15 +231,16 @@ func (w *Writer) Close() error {
 // Shutdown stops the Writer within ctx (SPEC §9.1: gotwampd stops within
 // its shutdown budget). It writes the queued records until ctx is done,
 // then drops the rest (counted in Dropped), closes the file at once, which
-// interrupts a write blocked on a pipe, a FIFO or a socket, and returns.
+// interrupts a write blocked on a pipe or a FIFO, and returns.
 // It returns nil when every queued record was written, ctx.Err (wrapped)
-// when the deadline cut it short, or else the last write error. Records
+// when the deadline cut it short, or else the last write error. A FIFO that
+// no process reads is no error when there was no record to lose. Records
 // published afterwards are dropped. It may be called more than once.
 //
 // The writer goroutine ends as soon as its blocked write fails. Only a
-// write the kernel does not interrupt (a regular file on a hung network
-// file system) keeps it until the system call returns; Shutdown waits for
-// it no longer than shutdownGrace.
+// write that closing does not interrupt (a regular file on a hung network
+// file system, a standard output that is a socket) keeps it until the system
+// call returns; Shutdown waits for it no longer than shutdownGrace.
 func (w *Writer) Shutdown(ctx context.Context) error {
 	w.mu.Lock()
 	if !w.closed {
@@ -238,7 +250,11 @@ func (w *Writer) Shutdown(ctx context.Context) error {
 	w.mu.Unlock()
 	select {
 	case <-w.done:
-		return w.Err()
+		err := w.Err()
+		if errors.Is(err, errNoReader) && w.Dropped() == 0 {
+			return nil
+		}
+		return err
 	case <-ctx.Done():
 	}
 	w.abortOnce.Do(func() { close(w.abort) })
@@ -267,6 +283,7 @@ func (w *Writer) aborted() bool {
 // until now: a failing output fails for every record, and one line says it.
 func (w *Writer) fail(err error) {
 	w.lastErr.Store(&err)
+	w.reopened = false
 	if !w.failing {
 		w.failing = true
 		w.cfg.Logger.Warn("JSON Lines output failing; records are dropped until it recovers",
@@ -274,8 +291,8 @@ func (w *Writer) fail(err error) {
 	}
 }
 
-// recovered clears the last error once the file could be opened again or
-// rotated.
+// recovered clears the last error once records are written again, or a
+// rotation succeeded.
 func (w *Writer) recovered() {
 	w.lastErr.Store(nil)
 	if w.failing {
@@ -287,25 +304,38 @@ func (w *Writer) recovered() {
 // discard gives the file up after a failed write: the buffer would return
 // the same error for every later record, and the file never grow to its
 // rotation. The next record after reopenDelay opens it again (SPEC §12.2).
-func (w *Writer) discard() {
+func (w *Writer) discard(err error) {
+	// Start the delay at the failed write. Neither closing a slow file nor
+	// logging the failure should postpone the next attempt.
+	w.retryAt = w.cfg.Now().Add(reopenDelay)
 	_ = w.f.Close()
 	w.f = nil
 	w.cur.Store(nil)
-	w.retryAt = w.cfg.Now().Add(reopenDelay)
+	w.writeFailed(err)
+}
+
+// Publish the error and any retry deadline before Dropped shows the loss.
+// The buffer can have written some records itself before a later failure.
+func (w *Writer) writeFailed(err error) {
+	w.fail(fmt.Errorf("jsonl: write: %w", err))
+	w.dropped.Add(w.pending)
+	w.pending = 0
 }
 
 func (w *Writer) loop() {
 	defer close(w.done)
 	for e := range w.ch {
 		if w.aborted() {
-			w.dropped.Add(1) // past Shutdown's deadline
-			continue
+			// Shutdown closed the queue before signalling abort. Count the
+			// current record and the rest at once, releasing their references.
+			w.dropped.Add(1 + uint64(len(w.ch)))
+			w.ch = nil
+			break
 		}
 		w.write(e)
 		if len(w.ch) == 0 && w.f != nil {
 			if err := w.flush(); err != nil {
-				w.fail(fmt.Errorf("jsonl: write: %w", err))
-				w.discard()
+				w.discard(err)
 			}
 		}
 	}
@@ -316,34 +346,30 @@ func (w *Writer) loop() {
 		return
 	}
 	if err := w.flush(); err != nil {
-		w.fail(fmt.Errorf("jsonl: write: %w", err))
+		w.writeFailed(err)
 	}
 	if err := w.f.Close(); err != nil {
 		w.fail(fmt.Errorf("jsonl: close: %w", err))
 	}
 }
 
-// flush writes the buffer out and settles the records it held: written
-// when the flush succeeds, dropped when it fails. A record the buffer wrote
-// out on its own before a later failure is counted as dropped too. A failed
-// flush is stored as the last error before the records are counted, so that
-// Err is set by the time Dropped shows the loss; the caller still reports it.
+// flush settles the pending records on success. On failure the caller
+// accounts for them with discard or writeFailed.
 func (w *Writer) flush() error {
-	err := w.buf.Flush()
-	if err != nil {
-		werr := fmt.Errorf("jsonl: write: %w", err)
-		w.lastErr.Store(&werr)
-		w.dropped.Add(w.pending)
-	} else {
-		w.written.Add(w.pending)
+	if err := w.buf.Flush(); err != nil {
+		return err
 	}
+	if w.reopened && w.pending > 0 {
+		w.recovered()
+	}
+	w.written.Add(w.pending)
 	w.pending = 0
-	return err
+	return nil
 }
 
 // reopen tries to open the file again after a failed rotation or write, at
-// most once per reopenDelay. It reports whether there is a file to write to; a
-// successful reopen clears Err.
+// most once per reopenDelay. It reports whether there is a file to write to;
+// Err stays until a record is written to it.
 func (w *Writer) reopen() bool {
 	now := w.cfg.Now()
 	if now.Before(w.retryAt) {
@@ -354,7 +380,7 @@ func (w *Writer) reopen() bool {
 		w.retryAt = now.Add(reopenDelay)
 		return false
 	}
-	w.recovered()
+	w.reopened = true
 	return true
 }
 
@@ -369,12 +395,15 @@ func (w *Writer) write(e store.Event) {
 		return
 	}
 	if w.f != nil && w.dueRotation(int64(len(line))) {
-		if err := w.rotate(); err != nil {
+		switch err := w.rotate(); {
+		case err != nil:
 			w.fail(err)
 			if w.f != nil {
 				w.retryAt = w.cfg.Now().Add(reopenDelay)
 			}
-		} else {
+		case w.failing:
+			w.reopened = true
+		default:
 			w.recovered()
 		}
 	}
@@ -389,20 +418,14 @@ func (w *Writer) write(e store.Event) {
 	}
 	n, err := w.buf.Write(line)
 	w.size += int64(n)
-	if err != nil {
-		// The buffer keeps the error: everything it held is lost. Fail
-		// first, so that Err is set by the time Dropped shows the loss.
-		w.fail(fmt.Errorf("jsonl: write: %w", err))
-		w.dropped.Add(w.pending + 1)
-		w.pending = 0
-		w.discard()
-		return
-	}
 	w.pending++
+	if err != nil {
+		w.discard(err)
+	}
 }
 
 func (w *Writer) dueRotation(next int64) bool {
-	if w.size == 0 {
+	if !w.rotates || w.size == 0 {
 		return false
 	}
 	due := w.cfg.MaxSize > 0 && w.size+next > w.cfg.MaxSize || w.cfg.Daily && !w.day.Equal(w.today())
@@ -416,10 +439,21 @@ func (w *Writer) today() time.Time {
 
 // open opens the file for appending. An existing file keeps the day of its
 // last modification. A line cut short by a full disk or a crash is ended
-// first, so that the next record does not become part of it.
+// first, so that the next record does not become part of it. A FIFO without a
+// reader is an error, for which O_NONBLOCK is there: open would wait for one.
 func (w *Writer) open() error {
-	f, err := openFile(w.cfg.Path, os.O_WRONLY|os.O_APPEND|os.O_CREATE, 0o640) //nolint:gosec // G302: log shippers in the daemon's group read the results
+	f, err := openFile(w.cfg.Path, os.O_WRONLY|os.O_APPEND|os.O_CREATE|syscall.O_NONBLOCK, 0o640) //nolint:gosec // G302: log shippers in the daemon's group read the results
+	std := standardStream(w.cfg.Path)
+	if std != nil {
+		f, err = shareStream(std, f, err)
+	}
 	if err != nil {
+		// ENXIO is also the error for a socket, which no reader makes usable.
+		if errors.Is(err, syscall.ENXIO) {
+			if st, serr := os.Stat(w.cfg.Path); serr == nil && st.Mode()&os.ModeNamedPipe != 0 {
+				return fmt.Errorf("jsonl: open: %w: %w", errNoReader, err)
+			}
+		}
 		return fmt.Errorf("jsonl: open: %w", err)
 	}
 	st, err := f.Stat()
@@ -428,6 +462,7 @@ func (w *Writer) open() error {
 		return fmt.Errorf("jsonl: open: %w", err)
 	}
 	w.f, w.size = f, st.Size()
+	w.rotates = st.Mode().IsRegular() && std == nil
 	w.cur.Store(f)
 	if w.size > 0 {
 		y, m, d := st.ModTime().In(w.cfg.Location).Date()
@@ -445,6 +480,42 @@ func (w *Writer) open() error {
 	return nil
 }
 
+// standardStream returns the standard output or error of the process when path
+// leads to it, and else nil. path is then likely /dev/stdout or /dev/stderr, a
+// link that a rotation would rename.
+func standardStream(path string) *os.File {
+	st, err := os.Stat(path)
+	if err != nil {
+		return nil
+	}
+	for _, f := range []*os.File{os.Stdout, os.Stderr} {
+		if s, err := f.Stat(); err == nil && os.SameFile(s, st) {
+			return f
+		}
+	}
+	return nil
+}
+
+// shareStream returns the descriptor to write to the standard stream std with,
+// given what opening its path returned. A pipe that opens keeps that one: a
+// write to it that blocks ends when Shutdown closes it. Anything else gets a
+// duplicate of std. A file would have a second offset, with which the log is
+// written over the records; the socket by which systemd connects the journal
+// does not open, nor does the pipe of another user.
+func shareStream(std, opened *os.File, err error) (*os.File, error) {
+	if err == nil {
+		if st, serr := opened.Stat(); serr == nil && st.Mode()&os.ModeNamedPipe != 0 {
+			return opened, nil
+		}
+		_ = opened.Close()
+	}
+	fd, err := syscall.Dup(int(std.Fd())) //nolint:gosec // G115: a descriptor
+	if err != nil {
+		return nil, os.NewSyscallError("dup", err)
+	}
+	return os.NewFile(uintptr(fd), std.Name()), nil //nolint:gosec // G115: a descriptor
+}
+
 // cutShort reports whether the file at path, of size octets, does not end
 // with a line feed. A file it may not read counts as complete.
 func cutShort(path string, size int64) bool {
@@ -460,11 +531,16 @@ func cutShort(path string, size int64) bool {
 
 // rotate moves the file out of the way and opens a new Path. The file is
 // reopened even when a rename fails, so that writing goes on. When Path was
-// removed or renamed by someone else, there is nothing to move.
+// removed or renamed by someone else, there is nothing to move. An error of
+// writing the old file out is not one of the rotation: it is reported here,
+// and ends with the next records written.
 func (w *Writer) rotate() error {
-	err := errors.Join(w.flush(), w.f.Close())
+	if err := errors.Join(w.flush(), w.f.Close()); err != nil {
+		w.writeFailed(err)
+	}
 	w.f = nil
 	w.cur.Store(nil)
+	var err error
 	if _, serr := os.Lstat(w.cfg.Path); !errors.Is(serr, os.ErrNotExist) {
 		err = errors.Join(err, w.shift())
 	}

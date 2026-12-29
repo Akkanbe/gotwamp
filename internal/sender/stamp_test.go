@@ -12,6 +12,7 @@ import (
 	"testing/synctest"
 	"time"
 
+	"github.com/Akkanbe/gotwamp/internal/twamp/errest"
 	"github.com/Akkanbe/gotwamp/internal/twamp/ntptime"
 	"github.com/Akkanbe/gotwamp/internal/twamp/wire"
 )
@@ -103,6 +104,33 @@ func TestSTAMPTLVs(t *testing.T) {
 	})
 }
 
+// TestSTAMPFollowUpFormat: the Z flag of the base packet tells the format of
+// the Follow-Up Timestamp, whatever the sender's own is (RFC 8972 §4.7).
+func TestSTAMPFollowUpFormat(t *testing.T) {
+	for _, ptpv2 := range []bool{false, true} {
+		synctest.Test(t, func(t *testing.T) {
+			sentAt := time.Now().Add(time.Second).Round(0)
+			l := newLink()
+			l.replyFormat = wire.TimeFormat{PTPv2: ptpv2, TAIOffset: testTAI}
+			l.reflectorEst = errest.New(true, ptpv2, 10, 210)
+			l.stamp = func(_ uint32, tlvs []byte) {
+				f := wire.TLVFacts{FollowUp: wire.FollowUp{Seq: 1, Timestamp: l.replyFormat.Encode(sentAt)}}
+				f.ReflectTLVs(tlvs)
+			}
+			cfg := testConfig(1)
+			cfg.STAMP, cfg.Padding, cfg.PTPv2Timestamps = true, 0, !ptpv2
+			cfg.STAMPTLVs.Types = []wire.TLVType{wire.TLVFollowUpTelemetry}
+			_, rec, err := startRun(t.Context(), t, cfg, l, WithTAIOffset(func() (time.Duration, bool) { return testTAI, true }))
+			if err != nil || len(rec.packets) != 1 {
+				t.Fatalf("%d replies, %v", len(rec.packets), err)
+			}
+			if u := rec.packets[0].STAMP.FollowUp; u == nil || u.SentAt.Sub(sentAt).Abs() > time.Microsecond {
+				t.Errorf("ptpv2 %v: follow-up %+v, want sent at %v", ptpv2, u, sentAt)
+			}
+		})
+	}
+}
+
 // TestSTAMPTLVsUnanswered: what the summary counts when the reflector sets a
 // flag, or is a TWAMP one that returns the TLVs elsewhere.
 func TestSTAMPTLVsUnanswered(t *testing.T) {
@@ -137,6 +165,25 @@ func TestSTAMPTLVsUnanswered(t *testing.T) {
 					t.Errorf("received %d, summary %+v", sum.Received, s)
 				}
 			})
+		})
+	}
+}
+
+// TestSTAMPPaddingFill: padding_fill chooses what the value of the Extra
+// Padding TLV holds (RFC 8972 §4.1).
+func TestSTAMPPaddingFill(t *testing.T) {
+	for fill, want := range map[PaddingFill]byte{PaddingAuto: 0xa5, PaddingRandom: 0xa5, PaddingZero: 0} {
+		synctest.Test(t, func(t *testing.T) {
+			l := newLink()
+			cfg := testConfig(1)
+			cfg.STAMP, cfg.Padding, cfg.PaddingFill = true, 30, fill
+			if _, _, err := startRun(t.Context(), t, cfg, l, withRand(bytes.NewReader(bytes.Repeat([]byte{0xa5}, 100)))); err != nil {
+				t.Fatal(err)
+			}
+			tlv := l.sentPackets()[0].pkt.Padding[wire.STAMPBaseSize-wire.SenderHeaderSize:]
+			if len(tlv) != 30 || !bytes.Equal(tlv[4:], bytes.Repeat([]byte{want}, 26)) {
+				t.Errorf("padding_fill %v: %x", fill, tlv)
+			}
 		})
 	}
 }
@@ -230,18 +277,22 @@ func TestSTAMPAuthenticated(t *testing.T) {
 			})
 		})
 	}
-	// A reply of the unauthenticated mode is not one of the session.
-	synctest.Test(t, func(t *testing.T) {
-		l := newLink()
-		l.stamp = func(uint32, []byte) {}
-		l.tamper = func(b []byte) { clear(b[26:28]) }
-		cfg := testConfig(1)
-		cfg.STAMP, cfg.STAMPAuthenticated, cfg.STAMPKey, cfg.Padding = true, true, key, 0
-		sum, _, err := startRun(t.Context(), t, cfg, l)
-		if err != nil || sum.Received != 0 || sum.AuthFailed != 1 {
-			t.Errorf("%v: received %d, failed %d", err, sum.Received, sum.AuthFailed)
-		}
-	})
+	// A reply of the unauthenticated mode is not one of the session. It has a
+	// part of the Sender Sequence Number where the SSID would be, which must
+	// not make it one of another session.
+	for _, ssid := range []uint16{0, 2} {
+		synctest.Test(t, func(t *testing.T) {
+			l := newLink()
+			l.stamp = func(uint32, []byte) {}
+			l.tamper = func(b []byte) { clear(b[26:28]); b[27] = 1 }
+			cfg := testConfig(1)
+			cfg.STAMP, cfg.STAMPAuthenticated, cfg.STAMPKey, cfg.SSID, cfg.Padding = true, true, key, ssid, 0
+			sum, _, err := startRun(t.Context(), t, cfg, l)
+			if err != nil || sum.Received != 0 || sum.AuthFailed != 1 || sum.ForeignSource != 0 {
+				t.Errorf("SSID %d: %v: received %d, failed %d, foreign %d", ssid, err, sum.Received, sum.AuthFailed, sum.ForeignSource)
+			}
+		})
+	}
 }
 
 // TestSTAMPHMACTLV: an HMAC TLV in the unauthenticated mode, sealed anew for

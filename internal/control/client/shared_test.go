@@ -157,6 +157,58 @@ func TestSharedCanceledCaller(t *testing.T) {
 	})
 }
 
+// TestSharedTurn has a server that takes 10 s over each answer: a request or a
+// start that does not come to its turn within the control timeout of 15 s
+// fails (ADR 0027). A stop waits on, and the connection stays for the others.
+func TestSharedTurn(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		sh := sharedWith(t, func(s script) {
+			for i := byte(1); i <= 2; i++ {
+				s.recv(wire.RequestTWSessionSize)
+				time.Sleep(10 * time.Second)
+				s.send(&wire.AcceptSession{Port: 1, SID: wire.SID{i}})
+			}
+			acceptN(s, 1)
+			for _, sid := range []wire.SID{{1}, {2}} { // no start
+				if m := recvN(s, 1); m.Command != wire.CommandStopNSessions || m.SIDs[0] != sid {
+					t.Errorf("%+v, want the stop of %v", m, sid)
+				}
+				time.Sleep(10 * time.Second)
+				s.send(&wire.SessionControl{Command: wire.CommandStopNAck, SIDs: []wire.SID{sid}})
+			}
+		})
+		request := func(wait time.Duration, want error) (sess *client.Session) {
+			began := time.Now()
+			sess, err := sh.Request(t.Context(), client.Request{SenderPort: 1})
+			if !errors.Is(err, want) || (err != nil && stageOf(err) != client.StageRequest) || time.Since(began) != wait {
+				t.Errorf("request after %v: %v, want %v after %v", time.Since(began), err, want, wait)
+			}
+			return sess
+		}
+		var first, second *client.Session
+		a := later(func() error { first = request(10*time.Second, nil); return nil })
+		b := later(func() error { second = request(20*time.Second, nil); return nil })
+		c := later(func() error { request(15*time.Second, client.ErrTimeout); return nil })
+		<-a
+		<-c
+		<-b
+		third := request(0, nil)
+
+		a = later(func() error { return sh.Stop(t.Context(), first) })
+		b = later(func() error { return sh.Stop(t.Context(), second) })
+		c = later(func() error { return sh.Start(t.Context(), third) })
+		if err := <-c; !errors.Is(err, client.ErrTimeout) || stageOf(err) != client.StageStart {
+			t.Errorf("start behind two stops: %v", err)
+		}
+		if err := errors.Join(<-a, <-b); err != nil {
+			t.Errorf("stops: %v", err)
+		}
+		if err := sh.Err(); err != nil {
+			t.Errorf("Err = %v", err)
+		}
+	})
+}
+
 // TestSharedLost ends the connection in every way: each session learns it,
 // with the cause, and so does every later call.
 func TestSharedLost(t *testing.T) {

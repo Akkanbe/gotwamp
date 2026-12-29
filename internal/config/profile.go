@@ -69,6 +69,17 @@ func (p TestParams) WithProfile(name string) TestParams {
 	return p
 }
 
+// Profiled returns p, which is sender.defaults, as a test that names no
+// profile of its own starts from it: with the defaults and the mode of the
+// profile that p names.
+func (p TestParams) Profiled() TestParams {
+	if p.Profile != "" {
+		p = p.WithProfile(p.Profile)
+		p.takeProfileMode()
+	}
+	return p
+}
+
 // ProfileKeys lists the keys of sender.defaults that the peer profile name
 // sets, its mode included.
 func ProfileKeys(name string) []string {

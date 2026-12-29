@@ -192,4 +192,9 @@ func TestDiscardPacketSizes(t *testing.T) {
 			t.Errorf("%s: %d and %d, want %d and %d", name, request, reply, tc.request, tc.reply)
 		}
 	}
+	// The negotiation of a Light test says nothing of the authenticated mode.
+	stamp := &gotwampv1.TestSpec{Stamp: proto.Bool(true), StampAuthenticated: proto.Bool(true)}
+	if request, reply := packetSizes(&gotwampv1.RunSummary{Spec: stamp}); request != 112 || reply != 112 {
+		t.Errorf("authenticated STAMP: %d and %d, want 112 and 112", request, reply)
+	}
 }

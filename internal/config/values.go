@@ -193,10 +193,14 @@ func ParseAddrPort(s string) (netip.AddrPort, error) {
 }
 
 // ParsePrefix parses an ACL entry: a CIDR prefix, or a bare address standing
-// for a single host.
+// for a single host. A zone ("fe80::1%eth0") is an error, as in a prefix:
+// the entry holds on every interface.
 func ParsePrefix(s string) (netip.Prefix, error) {
 	s = strings.TrimSpace(s)
 	if a, err := netip.ParseAddr(s); err == nil {
+		if a.Zone() != "" {
+			return netip.Prefix{}, fmt.Errorf("%q has a zone, which an entry cannot have: %q stands for the address on every interface", s, a.WithZone(""))
+		}
 		return netip.PrefixFrom(a, a.BitLen()), nil
 	}
 	p, err := netip.ParsePrefix(s)

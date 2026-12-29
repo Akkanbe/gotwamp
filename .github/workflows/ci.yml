@@ -36,6 +36,12 @@ jobs:
           GOOS: linux
           GOARCH: ${{ matrix.goarch }}
         run: make build
+      - name: Verify the container image under a restrictive checkout umask
+        if: matrix.goarch == 'amd64'
+        run: |
+          chmod 600 deploy/docker/gotwampd.yaml LICENSE THIRD_PARTY_LICENSES
+          make docker IMAGE=gotwamp:verify VERSION=dev
+          .github/scripts/verify-image.sh dev
 
   test:
     runs-on: ubuntu-latest
@@ -148,12 +154,12 @@ jobs:
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
+      # The checkout is the pull request merged into its base, the first parent.
+      # The event names an older commit of the base when that has moved.
       - name: Base and head together
-        env:
-          BASE: ${{ github.event.pull_request.base.sha }}
         run: |
           set -o pipefail
-          make test-compat BASE="$BASE" 2>&1 | tee go-test.log
+          make test-compat BASE="$(git rev-parse HEAD^1)" 2>&1 | tee go-test.log
       - name: Publish the results
         if: ${{ !cancelled() }}
         run: |
@@ -214,6 +220,8 @@ jobs:
         run: make lint-declscope
       - name: Actions are pinned by commit
         run: make lint-actions
+      - name: The licenses of what the binaries contain
+        run: make lint-licenses
       - name: Scripts of the workflows
         run: make test-scripts
 
@@ -238,9 +246,8 @@ jobs:
           git diff --exit-code -- internal/api/gen
       - name: buf breaking
         if: github.event_name == 'pull_request'
-        env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: |
+          BASE_SHA="$(git rev-parse HEAD^1)" # as in the job compat
           if git cat-file -e "${BASE_SHA}:api/proto" 2>/dev/null; then
             buf breaking --against ".git#ref=${BASE_SHA}"
           else
@@ -279,10 +286,14 @@ jobs:
         with:
           version: v2.20.7
           args: release --snapshot --clean
+      - name: Verify the packages and run the quick start from the archive
+        run: .github/scripts/verify-artifacts.sh
       - name: Install the deb
         run: |
           sudo apt-get update
           sudo apt-get install -y ./dist/gotwamp_*_amd64.deb
+          cmp LICENSE /usr/share/doc/gotwamp/copyright
+          cmp THIRD_PARTY_LICENSES /usr/share/doc/gotwamp/THIRD_PARTY_LICENSES
           gotwamp version | tee version.txt
           grep -qF "(commit $(git rev-parse --short HEAD)," version.txt
           # Installing neither enables nor starts the service.

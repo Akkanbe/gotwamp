@@ -233,11 +233,27 @@ func TestFullMalformedAndErrors(t *testing.T) {
 		if out := send(c, senderPacket(2, 41), fullSender); len(out) != 1 {
 			t.Error("session stopped after errors")
 		}
-		if cnt := h.full.Counters(); cnt.SendErrors != 1 || cnt.Reflected != 1 {
+		if cnt := h.full.Counters(); cnt.Dropped[reflector.DropSendFailed] != 1 || cnt.Reflected != 1 {
 			t.Errorf("counters = %+v", cnt)
 		}
 		if st := s.Stats(); st.Received != 2 || st.Reflected != 1 {
 			t.Errorf("stats = %+v", st)
+		}
+	})
+}
+
+// TestFullLoop: a client may name the address and port of the session itself
+// as the Sender's.
+func TestFullLoop(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		h := newFull(t, reflector.FullConfig{})
+		s, c := h.open(server.SessionSpec{Sender: fullLocal})
+		s.Start(time.Now())
+		if out := send(c, senderPacket(1, 41), fullLocal); len(out) != 0 {
+			t.Error("the session answered itself")
+		}
+		if n := h.full.Counters().Dropped[reflector.DropLoop]; n != 1 {
+			t.Errorf("%d packets counted", n)
 		}
 	})
 }
@@ -252,6 +268,13 @@ func TestFullOpen(t *testing.T) {
 		}
 		if s := h.full.Counters(); s.Received != 0 {
 			t.Errorf("counters = %+v", s)
+		}
+		// Package net would bind the wildcard address with SO_REUSEADDR.
+		for _, multicast := range []string{"224.0.0.1:20002", "[::ffff:239.1.2.3]:20002", "[ff02::1]:20002"} {
+			_, err := h.full.Open(server.SessionSpec{Local: netip.MustParseAddrPort(multicast)})
+			if !errors.Is(err, server.ErrAddressNotLocal) || len(h.conns) != 2 {
+				t.Errorf("%s: %v, %d sockets", multicast, err, len(h.conns))
+			}
 		}
 	})
 	inUse := func(string, netip.AddrPort, tstamp.Options) (tstamp.Conn, error) { return nil, syscall.EADDRINUSE }

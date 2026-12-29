@@ -299,7 +299,7 @@ requirements:
       control-client:
         status: implemented
         spec: ["5.4"]
-        code: [internal/control/client/client.go#Config.choose]
+        code: [internal/control/client/client.go#Client.setUp]
         tests: [internal/control/client.TestFullExchange]
 
   - id: RFC4656-3.1-14
@@ -666,7 +666,7 @@ requirements:
         status: implemented
         spec: ["5.3"]
         code: [internal/twamp/wire/request.go#RequestTWSession.Decode]
-        tests: [internal/twamp/wire.TestRequestIPv4Address]
+        tests: [internal/twamp/wire.TestGoldenIgnoresMBZ]
 
   - id: RFC4656-3.5-03
     section: "3.5"

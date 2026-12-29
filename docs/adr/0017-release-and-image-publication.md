@@ -6,16 +6,16 @@
 
 ## Context
 
-The release artifacts (tar.gz, deb, rpm, checksums) had only been built as a local snapshot, whose binaries reported `commit none` (goreleaser's placeholder: the snapshot was made before the repository had a commit), and the container image only with `make docker`. No workflow ran on a tag, and no registry had been chosen for the image. v0.1.0 needs both to come from CI, reproducibly, and to identify the tag and commit they were built from.
+The release artifacts (tar.gz, deb, rpm, checksums) had only been built as a local snapshot, whose binaries reported `commit none` (goreleaser's placeholder: the snapshot was made before the repository had a commit), and the container image only with `make docker`. No workflow ran on a tag, and no registry had been chosen for the image. v0.9.0 needs both to come from CI, reproducibly, and to identify the tag and commit they were built from.
 
 The repository is public on GitHub, and the maintainers have no other hosting account for the project.
 
 ## Decision
 
 - **Trigger**: pushing a `v*` tag runs `.github/workflows/release.yml`. Nothing else publishes.
-- **Artifacts**: goreleaser builds tar.gz, deb, rpm and `checksums.txt` for linux amd64 / arm64 with the Go version of `go.mod`. Tags with a pre-release part (`v0.1.0-rc.1`) become GitHub pre-releases (`release.prerelease: auto`).
+- **Artifacts**: goreleaser builds tar.gz, deb, rpm and `checksums.txt` for linux amd64 / arm64 with the Go version of `go.mod`. Tags with a pre-release part (`v0.9.0-rc.1`) become GitHub pre-releases (`release.prerelease: auto`).
 - **Container image**: `ghcr.io/akkanbe/gotwamp`, linux amd64 / arm64.
-  - Tags: the version without `v` (`0.1.0-rc.1`), and `latest` only for versions that are not pre-releases.
+  - Tags: the version without `v` (`0.9.0-rc.1`), and `latest` only for versions that are not pre-releases.
   - `docker/build-push-action` builds `deploy/docker/Dockerfile`, the file `make docker` uses. It cross-compiles, so no emulation is needed.
   - OCI labels: title, description, source and licenses from the Dockerfile; version, revision and creation time from the workflow.
   - Authentication is the workflow's `GITHUB_TOKEN`; there is no stored secret.

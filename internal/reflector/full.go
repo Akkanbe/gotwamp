@@ -119,7 +119,7 @@ type Full struct {
 	tai      func() (time.Duration, bool)
 	log      *slog.Logger
 	counters counters
-	tooLarge tooLargeReplies
+	unsent   unsentReplies
 }
 
 var _ server.SessionHandler = (*Full)(nil)
@@ -138,7 +138,7 @@ func NewFull(cfg FullConfig, deps Deps) (*Full, error) {
 	if f.log == nil {
 		f.log = slog.New(slog.DiscardHandler)
 	}
-	f.tooLarge.log, f.tooLarge.enabled = f.log, cfg.DontFragment
+	f.unsent.log, f.unsent.dontFragment = f.log, cfg.DontFragment
 	return f, nil
 }
 
@@ -179,6 +179,10 @@ func (f *Full) Open(spec server.SessionSpec) (server.Session, error) {
 			spec.Layout.ReflectLength, size, f.cfg.MaxPacketSize, server.ErrUnsupportedRequest)
 	}
 	local := netip.AddrPortFrom(spec.Local.Addr().Unmap(), spec.Local.Port())
+	if local.Addr().IsMulticast() {
+		// Package net would bind the wildcard address with SO_REUSEADDR instead.
+		return nil, fmt.Errorf("full reflector: %v is a multicast address: %w", local.Addr(), server.ErrAddressNotLocal)
+	}
 	network := "udp6"
 	if local.Addr().Is4() {
 		network = "udp4"
@@ -201,6 +205,7 @@ func (f *Full) Open(spec server.SessionSpec) (server.Session, error) {
 		format: replyFormat{
 			dscpecn: spec.DSCPECNMonitoring, symmetric: spec.Layout.SymmetricalSize, reflect: spec.Layout.ReflectLength,
 		},
+		local:   conn.LocalAddr(),
 		limiter: newSessionLimiter(f.cfg.RateLimitPPS),
 		opened:  time.Now(),
 	}
@@ -222,6 +227,8 @@ type fullSession struct {
 	sealer *replySealer
 	// format is the layout of the replies.
 	format replyFormat
+	// local is the address of conn.
+	local netip.AddrPort
 
 	// Only serve uses these.
 	locked  netip.AddrPort // the source VerifyNone fixed on
@@ -320,12 +327,7 @@ func (s *fullSession) serve() {
 			s.last.Store(int64(sent.Sub(s.opened)))
 		}
 		if err != nil {
-			if s.f.tooLarge.refused(s.conn, err, m, from, netip.Addr{}, -1) {
-				s.f.counters.dropped[DropReplyTooLarge].Add(1)
-				continue
-			}
-			s.f.counters.sendErrors.Add(1)
-			s.f.log.Debug("full reflector: send failed", "sid", s.spec.SID, "to", from, "err", err)
+			s.f.counters.dropped[s.f.unsent.drop(s.conn, err, m, from, netip.Addr{}, -1)].Add(1)
 			continue
 		}
 		s.reflected.Add(1)
@@ -354,6 +356,11 @@ func (s *fullSession) admit(b []byte, from netip.AddrPort, at time.Time) (DropRe
 		if s.locked.IsValid() && from != s.locked {
 			return DropUnknownSession, false
 		}
+	}
+	if from == s.local {
+		// The Sender Address and Port of the request may be the session's own:
+		// the reply would arrive here as the next packet.
+		return DropLoop, false
 	}
 	if reason, ok := s.reflecting(at); !ok {
 		return reason, false

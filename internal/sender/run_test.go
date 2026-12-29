@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/binary"
 	"errors"
+	"fmt"
 	"io"
 	"net"
 	"net/netip"
@@ -772,7 +773,7 @@ func TestSendErrors(t *testing.T) {
 			case seq == 2 && attempt == 0:
 				return &net.OpError{Op: "write", Err: os.NewSyscallError("sendmsg", syscall.ENOBUFS)}
 			case seq == 3:
-				return syscall.ENOBUFS
+				return fmt.Errorf("the first of them: %w", syscall.ENOBUFS)
 			case seq == 5:
 				return syscall.EPERM
 			}
@@ -782,7 +783,7 @@ func TestSendErrors(t *testing.T) {
 		if err != nil {
 			t.Fatalf("Run: %v", err)
 		}
-		if sum.Sent != 6 || sum.SendErrors != 2 || sum.Received != 6 || sum.Lost != 0 {
+		if sum.Sent != 6 || sum.SendErrors != 2 || sum.Received != 6 || sum.Lost != 0 || sum.SendError != "the first of them: no buffer space available" || sum.NothingSent() != nil {
 			t.Errorf("summary = %+v", sum)
 		}
 		l.mu.Lock()
@@ -793,6 +794,91 @@ func TestSendErrors(t *testing.T) {
 			t.Errorf("attempts = %v", attempts)
 		}
 	})
+}
+
+// TestSendErrorsWindows: each window tells why its first packet could not be
+// sent, and whether none could.
+func TestSendErrorsWindows(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		l := newLink()
+		l.writeErr = func(seq uint32, _ int) error {
+			if seq >= 5 && seq < 20 {
+				return fmt.Errorf("packet %d: %w", seq, syscall.ENOBUFS)
+			}
+			return nil
+		}
+		cfg := testConfig(0)
+		cfg.Window = time.Second
+		ctx, cancel := context.WithCancel(t.Context())
+		time.AfterFunc(3050*time.Millisecond, cancel)
+		_, rec, _ := startRun(ctx, t, cfg, l)
+		if len(rec.summaries) != 4 {
+			t.Fatalf("%d summaries", len(rec.summaries))
+		}
+		for i, want := range []struct {
+			errors uint64
+			cause  string
+			none   bool
+		}{{5, "packet 5: no buffer space available", false}, {10, "packet 10: no buffer space available", true}, {0, "", false}, {0, "", false}} {
+			s := rec.summaries[i]
+			if s.SendErrors != want.errors || s.SendError != want.cause || (s.NothingSent() != nil) != want.none {
+				t.Errorf("window %d: %d errors, first %q, nothing sent: %v", i, s.SendErrors, s.SendError, s.NothingSent())
+			}
+			if err := s.NothingSent(); err != nil && err.Error() != "no packet could be sent: "+want.cause {
+				t.Errorf("window %d: %v", i, err)
+			}
+		}
+	})
+}
+
+// boundLink is a link behind the interface that the socket is bound to, which
+// was removed or not.
+type boundLink struct {
+	*link
+	removed bool
+}
+
+func (l *boundLink) BindingLost() bool { return l.removed }
+
+// TestInterfaceRemoved: a continuous run ends with the first window that could
+// send nothing for want of its interface, so that the next run opens a new
+// socket. It goes on while the interface is only down, and a run with an end
+// comes to it.
+func TestInterfaceRemoved(t *testing.T) {
+	for _, tt := range []struct {
+		name    string
+		count   uint32
+		removed bool
+		windows int // reported, with the one that the end of the run aborts
+		ends    bool
+	}{
+		{"removed", 0, true, 3, true},
+		{"down", 0, false, 4, false},
+		{"removed in a run with a count", 20, true, 1, false},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				l := &boundLink{newLink(), tt.removed}
+				l.writeErr = func(seq uint32, _ int) error {
+					if seq < 5 && tt.count == 0 {
+						return nil
+					}
+					return syscall.ENETUNREACH
+				}
+				cfg := testConfig(tt.count)
+				cfg.Window, cfg.Interface = time.Second, "eth7"
+				ctx, cancel := context.WithTimeout(t.Context(), 3050*time.Millisecond)
+				defer cancel()
+				_, rec, err := startRun(ctx, t, cfg, l.link, WithConn(l))
+				if ended := err != nil && ctx.Err() == nil; ended != tt.ends || ended && !strings.Contains(err.Error(), "the interface eth7 that the socket is bound to was removed") {
+					t.Errorf("the run ended with %v", err)
+				}
+				if len(rec.summaries) != tt.windows {
+					t.Errorf("%d summaries, want %d", len(rec.summaries), tt.windows)
+				}
+			})
+		})
+	}
 }
 
 // mtuLink is a link behind an interface with an MTU: as the kernel does, it
@@ -1139,7 +1225,7 @@ func TestSequenceWrap(t *testing.T) {
 
 // TestWindowsOfOneSession: the windows of a continuous run are parts of one
 // reflected session, and the direction of loss holds across their
-// boundaries (Codex review M5).
+// boundaries.
 func TestWindowsOfOneSession(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		l := newLink()
@@ -1189,9 +1275,99 @@ func TestWindowsOfOneSession(t *testing.T) {
 	})
 }
 
+// lateCopyLink is a link that delivers a second copy of the packet seq to the
+// reflector after a delay.
+type lateCopyLink struct {
+	*link
+	seq   uint32
+	delay time.Duration
+}
+
+func (l *lateCopyLink) WriteTo(b []byte, to netip.AddrPort, tos int) (time.Time, error) {
+	at, err := l.link.WriteTo(b, to, tos)
+	if binary.BigEndian.Uint32(b) == l.seq {
+		b := bytes.Clone(b)
+		time.AfterFunc(l.delay, func() { l.reflect(b, time.Now(), l.behave(l.seq)) })
+	}
+	return at, err
+}
+
+// TestCopyAfterWindow: a copy of the last packet of a window whose reply comes
+// when the window has closed took a number that the next window counts from, or
+// one of its own. The loss of that one is then not split, rather than reported
+// in the wrong direction. The windows after it have a base again.
+func TestCopyAfterWindow(t *testing.T) {
+	for _, tc := range []struct {
+		name       string
+		way, delay time.Duration
+	}{
+		{"reflected before the next window", 60 * time.Millisecond, 61 * time.Millisecond},
+		{"reflected in the next window", 5 * time.Millisecond, 130 * time.Millisecond},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				l := &lateCopyLink{link: newLink(), seq: 9, delay: tc.delay}
+				l.behave = func(seq uint32) behavior {
+					return behavior{fwd: tc.way, rev: tc.way, drop: seq == 15 || seq == 35}
+				}
+				cfg := testConfig(0)
+				cfg.Window, cfg.Timeout = time.Second, 500*time.Millisecond
+				ctx, cancel := context.WithCancel(t.Context())
+				time.AfterFunc(5*time.Second, cancel)
+				_, rec, _ := startRun(ctx, t, cfg, l.link, WithConn(l), withFull())
+				for i, want := range []struct{ stray, lost, fwd, rev uint64 }{{}, {stray: 1, lost: 1}, {}, {lost: 1, fwd: 1}} {
+					s := rec.summaries[i]
+					if s.LossSplitValid != (want.stray == 0) || s.Stray != want.stray || s.Lost != want.lost || s.LostForward != want.fwd || s.LostReverse != want.rev {
+						t.Errorf("window %d: valid %v stray %d lost %d forward %d reverse %d; want %+v",
+							i, s.LossSplitValid, s.Stray, s.Lost, s.LostForward, s.LostReverse, want)
+					}
+				}
+			})
+		})
+	}
+}
+
+// TestLaterWindowBetween: a packet of the next window that is reflected before
+// the last packet of a window, or before a copy of it, took a number that would
+// count as a reply lost. The forward loss of the window is then not split, also
+// when the next window was summarized before it.
+func TestLaterWindowBetween(t *testing.T) {
+	const last = 19 // of window 1, which loses packet 15
+	for _, tc := range []struct {
+		name    string
+		drop    bool          // the packet itself, so that only the copy arrives
+		delay   time.Duration // of the copy of the last packet
+		timeout time.Duration
+		valid   bool
+	}{
+		{"a copy before the next window", false, 50 * time.Millisecond, 600 * time.Millisecond, true},
+		{"a copy in the next window", false, 130 * time.Millisecond, 600 * time.Millisecond, false},
+		{"overtaken", true, 130 * time.Millisecond, 600 * time.Millisecond, false},
+		{"overtaken, and the next window ends first", true, 130 * time.Millisecond, 3 * time.Second, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				l := &lateCopyLink{link: newLink(), seq: last, delay: tc.delay}
+				l.behave = func(seq uint32) behavior {
+					return behavior{fwd: 5 * time.Millisecond, rev: 5 * time.Millisecond, drop: seq == 15 || tc.drop && seq == last}
+				}
+				cfg := testConfig(0)
+				cfg.Window, cfg.Timeout = time.Second, tc.timeout
+				ctx, cancel := context.WithCancel(t.Context())
+				time.AfterFunc(6*time.Second, cancel)
+				_, rec, _ := startRun(ctx, t, cfg, l.link, WithConn(l), withFull())
+				s := rec.summaries[slices.IndexFunc(rec.summaries, func(s Summary) bool { return s.Window == 1 })]
+				if s.Lost != 1 || s.LossSplitValid != tc.valid || s.LostReverse != 0 || tc.valid && s.LostForward != 1 {
+					t.Errorf("valid %v lost %d forward %d reverse %d, %d copies", s.LossSplitValid, s.Lost, s.LostForward, s.LostReverse, s.DupForward)
+				}
+			})
+		})
+	}
+}
+
 // TestBlockingHook: hooks run on the receive path, so a hook that blocks
 // holds the run, cancellation included, until it returns; then the run
-// ends at once (Codex review M1: the daemon must queue its stream sends).
+// ends at once: the daemon must queue its stream sends.
 func TestBlockingHook(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		l := newLink()

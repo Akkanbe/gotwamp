@@ -2,6 +2,7 @@ package config
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -1000,6 +1001,22 @@ sender:
 	}
 }
 
+// TestManyProblems: an error lists every problem of a file that a person
+// wrote, and a bounded number of any other.
+func TestManyProblems(t *testing.T) {
+	for n, want := range map[int]int{maxProblems: maxProblems, maxProblems + 1: maxProblems + 1, 3 * maxProblems: maxProblems + 1} {
+		c := Default()
+		c.Reflector.Control.ACL = slices.Repeat([]string{"nowhere"}, n)
+		var e *Error
+		if err := c.Validate(); !errors.As(err, &e) || len(e.Problems) != want {
+			t.Fatalf("%d problems are listed as %d, want %d", n, len(e.Problems), want)
+		}
+		if last := e.Problems[want-1].String(); strings.Contains(last, "not listed") != (n > maxProblems) {
+			t.Errorf("%d problems end with %q", n, last)
+		}
+	}
+}
+
 // TestFragmentationWarningReply checks that the warning counts a reply that
 // DSCP and ECN Monitoring makes longer than the test packet.
 func TestFragmentationWarningReply(t *testing.T) {
@@ -1192,5 +1209,48 @@ func TestSecretFileOwnerWarning(t *testing.T) {
 		if len(w) != want || want > 0 && !strings.HasPrefix(w[0].String(), "sender.keys_file: "+keys+" is owned by uid 65534") {
 			t.Errorf("owner %d: warnings %v", uid, w)
 		}
+	}
+}
+
+// TestLinkLocalAddresses: a link-local address says nothing without its
+// interface. A session with one is loaded, as it always was, with a warning; an
+// ad hoc test from one is refused.
+func TestLinkLocalAddresses(t *testing.T) {
+	const need = " is a link-local address, which no run can "
+	for _, tt := range []struct{ session, want string }{
+		{`target: "fe80::9"`, "sender.sessions[0].target: fe80::9" + need + "reach without its interface: write that as a zone, as in fe80::9%eth0, or set interface"},
+		{`target: "fe80::9%eth0"`, ""},
+		{`target: "fe80::9", interface: eth0`, ""},
+		{`target: 169.254.0.9`, ""},
+		{`target: "fe80::9%eth0", source: "fe80::1"`, "sender.sessions[0].source: fe80::1" + need + "use without its interface: set interface"},
+		{`target: "fe80::9%eth0", source: "fe80::1", interface: eth0`, ""},
+	} {
+		c, err := Parse([]byte("sender: {enabled: true, sessions: [{name: a, schedule: {frequency: 60s}, " + tt.session + "}]}"))
+		if err != nil {
+			t.Errorf("%s: %v", tt.session, err)
+			continue
+		}
+		got := ""
+		if w := c.Warnings(); len(w) > 0 {
+			got = w[0].String()
+		}
+		if got != tt.want {
+			t.Errorf("%s: warning %q, want %q", tt.session, got, tt.want)
+		}
+	}
+	p := Default().Sender.Defaults
+	for source, want := range map[string]string{
+		"fe80::1":      "test.source: fe80::1" + need + "use without its interface: set interface",
+		"fe80::1%eth0": `test.source: "fe80::1%eth0" has a zone, which a source address cannot have: write fe80::1, and set interface to its interface`,
+		"2001:db8::1":  "",
+		"eth0":         `test.source: "eth0" is not an IP address`,
+	} {
+		if err := ValidateTest("fe80::9%eth0", "", source, &p); (err == nil) != (want == "") || err != nil && !strings.HasSuffix(err.Error(), "\n  "+want) {
+			t.Errorf("source %s: %v, want %q", source, err, want)
+		}
+	}
+	p.Interface = "eth0"
+	if err := ValidateTest("fe80::9", "", "fe80::1", &p); err != nil {
+		t.Errorf("with an interface: %v", err)
 	}
 }

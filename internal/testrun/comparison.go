@@ -258,7 +258,8 @@ func (c *comparison) run(ctx context.Context, r *Runner, addr netip.Addr, runID 
 	var failed error
 	for i, row := range c.rows {
 		// The failure of a row says more than that the others were stopped.
-		if row.err != nil && (failed == nil || errors.Is(failed, context.Canceled)) {
+		stopped := errors.Is(failed, context.Canceled) && !errors.Is(row.err, context.Canceled)
+		if row.err != nil && (stopped || failureEvent(failed) == nil) {
 			failed = rowError{uint32(i), row.err} //nolint:gosec // G115: at most maxRows
 		}
 		if s := row.summary; s != nil {
@@ -285,7 +286,11 @@ func (c *comparison) runJoint(ctx context.Context, r *Runner, offer, put func(*g
 		return err
 	}
 	defer control.Close()
-	return c.runRows(ctx, r, control, offer, put)
+	err = c.runRows(ctx, r, control, offer, put)
+	if c.refusedSecond(err) {
+		control.HangUp(ctx)
+	}
+	return err
 }
 
 // runRows carries out all rows, on control if it is not nil, and otherwise

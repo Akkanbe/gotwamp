@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"reflect"
 	"strings"
+	"syscall"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -212,6 +213,24 @@ func TestLightSTAMPTLVPolicies(t *testing.T) {
 			})
 		})
 	}
+}
+
+// TestLightSTAMPCountsBothWays: a reply that could not be sent sets the two
+// counters of the reflector apart, those of the packets received and of the
+// replies sent, each with the present one.
+func TestLightSTAMPCountsBothWays(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		h := start(t, reflector.Config{STAMP: true}, reflector.Deps{})
+		sent := everyTLV()
+		h.conns[0].writeErrs = []error{syscall.ENETUNREACH}
+		if out := h.send(0, stampPacket(0, 0, sent), senderA, tstamp.RxMeta{TTL: 64}); len(out) != 0 {
+			t.Fatalf("a reply was sent: %x", out[0].b)
+		}
+		_, tx := h.reflect(0, stampPacket(1, 0, sent), senderA, tstamp.RxMeta{TTL: 64})
+		if d := readTLVs(sent, tx)[wire.TLVDirectMeasurement].DirectMeasurement(); d != (wire.DirectMeasurement{ReflectorRx: 2, ReflectorTx: 1}) {
+			t.Errorf("direct measurement %+v, want 2 received and 1 sent", d)
+		}
+	})
 }
 
 // TestLightSTAMPNoFlowState: with the flow table full there are no counters

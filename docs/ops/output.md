@@ -29,7 +29,7 @@ What the commands of `gotwamp` print with `--json` (`--output json`) and `--outp
 | `json`, short `--json` | One indented JSON document, printed when the command ends |
 | `jsonl` | One JSON document per line, without indentation |
 
-For `ping` the two differ in more than white space. `--json` prints one document, `{"events": [...]}`, after the test has ended. `--output jsonl` prints each event on its own line as it happens, so a long test can be followed. `watch` never ends by itself, and prints one event per line in both formats. Every other command prints one document.
+For `ping` the two differ in more than white space. `--json` prints one document, `{"events": [...]}`, after the test has ended. `--output jsonl` prints each event on its own line as it happens, so a long test can be followed. `watch` ends only when it is interrupted or gotwampd stops, and prints one event per line in both formats. Every other command prints one document.
 
 Warnings and error messages go to stderr as text in every format. Read stdout and stderr separately.
 
@@ -58,20 +58,22 @@ When `gotwamp` and gotwampd have different versions, a field that `gotwamp` does
 | 0 | Success. For `ping`: at least one reply arrived, and every threshold (`--fail-on`) passed | The document |
 | 1 | `ping`: no reply arrived, or the test failed on the sending host. Otherwise an error without a status of its own | `ping`: the document, with a `summary` or an `error` event. Otherwise empty |
 | 2 | Wrong arguments, or an invalid configuration | Empty, but for `config validate` |
-| 3 | gotwampd cannot be reached. Not with `--direct` | Empty |
+| 3 | gotwampd cannot be reached, or stopped during a `watch`. Not with `--direct` | Empty. `watch`: the events up to then |
 | 4 | The control connection or the peer failed: refused, timed out, no common security mode, a required extension not offered, or no SSID in a reply with `--stamp-zero-ssid stop`. Also a call that an older gotwampd does not know | `ping`: the document, with an `error` event. Otherwise empty |
 | 5 | `ping`: a threshold (`--fail-on`) was breached, also when no reply arrived. With `--compare`, that of any value | The document |
 | 6 | `ping`: no threshold was breached, but at least one could not be evaluated: it did not pass either | The document |
-| 130 | Interrupted (SIGINT or SIGTERM) | `ping`: the document, with the summary up to then and `"aborted": true` |
+| 130 | Interrupted (SIGINT or SIGTERM) | `ping`: the document, with the summary up to then and `"aborted": true`, and an `error` with the cause when no packet could be sent |
 
 - Except for a `ping` that lost every packet, a command that fails writes one line to stderr that starts with `gotwamp: `. The text is for people and can change. Decide by the exit status and, for a failed run, by `reason`
+- Output that cannot be written, such as to a pipe whose reader has gone away (`gotwamp watch | head -1`), is status 1
+- The first SIGINT or SIGTERM stops a `ping`, which still prints its summary, and cancels any other command. The second ends the process within a second, whatever it waits for
 - There is no JSON document for errors other than those of a run. When stdout is empty, the exit status tells what happened
 - When the connection to gotwampd breaks during a `ping --json`, nothing is on stdout. `--output jsonl` has the events up to then
 - The values of `reason` are listed in [SPEC §9.5](../SPEC.md#95-grpc-api), and `gotwamp capabilities --json` prints them
 
 ## Stability
 
-From v0.1.0 on, the JSON output is additive between releases of v0.x ([ADR 0022](../adr/0022-json-output-stability.md)). This holds for what the commands print with `--output json` and `jsonl`, and for the JSON Lines files of `export.jsonl`. What a reader can rely on:
+From v0.9.0 on, the JSON output is additive between releases of v0.x ([ADR 0022](../adr/0022-json-output-stability.md)). This holds for what the commands print with `--output json` and `jsonl`, and for the JSON Lines files of `export.jsonl`. What a reader can rely on:
 
 - **Things are added.** New fields, new enum values and new kinds of events and records can come in any version. Ignore what you do not know: do not fail on it, and do not use a schema that refuses it
 - **Nothing is renamed or removed without a warning.** It is announced under "Deprecated" in the [CHANGELOG](../../CHANGELOG.md) at least one minor version before it happens: what v0.N announces goes in v0.N+1 at the earliest, never in a patch release. A change of the type, the unit or the meaning of a field counts as its removal
@@ -119,7 +121,7 @@ A test is a sequence of events. Each event has exactly one of `started`, `packet
 2. `packet` for each reply and `lost` for each packet without one. `-q` leaves both out
 3. `summary` at the end, or `error` when the run failed. A run that fails before it is set up has no `started`
 
-`dropped` occurs only in `watch`, when the reader is too slow. `comparison` occurs only with [`--compare`](#comparisons).
+`dropped` tells that `count` events are missing, because the reader was too slow for them. In `ping` these are `packet` and `lost` events only, and the `summary` counts their packets all the same; in `watch` they can be of any kind. `comparison` occurs only with [`--compare`](#comparisons).
 
 The output is the same with and without `--direct`.
 
@@ -195,7 +197,7 @@ The `packet` event of the second reply is left out.
         "remote": {
           "address": "127.0.0.1",
           "port": 26665,
-          "control_port": 0
+          "control_port": 37389
         },
         "sid": "fwAAAe7bMUCB5HEZu9Vg0w==",
         "started_at": "2026-12-27T06:40:00.507473167Z",
@@ -329,12 +331,13 @@ The `packet` event of the second reply is left out.
         "remote": {
           "address": "127.0.0.1",
           "port": 26665,
-          "control_port": 0
+          "control_port": 37389
         },
         "sid": "fwAAAe7bMUCB5HEZu9Vg0w==",
         "started_at": "2026-12-27T06:40:00.507562399Z",
         "ended_at": "2026-12-27T06:40:00.517701589Z",
         "sent": 2,
+        "send_errors": 0,
         "received": 2,
         "lost": 0,
         "loss_ratio": 0,
@@ -540,6 +543,7 @@ The `packet` event of the second reply is left out.
 - `rtt` is without the processing time of the reflector, `rtt_raw` with it
 - `fwd_delay` and `rev_delay` mean something only when `owd_valid` is true, which needs synchronized clocks on both sides. `clock.max_clock_error` is their error bound
 - `spec` is what was asked for. `negotiation` is what the peer agreed to
+- `send_errors` counts the packets that this host could not send, for example for want of a route or because its own packet filter refused them. They are not in `sent` or `lost`. With any of them the loss is not `usable` (`QUALITY_REASON_SEND_ERRORS`), and a threshold on it is not evaluated, unless it is breached whatever had become of them. When none could be sent, an `error` with the cause follows the summary. An older gotwampd does not count them, and has 0
 - `not_sent_too_large` counts the packets that this host refused to send because they exceed the MTU of its interface, which only happens with `--dont-fragment`, and `not_sent_mtu` is that MTU in octets of the IP packet (0 when nothing was refused, or it is not known). They are in `sent` and in `lost`: `lost` less `not_sent_too_large` were lost on the way. An older gotwampd refuses nothing, and has 0 in both
 - `quality` says of each metric whether it is `usable`, with the `reasons` when it is not ([SPEC §7.7](../SPEC.md#77-result-quality-and-thresholds)). A metric with fewer samples than `--min-samples` is not usable, and neither are one-way delays without synchronized clocks. `one_way` has the clock error that both ends told (`error_bound`)
 
@@ -1035,7 +1039,7 @@ What the peer supports cannot be known without asking it, so there is no `negoti
   "source": "SESSION_SOURCE_API",
   "last_error": {
     "stage": "RUN_STAGE_CONNECT",
-    "message": "connect: dial tcp 127.0.0.1:45073: connect: connection refused",
+    "message": "dial tcp 127.0.0.1:45073: connect: connection refused",
     "accept": 0,
     "reason": "RUN_ERROR_REASON_CONNECT_FAILED"
   },
@@ -1122,7 +1126,7 @@ What the peer supports cannot be known without asking it, so there is no `negoti
 {
   "error": {
     "stage": "RUN_STAGE_CONNECT",
-    "message": "connect: dial tcp 127.0.0.1:32887: connect: connection refused",
+    "message": "dial tcp 127.0.0.1:32887: connect: connection refused",
     "accept": 0,
     "reason": "RUN_ERROR_REASON_CONNECT_FAILED"
   },
@@ -1138,7 +1142,7 @@ What the peer supports cannot be known without asking it, so there is no `negoti
 
 ```json
 {
-  "version": "v0.1.0",
+  "version": "v0.9.0",
   "commit": "5d15731",
   "go_version": "go1.27.5",
   "started_at": "2026-12-27T01:11:54.584086710Z",
@@ -1278,7 +1282,7 @@ The lists in the next two examples are shortened to one entry each.
 {
   "commit": "5d15731",
   "go_version": "go1.27.5",
-  "version": "v0.1.0"
+  "version": "v0.9.0"
 }
 ```
 
@@ -1335,7 +1339,7 @@ The lists in the next two examples are shortened to one entry each.
 {
   "name": "tokyo",
   "target": "192.0.2.10",
-  "ipv": "",
+  "ipv": "auto",
   "source": "",
   "control_group": "",
   "schedule": {
@@ -1522,7 +1526,7 @@ Every list is shortened to one entry in the examples.
 ```json
 {
   "local": {
-    "version": "v0.1.0",
+    "version": "v0.9.0",
     "commit": "5d15731",
     "go_version": "go1.27.5",
     "platform": "linux/amd64",
@@ -1597,7 +1601,7 @@ Every list is shortened to one entry in the examples.
   "daemon": {
     "state": "known",
     "capabilities": {
-      "version": "v0.1.0",
+      "version": "v0.9.0",
       "commit": "5d15731",
       "go_version": "go1.27.5",
       "platform": "linux/amd64",
@@ -1708,6 +1712,8 @@ In the messages of the API that the commands print. Fields that are not in the t
 | `JitterStats` | `pdv_rtt_p95`, `pdv_rtt_p99`, `pdv_rtt_p999`, `rtt_stddev`, `jitter_p95_p50` | No reply could be used |
 | `JitterStats` | `jitter_rfc3550` | Fewer than two replies could be used, as in `ping -c 1`: one has no variation |
 | `JitterStats` | `ipdv_rtt_mean`, `ipdv_rtt_max`, `ipdv_rtt_p95`, `ipdv_fwd_mean`, `ipdv_fwd_max`, `ipdv_fwd_p95`, `ipdv_rev_mean`, `ipdv_rev_max`, `ipdv_rev_p95` | No two packets in a row were answered |
+| `HopStats` | `fwd_min`, `fwd_max`, `fwd` | No reply arrived, or the reflector reported a TTL larger than the one sent, such as 255 for one that it cannot read; also 0 hops from an older gotwampd |
+| `HopStats` | `rev_min`, `rev_max`, `rev` | No reply arrived, or the kernel did not tell the TTL of any; also 0 hops from an older gotwampd |
 | `RunSummary` | `dscp_reflected` | No reply carried DSCP and ECN (RFC 7750, or the STAMP Class of Service TLV) |
 | `RunSummary` | `stamp` | The test sent no STAMP packets, or not known: the result was stored by a version that did not record it, or comes from an older gotwampd |
 | `StampSummary` | `location`, `timestamp_information`, `direct_measurement`, `follow_up_telemetry` | No reply had it |

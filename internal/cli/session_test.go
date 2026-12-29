@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -115,6 +116,37 @@ func TestSessionAddWithFlags(t *testing.T) {
 		if code, _, _ := h.run(t.Context(), args...); code != ExitUsage {
 			t.Errorf("%v: exit %d, want %d", args, code, ExitUsage)
 		}
+	}
+}
+
+// TestSessionLabels: --label takes a value as it is, whatever is in it.
+func TestSessionLabels(t *testing.T) {
+	h := newHarness(t)
+	for _, tc := range []struct {
+		flags []string
+		want  map[string]string
+	}{
+		{[]string{"site=lab", "link=backup"}, map[string]string{"site": "lab", "link": "backup"}},
+		{[]string{`note="hi"`}, map[string]string{"note": `"hi"`}},
+		{[]string{"q=a,b=c"}, map[string]string{"q": "a,b=c"}},
+		{[]string{`q="x=y", z`}, map[string]string{"q": `"x=y", z`}},
+		{[]string{"empty="}, map[string]string{"empty": ""}},
+	} {
+		args := []string{"session", "add", "lab", "--target", "192.0.2.20"}
+		for _, l := range tc.flags {
+			args = append(args, "--label", l)
+		}
+		code, _, errs := h.run(t.Context(), args...)
+		if code != ExitOK {
+			t.Errorf("%q: exit %d: %s", tc.flags, code, errs)
+			continue
+		}
+		if got := h.fake.last("CreateSession").(*gotwampv1.CreateSessionRequest).GetSpec().GetLabels(); !maps.Equal(got, tc.want) {
+			t.Errorf("%q: labels %q, want %q", tc.flags, got, tc.want)
+		}
+	}
+	if code, _, errs := h.run(t.Context(), "session", "add", "lab", "--target", "192.0.2.20", "--label", "site"); code != ExitUsage || !strings.Contains(errs, `--label "site" is not KEY=VALUE`) {
+		t.Errorf("a label without a value: exit %d: %s", code, errs)
 	}
 }
 
@@ -269,6 +301,34 @@ func TestParseSessionFile(t *testing.T) {
 			t.Errorf("%s: accepted %q", name, doc)
 		}
 	}
+	// What the file says and the request to gotwampd cannot: an empty list,
+	// which would become that of sender.defaults, and a second session.
+	for doc, want := range map[string]string{
+		"extensions: []\n":                              "extensions: the API cannot ask for an empty list",
+		"mode: full\nextensions: []\n":                  "extensions: the API cannot ask for an empty list",
+		"mode: light\nstamp_tlvs: []\n":                 "stamp_tlvs: the API cannot ask for an empty list",
+		"require_extensions: []\n":                      "require_extensions: the API cannot ask for an empty list",
+		"stamp_tlvs: []\n":                              "stamp_tlvs: the API cannot ask for an empty list",
+		"name: a\ntarget: x\n---\nname: b\ntarget: x\n": "the file has more than one YAML document",
+		"name: a\ntarget: x\n---\n---\nname: b\n":       "the file has more than one YAML document",
+		"name: a\ntarget: x\n---\n}\n":                  "the file has more than one YAML document",
+	} {
+		if _, err := parseSessionFile([]byte(doc)); err == nil || !strings.HasPrefix(err.Error(), want) {
+			t.Errorf("%q: %v, want %q", doc, err, want)
+		}
+	}
+	for _, doc := range []string{
+		"name: a\ntarget: x\nextensions:\n",
+		// Those of the other mode are not taken from sender.defaults.
+		"name: a\ntarget: x\nmode: light\nextensions: []\nrequire_extensions: []\n",
+		"name: a\ntarget: x\nmode: full\nstamp_tlvs: []\n",
+		"name: a\ntarget: x\nstamp: false\nstamp_tlvs: []\n",
+		"---\nname: a\ntarget: x\n---\n", "name: a\ntarget: x\n...\n",
+	} {
+		if s, err := parseSessionFile([]byte(doc)); err != nil || s.GetName() != "a" {
+			t.Errorf("%q: %v, %v", doc, s, err)
+		}
+	}
 	s, err := parseSessionFile([]byte("name: a\ntarget: x\ncontrol_port: 8620\nttl: 64\ninterval: 1s\ncontrol_dscp: cs6\nzero_addresses: true\nend_delay: 1s\nmode: full\npadding_fill: random\n"))
 	if err != nil {
 		t.Fatal(err)
@@ -342,17 +402,23 @@ func TestStatsAndWatch(t *testing.T) {
 		{Session: "tokyo", Event: &gotwampv1.TestEvent_Lost{Lost: &gotwampv1.PacketLost{Seq: 4}}},
 		{Event: &gotwampv1.TestEvent_Dropped{Dropped: &gotwampv1.EventsDropped{Count: 7}}},
 	}
-	code, out, _ = h.run(t.Context(), "watch", "tokyo", "--packets")
+	// The fake ends the stream after its events, as gotwampd does when it
+	// stops. A watch has no end of its own.
+	const ended = "gotwamp: the watch ended: gotwampd has stopped\n"
+	code, out, errs := h.run(t.Context(), "watch", "tokyo", "--packets")
+	if code != ExitUnavailable || errs != ended {
+		t.Errorf("watch of a gotwampd that stops: exit %d, want %d: %q", code, ExitUnavailable, errs)
+	}
 	for _, want := range []string{"tokyo            window 3/3 received", "error in connect: refused", "seq=4   *LOST*", "(7 events dropped"} {
-		if code != ExitOK || !strings.Contains(out, want) {
+		if !strings.Contains(out, want) {
 			t.Errorf("watch lacks %q:\n%s", want, out)
 		}
 	}
 	if req := h.fake.last("WatchResults").(*gotwampv1.WatchResultsRequest); !req.GetPackets() || req.GetSessions()[0] != "tokyo" {
 		t.Errorf("WatchResults request = %v", req)
 	}
-	code, out, _ = h.run(t.Context(), "watch", "--json")
-	if lines := strings.Split(strings.TrimSpace(out), "\n"); code != ExitOK || len(lines) != 4 || !json.Valid([]byte(lines[0])) {
+	code, out, errs = h.run(t.Context(), "watch", "--json")
+	if lines := strings.Split(strings.TrimSpace(out), "\n"); code != ExitUnavailable || errs != ended || len(lines) != 4 || !json.Valid([]byte(lines[0])) {
 		t.Errorf("watch --json: %d\n%s", code, out)
 	}
 }

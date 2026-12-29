@@ -217,12 +217,19 @@ func TestCancel(t *testing.T) {
 // the end of the input the calls in progress have drainTime.
 func TestCallLimit(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		c := dialServer(t.Context(), t, testServer())
+		var log bytes.Buffer
+		s := testServer()
+		s.Log = slog.New(slog.NewTextHandler(&log, nil))
+		c := dialServer(t.Context(), t, s)
 		for i := range maxCalls {
 			c.send(waitCall, i)
 		}
 		c.send(waitCall, maxCalls)
 		c.receive(fmt.Sprintf(`{"jsonrpc":"2.0","id":%d,"result":{"resultType":"complete",%s,"content":[{"type":"text","text":"too many calls`, maxCalls, serverMeta))
+		synctest.Wait()
+		if got := log.String(); strings.Count(got, "\n") != 1 || !strings.Contains(got, `msg="tool failed" tool=wait err="too many calls in progress`) {
+			t.Errorf("logged %q", got)
+		}
 		start := time.Now()
 		_ = c.in.Close()
 		for range maxCalls { // they fail with their context

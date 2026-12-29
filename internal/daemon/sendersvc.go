@@ -29,8 +29,6 @@ type senderService struct {
 	runner *runner
 	sched  *schedule.Scheduler // nil when the sender role is off
 	store  store.Store
-	// drop frees the results and the metrics of a deleted session.
-	drop func(session string)
 	// stopped tells that a session was stopped and has no run any more.
 	// What it starts with after StartSession is a start, not a continuation.
 	stopped func(session string)
@@ -63,10 +61,10 @@ type adHocRun struct {
 // with runCtx.
 //
 //declscope:shared // Start registers it
-func newSenderService(runCtx context.Context, cfg *liveConfig, r *runner, sched *schedule.Scheduler, st store.Store, drop, stopped func(string), dg *delegation, log *slog.Logger) *senderService {
+func newSenderService(runCtx context.Context, cfg *liveConfig, r *runner, sched *schedule.Scheduler, st store.Store, stopped func(string), dg *delegation, log *slog.Logger) *senderService {
 	limits := cfg.get().Daemon.Limits
 	return &senderService{
-		runCtx: runCtx, cfg: cfg, runner: r, sched: sched, store: st, drop: drop, stopped: stopped, delegation: dg, log: log,
+		runCtx: runCtx, cfg: cfg, runner: r, sched: sched, store: st, stopped: stopped, delegation: dg, log: log,
 		maxTests: max(limits.MaxConcurrentTests, 1), maxWatchers: max(limits.MaxWatchers, 1),
 		deliveryWait: finalDeliveryWait,
 		runs:         map[string]adHocRun{},
@@ -163,6 +161,9 @@ func (s *senderService) planTest(spec *gotwampv1.TestSpec, delegated bool) (*tes
 	if !cfg.Sender.Enabled {
 		return nil, status.Error(codes.FailedPrecondition, "the sender role is disabled (sender.enabled: false)")
 	}
+	if err := checkSpecLists(spec); err != nil {
+		return nil, err
+	}
 	test, err := testrun.NewAdHoc(cfg, s.cfg.keys, spec)
 	if err != nil {
 		return nil, invalid("%v", err)
@@ -200,7 +201,7 @@ const finalDeliveryWait = 5 * time.Second
 // deliver waits for the sender of a finished run to deliver its last
 // events. A client that does not take them within deliveryWait, or one
 // beyond the maxTests RPCs already waiting so, has its RPC ended, which
-// releases the blocked Send and everything the RPC holds (Codex M1).
+// releases the blocked Send and everything the RPC holds.
 func (s *senderService) deliver(sent <-chan error, log *slog.Logger) error {
 	select {
 	case err := <-sent:
@@ -266,6 +267,8 @@ func schedError(name string, err error) error {
 	switch {
 	case errors.Is(err, schedule.ErrNotFound):
 		return status.Errorf(codes.NotFound, "no session %q", name)
+	case errors.Is(err, schedule.ErrExists):
+		return status.Errorf(codes.AlreadyExists, "session %q exists", name)
 	case errors.Is(err, schedule.ErrTooMany):
 		return status.Errorf(codes.ResourceExhausted, "cannot create session %q: %v (daemon.limits.max_sessions)", name, err)
 	case errors.Is(err, schedule.ErrClosed):
@@ -361,14 +364,7 @@ func (s *senderService) CreateSession(_ context.Context, req *gotwampv1.CreateSe
 	if err != nil {
 		return nil, err
 	}
-	if _, err := sched.Get(spec.Name); err == nil {
-		return nil, status.Errorf(codes.AlreadyExists, "session %q exists", spec.Name)
-	}
 	if err := sched.Add(spec); err != nil {
-		if _, gerr := sched.Get(spec.Name); gerr == nil {
-			// Created meanwhile by a concurrent request.
-			return nil, status.Errorf(codes.AlreadyExists, "session %q exists", spec.Name)
-		}
 		return nil, schedError(spec.Name, err)
 	}
 	s.log.Info("session created", "session", spec.Name)
@@ -447,7 +443,6 @@ func (s *senderService) DeleteSession(_ context.Context, req *gotwampv1.DeleteSe
 	if err := sched.Remove(name); err != nil {
 		return nil, schedError(name, err)
 	}
-	s.drop(name)
 	s.log.Info("session deleted", "session", name)
 	return &gotwampv1.DeleteSessionResponse{}, nil
 }
@@ -569,7 +564,7 @@ func (s *senderService) WatchResults(req *gotwampv1.WatchResultsRequest, stream 
 				dropped = d
 			}
 			// Nothing of the event outlives its delivery: a watch keeps no
-			// session definition, deleted or not (Codex M8).
+			// session definition, deleted or not.
 			if ev := storeEvent(e); ev != nil {
 				if err := stream.Send(ev); err != nil {
 					return err

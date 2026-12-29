@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"maps"
 	"math"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"slices"
@@ -30,6 +31,19 @@ func TestRunSummaryInvalid(t *testing.T) {
 	}
 }
 
+// TestRunSummaryControlPort: the remote end of a Full test has the port of the
+// Server, and that of a Light one, which has none, 0.
+func TestRunSummaryControlPort(t *testing.T) {
+	s := sender.Summary{Remote: netip.MustParseAddrPort("192.0.2.10:50000")}
+	for mode, want := range map[gotwampv1.Mode]uint32{gotwampv1.Mode_MODE_FULL: 8620, gotwampv1.Mode_MODE_LIGHT: 0} {
+		spec := &gotwampv1.TestSpec{Mode: mode, ControlPort: 8620}
+		p := SummaryProto(s, "", "r", spec, nil, gotwampv1.SummaryKind_SUMMARY_KIND_RUN)
+		if p.GetRemote().GetControlPort() != want || p.GetRemote().GetPort() != 50000 || p.GetLocal().GetControlPort() != 0 {
+			t.Errorf("%v: local %v, remote %v, want control port %d", mode, p.GetLocal(), p.GetRemote(), want)
+		}
+	}
+}
+
 // TestRunSummaryCounters: the counters and flags of sender.Summary reach
 // the RunSummary (B21).
 func TestRunSummaryCounters(t *testing.T) {
@@ -37,14 +51,14 @@ func TestRunSummaryCounters(t *testing.T) {
 	s.SID = wire.SID{1}
 	s.NegativeOWD, s.InvalidRTT, s.TxMissing, s.TxInvalid, s.Unsupported = 1, 2, 3, 4, 5
 	s.Malformed, s.AuthFailed, s.Late, s.Stray, s.ForeignSource = 6, 7, 8, 9, 10
-	s.NotSentTooLarge, s.NotSentMTU = 11, 1400
+	s.NotSentTooLarge, s.NotSentMTU, s.SendErrors = 11, 1400, 12
 	s.MaxClockErrorUnknown, s.TxTimestamps = true, true
 	s.Jitter.IPDVForward = stats.Distribution{Count: 2, Max: 3 * time.Millisecond, P95: 2 * time.Millisecond}
 	s.Jitter.IPDVReverse = stats.Distribution{Count: 2, Max: 5 * time.Millisecond, P95: 4 * time.Millisecond}
 	p := SummaryProto(s, "", "r", nil, nil, gotwampv1.SummaryKind_SUMMARY_KIND_RUN)
 	j := p.GetJitter()
 	if len(p.GetSid()) != 16 || p.GetSid()[0] != 1 || p.GetNegativeOwd() != 1 || p.GetInvalidRtt() != 2 ||
-		p.GetTxTimestampMissing() != 3 || p.GetTxTimestampInvalid() != 4 || p.GetNotSentTooLarge() != 11 || p.GetNotSentMtu() != 1400 || p.GetUnsupportedTimestampFormat() != 5 ||
+		p.GetTxTimestampMissing() != 3 || p.GetTxTimestampInvalid() != 4 || p.GetNotSentTooLarge() != 11 || p.GetNotSentMtu() != 1400 || p.GetSendErrors() != 12 || p.GetUnsupportedTimestampFormat() != 5 ||
 		!p.GetClock().GetMaxClockErrorUnknown() || !p.GetClock().GetTxTimestamps() || p.GetDscpReflected() != nil ||
 		j.GetIpdvFwdMax().AsDuration() != 3*time.Millisecond || j.GetIpdvFwdP95().AsDuration() != 2*time.Millisecond ||
 		j.GetIpdvRevMax().AsDuration() != 5*time.Millisecond || j.GetIpdvRevP95().AsDuration() != 4*time.Millisecond {
@@ -56,6 +70,11 @@ func TestRunSummaryCounters(t *testing.T) {
 	// None is 0, not unknown.
 	if p := SummaryProto(sender.Summary{}, "", "r", nil, nil, gotwampv1.SummaryKind_SUMMARY_KIND_RUN); p.RepliesDiscarded == nil {
 		t.Error("a summary without discards does not say so")
+	}
+	// So are the hops: 0 with a count, and unset without one (SPEC §7.1).
+	h := SummaryProto(sender.Summary{Summary: stats.Summary{ReverseHops: stats.Hops{Count: 3, Max: 2}}}, "", "r", nil, nil, gotwampv1.SummaryKind_SUMMARY_KIND_RUN).GetHops()
+	if h.FwdMin != nil || h.FwdMax != nil || h.Fwd != nil || h.RevMin == nil || h.Rev == nil || h.GetRevMin() != 0 || h.GetRevMax() != 2 || h.GetRev() != 0 {
+		t.Errorf("hops = %v", h)
 	}
 	if ev := ErrorEvent(store.RunError{Stage: "internal", Message: "panic"}); ev.GetError().GetStage() != gotwampv1.RunStage_RUN_STAGE_INTERNAL {
 		t.Errorf("stage internal = %v", ev.GetError().GetStage())

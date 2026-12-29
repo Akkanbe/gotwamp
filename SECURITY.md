@@ -25,8 +25,6 @@ to be credited.
 | The latest v0.x release | Yes |
 | Older v0.x releases | No: update to the latest |
 
-Until the first release, this means the current `main`.
-
 ## Scope
 
 In scope is everything built from this repository: `gotwampd`, `gotwamp`, the packages and the container image, and

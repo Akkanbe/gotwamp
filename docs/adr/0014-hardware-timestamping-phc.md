@@ -21,7 +21,7 @@ NIC hardware timestamps improve the accuracy of T2 / T4 (and the sender's T1') b
   - v0.x does not correct the offset between the PHC and CLOCK_REALTIME. Measuring and correcting it with PTP_SYS_OFFSET is a future extension.
 - **Safeguards**: When the assumption breaks, fall back to software timestamps.
   - Receive: If the NIC timestamp and the kernel software timestamp of the same datagram differ by more than ±1ms, use the software timestamp (`RxMeta.HardwareRejected`).
-  - Transmit: An inconsistent T1' is discarded by the sender's sanity check (SPEC §8.2) and counted in `tx_timestamp_invalid`.
+  - Transmit: An inconsistent T1' is discarded by the sender's sanity check (SPEC §8.2) and counted in `tx_timestamp_invalid`. So is that of a reply whose NIC receive timestamp was rejected: a PHC that is ahead by less than the RTT passes the check.
   - As a result, timestamps from a TAI PHC or an unsynchronized PHC are never used silently.
 - **NIC configuration**:
   - Check capabilities with ETHTOOL_GET_TS_INFO. The receive filter `all` is required. Transmit is required only when the sender uses it.

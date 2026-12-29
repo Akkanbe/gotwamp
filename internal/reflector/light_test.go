@@ -705,6 +705,7 @@ func TestACL(t *testing.T) {
 				netip.MustParsePrefix("192.0.2.0/30"),
 				netip.MustParsePrefix("::ffff:198.51.100.0/120"), // IPv4-mapped form of 198.51.100.0/24
 				netip.MustParsePrefix("2001:db8:1::/48"),
+				netip.MustParsePrefix("fe80::2/128"),
 			},
 		}, reflector.Deps{})
 		meta := tstamp.RxMeta{TTL: 64, TOS: -1}
@@ -720,6 +721,8 @@ func TestACL(t *testing.T) {
 			{1, "[2001:db8:1::5]:1", true},
 			{1, "[2001:db8:2::5]:1", false},
 			{0, "203.0.113.1:1", false},
+			{1, "[fe80::2%eth0]:1", true}, // the kernel reports the zone
+			{1, "[fe80::3%eth0]:1", false},
 		}
 		var drops uint64
 		for _, tt := range tests {
@@ -734,8 +737,127 @@ func TestACL(t *testing.T) {
 		if got := h.dropped(reflector.DropACL); got != drops {
 			t.Errorf("acl drops = %d, want %d", got, drops)
 		}
-		if f := h.light.Flows(); len(f) != 4 {
+		if f := h.light.Flows(); len(f) != 5 {
 			t.Errorf("dropped packets created flows: %+v", f)
+		}
+	})
+}
+
+// TestLightLoop: a packet from an address and port that the reflector answers
+// from would make it answer itself without end. A sender on the same port, with
+// an address that no listener has there, is answered.
+func TestLightLoop(t *testing.T) {
+	addr := netip.MustParseAddrPort
+	const vrf = 7 // vrf-a, with eth5 (8) and eth6
+	host := func(vrf int, addrs ...string) (list []tstamp.HostAddress) {
+		for _, a := range addrs {
+			list = append(list, tstamp.HostAddress{Addr: netip.MustParseAddr(a), VRF: vrf})
+		}
+		return list
+	}
+	cfg := reflector.Config{Listeners: []netip.AddrPort{
+		addr("0.0.0.0:862"), addr("[::]:862"), addr("192.0.2.9:64364"), addr("192.0.2.8:64365"),
+		addr("0.0.0.0:863"), addr("0.0.0.0:866"), addr("[fe80::7%eth0]:864"), addr("0.0.0.0:865"), addr("0.0.0.0:867"),
+	}, ListenerInterfaces: []string{4: "vrf-a", 5: "eth1", 8: "eth5"}}
+	synctest.Test(t, func(t *testing.T) {
+		h := start(t, cfg, reflector.Deps{
+			HostAddresses: func() ([]tstamp.HostAddress, map[int]int, error) {
+				return slices.Concat(
+					host(0, "127.0.0.1", "192.0.2.1", "192.0.2.2", "198.51.100.9", "2001:db8::1", "2001:db8::2", "fe80::1%eth0", "fe80::7%eth0"),
+					host(vrf, "10.0.0.1", "10.0.0.2", "192.0.2.2"),
+				), map[int]int{vrf: vrf, 8: vrf, 9: vrf}, nil
+			},
+			InterfaceIndex: func(name string) (int, error) {
+				return map[string]int{"vrf-a": vrf, "eth1": 3, "eth5": 8}[name], nil
+			},
+		})
+		for _, tt := range []struct {
+			name     string
+			listener int
+			from, to string
+			answered bool
+		}{
+			{"itself", 0, "192.0.2.1:862", "192.0.2.1", false},
+			{"itself over IPv6", 1, "[2001:db8::1]:862", "2001:db8::1", false},
+			{"itself on a link", 1, "[fe80::1%eth0]:862", "fe80::1", false},
+			{"another listener", 0, "192.0.2.9:64364", "192.0.2.1", false},
+			{"another listener on a link", 1, "[fe80::7%eth0]:864", "fe80::1", false},
+			{"another address", 0, "192.0.2.2:862", "192.0.2.1", false},
+			{"another address over IPv6", 1, "[2001:db8::2]:862", "2001:db8::1", false},
+			{"the port of another wildcard listener", 0, "192.0.2.2:865", "192.0.2.1", false},
+			{"a loopback address that no interface has", 0, "127.0.0.77:862", "192.0.2.1", false},
+			// Of a prefix that is local as a whole only the packets from an
+			// address to itself are known: the reply to another one is.
+			{"itself, of a local prefix", 0, "203.0.113.1:862", "203.0.113.1", false},
+			{"another address, of a local prefix", 0, "203.0.113.1:862", "192.0.2.1", true},
+			{"the reply to it", 0, "192.0.2.1:862", "203.0.113.1", false},
+			{"in a VRF", 4, "10.0.0.2:863", "10.0.0.1", false},
+			{"in a VRF, on one of its interfaces", 8, "10.0.0.2:867", "10.0.0.1", false},
+			{"in a VRF, between two of its listeners", 8, "10.0.0.2:863", "10.0.0.1", false},
+			{"on an interface", 5, "198.51.100.9:866", "198.51.100.9", false},
+			{"on an interface, between two addresses of others", 5, "192.0.2.2:866", "192.0.2.1", false},
+			{"on an interface, from an address of another", 5, "192.0.2.1:866", "198.51.100.9", false},
+			{"from a listener on an interface to one on none", 0, "192.0.2.1:866", "198.51.100.9", false},
+
+			{"a sender on the host", 0, "192.0.2.1:50000", "192.0.2.1", true},
+			{"a sender on the port of the reflector", 0, "198.51.100.1:862", "192.0.2.1", true},
+			{"the address of one listener with the port of another", 2, "192.0.2.8:64364", "192.0.2.9", true},
+			{"the port of a listener on one address, from another", 0, "192.0.2.1:64364", "192.0.2.1", true},
+			{"the same address on another link", 1, "[fe80::1%eth3]:862", "fe80::3", true},
+			{"the address of a listener on another link", 1, "[fe80::7%eth3]:864", "fe80::3", true},
+			{"an address that the host has in a VRF, outside it", 0, "10.0.0.2:862", "192.0.2.1", true},
+			{"an address that the host has outside the VRF, in it", 4, "192.0.2.1:863", "10.0.0.1", true},
+			{"a port that only the VRF has, outside it", 0, "192.0.2.1:863", "192.0.2.2", true},
+			{"a sender on the port of the reflector, on an interface", 5, "198.51.100.1:866", "198.51.100.9", true},
+		} {
+			meta := tstamp.RxMeta{TTL: 64, TOS: -1, Dst: netip.MustParseAddr(tt.to)}
+			before := h.dropped(reflector.DropLoop)
+			out := h.send(tt.listener, senderPacket(1, 41), addr(tt.from), meta)
+			if answered := len(out) == 1; answered != tt.answered || (h.dropped(reflector.DropLoop) == before) != tt.answered {
+				t.Errorf("%s: answered %v, want %v", tt.name, answered, tt.answered)
+			}
+		}
+	})
+}
+
+// TestLightLoopAddresses: the addresses of the host are those it has now, and a
+// flood of packets does not ask for them each time. Without them, a loop within
+// one address is still known.
+func TestLightLoopAddresses(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		vip, asked := netip.MustParseAddr("192.0.2.100"), 0
+		list, failure := []tstamp.HostAddress{{Addr: vip}}, error(nil)
+		h := start(t, reflector.Config{Listeners: []netip.AddrPort{netip.MustParseAddrPort("0.0.0.0:862")}}, reflector.Deps{
+			HostAddresses: func() ([]tstamp.HostAddress, map[int]int, error) { asked++; return list, nil, failure },
+		})
+		answered := func(from, to netip.Addr) bool {
+			meta := tstamp.RxMeta{TTL: 64, TOS: -1, Dst: to}
+			return len(h.send(0, senderPacket(1, 41), netip.AddrPortFrom(from, 862), meta)) == 1
+		}
+		host := netip.MustParseAddr("192.0.2.1")
+		// A sender measures the address while the host has it.
+		if !answered(netip.MustParseAddr("198.51.100.1"), vip) || answered(vip, host) {
+			t.Error("a sender is not answered, or the reflector answers itself")
+		}
+		for i := range byte(200) {
+			answered(vip, netip.AddrFrom4([4]byte{203, 0, 113, i}))
+		}
+		if asked != 1 {
+			t.Errorf("asked %d times for the addresses in a moment, want once", asked)
+		}
+		// It moves to another host, which then measures from it.
+		list = nil
+		time.Sleep(time.Second)
+		if !answered(vip, host) || asked != 2 {
+			t.Errorf("an address that moved away is not answered, asked %d times", asked)
+		}
+		list = []tstamp.HostAddress{{Addr: vip}}
+		time.Sleep(time.Second)
+		answered(vip, host)
+		failure = syscall.EACCES
+		time.Sleep(time.Second)
+		if answered(vip, host) || answered(host, host) {
+			t.Error("the last addresses that were known, or the address of the packet itself, are answered")
 		}
 	})
 }
@@ -828,8 +950,8 @@ func TestSendRetry(t *testing.T) {
 				c.writeErrs = tt.errs
 				h.send(0, senderPacket(1, 41), senderA, tstamp.RxMeta{TTL: 64, TOS: -1})
 				st := h.light.Status()
-				if c.writes != tt.writes || st.Counters.Reflected != tt.reflected || st.Counters.SendErrors != 1-tt.reflected {
-					t.Errorf("writes %d, reflected %d, send errors %d", c.writes, st.Counters.Reflected, st.Counters.SendErrors)
+				if c.writes != tt.writes || st.Counters.Reflected != tt.reflected || st.Counters.Dropped[reflector.DropSendFailed] != 1-tt.reflected {
+					t.Errorf("writes %d, reflected %d, send errors %d", c.writes, st.Counters.Reflected, st.Counters.Dropped[reflector.DropSendFailed])
 				}
 				if f := h.light.Flows(); len(f) != 1 || f[0].Reflected != tt.reflected || f[0].Received != 1 {
 					t.Errorf("flow = %+v", f)
@@ -1180,7 +1302,7 @@ func TestDropReasonNames(t *testing.T) {
 	for _, r := range reflector.DropReasons() {
 		names = append(names, r.String())
 	}
-	if !slices.Equal(names, []string{"acl", "malformed", "unknown_session", "rate_limit", "not_started", "drained", "auth", "reply_too_large"}) {
+	if !slices.Equal(names, []string{"acl", "malformed", "unknown_session", "rate_limit", "not_started", "drained", "auth", "reply_too_large", "send_failed", "loop"}) {
 		t.Errorf("names = %v", names)
 	}
 	if reflector.DropReason(200).String() != "unknown" {

@@ -618,4 +618,4 @@ Error budget: RFC 2681 §2.7.4 `2·Rsource + Hinitial + Hfinal + Hrefl`; with TW
 * Framing: on the server read 16 octets, dispatch on octet 0, read the remainder (96 for cmd 5, 16 for cmds 2/3, `16·N + 16` for cmds 7/9 after decrypting the first block to learn N); decrypt before HMAC check; abort on any HMAC error.
 * Sockets: one UDP socket per session bound to Sender Port (client) / Receiver Port (reflector), connected or filtered by 5-tuple; a Light reflector may serve many senders on one socket keyed by (src addr, src port) when stateful.
 
-Scratch copies of all source texts remain in `/tmp/claude-1000/-home-yoichis-project-gotwamp/fc257f91-cc6f-4949-9c61-3dc478077325/scratchpad/rfc/` (RFCs, `errata/`, IANA files) and `.../scratchpad/owamp-src/` (reference implementation), should the spec author want to quote further.
+The source texts are public: the RFCs and their errata at <https://www.rfc-editor.org>, the registries at <https://www.iana.org/protocols>, and the reference implementation (`owampd`, `twampd`) at <https://github.com/perfsonar/owamp>.

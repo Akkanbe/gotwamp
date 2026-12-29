@@ -36,9 +36,6 @@ PACKAGES=(
 here="$(cd "$(dirname "$0")" && pwd)"
 root="$(cd "$here/../.." && pwd)"
 dir="${KERNELS_DIR:-${XDG_CACHE_HOME:-$HOME/.cache}/gotwamp-kernels}"
-rm -rf "$dir/tests"
-mkdir -p "$dir/index" "$dir/tests"
-dir="$(cd "$dir" && pwd)"
 
 die() {
 	echo "run.sh: $*" >&2
@@ -48,6 +45,14 @@ die() {
 for tool in go curl xz dpkg-deb cpio zstd ip tc busybox qemu-system-x86_64; do
 	command -v "$tool" >/dev/null || die "$tool not found (see the head of this file)"
 done
+
+mkdir -p "$dir/index"
+dir="$(cd "$dir" && pwd)"
+# A log of an earlier run is not one of this run, which may end before a guest
+# has started.
+rm -f "$dir"/*/log
+tests="$(mktemp -d)"
+trap 'rm -rf "$tests"' EXIT
 
 # fetch VERSION: put the newest kernel of VERSION, its veth module and its
 # release into $dir/VERSION. The packages are checked against the checksums of
@@ -106,8 +111,10 @@ with_libs() {
 
 for spec in "${PACKAGES[@]}"; do
 	read -r name pkg args <<<"$spec"
-	(cd "$root" && CGO_ENABLED=0 go test -c -tags=integration -o "$dir/tests/$name.test" "$pkg")
-	echo "-test.v $args" >"$dir/tests/$name.args"
+	(cd "$root" && CGO_ENABLED=0 go test -c -tags=integration -o "$tests/$name.test" "$pkg")
+	# A test that hangs ends with the stacks of its goroutines, and the packages
+	# after it still run.
+	echo "-test.v -test.timeout=4m $args" >"$tests/$name.args"
 done
 
 accel=tcg,thread=multi
@@ -125,12 +132,12 @@ for version in "$@"; do
 	install -m 755 "$here/init" "$guest/init"
 	with_libs "$guest" "$(command -v ip)"
 	with_libs "$guest" "$(command -v tc)"
-	cp "$dir/tests"/* "$guest/tests/"
+	cp "$tests"/* "$guest/tests/"
 	[[ ! -f "$dir/$version/veth.ko" ]] || cp "$dir/$version/veth.ko" "$guest/"
 	(cd "$guest" && find . | cpio -o -H newc --quiet) | gzip -1 >"$dir/$version/initramfs.gz"
 	rm -rf "$guest"
 
-	timeout 1200 qemu-system-x86_64 -accel "$accel" -cpu max -smp 2 -m 2048 \
+	timeout 600 qemu-system-x86_64 -accel "$accel" -cpu max -smp 2 -m 2048 \
 		-nodefaults -no-reboot -display none -serial stdio -nic none \
 		-kernel "$dir/$version/vmlinuz" -initrd "$dir/$version/initramfs.gz" \
 		-append "console=ttyS0 quiet panic=-1 rdinit=/init" </dev/null |
@@ -146,7 +153,13 @@ for version in "$@"; do
 			pass = fail = skip = 0
 		}' "$log"
 	grep -E '^ *--- (FAIL|SKIP)|^panic:|this kernel' "$log" || true
-	if ! grep -q '^KERNELS done' "$log" || grep -qE '^KERNELS exit [a-z]+ [1-9]' "$log"; then
+	# Every package has to end with status 0 after a test that passed: a
+	# pattern that matches no test any more is not a success.
+	good="$(awk '
+		/^ *--- PASS/ { pass++ }
+		/^KERNELS exit/ { if ($4 == 0 && pass) n++; pass = 0 }
+		END { print n + 0 }' "$log")"
+	if ! grep -q '^KERNELS done' "$log" || ((good != ${#PACKAGES[@]})); then
 		echo "FAILED on Linux $version"
 		failed=1
 	fi
