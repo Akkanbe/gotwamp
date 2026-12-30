@@ -32,6 +32,7 @@ func TestSTAMPTLVs(t *testing.T) {
 		}
 		info := wire.TimestampInfo{SyncIn: wire.SyncPTP, MethodIn: wire.TimestampHWAssist, SyncOut: wire.SyncGNSS, MethodOut: wire.TimestampSWLocal}
 		l := newLink()
+		l.tos = 3 // not the DSCP asked for, and Congestion Experienced
 		l.writeErr = func(seq uint32, _ int) error {
 			if seq == 1 {
 				return errors.New("not sent")
@@ -39,6 +40,12 @@ func TestSTAMPTLVs(t *testing.T) {
 			return nil
 		}
 		l.stamp = func(seq uint32, tlvs []byte) {
+			for v, rest := wire.NextTLV(tlvs); v != nil; v, rest = wire.NextTLV(rest) {
+				// Packet 1 was not transmitted.
+				if want := (wire.DirectMeasurement{SenderTx: max(seq, 1)}); v.Type() == wire.TLVDirectMeasurement && v.DirectMeasurement() != want {
+					t.Errorf("packet %d sent with direct measurement %+v", seq, v.DirectMeasurement())
+				}
+			}
 			f := wire.TLVFacts{Location: location(seq), ReportLocation: true, Timestamps: info, TOS: 10<<2 | 3, OnlyDSCP: -1, Counted: true, Received: 100 + seq, Transmitted: 200 + seq}
 			if seq > 0 {
 				f.FollowUp = wire.FollowUp{Seq: seq - 1, Timestamp: ntptime.FromTime(sentAt), Method: wire.TimestampHWAssist}
@@ -75,6 +82,9 @@ func TestSTAMPTLVs(t *testing.T) {
 			if c := *r.ClassOfService; c.DSCP1 != 34 || c.DSCP2 != 10 || c.ECN != 3 || !p.Record.HasDSCPECN || p.Record.DSCPECN != 10<<2|3 {
 				t.Errorf("packet %d: class of service %+v, record %+v", seq, c, p.Record)
 			}
+			if p.TOS != 3 {
+				t.Errorf("packet %d arrived with TOS %d, want 3", seq, p.TOS)
+			}
 			// Packet 1 was not transmitted.
 			if d := *r.DirectMeasurement; d != (wire.DirectMeasurement{SenderTx: uint32(i) + 1, ReflectorRx: 100 + seq, ReflectorTx: 200 + seq}) {
 				t.Errorf("packet %d: direct measurement %+v", seq, d)
@@ -90,8 +100,9 @@ func TestSTAMPTLVs(t *testing.T) {
 			}
 		}
 		// The replies of the link arrive with DSCP 0, not 34. For packet 3
-		// the reflector did not take 34 at all.
-		if s.SSIDNotReturned != 0 || s.LocationChanges != 1 || s.ReplyDSCPRefused != 1 || s.ReplyDSCPRemarked != 2 {
+		// the reflector did not take 34 at all: that one says nothing about
+		// the way back.
+		if s.SSIDNotReturned != 0 || s.LocationChanges != 1 || s.ReplyDSCPRefused != 1 || s.ReplyDSCPRemarked != 2 || s.ReplyCE != 2 {
 			t.Errorf("summary %+v", s)
 		}
 		last := rec.packets[2].STAMP

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"net/netip"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -123,7 +124,7 @@ func TestReflectClassOfService(t *testing.T) {
 }
 
 // TestReflectLocation: IPv6 addresses, an EUI-64, and the policy that keeps
-// the location back.
+// the location back. The octets are those of RFC 8972 §4.2.1.
 func TestReflectLocation(t *testing.T) {
 	req := wire.TLVRequest{Types: []wire.TLVType{wire.TLVLocation}}
 	sent := make([]byte, req.Size())
@@ -141,12 +142,27 @@ func TestReflectLocation(t *testing.T) {
 	}
 	f := tlvFacts()
 	f.Location.SourceMAC = []byte{1, 2, 3, 4, 5, 6, 7, 8}
+	want := slices.Concat([]byte{0, 2, 0, 56, 0, 1, 0, 2}, []byte{0, 3, 0, 8}, f.Location.SourceMAC,
+		[]byte{0, 6, 0, 16}, f.Location.Destination.AsSlice(), []byte{0, 9, 0, 16}, f.Location.Source.AsSlice())
+	answer := bytes.Clone(sent)
+	if f.ReflectTLVs(answer); !bytes.Equal(answer, want) {
+		t.Errorf("answer\n got  %x\n want %x", answer, want)
+	}
 	if got := read(f); !reflect.DeepEqual(got, f.Location) {
 		t.Errorf("location %+v, want %+v", got, f.Location)
 	}
 	f.ReportLocation = false
 	if got := read(f); !reflect.DeepEqual(got, wire.Location{}) {
 		t.Errorf("kept back, but got %+v", got)
+	}
+	// The zeros take the place of whatever the request had there.
+	answer, want = bytes.Clone(sent), slices.Concat([]byte{0, 2, 0, 56, 0, 0, 0, 0}, []byte{0, 3, 0, 8}, make([]byte, 8),
+		[]byte{0, 6, 0, 16}, make([]byte, 16), []byte{0, 9, 0, 16}, make([]byte, 16))
+	for _, at := range [][2]int{{4, 8}, {12, 20}, {24, 40}, {44, 60}} {
+		copy(answer[at[0]:at[1]], bytes.Repeat([]byte{0xff}, 16))
+	}
+	if f.ReflectTLVs(answer); !bytes.Equal(answer, want) {
+		t.Errorf("kept back\n got  %x\n want %x", answer, want)
 	}
 }
 
@@ -200,6 +216,65 @@ func TestReflectLocationReserved(t *testing.T) {
 			t.Errorf("location %+v, want %+v", l, f.Location)
 		}
 	})
+}
+
+// TestLocationSubTLVLength: "The value of the Length field MUST be equal to" 8
+// or 16 in each sub-TLV (RFC 8972 §4.2.1): both ends take another length for
+// malformed.
+func TestLocationSubTLVLength(t *testing.T) {
+	for typ := uint8(1); typ <= 9; typ++ {
+		size := 8
+		if typ >= 4 {
+			size = 16
+		}
+		for _, n := range []int{size - 4, size, size + 4} {
+			b := append([]byte{0x80, 2, 0, uint8(8 + n), 0, 0, 0, 0, 0x80, typ, 0, uint8(n)}, make([]byte, n)...)
+			request := bytes.Clone(b)
+			f := tlvFacts()
+			f.ReflectTLVs(b)
+			if got := b[0]&b[8]&wire.TLVMalformed != 0; got != (n != size) {
+				t.Errorf("reflector: type %d of %d octets: malformed %v, %x", typ, n, got, b)
+			}
+			reply := bytes.Clone(request)
+			reply[0], reply[8] = 0, 0
+			want := wire.TLVAnswered
+			if n != size {
+				want = wire.TLVRejected
+			}
+			wire.ReadTLVs(request, reply, nil, 0, func(_ wire.TLVType, got wire.TLVStatus, _ wire.TLV) {
+				if got != want {
+					t.Errorf("sender: type %d of %d octets: %v, want %v", typ, n, got, want)
+				}
+			})
+		}
+	}
+}
+
+// TestLocationSubTLVFlags: a Session-Sender does not read a sub-TLV that came
+// back with the U or the M flag (RFC 8972 §4.2.1).
+func TestLocationSubTLVFlags(t *testing.T) {
+	answer := make([]byte, 60)
+	_ = wire.TLVRequest{Types: []wire.TLVType{wire.TLVLocation}}.Put(answer)
+	f := tlvFacts()
+	f.Location.SourceMAC = []byte{1, 2, 3, 4, 5, 6}
+	f.ReflectTLVs(answer)
+	for _, c := range []struct {
+		name string
+		at   int
+		flag byte
+		want func(l *wire.Location)
+	}{
+		{"U on the source MAC address", 8, wire.TLVUnrecognized, func(l *wire.Location) { l.SourceMAC = nil }},
+		{"M on the source address, the last one", 40, wire.TLVMalformed, func(l *wire.Location) { l.Source = netip.Addr{} }},
+	} {
+		b, want := bytes.Clone(answer), f.Location
+		b[c.at] |= c.flag
+		c.want(&want)
+		v, _ := wire.NextTLV(b)
+		if got := v.Location(); !reflect.DeepEqual(got, want) {
+			t.Errorf("%s: location %+v, want %+v", c.name, got, want)
+		}
+	}
 }
 
 // TestReadTLVs: what a Session-Sender makes of the flags of a reply (RFC 8972

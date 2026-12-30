@@ -1963,7 +1963,6 @@ func TestSTAMPSender(t *testing.T) {
 				cfg := testConfig(3)
 				cfg.Timeout = 200 * time.Millisecond
 				cfg.STAMP, cfg.SSID, cfg.Padding = true, 7, 12
-				var sent []byte
 				sum, _, err := startRun(t.Context(), t, cfg, l)
 				if err != nil {
 					t.Fatal(err)
@@ -1971,13 +1970,18 @@ func TestSTAMPSender(t *testing.T) {
 				if sum.Received != tt.received || sum.ForeignSource != 3-tt.received {
 					t.Errorf("received %d, foreign %d", sum.Received, sum.ForeignSource)
 				}
-				p := l.sentPackets()[1]
-				if p.len != wire.STAMPBaseSize+12 || p.pkt.Seq != 1 {
-					t.Errorf("sent %+v", p)
+				packets := l.sentPackets()
+				if len(packets) != 3 {
+					t.Errorf("sent %d packets", len(packets))
 				}
-				sent = append(sent, p.pkt.Padding...) // the octets after offset 14
-				if !bytes.Equal(sent[:2], []byte{0, 7}) || !bytes.Equal(sent[30:34], []byte{0x80, 1, 0, 8}) {
-					t.Errorf("SSID or TLV header wrong: %x", sent)
+				for i, p := range packets {
+					if p.len != wire.STAMPBaseSize+12 || p.pkt.Seq != uint32(i) {
+						t.Errorf("sent %+v", p)
+					}
+					sent := p.pkt.Padding // the octets after offset 14
+					if !bytes.Equal(sent[:2], []byte{0, 7}) || !bytes.Equal(sent[30:34], []byte{0x80, 1, 0, 8}) {
+						t.Errorf("packet %d: SSID or TLV header wrong: %x", i, sent)
+					}
 				}
 			})
 		})

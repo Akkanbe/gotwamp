@@ -141,6 +141,26 @@ func TestReflectorSourceLimits(t *testing.T) {
 	check(7, 9, 128)
 }
 
+// TestLightReflectorPolicies: the settings of the local policies of RFC 8972
+// (§4.2.2, §4.4) reach the Light reflector.
+func TestLightReflectorPolicies(t *testing.T) {
+	c := config.Default()
+	check := func(hide bool, policy reflector.DSCPPolicy, dscp uint8) {
+		t.Helper()
+		light, err := lightConfig(c, reflector.STAMPKeys{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if light.STAMPHideLocation != hide || light.DSCPPolicy != policy || light.DSCPFixed != dscp {
+			t.Errorf("location hidden %v, DSCP policy %v %d; want %v, %v %d", light.STAMPHideLocation, light.DSCPPolicy, light.DSCPFixed, hide, policy, dscp)
+		}
+	}
+	check(false, reflector.DSCPCopy, 0)
+	l := &c.Reflector.Light
+	l.STAMPLocation, l.DSCPPolicy, l.DSCPFixed = false, "fixed", 10
+	check(true, reflector.DSCPFixed, 10)
+}
+
 // floodConn is a socket that receives one packet from each of the sources and
 // then nothing.
 type floodConn struct {

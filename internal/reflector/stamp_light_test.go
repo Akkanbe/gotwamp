@@ -4,6 +4,7 @@ package reflector_test
 
 import (
 	"bytes"
+	"net/netip"
 	"reflect"
 	"strings"
 	"syscall"
@@ -198,19 +199,23 @@ func TestLightSTAMPTLVPolicies(t *testing.T) {
 		}},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			synctest.Test(t, func(t *testing.T) {
-				c.cfg.STAMP = true
-				h := start(t, c.cfg, reflector.Deps{})
-				sent := everyTLV()
-				h.reflect(0, stampPacket(5, 0, sent), senderA, tstamp.RxMeta{TTL: 64, TOS: c.tos})
-				_, tx := h.reflect(0, stampPacket(6, 0, sent), senderA, tstamp.RxMeta{TTL: 64, TOS: c.tos})
-				got := readTLVs(sent, tx)
-				c.check(t, got, tx)
-				// Without a clock, what it is synchronized to is not known.
-				if ti := got[wire.TLVTimestampInformation].TimestampInfo(); ti.SyncIn != wire.SyncUnknown || ti.SyncOut != wire.SyncUnknown {
-					t.Errorf("timestamp information %+v", ti)
-				}
-			})
+			synced := func() (bool, time.Duration) { return true, time.Millisecond }
+			for _, clock := range []func() (bool, time.Duration){nil, synced} {
+				synctest.Test(t, func(t *testing.T) {
+					c.cfg.STAMP = true
+					h := start(t, c.cfg, reflector.Deps{Clock: clock})
+					sent := everyTLV()
+					h.reflect(0, stampPacket(5, 0, sent), senderA, tstamp.RxMeta{TTL: 64, TOS: c.tos})
+					_, tx := h.reflect(0, stampPacket(6, 0, sent), senderA, tstamp.RxMeta{TTL: 64, TOS: c.tos})
+					got := readTLVs(sent, tx)
+					c.check(t, got, tx)
+					// What a clock is synchronized to is not known, nor whether it
+					// is without one.
+					if ti := got[wire.TLVTimestampInformation].TimestampInfo(); ti.SyncIn != wire.SyncUnknown || ti.SyncOut != wire.SyncUnknown {
+						t.Errorf("timestamp information %+v", ti)
+					}
+				})
+			}
 		})
 	}
 }
@@ -265,8 +270,8 @@ func TestLightSTAMPSessionsPerSource(t *testing.T) {
 }
 
 // TestLightSTAMPSessions: two senders behind one address and port are told
-// apart by their SSIDs (RFC 8972 §3), each with a sequence and counters of
-// its own.
+// apart by their SSIDs (RFC 8972 §3), and two with one SSID by their
+// addresses, each with a sequence and counters of its own.
 func TestLightSTAMPSessions(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		h := start(t, reflector.Config{STAMP: true}, reflector.Deps{})
@@ -279,15 +284,24 @@ func TestLightSTAMPSessions(t *testing.T) {
 			}
 		}
 		h.reflect(0, stampPacket(3, 8, nil), senderA, tstamp.RxMeta{TTL: 64})
-		got := map[uint16]uint64{}
+		// The SSID alone is no session: another address with the same one has
+		// its own.
+		if p, _ := h.reflect(0, stampPacket(0, 7, nil), senderB, tstamp.RxMeta{TTL: 64}); p.Seq != 0 {
+			t.Errorf("ssid 7 of another sender: sequence %d, want 0", p.Seq)
+		}
+		type session struct {
+			source netip.AddrPort
+			ssid   uint16
+		}
+		got := map[session]uint64{}
 		for _, f := range h.light.Flows() {
-			if f.Source != senderA || f.Received != f.Reflected {
+			if f.Received != f.Reflected {
 				t.Errorf("flow %+v", f)
 			}
-			got[f.SSID] = f.Received
+			got[session{f.Source, f.SSID}] = f.Received
 		}
-		if !reflect.DeepEqual(got, map[uint16]uint64{0: 3, 7: 3, 8: 4}) {
-			t.Errorf("packets by ssid %v", got)
+		if !reflect.DeepEqual(got, map[session]uint64{{senderA, 0}: 3, {senderA, 7}: 3, {senderA, 8}: 4, {senderB, 7}: 1}) {
+			t.Errorf("packets by session %v", got)
 		}
 	})
 }

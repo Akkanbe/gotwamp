@@ -221,6 +221,9 @@ func TestReadTLVsHMAC(t *testing.T) {
 	}
 	changed := reply(0, 0)
 	changed[5]++
+	first := slices.Concat(sent[8:], sent[:8])
+	first[0], first[20] = 0, 0
+	auth.SealTLVs(first, 6)
 	const missing, ok, u, m, i = wire.TLVMissing, wire.TLVAnswered, wire.TLVNotUnderstood, wire.TLVRejected, wire.TLVNotVerified
 	for _, c := range []struct {
 		name string
@@ -230,6 +233,7 @@ func TestReadTLVsHMAC(t *testing.T) {
 	}{
 		{"right", auth, reply(0, 0), []wire.TLVStatus{ok, ok}},
 		{"changed", auth, changed, []wire.TLVStatus{i, i}},
+		{"not the last", auth, first, []wire.TLVStatus{i, i}},
 		{"another key", wire.NewSTAMPAuth([]byte{1}), reply(0, 0), []wire.TLVStatus{i, i}},
 		{"no key", nil, reply(0, 0), []wire.TLVStatus{i, i}},
 		{"I flags", auth, reply(0xa0, 0xa0), []wire.TLVStatus{i, i}},
