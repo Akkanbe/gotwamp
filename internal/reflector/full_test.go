@@ -305,13 +305,17 @@ func TestFullConfig(t *testing.T) {
 func TestFullDSCPECNMonitoring(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		h := newFull(t, reflector.FullConfig{})
-		s, c := h.open(server.SessionSpec{DSCPECNMonitoring: true})
+		s, c := h.open(server.SessionSpec{DSCPECNMonitoring: true, DSCP: 34})
 		s.Start(time.Now())
 		c.in <- rxPacket{b: senderPacket(1, 41), from: fullSender, meta: tstamp.RxMeta{At: time.Now(), TTL: 64, TOS: 10<<2 | 2}}
 		synctest.Wait()
 		out := c.sent()
 		if len(out) != 1 || len(out[0].b) != 44 || out[0].b[41] != 10<<2|2 {
 			t.Fatalf("replies %+v", out)
+		}
+		// The reply has the DSCP of the session, not the one received.
+		if c.opts.TOS != 34<<2 || out[0].tos != -1 {
+			t.Errorf("reply sent with TOS %d on a socket with %#x", out[0].tos, c.opts.TOS)
 		}
 	})
 }

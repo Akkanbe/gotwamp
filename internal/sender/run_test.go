@@ -769,16 +769,24 @@ func TestErrorEstimate(t *testing.T) {
 
 func TestPadding(t *testing.T) {
 	ones := bytes.Repeat([]byte{0xa5}, 100)
+	layout := func(l wire.PaddingLayout) []Option { return []Option{withFull(), withLayout(l, 0)} }
 	tests := []struct {
 		name string
 		fill PaddingFill
 		opts []Option
 		want byte
+		// The padding starts at header, after mbz octets that are zero.
+		header, mbz int
 	}{
-		{"light auto is zero", PaddingAuto, nil, 0},
-		{"full auto is random", PaddingAuto, []Option{withFull()}, 0xa5},
-		{"explicit random", PaddingRandom, nil, 0xa5},
-		{"explicit zero", PaddingZero, []Option{withFull()}, 0},
+		{"light auto is zero", PaddingAuto, nil, 0, 14, 0},
+		{"full auto is random", PaddingAuto, []Option{withFull()}, 0xa5, 14, 0},
+		{"explicit random", PaddingRandom, nil, 0xa5, 14, 0},
+		{"explicit zero", PaddingZero, []Option{withFull()}, 0, 14, 0},
+		// RFC 6038 §5.1.4 and §5.1.5, RFC 7750 §2.2.2.
+		{"symmetrical size", PaddingAuto, layout(wire.PaddingLayout{SymmetricalSize: true}), 0xa5, 14 + 27, 27},
+		{"symmetrical size, reflect octets", PaddingAuto, layout(wire.PaddingLayout{SymmetricalSize: true, ReflectLength: 8}), 0xa5, 14 + 27, 27},
+		{"symmetrical size, dscp ecn", PaddingAuto, layout(wire.PaddingLayout{SymmetricalSize: true, DSCPECN: true}), 0xa5, 14 + 28, 28},
+		{"symmetrical size, authenticated", PaddingAuto, append(layout(wire.PaddingLayout{SymmetricalSize: true}), withSecurity(wire.SecurityAuthenticated, wire.TestKeys{})), 0xa5, 48 + 64, 64},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -791,8 +799,9 @@ func TestPadding(t *testing.T) {
 				if _, _, err := startRun(t.Context(), t, cfg, l, opts...); err != nil {
 					t.Fatalf("Run: %v", err)
 				}
+				want := append(make([]byte, tt.mbz), bytes.Repeat([]byte{tt.want}, 30)...)
 				for _, p := range l.sentPackets() {
-					if p.len != 44 || !bytes.Equal(p.pkt.Padding, bytes.Repeat([]byte{tt.want}, 30)) {
+					if p.len != tt.header+30 || !bytes.HasSuffix(p.pkt.Padding, want) {
 						t.Errorf("packet %d: length %d, padding %x", p.pkt.Seq, p.len, p.pkt.Padding)
 					}
 				}

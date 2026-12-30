@@ -1009,7 +1009,8 @@ func TestAuthFailures(t *testing.T) {
 func TestReflectedOctetsMismatch(t *testing.T) {
 	cc, sc := pipe(clientAddr, serverAddr)
 	wait := serve(t, sc, func(s script) {
-		s.send(&wire.ServerGreeting{Modes: wire.ModeUnauthenticated | wire.ModeReflectOctets, Count: 2048})
+		// The client ignores the bits it does not know (RFC 6038 §4.4).
+		s.send(&wire.ServerGreeting{Modes: wire.ModeUnauthenticated | wire.ModeReflectOctets | 0xffff0000, Count: 2048})
 		var setup wire.SetUpResponse
 		_ = setup.Decode(s.recv(wire.SetUpResponseSize))
 		if setup.Mode != wire.ModeUnauthenticated|wire.ModeReflectOctets {

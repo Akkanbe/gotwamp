@@ -161,6 +161,28 @@ func TestLightReflectorPolicies(t *testing.T) {
 	check(true, reflector.DSCPFixed, 10)
 }
 
+// TestLightModes: the keys that select how the Light reflector answers reach
+// it, and the defaults do.
+func TestLightModes(t *testing.T) {
+	c := config.Default()
+	for _, tt := range []struct {
+		format, sequence string
+		stamp            bool
+		wantFormat       reflector.TimestampFormat
+		wantSequence     reflector.Sequence
+	}{
+		{c.Reflector.Light.TimestampFormat, c.Reflector.Light.Sequence, false, reflector.TimestampMatchSender, reflector.SequencePerFlow},
+		{"ntp", "per_flow", true, reflector.TimestampNTP, reflector.SequencePerFlow},
+		{"ptpv2", "copy_sender", true, reflector.TimestampPTPv2, reflector.SequenceCopySender},
+	} {
+		c.Reflector.Light.TimestampFormat, c.Reflector.Light.Sequence, c.Reflector.Light.STAMP = tt.format, tt.sequence, tt.stamp
+		got, err := lightConfig(c, reflector.STAMPKeys{})
+		if err != nil || got.TimestampFormat != tt.wantFormat || got.Sequence != tt.wantSequence || got.STAMP != tt.stamp {
+			t.Errorf("%s, %s, stamp %v: %+v, %v", tt.format, tt.sequence, tt.stamp, got, err)
+		}
+	}
+}
+
 // floodConn is a socket that receives one packet from each of the sources and
 // then nothing.
 type floodConn struct {

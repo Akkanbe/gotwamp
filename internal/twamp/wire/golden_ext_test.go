@@ -87,6 +87,9 @@ func TestGoldenSymmetricalSize(t *testing.T) {
 	sender := readGolden(t, "sender-packet-symmetrical.hex")
 	buf := make([]byte, 2048)
 	n := copy(buf, sender)
+	for i := wire.SenderHeaderSize; i < 41; i++ {
+		buf[i] = 0xff // the MBZ octets, which the reflector ignores
+	}
 	p := goldenReplyFields()
 	p.SymmetricalSize = true
 	m, err := p.Reflect(buf, n)
@@ -159,6 +162,9 @@ func TestGoldenSymmetricalSizeDSCPECN(t *testing.T) {
 	sender := readGolden(t, "sender-packet-symmetrical-dscpecn.hex")
 	buf := bytes.Repeat([]byte{0xee}, 2048) // stale octets
 	n := copy(buf, sender)
+	for i := wire.SenderHeaderSize; i < 42; i++ {
+		buf[i] = 0xff // the MBZ octets, which the reflector ignores
+	}
 	p := goldenReplyFields()
 	p.SymmetricalSize, p.HasDSCPECN, p.DSCPECN = true, true, wire.NewDSCPECN(10, 1)
 	m, err := p.Reflect(buf, n)
@@ -225,17 +231,19 @@ func TestGoldenSTAMP(t *testing.T) {
 	if n, err := p.ReflectSTAMP(dirty, len(dirty)); err != nil || !bytes.Equal(dirty[16:wire.STAMPBaseSize], buf[16:wire.STAMPBaseSize]) {
 		t.Errorf("reflected with MBZ octets set: %v\n got  %x\n want %x", err, dirty[16:n], buf[16:m])
 	}
-	// A TWAMP decoder reads the STAMP reply: the fields are where TWAMP has them.
-	var r wire.ReflectorPacket
-	if err := r.Decode(buf[:m]); err != nil {
-		t.Fatal(err)
+	// A TWAMP decoder reads the STAMP reply: the fields are where TWAMP has
+	// them. It ignores the MBZ octets.
+	for _, i := range []int{38, 39, 41, 42, 43} {
+		buf[i] = 0xff
 	}
-	r.Padding = nil // in TWAMP it starts before the octets behind the STAMP base packet
 	want := goldenReplyFields()
 	want.Seq, want.Timestamp, want.SenderTTL = 0, goldenT3, 64
 	want.SenderSeq, want.SenderTimestamp, want.SenderErrorEstimate = 7, goldenTime, goldenEE
-	if !reflect.DeepEqual(r, want) {
-		t.Errorf("TWAMP decoding of the STAMP reply\n got  %+v\n want %+v", r, want)
+	var r wire.ReflectorPacket
+	err = r.Decode(buf[:m])
+	r.Padding = nil // from offset 41 on, where a STAMP sender does not look
+	if err != nil || !reflect.DeepEqual(r, want) {
+		t.Errorf("TWAMP decoding of the STAMP reply: %v\n got  %+v\n want %+v", err, r, want)
 	}
 }
 

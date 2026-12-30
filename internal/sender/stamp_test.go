@@ -4,6 +4,7 @@ package sender
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"net/netip"
 	"reflect"
@@ -304,6 +305,36 @@ func TestSTAMPAuthenticated(t *testing.T) {
 			}
 		})
 	}
+}
+
+// TestSTAMPLossDirection: the two sequence numbers of a stateful STAMP
+// reflector tell on which way a packet was lost, once a window without loss
+// has shown where the reflector stands (RFC 8762 §4).
+func TestSTAMPLossDirection(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		l := newLink()
+		l.stamp = func(uint32, []byte) {}
+		l.behave = func(seq uint32) behavior {
+			switch seq {
+			case 12, 14:
+				return behavior{drop: true}
+			case 16:
+				return behavior{fwd: 5 * time.Millisecond, rev: time.Second}
+			}
+			return normal
+		}
+		cfg := testConfig(0)
+		cfg.STAMP, cfg.Window, cfg.Timeout = true, time.Second, 500*time.Millisecond
+		ctx, cancel := context.WithTimeout(t.Context(), 2950*time.Millisecond)
+		defer cancel()
+		_, rec, _ := startRun(ctx, t, cfg, l)
+		if len(rec.summaries) < 2 {
+			t.Fatalf("%d windows", len(rec.summaries))
+		}
+		if s := rec.summaries[1]; s.Lost != 3 || !s.LossSplitValid || s.LostForward != 2 || s.LostReverse != 1 {
+			t.Errorf("lost %d: split %v, %d forward, %d back", s.Lost, s.LossSplitValid, s.LostForward, s.LostReverse)
+		}
+	})
 }
 
 // TestSTAMPHMACTLV: an HMAC TLV in the unauthenticated mode, sealed anew for

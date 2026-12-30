@@ -65,7 +65,7 @@ requirements:
         status: implemented
         spec: ["6.6", "6.7"]
         code: [internal/reflector/flows.go#flowTable.receive]
-        tests: [internal/reflector.TestLightSTAMPStateless, internal/reflector.TestSequenceCopySender]
+        tests: [internal/reflector.TestLightSTAMPStateless, internal/daemon.TestLightModes]
         note: >-
           The stateless mode is light.sequence copy_sender. The flow is still counted, for the Direct Measurement TLV
           and the list of sessions.
@@ -84,9 +84,11 @@ requirements:
         status: implemented
         spec: ["7.2"]
         code: [internal/stats/accumulator.go#Accumulator.splitLoss]
-        tests: [internal/stats.TestLossSplitBaseline]
+        tests: [internal/sender.TestSTAMPLossDirection, internal/stats.TestWindowBoundary]
         note: >-
-          reflector_sequence copy_sender tells the sender that the reflector is stateless; it then gives no split.
+          Where packets were lost, the split needs the number at which the reflector starts the window: that of a
+          window without loss before it (SPEC 7.2). reflector_sequence copy_sender tells the sender that the reflector
+          is stateless; it then gives no split.
 
   - id: RFC8762-4-03
     section: "4"
@@ -100,7 +102,7 @@ requirements:
         status: implemented
         spec: ["6.6", "6.7"]
         code: [internal/reflector/flows.go#flowTable.receive, internal/reflector/stamp.go#Light.sessionSSID]
-        tests: [internal/reflector.TestSequencePerFlow, internal/reflector.TestLightSTAMPSessions]
+        tests: [internal/reflector.TestLightSTAMPSessions, internal/reflector.TestLightSTAMPCountsBothWays]
         note: >-
           The default, light.sequence per_flow. A session is not configured: its first packet starts it. Packets of
           new sessions beyond light.max_flows are answered without state, and a session idle for light.flow_timeout is
@@ -115,12 +117,15 @@ requirements:
         status: implemented
         spec: ["6.7", "9.2"]
         code: [internal/sender/run.go#newRun, internal/config/stamp.go#checker.stamp]
-        tests: [internal/sender.TestSTAMPAuthenticated, internal/config.TestSTAMPProtection]
+        tests:
+          - internal/sender.TestSTAMPSender
+          - internal/sender.TestSTAMPAuthenticated
+          - internal/config.TestSTAMPProtection
       session-reflector:
         status: implemented
         spec: ["6.7", "9.2"]
         code: [internal/reflector/stamp.go#Light.readRequest]
-        tests: [internal/reflector.TestLightSTAMPAuthenticated]
+        tests: [internal/reflector.TestLightSTAMP, internal/reflector.TestLightSTAMPAuthenticated]
 
   - id: RFC8762-4-05
     section: "4"
@@ -161,7 +166,7 @@ requirements:
         status: implemented
         spec: ["6.6", "9.2"]
         code: [internal/config/config.go#TestParams, internal/testrun/plan.go#NewPlan]
-        tests: [internal/daemon.TestRunTestSTAMP]
+        tests: [internal/testrun.TestPlanDefaults, internal/daemon.TestRunTestSTAMP]
         note: "receiver_port takes 1 to 65535."
 
   - id: RFC8762-4.1-03
@@ -185,7 +190,7 @@ requirements:
         status: implemented
         spec: ["6.6", "9.2"]
         code: [internal/reflector/config.go#DefaultListeners, internal/config/config.go#Default]
-        tests: [internal/reflector.TestListenDefaults, internal/config.TestSchemaDefaults]
+        tests: [internal/reflector.TestLightSTAMPPorts, internal/config.TestSchemaRules]
         note: "light.stamp is off by default; with it on, the listeners stay those of TWAMP Light."
 
   - id: RFC8762-4.1-05
@@ -199,7 +204,7 @@ requirements:
         status: implemented
         spec: ["6.6", "9.2"]
         code: [internal/config/config.go#LightListener, internal/reflector/light.go#ListenLight]
-        tests: [internal/reflector.TestListenOptions]
+        tests: [internal/reflector.TestLightSTAMPPorts]
         note: "light.listeners."
 
   - id: RFC8762-4.2-01
@@ -260,7 +265,7 @@ requirements:
         status: implemented
         spec: ["6.2", "6.5"]
         code: [internal/sender/run.go#run.transmit]
-        tests: [internal/sender.TestCountRun, internal/sender.TestSTAMPSender]
+        tests: [internal/sender.TestSTAMPSender]
 
   - id: RFC8762-4.2.1-03
     section: "4.2.1"
@@ -323,14 +328,14 @@ requirements:
         status: implemented
         spec: ["8.4"]
         code: [internal/sender/run.go#run.estimate, internal/twamp/errest/errest.go#Compute]
-        tests: [internal/sender.TestErrorEstimate, internal/twamp/errest.TestCompute]
+        tests: [internal/sender.TestTimestampFormats, internal/twamp/errest.TestCompute]
         note: >-
           RFC4656-4.1.2-04 to 08 say how; the reflector and by default the sender take a Multiplier of zero (CMP-05).
       session-reflector:
         status: implemented
         spec: ["8.4"]
         code: [internal/reflector/core.go#estimator.refresh, internal/twamp/errest/errest.go#Compute]
-        tests: [internal/reflector.TestErrorEstimate, internal/twamp/errest.TestCompute]
+        tests: [internal/reflector.TestLightSTAMPTimestamps, internal/twamp/errest.TestCompute]
         note: >-
           RFC4656-4.1.2-04 to 08 say how; the reflector and by default the sender take a Multiplier of zero (CMP-05).
 
@@ -368,7 +373,10 @@ requirements:
         status: partial
         spec: ["6.6"]
         code: [internal/reflector/light.go#Light.replyPTPv2]
-        tests: [internal/config.TestTimestampFormatKeys, internal/reflector.TestLightTimestampFormat]
+        tests:
+          - internal/config.TestTimestampFormatKeys
+          - internal/daemon.TestLightModes
+          - internal/reflector.TestLightTimestampFormat
         note: >-
           By default, light.timestamp_format match_sender, a sender that uses NTP gets NTP, but one that is configured
           for PTPv2 gets PTPv2. timestamp_format ntp answers every sender in NTP. SPEC 6.6 gives the reasons (CMP-24).
@@ -391,7 +399,7 @@ requirements:
         status: implemented
         spec: ["6.6", "9.2"]
         code: [internal/reflector/config.go#TimestampFormat, internal/reflector/light.go#Light.replyPTPv2]
-        tests: [internal/reflector.TestLightTimestampFormat]
+        tests: [internal/daemon.TestLightModes, internal/reflector.TestLightTimestampFormat]
         note: "light.timestamp_format ptpv2, or match_sender with a sender that uses it."
 
   - id: RFC8762-4.2.1-10
@@ -467,12 +475,12 @@ requirements:
         status: implemented
         spec: ["6.7"]
         code: [internal/twamp/wire/stampauth.go#STAMPSenderPacket.PutAuthHeader]
-        tests: [internal/twamp/wire.TestGoldenSTAMPAuth, internal/twamp/wire.TestSTAMPAuthBase]
+        tests: [internal/twamp/wire.TestGoldenSTAMPAuth]
       session-reflector:
         status: implemented
         spec: ["6.7"]
         code: [internal/twamp/wire/stampauth.go#ReflectorPacket.ReflectSTAMPAuth]
-        tests: [internal/twamp/wire.TestSTAMPAuthBase]
+        tests: [internal/twamp/wire.TestGoldenSTAMPAuth, internal/twamp/wire.TestSTAMPAuthBase]
         note: "The HMAC covers the field, so that one changed on the way fails it."
 
   - id: RFC8762-4.2.2-03
@@ -495,7 +503,7 @@ requirements:
         code: [internal/twamp/wire/stampauth.go#STAMPAuth.OpenBase]
         tests:
           - internal/twamp/wire.TestGoldenSTAMPAuth
-          - internal/reflector.TestLightSTAMPAuthenticated
+          - internal/twamp/wire.TestSTAMPAuthBase
           - internal/reflector.TestLightSTAMPAuthenticatedDrops
 
   - id: RFC8762-4.3-01
@@ -510,7 +518,7 @@ requirements:
         status: implemented
         spec: ["6.4", "6.7"]
         code: [internal/reflector/light.go#Light.handle, internal/twamp/wire/stamp.go#ReflectorPacket.ReflectSTAMP]
-        tests: [internal/reflector.TestLightSTAMP, internal/reflector.TestACL]
+        tests: [internal/reflector.TestLightSTAMP, internal/reflector.TestLightSTAMPAuthenticatedDrops]
         note: >-
           The packet must have at least 14 octets, the header of TWAMP Light, and at most light.max_packet_size. The
           ACL and the rate limit can drop it. RFC 8972 Section 4 changes the TLVs among the octets copied.
@@ -562,10 +570,7 @@ requirements:
         status: implemented
         spec: ["6.6", "6.7"]
         code: [internal/reflector/flows.go#flowTable.receive, internal/reflector/flows.go#flowTable.reflected]
-        tests:
-          - internal/reflector.TestSequencePerFlow
-          - internal/reflector.TestLightSTAMPSessions
-          - internal/reflector.TestSequenceAfterFailedSend
+        tests: [internal/reflector.TestLightSTAMPSessions, internal/reflector.TestLightSTAMPCountsBothWays]
         note: "The counter advances once the reply is sent. One that the socket refuses does not use up its number."
 
   - id: RFC8762-4.3.1-04
@@ -579,7 +584,7 @@ requirements:
         status: implemented
         spec: ["6.4", "8.1"]
         code: [internal/reflector/core.go#buildReply, internal/reflector/core.go#sendReply]
-        tests: [internal/reflector.TestReplyFields, internal/reflector.TestLightTimestampFormat]
+        tests: [internal/reflector.TestLightSTAMPTimestamps]
 
   - id: RFC8762-4.3.1-05
     section: "4.3.1"
@@ -611,7 +616,7 @@ requirements:
         status: implemented
         spec: ["6.3", "8.4"]
         code: [internal/reflector/core.go#estimator.refresh, internal/reflector/core.go#reflectorMethodError]
-        tests: [internal/reflector.TestErrorEstimate, internal/reflector.TestErrorEstimateKernel]
+        tests: [internal/reflector.TestLightSTAMPTimestamps]
 
   - id: RFC8762-4.3.1-07
     section: "4.3.1"
@@ -637,7 +642,7 @@ requirements:
         status: implemented
         spec: ["6.3"]
         code: [internal/reflector/core.go#senderTTL]
-        tests: [internal/reflector.TestLightSTAMP, internal/reflector.TestReplyFields]
+        tests: [internal/reflector.TestLightSTAMP, internal/reflector.TestLightSTAMPTimestamps]
         note: "255 when the socket does not tell the TTL, as in RFC 5357 Section 4.2.1."
 
   - id: RFC8762-4.3.1-09
@@ -693,13 +698,13 @@ requirements:
         status: implemented
         spec: ["6.7"]
         code: [internal/twamp/wire/stampauth.go#ReflectorPacket.DecodeSTAMPAuth]
-        tests: [internal/twamp/wire.TestGoldenSTAMPAuth]
+        tests: [internal/twamp/wire.TestGoldenSTAMPAuth, internal/twamp/wire.TestSTAMPAuthBase]
         note: "The HMAC covers the field, so that one changed on the way fails it."
       session-reflector:
         status: implemented
         spec: ["6.7"]
         code: [internal/twamp/wire/stampauth.go#ReflectorPacket.ReflectSTAMPAuth]
-        tests: [internal/twamp/wire.TestGoldenSTAMPAuth, internal/twamp/wire.TestSTAMPAuthBase]
+        tests: [internal/twamp/wire.TestGoldenSTAMPAuth]
 
   - id: RFC8762-4.3.2-03
     section: "4.3.2"
@@ -714,7 +719,10 @@ requirements:
         status: implemented
         spec: ["6.7"]
         code: [internal/twamp/wire/stampauth.go#STAMPAuth.OpenBase]
-        tests: [internal/twamp/wire.TestGoldenSTAMPAuth, internal/sender.TestSTAMPAuthenticated]
+        tests:
+          - internal/twamp/wire.TestGoldenSTAMPAuth
+          - internal/twamp/wire.TestSTAMPAuthBase
+          - internal/sender.TestSTAMPAuthenticated
       session-reflector:
         status: implemented
         spec: ["6.7"]
@@ -803,7 +811,7 @@ requirements:
         status: implemented
         spec: ["6.6", "9.2"]
         code: [internal/config/config.go#LightListener, internal/reflector/light.go#ListenLight]
-        tests: [internal/reflector.TestListenOptions]
+        tests: [internal/reflector.TestLightSTAMPPorts]
         note: "light.listeners. Setting it is up to the operator."
 
   - id: RFC8762-4.6-03
@@ -816,7 +824,7 @@ requirements:
         status: implemented
         spec: ["6.6"]
         code: [internal/reflector/light.go#Light.replyPTPv2]
-        tests: [internal/reflector.TestLightTimestampFormat]
+        tests: [internal/daemon.TestLightModes, internal/reflector.TestLightTimestampFormat]
         note: >-
           With light.timestamp_format match_sender, the default, a TWAMP Light sender that uses NTP gets NTP.
           timestamp_format ntp gives it to every sender.
@@ -889,7 +897,7 @@ requirements:
         status: implemented
         spec: ["9.5", "9.10"]
         code: [internal/config/validate.go#checker.apiTCP, internal/daemon/remote.go#remoteTLS]
-        tests: [internal/config.TestAPITCP]
+        tests: [internal/config.TestAPITCP, internal/daemon.TestRemoteAPI]
         note: >-
           The gRPC API is served on a Unix domain socket, and over TCP with mutual TLS only. The rest is the
           configuration file on the host.
@@ -897,7 +905,7 @@ requirements:
         status: implemented
         spec: ["9.5", "9.10"]
         code: [internal/config/validate.go#checker.apiTCP, internal/daemon/remote.go#remoteTLS]
-        tests: [internal/config.TestAPITCP]
+        tests: [internal/config.TestAPITCP, internal/daemon.TestRemoteAPI]
         note: >-
           The gRPC API is served on a Unix domain socket, and over TCP with mutual TLS only. The rest is the
           configuration file on the host.

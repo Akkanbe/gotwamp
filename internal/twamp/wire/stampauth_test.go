@@ -94,6 +94,25 @@ func TestGoldenSTAMPAuth(t *testing.T) {
 	if err := errors.Join(auth.OpenBase(dirty), d.DecodeSTAMPAuth(dirty)); err != nil || !reflect.DeepEqual(d, r) {
 		t.Errorf("decoded with MBZ octets set: %v\n got  %+v\n want %+v", err, d, r)
 	}
+	// A Session-Reflector ignores those of the request, and its reply has zeros.
+	request := bytes.Clone(sender)
+	for _, mbz := range [][2]int{{4, 16}, {28, 96}} {
+		for i := mbz[0]; i < mbz[1]; i++ {
+			request[i] = 0xff
+		}
+	}
+	_ = auth.SealBase(request)
+	q := goldenReplyFields()
+	q.Seq, q.SenderTTL = 0, 64
+	if err := errors.Join(auth.OpenBase(request), in.DecodeAuth(request)); err != nil || in != s {
+		t.Errorf("decoded with MBZ octets set: %+v, %v", in, err)
+	}
+	_, err = q.ReflectSTAMPAuth(request, n)
+	_ = wire.PutAuthTimestamp(request, goldenT3)
+	_ = auth.SealBase(request)
+	if base := wire.STAMPAuthBaseSize; err != nil || !bytes.Equal(request[:base], reflector[:base]) {
+		t.Errorf("reflected with MBZ octets set: %v\n got  %x\n want %x", err, request[:base], reflector[:base])
+	}
 	var seen []wire.TLVStatus
 	wire.ReadTLVs(sender[wire.STAMPAuthBaseSize:], r.Padding, auth, r.Seq, func(_ wire.TLVType, status wire.TLVStatus, _ wire.TLV) { seen = append(seen, status) })
 	if want := []wire.TLVStatus{wire.TLVAnswered, wire.TLVAnswered, wire.TLVAnswered}; !reflect.DeepEqual(seen, want) {

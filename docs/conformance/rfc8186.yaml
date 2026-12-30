@@ -83,7 +83,7 @@ requirements:
         status: implemented
         spec: ["5.4"]
         code: [internal/control/client/client.go#Client.setUp]
-        tests: [internal/control/server.TestPTPv2Timestamp, internal/control/client.TestFullExchange]
+        tests: [internal/control/server.TestPTPv2Timestamp]
       server:
         status: implemented
         spec: ["5.4"]
@@ -101,7 +101,7 @@ requirements:
         status: implemented
         spec: ["5.4", "8.7"]
         code: [internal/sender/full.go#RunFull]
-        tests: [internal/cli.TestExtensionFallback, internal/daemon.TestNegotiationReported]
+        tests: [internal/daemon.TestNegotiationReported, internal/sender.TestTimestampFormatNotOffered]
         note: "Without the flag in the Server Greeting it sends NTP timestamps too, whatever timestamp_format asks for."
 
   - id: RFC8186-2-04
@@ -115,7 +115,7 @@ requirements:
         status: partial
         spec: ["5.4"]
         code: [internal/config/config.go#TestParams]
-        tests: [internal/config.TestTimestampFormatKeys]
+        tests: [internal/config.TestTimestampFormatKeys, internal/control/server.TestPTPv2Timestamp]
         note: >-
           timestamp_format ntp, the default, uses NTP whatever the Server offers. No setting uses PTPv2 where the Server
           does not offer it.
@@ -395,7 +395,10 @@ requirements:
         status: implemented
         spec: ["6.6", "8.7"]
         code: [internal/daemon/reflectors.go#lightConfig, internal/reflector/light.go#Light.replyPTPv2]
-        tests: [internal/config.TestTimestampFormatKeys, internal/reflector.TestLightTimestampFormat]
+        tests:
+          - internal/config.TestTimestampFormatKeys
+          - internal/daemon.TestLightModes
+          - internal/reflector.TestLightTimestampFormat
         note: >-
           light.timestamp_format ntp or ptpv2 fixes the format. The default, match_sender, answers each packet in the
           format its Z bit names, which a sender that supports the extension can read (CMP-24).

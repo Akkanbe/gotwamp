@@ -1405,24 +1405,35 @@ func TestLightDSCPECNMonitoring(t *testing.T) {
 		for _, tt := range []struct {
 			n, tos, wantLen int
 			want            wire.DSCPECN
+			wantTOS         int // of the reply: the DSCP copied, ECN Not-ECT
 		}{
-			{41, 46<<2 | 1, 44, wire.NewDSCPECN(46, 1)}, // the reply grows to the 44-octet header
-			{14, -1, 44, 0}, // TOS unknown
-			{100, 0x20, 100, 0x20},
+			{41, 46<<2 | 1, 44, wire.NewDSCPECN(46, 1), 46 << 2}, // the reply grows to the 44-octet header
+			{14, -1, 44, 0, 0}, // TOS unknown: CS0
+			{100, 0x20, 100, 0x20, 0x20},
 		} {
 			_, tx := h.reflect(0, senderPacket(1, tt.n), senderA, tstamp.RxMeta{TTL: 64, TOS: tt.tos})
 			p := wire.ReflectorPacket{HasDSCPECN: true}
 			if err := p.Decode(tx.b); err != nil {
 				t.Fatal(err)
 			}
-			if len(tx.b) != tt.wantLen || p.DSCPECN != tt.want || tx.b[42] != 0 || tx.b[43] != 0 {
-				t.Errorf("n=%d tos=%#x: %d octets, S-DSCP-ECN %#x", tt.n, tt.tos, len(tx.b), uint8(p.DSCPECN))
+			if len(tx.b) != tt.wantLen || p.DSCPECN != tt.want || tx.b[42] != 0 || tx.b[43] != 0 || tx.tos != tt.wantTOS {
+				t.Errorf("n=%d tos=%#x: %d octets, S-DSCP-ECN %#x, sent with TOS %#x", tt.n, tt.tos, len(tx.b), uint8(p.DSCPECN), tx.tos)
 			}
 			if tt.n == 100 && !bytes.Equal(p.Padding, senderPacket(1, 100)[14:14+56]) {
 				t.Errorf("padding %x", p.Padding)
 			}
 		}
 	})
+	// The provisioned DSCP is that of the socket, whatever was received.
+	for _, dscp := range []uint8{0, 34} {
+		synctest.Test(t, func(t *testing.T) {
+			h := start(t, reflector.Config{DSCPECNMonitoring: true, DSCPPolicy: reflector.DSCPFixed, DSCPFixed: dscp}, reflector.Deps{})
+			_, tx := h.reflect(0, senderPacket(1, 41), senderA, tstamp.RxMeta{TTL: 64, TOS: 46<<2 | 1})
+			if o := h.conns[0].opts; o.TOS != int(dscp)<<2 || tx.tos != -1 || tx.b[41] != 46<<2|1 {
+				t.Errorf("DSCP %d: reply sent with TOS %d on a socket with %#x, S-DSCP-ECN %#x", dscp, tx.tos, o.TOS, tx.b[41])
+			}
+		})
+	}
 }
 
 // TestWildcardListenerRepliesFromDestination checks SPEC §6.1 / §6.6 on a

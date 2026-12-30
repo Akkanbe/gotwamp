@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"net/netip"
 	"reflect"
+	"slices"
 	"strings"
 	"syscall"
 	"testing"
@@ -14,6 +15,8 @@ import (
 
 	"github.com/Akkanbe/gotwamp/internal/reflector"
 	"github.com/Akkanbe/gotwamp/internal/tstamp"
+	"github.com/Akkanbe/gotwamp/internal/twamp/errest"
+	"github.com/Akkanbe/gotwamp/internal/twamp/ntptime"
 	"github.com/Akkanbe/gotwamp/internal/twamp/wire"
 )
 
@@ -77,6 +80,55 @@ func TestLightSTAMPStateless(t *testing.T) {
 			t.Errorf("reflector sequence %d, want the sender's 77", p.Seq)
 		}
 	})
+}
+
+// TestLightSTAMPTimestamps: the Receive Timestamp is when the packet arrived,
+// the Timestamp when the reply is sent, and one Error Estimate covers both (RFC
+// 8762 §4.3.1): the larger error of the two methods.
+func TestLightSTAMPTimestamps(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		h := start(t, reflector.Config{STAMP: true, UserspaceError: 20 * time.Microsecond, KernelError: 700 * time.Microsecond}, reflector.Deps{
+			Clock: func() (bool, time.Duration) { return true, time.Millisecond },
+		})
+		t2 := time.Now().Add(-3 * time.Millisecond)
+		p, tx := h.reflect(0, stampPacket(1, 7, nil), senderA, tstamp.RxMeta{At: t2, TTL: -1})
+		if p.ReceiveTimestamp != ntptime.FromTime(t2) || p.Timestamp != ntptime.FromTime(tx.at) {
+			t.Errorf("T2 %v, T3 %v; want %v, %v", p.ReceiveTimestamp.Time(t2), p.Timestamp.Time(t2), t2, tx.at)
+		}
+		if want := errest.Compute(1700*time.Microsecond, true); p.ErrorEstimate != want {
+			t.Errorf("Error Estimate %v, want %v", p.ErrorEstimate, want)
+		}
+		if p.SenderTTL != 255 {
+			t.Errorf("Sender TTL %d where the socket tells none, want 255", p.SenderTTL)
+		}
+	})
+}
+
+// TestLightSTAMPPorts: STAMP packets are received on UDP port 862 by default,
+// and on any port configured (RFC 8762 §4.1).
+func TestLightSTAMPPorts(t *testing.T) {
+	addrs := func(list ...string) (out []netip.AddrPort) {
+		for _, a := range list {
+			out = append(out, netip.MustParseAddrPort(a))
+		}
+		return out
+	}
+	for _, c := range []struct{ configured, want []netip.AddrPort }{
+		{[]netip.AddrPort{}, addrs("[::]:862", "0.0.0.0:862")},
+		{addrs("192.0.2.10:1024", "[2001:db8::10]:65535"), addrs("192.0.2.10:1024", "[2001:db8::10]:65535")},
+	} {
+		synctest.Test(t, func(t *testing.T) {
+			h := start(t, reflector.Config{STAMP: true, Listeners: c.configured}, reflector.Deps{})
+			var got []netip.AddrPort
+			for i, conn := range h.conns {
+				got = append(got, conn.local)
+				h.reflect(i, stampPacket(1, 7, nil), senderA, tstamp.RxMeta{TTL: 64})
+			}
+			if !slices.Equal(got, c.want) {
+				t.Errorf("listeners %v receive on %v, want %v", c.configured, got, c.want)
+			}
+		})
+	}
 }
 
 // everyTLV asks for every TLV gotwamp sends, with DSCP 46 for the reply.
@@ -231,7 +283,10 @@ func TestLightSTAMPCountsBothWays(t *testing.T) {
 		if out := h.send(0, stampPacket(0, 0, sent), senderA, tstamp.RxMeta{TTL: 64}); len(out) != 0 {
 			t.Fatalf("a reply was sent: %x", out[0].b)
 		}
-		_, tx := h.reflect(0, stampPacket(1, 0, sent), senderA, tstamp.RxMeta{TTL: 64})
+		p, tx := h.reflect(0, stampPacket(1, 0, sent), senderA, tstamp.RxMeta{TTL: 64})
+		if p.Seq != 0 {
+			t.Errorf("the first reply sent has number %d", p.Seq)
+		}
 		if d := readTLVs(sent, tx)[wire.TLVDirectMeasurement].DirectMeasurement(); d != (wire.DirectMeasurement{ReflectorRx: 2, ReflectorTx: 1}) {
 			t.Errorf("direct measurement %+v, want 2 received and 1 sent", d)
 		}
