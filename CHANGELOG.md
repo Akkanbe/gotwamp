@@ -7,7 +7,7 @@ the JSON output is announced under "Deprecated" at least one minor version earli
 
 ## [Unreleased]
 
-## [0.9.0] - 2026-12-28
+## [0.9.0] - 2026-12-30
 
 The first release: a TWAMP (RFC 5357) and STAMP (RFC 8762) sender and reflector for Linux, as the daemon `gotwampd` and
 the CLI `gotwamp`.
