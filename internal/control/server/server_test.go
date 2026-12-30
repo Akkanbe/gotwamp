@@ -879,8 +879,13 @@ func TestServWaitSuspendedWhileActive(t *testing.T) {
 		if err := c.Stop(t.Context(), wire.AcceptOK); err != nil {
 			t.Fatal(err)
 		}
-		_ = c.Close()
+		// The Stop-Sessions resumes it.
+		stopped := time.Now()
 		<-done
+		if idle := time.Since(stopped); idle != 10*time.Second {
+			t.Errorf("connection closed %v after Stop-Sessions, want SERVWAIT", idle)
+		}
+		_ = c.Close()
 	})
 }
 
@@ -916,6 +921,23 @@ func TestRefWait(t *testing.T) {
 		case <-done:
 			t.Error("connection closed")
 		default:
+		}
+	})
+}
+
+// TestServWaitAfterRefWait: when REFWAIT has ended every session, SERVWAIT runs
+// again from then on, as after a Stop-Sessions (RFC 5357 §3.1).
+func TestServWaitAfterRefWait(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		hs := newHarness(t, server.Config{RefWait: 30 * time.Second, ServWait: 10 * time.Second})
+		r, done := hs.rawHandshake()
+		r.request(validRequest())
+		r.send((&wire.StartSessions{}).Append(nil))
+		r.recv(wire.StartAckSize)
+		started := time.Now()
+		<-done
+		if d := time.Since(started); d != 40*time.Second {
+			t.Errorf("connection closed %v after Start-Sessions, want REFWAIT and then SERVWAIT, 40s", d)
 		}
 	})
 }

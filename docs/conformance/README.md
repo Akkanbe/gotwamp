@@ -36,12 +36,12 @@ the security modes the requirement applies to.
 |---|--:|--:|--:|--:|--:|--:|--:|--:|--:|--:|
 | full, Control-Client | 103 | 95 | 5 | 3 | 0 | 90 | 31 | 0 | 0 | 0 |
 | full, Server | 120 | 107 | 7 | 6 | 0 | 107 | 33 | 0 | 0 | 2 |
-| full, Session-Sender | 64 | 61 | 3 | 0 | 0 | 52 | 22 | 0 | 0 | 0 |
-| full, Session-Reflector | 98 | 93 | 4 | 1 | 0 | 86 | 36 | 0 | 0 | 3 |
-| **All of full** | 385 | 356 | 19 | 10 | 0 | 335 | 122 | 0 | 0 | 5 |
-| light, Session-Sender | 28 | 26 | 2 | 0 | 0 | 24 | 15 | 0 | 0 | 0 |
-| light, Session-Reflector | 50 | 49 | 0 | 1 | 0 | 47 | 24 | 0 | 0 | 6 |
-| **All of light** | 78 | 75 | 2 | 1 | 0 | 71 | 39 | 0 | 0 | 6 |
+| full, Session-Sender | 64 | 61 | 3 | 0 | 0 | 54 | 22 | 0 | 0 | 0 |
+| full, Session-Reflector | 98 | 93 | 4 | 1 | 0 | 87 | 36 | 0 | 0 | 3 |
+| **All of full** | 385 | 356 | 19 | 10 | 0 | 338 | 122 | 0 | 0 | 5 |
+| light, Session-Sender | 28 | 26 | 2 | 0 | 0 | 25 | 15 | 0 | 0 | 0 |
+| light, Session-Reflector | 50 | 49 | 0 | 1 | 0 | 48 | 24 | 0 | 0 | 6 |
+| **All of light** | 78 | 75 | 2 | 1 | 0 | 73 | 39 | 0 | 0 | 6 |
 | stamp, Session-Sender | 116 | 111 | 3 | 2 | 0 | 111 | 63 | 0 | 0 | 15 |
 | stamp, Session-Reflector | 125 | 111 | 9 | 5 | 0 | 108 | 50 | 0 | 0 | 3 |
 | **All of stamp** | 241 | 222 | 12 | 7 | 0 | 219 | 113 | 0 | 0 | 18 |
@@ -56,8 +56,8 @@ the security modes the requirement applies to.
 | 4656, Session-Reflector | 11 | 9 | 1 | 1 | 0 | 8 | 2 | 0 | 0 | 0 |
 | 5357, Control-Client | 23 | 19 | 2 | 2 | 0 | 19 | 6 | 0 | 0 | 0 |
 | 5357, Server | 24 | 20 | 1 | 3 | 0 | 20 | 8 | 0 | 0 | 0 |
-| 5357, Session-Sender | 21 | 21 | 0 | 0 | 0 | 19 | 13 | 0 | 0 | 0 |
-| 5357, Session-Reflector | 46 | 45 | 1 | 0 | 0 | 44 | 19 | 0 | 0 | 0 |
+| 5357, Session-Sender | 21 | 21 | 0 | 0 | 0 | 21 | 13 | 0 | 0 | 0 |
+| 5357, Session-Reflector | 46 | 45 | 1 | 0 | 0 | 45 | 19 | 0 | 0 | 0 |
 | 5618, Control-Client | 5 | 5 | 0 | 0 | 0 | 5 | 4 | 0 | 0 | 0 |
 | 5618, Server | 3 | 3 | 0 | 0 | 0 | 3 | 3 | 0 | 0 | 0 |
 | 5618, Session-Sender | 3 | 3 | 0 | 0 | 0 | 0 | 3 | 0 | 0 | 0 |
@@ -89,8 +89,8 @@ the security modes the requirement applies to.
 |---|--:|--:|--:|--:|--:|--:|--:|--:|--:|--:|
 | 4656, Session-Sender | 9 | 8 | 1 | 0 | 0 | 7 | 3 | 0 | 0 | 0 |
 | 4656, Session-Reflector | 7 | 6 | 0 | 1 | 0 | 5 | 2 | 0 | 0 | 0 |
-| 5357, Session-Sender | 11 | 10 | 1 | 0 | 0 | 9 | 5 | 0 | 0 | 0 |
-| 5357, Session-Reflector | 29 | 29 | 0 | 0 | 0 | 28 | 16 | 0 | 0 | 4 |
+| 5357, Session-Sender | 11 | 10 | 1 | 0 | 0 | 10 | 5 | 0 | 0 | 0 |
+| 5357, Session-Reflector | 29 | 29 | 0 | 0 | 0 | 29 | 16 | 0 | 0 | 4 |
 | 7750, Session-Sender | 1 | 1 | 0 | 0 | 0 | 1 | 0 | 0 | 0 | 0 |
 | 7750, Session-Reflector | 8 | 8 | 0 | 0 | 0 | 8 | 0 | 0 | 0 | 1 |
 | 8186, Session-Sender | 5 | 5 | 0 | 0 | 0 | 5 | 5 | 0 | 0 | 0 |
@@ -115,18 +115,18 @@ the security modes the requirement applies to.
 
 | Profile, level | Applicable | Implemented | Partial | Not implemented | Unreviewed | Tested | Verified | NOS | Hardware | Not applicable |
 |---|--:|--:|--:|--:|--:|--:|--:|--:|--:|--:|
-| full, MUST | 204 | 193 | 9 | 2 | 0 | 177 | 51 | 0 | 0 | 4 |
+| full, MUST | 204 | 193 | 9 | 2 | 0 | 178 | 51 | 0 | 0 | 4 |
 | full, MUST NOT | 22 | 18 | 4 | 0 | 0 | 18 | 6 | 0 | 0 | 0 |
 | full, SHOULD | 48 | 39 | 4 | 5 | 0 | 38 | 6 | 0 | 0 | 0 |
 | full, SHOULD NOT | 6 | 4 | 0 | 2 | 0 | 4 | 0 | 0 | 0 | 0 |
 | full, MAY | 31 | 28 | 2 | 1 | 0 | 26 | 8 | 0 | 0 | 0 |
-| full, STATED | 74 | 74 | 0 | 0 | 0 | 72 | 51 | 0 | 0 | 1 |
+| full, STATED | 74 | 74 | 0 | 0 | 0 | 74 | 51 | 0 | 0 | 1 |
 | light, MUST | 27 | 27 | 0 | 0 | 0 | 25 | 8 | 0 | 0 | 2 |
 | light, MUST NOT | 4 | 4 | 0 | 0 | 0 | 4 | 4 | 0 | 0 | 0 |
 | light, SHOULD | 13 | 10 | 2 | 1 | 0 | 10 | 4 | 0 | 0 | 3 |
 | light, SHOULD NOT | 3 | 3 | 0 | 0 | 0 | 3 | 1 | 0 | 0 | 0 |
 | light, MAY | 7 | 7 | 0 | 0 | 0 | 7 | 1 | 0 | 0 | 0 |
-| light, STATED | 24 | 24 | 0 | 0 | 0 | 22 | 21 | 0 | 0 | 1 |
+| light, STATED | 24 | 24 | 0 | 0 | 0 | 24 | 21 | 0 | 0 | 1 |
 | stamp, MUST | 132 | 119 | 8 | 5 | 0 | 117 | 41 | 0 | 0 | 15 |
 | stamp, MUST NOT | 2 | 1 | 1 | 0 | 0 | 1 | 0 | 0 | 0 | 0 |
 | stamp, SHOULD | 3 | 3 | 0 | 0 | 0 | 3 | 1 | 0 | 0 | 2 |
@@ -202,11 +202,6 @@ The tests named exist but do not count, and – means that there is none. Most o
 | RFC4656-6.2-03 | full, Session-Reflector | OWAMP-Test packets with a given source address MUST only be sent from the node that has been assigned that address (i.e., address spoofing is not permitted). | internal/reflector.TestFullLoopback, internal/tstamp.TestSourceAddress |
 | RFC4656-6.2-03 | light, Session-Sender | OWAMP-Test packets with a given source address MUST only be sent from the node that has been assigned that address (i.e., address spoofing is not permitted). | internal/sender.TestLoopback |
 | RFC4656-6.2-03 | light, Session-Reflector | OWAMP-Test packets with a given source address MUST only be sent from the node that has been assigned that address (i.e., address spoofing is not permitted). | internal/reflector.TestLoopbackWildcardSource, internal/tstamp.TestSourceAddress |
-| RFC5357-3.5-06 | full, Session-Sender | the Session-Sender will use the same UDP port to send and receive packets | internal/sender.TestRunFullFixedPorts, internal/sender.TestRunFull |
-| RFC5357-3.5-06 | light, Session-Sender | the Session-Sender will use the same UDP port to send and receive packets | internal/sender.TestLoopback |
-| RFC5357-3.5-07 | full, Session-Reflector | the Session-Reflector will use the same UDP port to send and receive packets | internal/reflector.TestFullLoopback |
-| RFC5357-3.5-07 | light, Session-Reflector | the Session-Reflector will use the same UDP port to send and receive packets | internal/reflector.TestLoopback |
-| RFC5357-3.5-09 | full, Session-Sender | in which case the IP addresses used for the Control-Client to Server TWAMP-Control message exchange MUST be used in the test packets. | internal/sender.TestRunFullFixedPorts |
 | RFC5618-1-01 | full, Session-Sender | the Control-Client, the Server, the Session-Sender, and the Session-Reflector MUST all conform to the requirements of this mode as described in Sections 3, 4, and 5. | internal/sender.TestRunFullSecurity |
 | RFC5618-4.1.2-01 | full, Session-Sender | The Session-Sender packet format and content MUST follow the same procedure and guidelines as defined in Section 4.1.2 of [RFC4656] and Section 4.1.2 of [RFC5357] | internal/sender.TestRunFullSecurity |
 | RFC5618-4.1.2-02 | full, Session-Sender | the Session-Sender MUST support the mixed security mode (Unauthenticated TEST, Encrypted CONTROL, value 8, bit position 3) defined in Section 3.1 of this memo. | internal/sender.TestRunFullSecurity |

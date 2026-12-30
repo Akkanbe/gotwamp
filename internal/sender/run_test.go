@@ -370,6 +370,42 @@ func TestWithStart(t *testing.T) {
 	})
 }
 
+// TestDepartureTimes: a packet carries the time it left at, not the one it was
+// scheduled for, when the packet before it held up the sender, or when it left
+// on the second attempt (RFC 5357 §4.1.1).
+func TestDepartureTimes(t *testing.T) {
+	for _, opts := range [][]Option{nil, {withFull()}} {
+		synctest.Test(t, func(t *testing.T) {
+			l := newLink()
+			l.writeErr = func(seq uint32, attempt int) error {
+				switch {
+				case seq == 1:
+					time.Sleep(250 * time.Millisecond)
+				case seq == 5 && attempt == 0:
+					time.Sleep(30 * time.Millisecond)
+					return syscall.ENOBUFS
+				}
+				return nil
+			}
+			t0 := time.Now()
+			if _, _, err := startRun(t.Context(), t, testConfig(6), l, opts...); err != nil {
+				t.Fatal(err)
+			}
+			sent := l.sentPackets()
+			want := []time.Duration{0, 100, 350, 350, 400, 530} // ms; the schedule is 0, 100, ..., 500
+			if len(sent) != len(want) {
+				t.Fatalf("sent %d packets", len(sent))
+			}
+			for i, p := range sent {
+				at := t0.Add(want[i] * time.Millisecond)
+				if t1 := p.pkt.Timestamp.Time(at); !p.at.Equal(at) || !t1.Equal(at) {
+					t.Errorf("packet %d: left after %v with the timestamp %v, want %v", i, p.at.Sub(t0), t1.Sub(t0), at.Sub(t0))
+				}
+			}
+		})
+	}
+}
+
 // TestExponentialRun checks the send times of an exponential schedule: those
 // of the generator of RFC 4656 §5 with the SID as its seed, the first packet
 // included, and that the timeout and the summary go by them.

@@ -647,6 +647,10 @@ func TestRequirePeerSender(t *testing.T) {
 					if got := hs.h.session(0).spec.Sender.String(); got != tt.wantSender {
 						t.Errorf("sender %s, want %s", got, tt.wantSender)
 					}
+					// The request leaves the Receiver Address zero.
+					if got, want := hs.h.session(0).spec.Local.Addr(), netip.MustParseAddrPort(tt.to).Addr(); got != want {
+						t.Errorf("receiver address %v, want that of the control connection, %v", got, want)
+					}
 				}
 				// A refusal keeps the connection open.
 				if as := r.request(func() wire.RequestTWSession { q := validRequest(); q.IPVN = tt.ipvn; return q }()); as.Accept != wire.AcceptOK {
