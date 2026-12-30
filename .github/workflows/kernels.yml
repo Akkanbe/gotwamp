@@ -53,8 +53,7 @@ jobs:
           go-version-file: go.mod
       - name: Install QEMU and what the guests are made of
         run: |
-          sudo apt-get update
-          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+          .github/scripts/apt-install.sh \
             qemu-system-x86 busybox-static cpio zstd xz-utils curl iproute2
       # run.sh takes the newest build of each kernel from archive.ubuntu.com
       # and keeps it. A week of runs shares the downloads; the first run of a

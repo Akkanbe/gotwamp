@@ -30,7 +30,7 @@ The notes of the release are its section of `CHANGELOG.md`; a release candidate 
 Before the first tag, [check the repository settings](#settings-of-the-repository), including private vulnerability reporting and protection of `v*` tags. Start with a release candidate, then tag the release itself.
 
 1. For a release (not for a release candidate), move the "Unreleased" entries of `CHANGELOG.md` to a section `[0.9.0]` with the date, and merge that first. Without the section the workflow stops before it builds.
-2. Wait until `ci.yml` has passed on the commit of `main` to release. CI runs the same archive and image checks as the release, and installs the deb under systemd. The release workflow [refuses a commit](#when-ci-has-not-passed) on which CI has not passed.
+2. Wait until `ci.yml` has passed on the commit of `main` to release. CI runs the same archive and image checks as the release, and installs the deb and the rpm under systemd. The release workflow [refuses a commit](#when-ci-has-not-passed) on which CI has not passed.
 3. Tag and push:
 
    ```sh
