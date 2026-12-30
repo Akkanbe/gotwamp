@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # test.sh: test the scripts that guard CI and the release (make test-scripts):
-# actions-pinned.sh, bench-allocs.sh, bench-compare.sh, checkout-credentials.sh,
-# ci-passed.sh, race-detector.sh and release-notes.sh. Commands in a directory at
+# actions-pinned.sh, apt-install.sh, bench-allocs.sh, bench-compare.sh,
+# checkout-credentials.sh, ci-passed.sh, race-detector.sh and release-notes.sh. Commands in a directory at
 # the front of PATH stand in for gh, git, go, benchstat and sudo.
 set -euo pipefail
 
@@ -273,5 +273,37 @@ expect "release-notes: the section of the version alone" 0 "- first|### Fixed|- 
 expect "release-notes: a candidate takes the section of its version" 0 "- first|" notes v0.9.0-rc.1
 expect "release-notes: a candidate before the entries have moved" 0 "- new|" notes v0.10.0-rc.1
 expect "release-notes: a release without a section" 1 "no section [0.10.0]" notes v0.10.0
+
+### apt-install.sh
+
+# The first mirror is slow: with it in the list, a download takes longer than the
+# limit, or fails at once with FAIL=yes.
+stub sudo <<'EOS'
+exec env "$@"
+EOS
+stub apt-get <<'EOS'
+echo "apt-get $*"
+case "$*" in
+*--download-only*)
+	if [[ "${FAIL:-}" == always ]]; then exit 100; fi
+	if grep -q azure "$APT_MIRRORS"; then
+		if [[ "${FAIL:-}" == yes ]]; then exit 100; fi
+		exec sleep 30
+	fi
+	;;
+esac
+EOS
+apt_install() { # FAIL MIRROR...
+	printf '%s\n' "${@:2}" >"$tmp/mirrors"
+	env PATH="$tmp/bin:$PATH" APT_MIRRORS="$tmp/mirrors" APT_LIMIT=1 FAIL="$1" "$scripts/apt-install.sh" tshark
+}
+azure="http://azure.archive.ubuntu.com/ubuntu/	priority:1" archive="http://archive.ubuntu.com/ubuntu/	priority:2"
+installed="apt-get install -y --no-install-recommends tshark"
+expect "apt-install: the first attempt" 0 "$installed" apt_install no "$archive"
+expect "apt-install: a slow mirror is left" 0 "$installed" apt_install no "$azure" "$archive"
+expect "apt-install: a mirror that fails is left" 0 "$installed" apt_install yes "$azure" "$archive"
+expect "apt-install: the only mirror stays in the list" 1 "cannot download: tshark" apt_install yes "$azure"
+expect "apt-install: the only mirror, afterwards" 0 "azure" cat "$tmp/mirrors"
+expect "apt-install: a package that no mirror has" 1 "attempt 3" apt_install always "$archive"
 
 exit "$failed"

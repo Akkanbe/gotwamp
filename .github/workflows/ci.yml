@@ -87,13 +87,11 @@ jobs:
       - name: Prepare netem, vrf, tcpdump and tshark
         run: |
           sudo modprobe sch_netem && sudo modprobe vrf || {
-            sudo apt-get update
-            sudo apt-get install -y "linux-modules-extra-$(uname -r)"
+            .github/scripts/apt-install.sh "linux-modules-extra-$(uname -r)"
             sudo modprobe sch_netem
             sudo modprobe vrf
           }
-          sudo apt-get update
-          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y tcpdump tshark
+          .github/scripts/apt-install.sh tcpdump tshark
       - name: Prepare the race detector
         run: .github/scripts/race-detector.sh
       - name: Component tests
@@ -269,7 +267,8 @@ jobs:
         run: make vuln
 
   package:
-    # The deb under a real systemd (PLAN N1): the runners boot with systemd.
+    # The deb and the rpm under a real systemd (PLAN N1): the runners boot with
+    # systemd, and so does the container for the rpm.
     # Builds the release artifacts as release.yml does, without publishing.
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -288,72 +287,8 @@ jobs:
           args: release --snapshot --clean
       - name: Verify the packages and run the quick start from the archive
         run: .github/scripts/verify-artifacts.sh
-      - name: Install the deb
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y ./dist/gotwamp_*_amd64.deb
-          cmp LICENSE /usr/share/doc/gotwamp/copyright
-          cmp THIRD_PARTY_LICENSES /usr/share/doc/gotwamp/THIRD_PARTY_LICENSES
-          gotwamp version | tee version.txt
-          grep -qF "(commit $(git rev-parse --short HEAD)," version.txt
-          # Installing neither enables nor starts the service.
-          if systemctl is-active --quiet gotwampd; then exit 1; fi
-          # CLI users join the group gotwamp (README); sudo -u reads it anew.
-          sudo usermod -aG gotwamp "$USER"
-      - name: Start the service
-        run: |
-          sudo systemctl enable --now gotwampd
-          for _ in $(seq 30); do
-            if sudo -u "$USER" gotwamp status; then break; fi
-            sleep 1
-          done
-          systemctl is-active gotwampd
-          sudo -u "$USER" gotwamp status
-          # The socket is for the group only.
-          if sudo -u nobody gotwamp status; then
-            echo "::error::a user outside the group gotwamp reaches the API socket"
-            exit 1
-          fi
-      - name: Port 862 and the privileges of the process
-        run: |
-          pid="$(systemctl show -P MainPID gotwampd)"
-          sudo ss -ltnp 'sport = :862' | tee ss.txt
-          grep -qF "pid=$pid," ss.txt
-          test "$(ps -o user= -p "$pid" | tr -d ' ')" = gotwamp
-          # CAP_NET_BIND_SERVICE is capability 10, and the only one.
-          grep '^Cap' "/proc/$pid/status"
-          for set in CapPrm CapEff CapBnd CapAmb; do
-            grep -qE "^$set:[[:space:]]0000000000000400\$" "/proc/$pid/status"
-          done
-      - name: Measure over loopback
-        run: |
-          sudo -u "$USER" gotwamp ping -c 10 -i 20ms 127.0.0.1
-          sudo -u "$USER" gotwamp ping --light -c 10 -i 20ms 127.0.0.1
-      - name: The unit's sandbox refuses nothing the daemon needs
-        run: |
-          # SystemCallFilter= refuses with EPERM, which the daemon logs; a
-          # failed adjtimex is "cannot read the clock state".
-          sudo journalctl -u gotwampd --no-pager | tee journal.txt
-          grep -q 'gotwampd' journal.txt
-          if grep -iE 'adjtimex|cannot read the clock state|seccomp|operation not permitted|permission denied' journal.txt; then
-            echo "::error::gotwampd failed on a call the systemd unit does not allow"
-            exit 1
-          fi
-      - name: Stop and remove
-        run: |
-          sudo systemctl stop gotwampd
-          test "$(systemctl show -P Result gotwampd)" = success
-          sudo systemctl start gotwampd
-          # Removing the package stops and disables the running service.
-          sudo apt-get remove -y gotwamp
-          if systemctl is-active --quiet gotwampd; then exit 1; fi
-          test ! -e /usr/bin/gotwampd
-          test ! -e /usr/lib/systemd/system/gotwampd.service
-          test ! -L /etc/systemd/system/multi-user.target.wants/gotwampd.service
-          # The configuration belongs to the operator.
-          sudo test -f /etc/gotwamp/gotwampd.yaml
-      - name: Service status and journal
-        if: failure()
-        run: |
-          systemctl status gotwampd --no-pager --full || true
-          sudo journalctl -u gotwampd --no-pager -n 200 || true
+      - name: Install the deb and run the service
+        run: sudo .github/scripts/verify-package.sh dist/gotwamp_*_amd64.deb "$(git rev-parse --short HEAD)"
+      - name: Install the rpm and run the service, on AlmaLinux
+        if: ${{ !cancelled() }}
+        run: .github/scripts/verify-rpm.sh dist/gotwamp-*.x86_64.rpm "$(git rev-parse --short HEAD)"

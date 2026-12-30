@@ -501,7 +501,7 @@ A contribution needs Go, GNU make and a C compiler, and nothing else: no Docker,
    | `interop` | perfSONAR, twamp-light, twampy, emirica/twamp-protocol, stamp-suite and teaparty | Every pull request, and every night |
    | `bench` | The benchmarks of `main` and yours in turns; fails when one allocates more often per operation, shows the times | Every pull request |
    | `kernels` | The tests that open sockets, on Linux 5.4 to 7.0 in QEMU | A pull request that changes the sockets, the timestamps or the protocol, and every night |
-   | `soak`, `lint`, `proto`, `vulncheck`, `build`, `package` | A short soak and load, the linters, the generated code and `buf breaking`, govulncheck, both architectures, the deb under systemd | Every pull request |
+   | `soak`, `lint`, `proto`, `vulncheck`, `build`, `package` | A short soak and load, the linters, the generated code and `buf breaking`, govulncheck, both architectures, the deb and the rpm under systemd | Every pull request |
 
 You can run any of these jobs yourself to know its answer before you push, or to find the cause of a failure:
 
