@@ -15,10 +15,3 @@ lint:
 breaking:
   use:
     - FILE
-    - FIELD_WIRE_JSON_COMPATIBLE_CARDINALITY
-  ignore_only:
-    # HopStats got explicit presence before the first release, which changes
-    # neither the wire format nor the JSON names and types. The second rule above
-    # still finds the changes that do. Remove both once v0.9.0 is the base.
-    FIELD_SAME_CARDINALITY:
-      - api/proto/gotwamp/v1/types.proto
