@@ -297,6 +297,24 @@ func TestControlPoolMismatch(t *testing.T) {
 	})
 }
 
+// TestControlKeyModes: the extensions that a run asks for with a setting of the
+// test, and not of the connection, are negotiated for the connection too: runs
+// that differ in one do not share it (SPEC §5.6.1).
+func TestControlKeyModes(t *testing.T) {
+	plain := sender.DefaultConfig(netip.AddrPort{})
+	ptp, dscpECN := plain, plain
+	ptp.PTPv2Timestamps, dscpECN.DSCPECNMonitoring = true, true
+	fc := sender.FullConfig{Server: poolServer}
+	keys := []controlKey{newControlKey(plain, fc), newControlKey(ptp, fc), newControlKey(dscpECN, fc)}
+	for i, k := range keys {
+		for j, have := range keys {
+			if detail := k.diff(have); (k == have) != (i == j) || (detail == "") != (i == j) {
+				t.Errorf("keys %d and %d: equal %v, difference %q", i, j, k == have, detail)
+			}
+		}
+	}
+}
+
 // TestControlPoolConnectFails fails every run that waited for the
 // connection; the next one tries again.
 func TestControlPoolConnectFails(t *testing.T) {

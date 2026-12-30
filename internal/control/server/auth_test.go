@@ -16,6 +16,7 @@ import (
 	"github.com/Akkanbe/gotwamp/internal/control/client"
 	"github.com/Akkanbe/gotwamp/internal/control/keystore"
 	"github.com/Akkanbe/gotwamp/internal/control/server"
+	"github.com/Akkanbe/gotwamp/internal/twamp/ntptime"
 	"github.com/Akkanbe/gotwamp/internal/twamp/wire"
 )
 
@@ -354,6 +355,42 @@ func TestAuthConfig(t *testing.T) {
 	}
 	if c := (server.Config{}).WithDefaults(); c.Modes != wire.ModeUnauthenticated {
 		t.Errorf("default modes %v", c.Modes)
+	}
+}
+
+// TestAuthNoncesDiffer: with its own random source the server never sends the
+// same Challenge, Salt or Server-IV twice, and always the same Start-Time
+// (RFC 4656 §3.1, §6.10).
+func TestAuthNoncesDiffer(t *testing.T) {
+	s, err := server.New(authConfig(allModes), &fakeHandler{}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const connections = 20
+	seen, starts := map[[16]byte]bool{}, map[ntptime.Timestamp]bool{}
+	for range connections {
+		c, sc := net.Pipe()
+		done := make(chan struct{})
+		go func() {
+			defer close(done)
+			s.ServeConn(t.Context(), addrConn{sc, net.TCPAddrFromAddrPort(serverAddr), net.TCPAddrFromAddrPort(clientAddr)})
+		}()
+		r := raw{t, c}
+		var g wire.ServerGreeting
+		_ = g.Decode(r.recv(wire.ServerGreetingSize))
+		r.send((&wire.SetUpResponse{Mode: wire.ModeUnauthenticated}).Append(nil))
+		var ss wire.ServerStart
+		_ = ss.Decode(r.recv(wire.ServerStartSize))
+		seen[g.Challenge], seen[g.Salt], seen[ss.ServerIV] = true, true, true
+		starts[ss.StartTime] = true
+		_ = c.Close()
+		<-done
+	}
+	if len(seen) != 3*connections || seen[[16]byte{}] {
+		t.Errorf("%d different Challenges, Salts and Server-IVs in %d connections", len(seen), connections)
+	}
+	if len(starts) != 1 {
+		t.Errorf("%d different Start-Times", len(starts))
 	}
 }
 

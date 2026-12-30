@@ -53,7 +53,7 @@ requirements:
         status: implemented
         spec: ["5.4"]
         code: [internal/control/client/client.go#Client.setUp]
-        tests: [internal/sender.TestRunFullDSCPECNMonitoring]
+        tests: [internal/control/server.TestDSCPECNMonitoring, internal/sender.TestRunFullDSCPECNMonitoring]
 
   - id: RFC7750-2.2.1-01
     section: "2.2.1"
@@ -114,7 +114,7 @@ requirements:
         status: implemented
         spec: ["6.3"]
         code: [internal/sender/run.go#run.decodeReply]
-        tests: [internal/sender.TestDSCPECNMonitoring]
+        tests: [internal/twamp/wire.TestGolden, internal/sender.TestRunFullDSCPECNMonitoring]
       session-reflector:
         status: implemented
         spec: ["6.3"]
@@ -186,13 +186,13 @@ requirements:
         status: implemented
         spec: ["6.4"]
         code: [internal/reflector/full.go#Full.Open]
-        tests: [internal/reflector.TestFullLifecycle, internal/reflector.TestFullDSCPECNMonitoring]
+        tests: [internal/reflector.TestFullDSCPECNMonitoring]
     light:
       session-reflector:
         status: implemented
         spec: ["6.4", "6.6"]
-        code: [internal/reflector/light.go#Light.replyTOS]
-        tests: [internal/reflector.TestDSCPPolicy]
+        code: [internal/reflector/light.go#Light.replyTOS, internal/reflector/light.go#ListenLight]
+        tests: [internal/reflector.TestLightDSCPECNMonitoring]
         note: "With dscp_policy fixed."
 
   - id: RFC7750-2.2.1-07
@@ -208,7 +208,7 @@ requirements:
         status: implemented
         spec: ["6.4", "6.6"]
         code: [internal/reflector/light.go#Light.replyTOS]
-        tests: [internal/reflector.TestDSCPPolicy]
+        tests: [internal/reflector.TestLightDSCPECNMonitoring]
         note: "The default."
 
   - id: RFC7750-2.2.1-08
@@ -222,7 +222,7 @@ requirements:
         status: implemented
         spec: ["6.4", "6.6"]
         code: [internal/reflector/light.go#Light.replyTOS]
-        tests: [internal/reflector.TestDSCPPolicy]
+        tests: [internal/reflector.TestLightDSCPECNMonitoring]
         note: "With dscp_policy fixed and DSCP 0, and when the received DSCP is not known."
 
   - id: RFC7750-2.2.1-09
@@ -236,13 +236,13 @@ requirements:
         status: implemented
         spec: ["6.4"]
         code: [internal/reflector/full.go#Full.Open]
-        tests: [internal/reflector.TestFullLifecycle]
+        tests: [internal/reflector.TestFullDSCPECNMonitoring]
     light:
       session-reflector:
         status: implemented
         spec: ["6.4", "6.6"]
         code: [internal/reflector/light.go#Light.replyTOS]
-        tests: [internal/reflector.TestDSCPPolicy]
+        tests: [internal/reflector.TestLightDSCPECNMonitoring]
 
   - id: RFC7750-2.2.1-10
     section: "2.2.1"
@@ -274,7 +274,10 @@ requirements:
         status: partial
         spec: ["5.9", "6.2"]
         code: [internal/config/config.go#TestParams.Resolve]
-        tests: [internal/config.TestDefaultPadding]
+        tests:
+          - internal/config.TestDefaultPadding
+          - internal/twamp/wire.TestGoldenSymmetricalSizeDSCPECN
+          - internal/twamp/wire.TestReflectOctetsWithDSCPECN
         note: >-
           The default stays 27; SPEC 6.2 gives the reasons. With Symmetrical Size the packets are still of equal
           length, because the 28 MBZ octets are not part of the Padding Length; with Reflect Octets alone the reply
@@ -295,13 +298,11 @@ requirements:
         status: implemented
         spec: ["6.2"]
         code: [internal/twamp/wire/rfc6038.go#PaddingLayout.SenderHeaderSize]
-        tests:
-          - internal/twamp/wire.TestGoldenSymmetricalSizeDSCPECN
-          - internal/sender.TestRunFullDSCPECNMonitoring
+        tests: [internal/sender.TestPadding, internal/sender.TestRunFullDSCPECNMonitoring]
       session-reflector:
         status: implemented
         spec: ["6.4"]
-        code: [internal/twamp/wire/rfc6038.go#PaddingLayout.SenderHeaderSize]
+        code: [internal/twamp/wire/reflector.go#ReflectorPacket.Reflect]
         tests:
           - internal/twamp/wire.TestGoldenSymmetricalSizeDSCPECN
           - internal/reflector.TestFullDSCPECNMonitoringSymmetrical

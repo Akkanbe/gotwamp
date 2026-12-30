@@ -141,6 +141,48 @@ func TestReflectorSourceLimits(t *testing.T) {
 	check(7, 9, 128)
 }
 
+// TestLightReflectorPolicies: the settings of the local policies of RFC 8972
+// (§4.2.2, §4.4) reach the Light reflector.
+func TestLightReflectorPolicies(t *testing.T) {
+	c := config.Default()
+	check := func(hide bool, policy reflector.DSCPPolicy, dscp uint8) {
+		t.Helper()
+		light, err := lightConfig(c, reflector.STAMPKeys{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if light.STAMPHideLocation != hide || light.DSCPPolicy != policy || light.DSCPFixed != dscp {
+			t.Errorf("location hidden %v, DSCP policy %v %d; want %v, %v %d", light.STAMPHideLocation, light.DSCPPolicy, light.DSCPFixed, hide, policy, dscp)
+		}
+	}
+	check(false, reflector.DSCPCopy, 0)
+	l := &c.Reflector.Light
+	l.STAMPLocation, l.DSCPPolicy, l.DSCPFixed = false, "fixed", 10
+	check(true, reflector.DSCPFixed, 10)
+}
+
+// TestLightModes: the keys that select how the Light reflector answers reach
+// it, and the defaults do.
+func TestLightModes(t *testing.T) {
+	c := config.Default()
+	for _, tt := range []struct {
+		format, sequence string
+		stamp            bool
+		wantFormat       reflector.TimestampFormat
+		wantSequence     reflector.Sequence
+	}{
+		{c.Reflector.Light.TimestampFormat, c.Reflector.Light.Sequence, false, reflector.TimestampMatchSender, reflector.SequencePerFlow},
+		{"ntp", "per_flow", true, reflector.TimestampNTP, reflector.SequencePerFlow},
+		{"ptpv2", "copy_sender", true, reflector.TimestampPTPv2, reflector.SequenceCopySender},
+	} {
+		c.Reflector.Light.TimestampFormat, c.Reflector.Light.Sequence, c.Reflector.Light.STAMP = tt.format, tt.sequence, tt.stamp
+		got, err := lightConfig(c, reflector.STAMPKeys{})
+		if err != nil || got.TimestampFormat != tt.wantFormat || got.Sequence != tt.wantSequence || got.STAMP != tt.stamp {
+			t.Errorf("%s, %s, stamp %v: %+v, %v", tt.format, tt.sequence, tt.stamp, got, err)
+		}
+	}
+}
+
 // floodConn is a socket that receives one packet from each of the sources and
 // then nothing.
 type floodConn struct {

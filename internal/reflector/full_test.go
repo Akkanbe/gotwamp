@@ -5,6 +5,7 @@ import (
 	"errors"
 	"log/slog"
 	"net/netip"
+	"reflect"
 	"syscall"
 	"testing"
 	"testing/synctest"
@@ -304,13 +305,17 @@ func TestFullConfig(t *testing.T) {
 func TestFullDSCPECNMonitoring(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		h := newFull(t, reflector.FullConfig{})
-		s, c := h.open(server.SessionSpec{DSCPECNMonitoring: true})
+		s, c := h.open(server.SessionSpec{DSCPECNMonitoring: true, DSCP: 34})
 		s.Start(time.Now())
 		c.in <- rxPacket{b: senderPacket(1, 41), from: fullSender, meta: tstamp.RxMeta{At: time.Now(), TTL: 64, TOS: 10<<2 | 2}}
 		synctest.Wait()
 		out := c.sent()
 		if len(out) != 1 || len(out[0].b) != 44 || out[0].b[41] != 10<<2|2 {
 			t.Fatalf("replies %+v", out)
+		}
+		// The reply has the DSCP of the session, not the one received.
+		if c.opts.TOS != 34<<2 || out[0].tos != -1 {
+			t.Errorf("reply sent with TOS %d on a socket with %#x", out[0].tos, c.opts.TOS)
 		}
 	})
 }
@@ -345,6 +350,25 @@ func TestFullTimestampFormat(t *testing.T) {
 			var p wire.AuthReflectorPacket
 			if len(out) != 1 || sc.OpenReflector(out[0].b) != nil || p.Decode(out[0].b) != nil || p.ErrorEstimate.PTP() != ptpv2 || p.ReceiveTimestamp != want || p.Timestamp != want {
 				t.Errorf("PTPv2 %v, authenticated: reply %+v, want timestamps %x", ptpv2, p, want)
+			}
+		})
+	}
+}
+
+// TestFullErrorEstimate: the replies of a session carry the error of the
+// reflector's clock, with S set only when it is synchronized (RFC 4656 §4.1.2).
+func TestFullErrorEstimate(t *testing.T) {
+	for _, synced := range []bool{false, true} {
+		synctest.Test(t, func(t *testing.T) {
+			h := newFullDeps(t, reflector.FullConfig{UserspaceError: 20 * time.Microsecond}, reflector.Deps{
+				Clock: func() (bool, time.Duration) { return synced, time.Millisecond },
+			})
+			s, c := h.open(server.SessionSpec{})
+			s.Start(time.Now())
+			out := send(c, senderPacket(1, 41), fullSender)
+			var p wire.ReflectorPacket
+			if want := errest.Compute(1020*time.Microsecond, synced); len(out) != 1 || p.Decode(out[0].b) != nil || p.ErrorEstimate != want {
+				t.Errorf("synchronized %v: reply %+v, want Error Estimate %v", synced, p, want)
 			}
 		})
 	}
@@ -533,6 +557,66 @@ func TestFullAuthenticated(t *testing.T) {
 				_ = p.Decode(out[0].b)
 				if p.Seq != 1 || p.SenderSeq != 9 {
 					t.Errorf("second reply %+v", p)
+				}
+			})
+		})
+	}
+}
+
+// TestFullReplyFields: what TestReplyFields checks for Light, in every mode of
+// the test packets, for two sessions, which number their replies apart.
+func TestFullReplyFields(t *testing.T) {
+	for _, mode := range []wire.SecurityMode{wire.SecurityUnauthenticated, wire.SecurityAuthenticated, wire.SecurityEncrypted} {
+		t.Run(mode.String(), func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				h := newFullDeps(t, reflector.FullConfig{UserspaceError: 20 * time.Microsecond, KernelError: 30 * time.Microsecond},
+					reflector.Deps{Clock: func() (bool, time.Duration) { return true, time.Millisecond }})
+				for range 2 {
+					var spec server.SessionSpec
+					var sc *wire.TestCrypto
+					if mode != wire.SecurityUnauthenticated {
+						spec, sc = authSession(t, mode, 7)
+					}
+					s, c := h.open(spec)
+					s.Start(time.Now())
+					time.Sleep(time.Second)
+					for i, ttl := range []struct{ received, want int }{{61, 61}, {-1, 255}} { // -1: it could not be read
+						t2 := time.Now().Add(-3 * time.Millisecond)
+						in, t1 := senderPacket(100+uint32(i), 41), ntptime.New(0x11223344, 0x55667788)
+						if sc != nil {
+							in, t1 = authPacket(sc, 100+uint32(i), 64), ntptime.New(0x11223344, 0)
+						}
+						c.in <- rxPacket{b: in, from: fullSender, meta: tstamp.RxMeta{At: t2, TTL: ttl.received, TOS: -1}}
+						synctest.Wait()
+						out := c.sent()
+						if len(out) != 1 {
+							t.Fatalf("%d replies", len(out))
+						}
+						want := wire.AuthReflectorPacket{
+							Seq: uint32(i), Timestamp: ntptime.FromTime(out[0].at), ReceiveTimestamp: ntptime.FromTime(t2),
+							// The larger of the two errors: T2 may be the kernel's.
+							ErrorEstimate: errest.Compute(time.Millisecond+30*time.Microsecond, true),
+							SenderSeq:     100 + uint32(i), SenderTimestamp: t1,
+							SenderErrorEstimate: errest.New(true, false, 10, 210), SenderTTL: uint8(ttl.want),
+						}
+						var got wire.AuthReflectorPacket
+						if sc == nil {
+							var p wire.ReflectorPacket
+							if err := p.Decode(out[0].b); err != nil {
+								t.Fatal(err)
+							}
+							got = wire.AuthReflectorPacket{
+								Seq: p.Seq, Timestamp: p.Timestamp, ErrorEstimate: p.ErrorEstimate, ReceiveTimestamp: p.ReceiveTimestamp,
+								SenderSeq: p.SenderSeq, SenderTimestamp: p.SenderTimestamp, SenderErrorEstimate: p.SenderErrorEstimate, SenderTTL: p.SenderTTL,
+							}
+						} else if err := errors.Join(sc.OpenReflector(out[0].b), got.Decode(out[0].b)); err != nil {
+							t.Fatal(err)
+						}
+						got.HMAC, got.Padding = want.HMAC, nil // not looked at here
+						if !reflect.DeepEqual(got, want) {
+							t.Errorf("reply %+v\nwant  %+v", got, want)
+						}
+					}
 				}
 			})
 		})

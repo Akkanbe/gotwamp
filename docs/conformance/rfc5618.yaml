@@ -44,7 +44,10 @@ requirements:
         status: implemented
         spec: ["5.4"]
         code: [internal/control/client/client.go#Config.choose]
-        tests: [internal/control/client.TestEncryptedExchange, internal/sender.TestRunFullSecurity]
+        tests:
+          - internal/control/client.TestSetUpMode
+          - internal/control/server.TestAuthModes
+          - internal/sender.TestRunFullSecurity
       server:
         status: implemented
         spec: ["5.4"]
@@ -54,7 +57,7 @@ requirements:
         status: implemented
         spec: ["5.4", "6.2"]
         code: [internal/twamp/wire/security.go#SecurityMode.TestMode]
-        tests: [internal/sender.TestRunFullSecurity]
+        tests: [internal/sender.TestAuthenticatedRun, internal/sender.TestRunFullSecurity]
       session-reflector:
         status: implemented
         spec: ["5.4", "6.4"]
@@ -77,7 +80,10 @@ requirements:
         code:
           - internal/control/client/client.go#Client.setUp
           - internal/twamp/wire/security.go#SecurityMode.TestMode
-        tests: [internal/twamp/wire.TestSecurityMode, internal/control/client.TestEncryptedExchange]
+        tests:
+          - internal/twamp/wire.TestSecurityMode
+          - internal/control/client.TestSetUpMode
+          - internal/control/server.TestAuthModes
       server:
         status: implemented
         spec: ["5.4"]
@@ -99,7 +105,7 @@ requirements:
         status: implemented
         spec: ["5.4"]
         code: [internal/control/client/client.go#Config.choose]
-        tests: [internal/control/client.TestEncryptedExchange, internal/control/client.TestFullExchange]
+        tests: [internal/control/client.TestSetUpMode, internal/control/server.TestAuthModes]
 
   - id: RFC5618-3.1-03
     section: "3.1"
@@ -110,7 +116,7 @@ requirements:
         status: implemented
         spec: ["5.4"]
         code: [internal/control/client/client.go#Client.setUp]
-        tests: [internal/control/client.TestFullExchange]
+        tests: [internal/control/client.TestSetUpMode]
       server:
         status: implemented
         spec: ["5.4"]
@@ -128,7 +134,7 @@ requirements:
         status: implemented
         spec: ["5.2", "5.4"]
         code: [internal/control/client/client.go#Config.choose]
-        tests: [internal/control/client.TestFullExchange]
+        tests: [internal/control/client.TestSetUpMode]
 
   - id: RFC5618-4.1.2-01
     section: "4.1.2"
@@ -143,7 +149,7 @@ requirements:
         status: implemented
         spec: ["6.2"]
         code: [internal/sender/run.go#run.stamp]
-        tests: [internal/sender.TestRunFullSecurity]
+        tests: [internal/sender.TestAuthenticatedRun, internal/sender.TestRunFullSecurity]
 
   - id: RFC5618-4.1.2-02
     section: "4.1.2"
@@ -158,7 +164,7 @@ requirements:
         status: implemented
         spec: ["5.4", "6.2"]
         code: [internal/sender/full.go#RunFull]
-        tests: [internal/sender.TestRunFullSecurity]
+        tests: [internal/sender.TestAuthenticatedRun, internal/sender.TestRunFullSecurity]
 
   - id: RFC5618-4.2-01
     section: "4.2"

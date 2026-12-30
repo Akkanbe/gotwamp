@@ -51,6 +51,7 @@ func TestIndividualSessionControl(t *testing.T) {
 			}
 			return s
 		}
+		began := time.Now()
 		s1, s2 := req(50001), req(50002)
 		if ok, err := c.StartN(t.Context(), []*client.Session{s1}); err != nil || len(ok) != 1 {
 			t.Fatalf("StartN = %v, %v", ok, err)
@@ -86,6 +87,9 @@ func TestIndividualSessionControl(t *testing.T) {
 		// The RFC 5357 commands are not for this connection.
 		if err := c.Start(t.Context()); !errors.Is(err, client.ErrState) {
 			t.Errorf("Start under individual session control: %v", err)
+		}
+		if d := time.Since(began); d != 0 {
+			t.Errorf("the server took %v to answer", d)
 		}
 		_ = c.Close()
 		<-done
@@ -238,6 +242,7 @@ func TestIndividualSessionControlRaw(t *testing.T) {
 		{"start-sessions", (&wire.StartSessions{}).Append(nil), true},
 		{"stop-sessions", (&wire.StopSessions{}).Append(nil), true},
 		{"start-n for no session", (&wire.SessionControl{Command: wire.CommandStartNSessions}).Append(nil), false},
+		{"stop-n for no session", (&wire.SessionControl{Command: wire.CommandStopNSessions}).Append(nil), false},
 		{"stop-n for more sessions than a connection has", (&wire.SessionControl{Command: wire.CommandStopNSessions, SIDs: make([]wire.SID, 17)}).Append(nil), false},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
@@ -255,6 +260,22 @@ func TestIndividualSessionControlRaw(t *testing.T) {
 			})
 		})
 	}
+	t.Run("start-n with fewer sids than its number", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			hs := extHarness(t)
+			r, done := start(t, hs)
+			msg := (&wire.SessionControl{Command: wire.CommandStartNSessions, SIDs: []wire.SID{r.request(validRequest()).SID}}).Append(nil)
+			msg[15] = 2
+			r.send(msg)
+			if !r.closed() { // once the rest of the message is overdue
+				t.Error("the server answered an incomplete command")
+			}
+			<-done
+			if at, _, _ := hs.h.session(0).state(); !at.IsZero() {
+				t.Error("the session was started")
+			}
+		})
+	})
 	t.Run("unknown sid", func(t *testing.T) {
 		synctest.Test(t, func(t *testing.T) {
 			r, done := start(t, extHarness(t))

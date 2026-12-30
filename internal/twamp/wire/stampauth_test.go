@@ -94,6 +94,25 @@ func TestGoldenSTAMPAuth(t *testing.T) {
 	if err := errors.Join(auth.OpenBase(dirty), d.DecodeSTAMPAuth(dirty)); err != nil || !reflect.DeepEqual(d, r) {
 		t.Errorf("decoded with MBZ octets set: %v\n got  %+v\n want %+v", err, d, r)
 	}
+	// A Session-Reflector ignores those of the request, and its reply has zeros.
+	request := bytes.Clone(sender)
+	for _, mbz := range [][2]int{{4, 16}, {28, 96}} {
+		for i := mbz[0]; i < mbz[1]; i++ {
+			request[i] = 0xff
+		}
+	}
+	_ = auth.SealBase(request)
+	q := goldenReplyFields()
+	q.Seq, q.SenderTTL = 0, 64
+	if err := errors.Join(auth.OpenBase(request), in.DecodeAuth(request)); err != nil || in != s {
+		t.Errorf("decoded with MBZ octets set: %+v, %v", in, err)
+	}
+	_, err = q.ReflectSTAMPAuth(request, n)
+	_ = wire.PutAuthTimestamp(request, goldenT3)
+	_ = auth.SealBase(request)
+	if base := wire.STAMPAuthBaseSize; err != nil || !bytes.Equal(request[:base], reflector[:base]) {
+		t.Errorf("reflected with MBZ octets set: %v\n got  %x\n want %x", err, request[:base], reflector[:base])
+	}
 	var seen []wire.TLVStatus
 	wire.ReadTLVs(sender[wire.STAMPAuthBaseSize:], r.Padding, auth, r.Seq, func(_ wire.TLVType, status wire.TLVStatus, _ wire.TLV) { seen = append(seen, status) })
 	if want := []wire.TLVStatus{wire.TLVAnswered, wire.TLVAnswered, wire.TLVAnswered}; !reflect.DeepEqual(seen, want) {
@@ -221,6 +240,9 @@ func TestReadTLVsHMAC(t *testing.T) {
 	}
 	changed := reply(0, 0)
 	changed[5]++
+	first := slices.Concat(sent[8:], sent[:8])
+	first[0], first[20] = 0, 0
+	auth.SealTLVs(first, 6)
 	const missing, ok, u, m, i = wire.TLVMissing, wire.TLVAnswered, wire.TLVNotUnderstood, wire.TLVRejected, wire.TLVNotVerified
 	for _, c := range []struct {
 		name string
@@ -230,6 +252,7 @@ func TestReadTLVsHMAC(t *testing.T) {
 	}{
 		{"right", auth, reply(0, 0), []wire.TLVStatus{ok, ok}},
 		{"changed", auth, changed, []wire.TLVStatus{i, i}},
+		{"not the last", auth, first, []wire.TLVStatus{i, i}},
 		{"another key", wire.NewSTAMPAuth([]byte{1}), reply(0, 0), []wire.TLVStatus{i, i}},
 		{"no key", nil, reply(0, 0), []wire.TLVStatus{i, i}},
 		{"I flags", auth, reply(0xa0, 0xa0), []wire.TLVStatus{i, i}},

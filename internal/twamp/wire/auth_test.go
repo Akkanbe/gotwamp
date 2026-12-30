@@ -338,6 +338,43 @@ func TestTestCryptoAllocations(t *testing.T) {
 	}
 }
 
+// TestAuthPacketsMBZ: in the packets of the authenticated and encrypted modes
+// the octets marked MBZ are written as zero, whatever the buffer held, and
+// ignored when read (RFC 5357 §2), by both ends.
+func TestAuthPacketsMBZ(t *testing.T) {
+	type octets [][2]int // from, to
+	sender := octets{{4, 16}, {26, 32}}
+	reflector := octets{{4, 16}, {26, 32}, {40, 48}, {52, 64}, {74, 80}, {81, 96}}
+	check := func(what string, b []byte, mbz octets) {
+		t.Helper()
+		for _, r := range mbz {
+			if !bytes.Equal(b[r[0]:r[1]], make([]byte, r[1]-r[0])) {
+				t.Errorf("%s: MBZ octets %d-%d are %x", what, r[0], r[1]-1, b[r[0]:r[1]])
+			}
+			copy(b[r[0]:r[1]], bytes.Repeat([]byte{0xff}, r[1]-r[0])) // for the reader
+		}
+	}
+	b := bytes.Repeat([]byte{0xee}, wire.AuthReflectorHeaderSize) // of the packet before
+	s := wire.AuthSenderPacket{Seq: 9, Timestamp: goldenTime, ErrorEstimate: goldenEE}
+	if err := s.PutHeader(b); err != nil {
+		t.Fatal(err)
+	}
+	check("sender packet", b, sender)
+	p := wire.AuthReflectorPacket{Seq: 1, Timestamp: goldenTime + 2, ErrorEstimate: goldenEE + 1, ReceiveTimestamp: goldenTime + 1, SenderTTL: 254}
+	if _, err := p.Reflect(b, len(b)); err != nil {
+		t.Fatal(err)
+	}
+	check("reflector packet", b, reflector)
+	want := wire.AuthReflectorPacket{
+		Seq: 1, Timestamp: goldenTime + 2, ErrorEstimate: goldenEE + 1, ReceiveTimestamp: goldenTime + 1,
+		SenderSeq: 9, SenderTimestamp: goldenTime, SenderErrorEstimate: goldenEE, SenderTTL: 254, Padding: []byte{},
+	}
+	var got wire.AuthReflectorPacket
+	if err := got.Decode(b); err != nil || !reflect.DeepEqual(got, want) {
+		t.Errorf("decoded %+v, %v\nwant %+v", got, err, want)
+	}
+}
+
 func TestAuthReflect(t *testing.T) {
 	cases := []struct {
 		name      string

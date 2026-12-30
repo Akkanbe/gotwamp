@@ -123,12 +123,16 @@ func TestNegotiationReported(t *testing.T) {
 				OfferedExtensions:    tc.used, Security: gotwampv1.SecurityMode_SECURITY_MODE_UNAUTHENTICATED,
 				Extensions: tc.used, Skipped: tc.skipped,
 			}
+			timestamps := gotwampv1.TimestampFormat_TIMESTAMP_FORMAT_NTP
+			if tc.used != nil {
+				timestamps = gotwampv1.TimestampFormat_TIMESTAMP_FORMAT_PTPV2
+			}
 			// The observed replies are apart from what was negotiated.
 			check := func(what string, sum *gotwampv1.RunSummary) {
 				t.Helper()
 				if !proto.Equal(sum.GetNegotiation(), want) || sum.GetReceived() == 0 || (sum.GetDscpReflected() != nil) != (tc.used != nil) ||
 					!slices.Equal(sum.GetSpec().GetExtensions(), everyExtension[:3]) || !sum.GetSpec().GetDscpEcnMonitoring() ||
-					(sum.GetTimestamps().GetReflector() == gotwampv1.TimestampFormat_TIMESTAMP_FORMAT_PTPV2) != (tc.used != nil) {
+					sum.GetTimestamps().GetSender() != timestamps || sum.GetTimestamps().GetReflector() != timestamps {
 					t.Errorf("%s: %v\nwant negotiation %v", what, sum, want)
 				}
 			}

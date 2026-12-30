@@ -154,14 +154,14 @@ requirements:
         code:
           - internal/twamp/wire/security.go#AuthSenderPacket.PutHeader
           - internal/twamp/wire/reflector.go#ReflectorPacket.Decode
-        tests: [internal/twamp/wire.TestGoldenIgnoresMBZ, internal/twamp/wire.TestAuthVectorsTestPackets]
+        tests: [internal/twamp/wire.TestGoldenIgnoresMBZ, internal/twamp/wire.TestAuthPacketsMBZ]
       session-reflector:
         status: implemented
         spec: ["5.2", "6.3"]
         code:
           - internal/twamp/wire/reflector.go#ReflectorPacket.Reflect
           - internal/twamp/wire/security.go#AuthReflectorPacket.Reflect
-        tests: [internal/twamp/wire.TestGoldenReflect, internal/twamp/wire.TestGolden]
+        tests: [internal/twamp/wire.TestGoldenReflect, internal/twamp/wire.TestAuthPacketsMBZ]
     light:
       session-sender:
         status: implemented
@@ -242,7 +242,6 @@ requirements:
         spec: ["5.7"]
         code: [internal/control/server/conn.go#conn.onTimer, internal/control/server/conn.go#conn.handleStop]
         tests: [internal/control/server.TestServWaitSuspendedWhileActive]
-        note: "The test covers the suspension. No test waits for SERVWAIT to expire after a Stop-Sessions."
 
   - id: RFC5357-3.1-06
     section: "3.1"
@@ -255,7 +254,7 @@ requirements:
         status: implemented
         spec: ["5.7"]
         code: [internal/control/server/conn.go#conn.onTimer]
-        tests: [internal/control/server.TestRefWait, internal/control/server.TestStopAfterRefWait]
+        tests: [internal/control/server.TestServWaitAfterRefWait, internal/control/server.TestStopAfterRefWait]
         note: >-
           A client that afterwards sends Stop-Sessions may count the expired sessions, as Section 3.8 has it, or not.
 
@@ -292,7 +291,9 @@ requirements:
         status: implemented
         spec: ["9.2", "9.9"]
         code: [internal/control/server/server.go#Config]
-        tests: [internal/control/server.TestServWait]
+        tests:
+          - internal/control/server.TestServWaitAfterRefWait
+          - internal/control/server.TestServWaitSuspendedWhileActive
 
   - id: RFC5357-3.1-10
     section: "3.1"
@@ -465,10 +466,7 @@ requirements:
         status: implemented
         spec: ["5.7"]
         code: [internal/control/server/conn.go#conn.unexpected, internal/control/server/conn.go#conn.dispatch]
-        tests:
-          - internal/control/server.TestCommandHandling
-          - internal/control/server.TestIndividualSessionControlRaw
-          - internal/twamp/wire.TestUnexpectedCommand
+        tests: [internal/control/server.TestCommandHandling, internal/control/server.TestIndividualSessionControlRaw]
         note: >-
           In every state after the set-up. The server then closes the connection, which the RFC does not ask for:
           after an unknown command the length of the message is unknown.
@@ -517,13 +515,13 @@ requirements:
         status: implemented
         spec: ["5.9", "6.1"]
         code: [internal/sender/full.go#FullConfig.bindSender]
-        tests: [internal/sender.TestRunFullFixedPorts, internal/sender.TestRunFull]
+        tests: [internal/sender.TestExponentialRun, internal/sender.TestRunFull]
     light:
       session-sender:
         status: implemented
         spec: ["6.1"]
         code: [internal/sender/sender.go#New]
-        tests: [internal/sender.TestLoopback]
+        tests: [internal/sender.TestCountRun, internal/sender.TestLoopback]
 
   - id: RFC5357-3.5-07
     section: "3.5"
@@ -534,13 +532,13 @@ requirements:
         status: implemented
         spec: ["6.1"]
         code: [internal/reflector/full.go#Full.Open]
-        tests: [internal/reflector.TestFullLoopback]
+        tests: [internal/reflector.TestFullLifecycle, internal/reflector.TestFullLoopback]
     light:
       session-reflector:
         status: implemented
         spec: ["6.1"]
         code: [internal/reflector/light.go#Light.serveListener]
-        tests: [internal/reflector.TestLoopback]
+        tests: [internal/reflector.TestReplyFields, internal/reflector.TestLoopback]
 
   - id: RFC5357-3.5-08
     section: "3.5"
@@ -573,7 +571,7 @@ requirements:
         status: implemented
         spec: ["5.9"]
         code: [internal/sender/full.go#RunFull]
-        tests: [internal/sender.TestRunFullFixedPorts]
+        tests: [internal/sender.TestRunFullFixedPorts, internal/control/client.TestRequestFields]
 
   - id: RFC5357-3.5-10
     section: "3.5"
@@ -729,7 +727,7 @@ requirements:
         status: implemented
         spec: ["6.5"]
         code: [internal/sender/run.go#run.transmit]
-        tests: [internal/sender.TestCountRun]
+        tests: [internal/sender.TestExponentialRun]
     light:
       session-sender:
         status: implemented
@@ -868,13 +866,13 @@ requirements:
         status: implemented
         spec: ["6.2", "6.5", "8.6"]
         code: [internal/sender/run.go#run.stamp, internal/sender/run.go#run.send]
-        tests: [internal/sender.TestCountRun]
+        tests: [internal/sender.TestDepartureTimes, internal/sender.TestCountRun]
     light:
       session-sender:
         status: implemented
         spec: ["6.2", "6.5", "8.6"]
         code: [internal/sender/run.go#run.stamp, internal/sender/run.go#run.send]
-        tests: [internal/sender.TestCountRun]
+        tests: [internal/sender.TestDepartureTimes, internal/sender.TestCountRun]
 
   - id: RFC5357-4.1.2-01
     section: "4.1.2"
@@ -887,7 +885,7 @@ requirements:
         status: implemented
         spec: ["5.9", "6.2"]
         code: [internal/config/config.go#TestParams.Resolve]
-        tests: [internal/config.TestDefaultPadding, internal/sender.TestCountRun]
+        tests: [internal/config.TestDefaultPadding, internal/sender.TestPadding]
     light:
       session-sender:
         status: implemented
@@ -928,8 +926,8 @@ requirements:
         status: implemented
         spec: ["6.4", "8.1"]
         code: [internal/reflector/full.go#fullSession.serve, internal/reflector/core.go#buildReply]
-        tests: [internal/reflector.TestReplyFields, internal/tstamp.TestKernelRxTimestamps]
-        note: "The reply is built by the code Light shares; the kernel timestamp is used where there is one."
+        tests: [internal/reflector.TestFullReplyFields, internal/tstamp.TestKernelRxTimestamps]
+        note: "The kernel timestamp is used where there is one."
     light:
       session-reflector:
         status: implemented
@@ -992,13 +990,13 @@ requirements:
         status: implemented
         spec: ["6.3"]
         code: [internal/reflector/core.go#senderTTL]
-        tests: [internal/reflector.TestFullAuthenticated]
+        tests: [internal/reflector.TestFullReplyFields, internal/tstamp.TestLoopbackRoundTrip]
     light:
       session-reflector:
         status: implemented
         spec: ["6.3"]
         code: [internal/reflector/core.go#senderTTL]
-        tests: [internal/reflector.TestReplyFields]
+        tests: [internal/reflector.TestReplyFields, internal/tstamp.TestLoopbackRoundTrip]
 
   - id: RFC5357-4.2-05
     section: "4.2"
@@ -1011,7 +1009,7 @@ requirements:
         status: implemented
         spec: ["6.3"]
         code: [internal/reflector/core.go#senderTTL]
-        tests: [internal/reflector.TestReplyFields]
+        tests: [internal/reflector.TestFullReplyFields]
     light:
       session-reflector:
         status: implemented
@@ -1052,7 +1050,7 @@ requirements:
         status: implemented
         spec: ["6.4", "6.6"]
         code: [internal/reflector/light.go#Light.handle]
-        tests: [internal/reflector.TestReflectLengths]
+        tests: [internal/reflector.TestReflectLengths, internal/reflector.TestSequencePerFlow]
         note: "An ACL and a rate limit can drop packets."
 
   - id: RFC5357-4.2-08
@@ -1083,8 +1081,7 @@ requirements:
         status: implemented
         spec: ["6.3", "6.4"]
         code: [internal/reflector/core.go#sendReply]
-        tests: [internal/reflector.TestReplyFields]
-        note: "The tests drive Light; the function is shared."
+        tests: [internal/reflector.TestFullReplyFields]
     light:
       session-reflector:
         status: implemented
@@ -1151,8 +1148,8 @@ requirements:
       session-reflector:
         status: implemented
         spec: ["6.6", A]
-        code: [internal/reflector/config.go#Config.WithDefaults]
-        tests: [internal/config.TestSpecExample]
+        code: [internal/reflector/config.go#Config.WithDefaults, internal/config/config.go#Default]
+        tests: [internal/reflector.TestConfigValidation, internal/config.TestSpecExample]
         note: "flow_timeout, the REFWAIT of Light."
 
   - id: RFC5357-4.2-14
@@ -1190,7 +1187,10 @@ requirements:
         status: implemented
         spec: ["6.4"]
         code: [internal/reflector/light.go#Light.handle]
-        tests: [internal/reflector.TestReflectLengths, internal/reflector.TestLoopback]
+        tests:
+          - internal/reflector.TestReflectLengths
+          - internal/reflector.TestSequencePerFlow
+          - internal/reflector.TestLoopback
 
   - id: RFC5357-4.2.1-02
     section: "4.2.1"
@@ -1273,7 +1273,7 @@ requirements:
         status: implemented
         spec: ["6.3"]
         code: [internal/twamp/wire/security.go#AuthReflectorPacket.Decode]
-        tests: [internal/twamp/wire.TestAuthVectorsTestPackets]
+        tests: [internal/twamp/wire.TestAuthVectorsTestPackets, internal/twamp/wire.TestAuthReflect]
       session-reflector:
         status: implemented
         spec: ["6.3"]
@@ -1293,7 +1293,7 @@ requirements:
         status: implemented
         spec: ["6.3", "6.4"]
         code: [internal/reflector/full.go#fullSession.serve]
-        tests: [internal/reflector.TestFullLifecycle]
+        tests: [internal/reflector.TestFullReplyFields, internal/reflector.TestFullLifecycle]
     light:
       session-reflector:
         status: implemented
@@ -1314,7 +1314,7 @@ requirements:
         spec: ["8.4", "8.5"]
         code: [internal/reflector/core.go#estimator.replyClock]
         tests:
-          - internal/reflector.TestErrorEstimate
+          - internal/reflector.TestFullReplyFields
           - internal/twamp/ntptime.TestFromTimeKnownValues
           - internal/twamp/errest.TestCompute
     light:
@@ -1323,6 +1323,7 @@ requirements:
         spec: ["8.4", "8.5"]
         code: [internal/reflector/core.go#estimator.replyClock]
         tests:
+          - internal/reflector.TestReplyFields
           - internal/reflector.TestErrorEstimate
           - internal/twamp/ntptime.TestFromTimeKnownValues
           - internal/twamp/errest.TestCompute
@@ -1340,7 +1341,7 @@ requirements:
         code:
           - internal/twamp/wire/reflector.go#ReflectorPacket.Reflect
           - internal/twamp/wire/security.go#AuthReflectorPacket.Reflect
-        tests: [internal/twamp/wire.TestGoldenReflect, internal/reflector.TestFullAuthenticated]
+        tests: [internal/twamp/wire.TestGoldenReflect, internal/reflector.TestFullReplyFields]
     light:
       session-reflector:
         status: implemented
@@ -1361,13 +1362,13 @@ requirements:
         status: implemented
         spec: ["6.3"]
         code: [internal/reflector/core.go#senderTTL]
-        tests: [internal/reflector.TestFullAuthenticated]
+        tests: [internal/reflector.TestFullReplyFields, internal/tstamp.TestLoopbackRoundTrip]
     light:
       session-reflector:
         status: implemented
         spec: ["6.3"]
         code: [internal/reflector/core.go#senderTTL]
-        tests: [internal/reflector.TestReplyFields]
+        tests: [internal/reflector.TestReplyFields, internal/tstamp.TestLoopbackRoundTrip]
 
   - id: RFC5357-4.2.1-10
     section: "4.2.1"
@@ -1378,13 +1379,13 @@ requirements:
         status: implemented
         spec: ["6.3", "8.4"]
         code: [internal/reflector/core.go#estimator.replyClock, internal/reflector/core.go#reflectorMethodError]
-        tests: [internal/reflector.TestErrorEstimate, internal/reflector.TestErrorEstimateKernel]
+        tests: [internal/reflector.TestFullReplyFields]
     light:
       session-reflector:
         status: implemented
         spec: ["6.3", "8.4"]
         code: [internal/reflector/core.go#estimator.replyClock, internal/reflector/core.go#reflectorMethodError]
-        tests: [internal/reflector.TestErrorEstimate, internal/reflector.TestErrorEstimateKernel]
+        tests: [internal/reflector.TestErrorEstimateKernel]
 
   - id: RFC5357-4.2.1-11
     section: "4.2.1"
@@ -1497,7 +1498,7 @@ requirements:
         status: implemented
         spec: ["6.2"]
         code: [internal/twamp/wire/testcrypto.go#TestCrypto.SealSender]
-        tests: [internal/twamp/wire.TestTestCryptoRejects]
+        tests: [internal/twamp/wire.TestAuthVectorsTestPackets, internal/twamp/wire.TestTestCryptoRejects]
       session-reflector:
         status: implemented
         spec: ["6.3"]
@@ -1593,7 +1594,7 @@ requirements:
         status: implemented
         spec: ["6.2"]
         code: [internal/sender/run.go#run.stamp]
-        tests: [internal/sender.TestCountRun, internal/twamp/wire.TestUnauthenticatedIsIdentity]
+        tests: [internal/sender.TestPadding, internal/sender.TestExponentialRun]
       session-reflector:
         status: implemented
         spec: ["6.3"]

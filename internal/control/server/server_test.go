@@ -2,6 +2,7 @@ package server_test
 
 import (
 	"context"
+	"encoding/binary"
 	"errors"
 	"fmt"
 	"io"
@@ -348,8 +349,8 @@ func TestSessionLifecycle(t *testing.T) {
 			t.Errorf("spec = %+v\nwant  %+v", fs.spec, want)
 		}
 		// SID = IPv4 address | NTP timestamp | random (RFC 4656 §3.5).
-		if [4]byte(sess.SID[:4]) != [4]byte{198, 51, 100, 2} {
-			t.Errorf("SID %v does not start with the server address", sess.SID)
+		if sess.SID != wire.SID(slices.Concat([]byte{198, 51, 100, 2}, binary.BigEndian.AppendUint64(nil, uint64(ntptime.FromTime(start))), sess.SID[12:])) {
+			t.Errorf("SID %v does not start with the server address and the time", sess.SID)
 		}
 		infos := hs.s.Sessions()
 		if len(infos) != 1 || infos[0].State != server.SessionAccepted || infos[0].Reflector != want.Local ||
@@ -361,8 +362,8 @@ func TestSessionLifecycle(t *testing.T) {
 		if err := c.Start(ctx); err != nil {
 			t.Fatal(err)
 		}
-		if at, _, _ := fs.state(); !at.Equal(time.Now()) {
-			t.Errorf("Start at %v, want now", at)
+		if at, _, _ := fs.state(); !at.Equal(start.Add(time.Second)) || !time.Now().Equal(at) {
+			t.Errorf("Start at %v, acknowledged at %v; want both at once", at, time.Now())
 		}
 		if st := hs.s.Sessions()[0].State; st != server.SessionActive {
 			t.Errorf("state after start = %v", st)
@@ -557,6 +558,10 @@ func TestRequestValidation(t *testing.T) {
 				}
 				if len(hs.h.tried) != 0 {
 					t.Errorf("handler opened ports %v for an invalid request", hs.h.tried)
+				}
+				// A rejected request keeps the connection open.
+				if as := r.request(validRequest()); as.Accept != wire.AcceptOK {
+					t.Errorf("next request: %+v", as)
 				}
 			})
 		})
@@ -780,6 +785,13 @@ func TestCommandHandling(t *testing.T) {
 			r.recv(wire.StartAckSize)
 			r.send(stop(1))
 		}, true},
+		{"stop with a reserved accept value is a stop", func(r raw) {
+			active(r)
+			r.send((&wire.StopSessions{Accept: 6, Sessions: 1}).Append(nil))
+			if as := r.request(validRequest()); as.Accept != wire.AcceptOK {
+				r.t.Errorf("request after stop with accept 6: %+v", as)
+			}
+		}, false},
 		{"new run after stop", func(r raw) {
 			r.request(validRequest())
 			r.send(cmd(wire.CommandStartSessions))
@@ -879,8 +891,13 @@ func TestServWaitSuspendedWhileActive(t *testing.T) {
 		if err := c.Stop(t.Context(), wire.AcceptOK); err != nil {
 			t.Fatal(err)
 		}
-		_ = c.Close()
+		// The Stop-Sessions resumes it.
+		stopped := time.Now()
 		<-done
+		if idle := time.Since(stopped); idle != 10*time.Second {
+			t.Errorf("connection closed %v after Stop-Sessions, want SERVWAIT", idle)
+		}
+		_ = c.Close()
 	})
 }
 
@@ -918,6 +935,38 @@ func TestRefWait(t *testing.T) {
 		default:
 		}
 	})
+}
+
+// TestServWaitAfterRefWait: SERVWAIT, which a running session suspends, counts
+// again from the moment REFWAIT ends the last session of the connection
+// (RFC 5357 §3.1, RFC 5938 §3.6), with either kind of session control.
+func TestServWaitAfterRefWait(t *testing.T) {
+	const isc = wire.ModeIndividualSessionControl
+	for _, features := range []wire.Modes{0, isc} {
+		synctest.Test(t, func(t *testing.T) {
+			hs := newHarness(t, server.Config{Modes: wire.ModeUnauthenticated | isc, RefWait: 30 * time.Second, ServWait: 10 * time.Second})
+			conn, done := hs.dial(clientAddr)
+			r := raw{t, conn}
+			r.recv(wire.ServerGreetingSize)
+			r.send((&wire.SetUpResponse{Mode: wire.ModeUnauthenticated | features}).Append(nil))
+			r.recv(wire.ServerStartSize)
+			sids := []wire.SID{r.request(validRequest()).SID, r.request(validRequest()).SID}
+			if features == isc {
+				r.send((&wire.SessionControl{Command: wire.CommandStartNSessions, SIDs: sids}).Append(nil))
+				r.recv(wire.SessionControlSize(len(sids)))
+			} else {
+				r.send((&wire.StartSessions{}).Append(nil))
+				r.recv(wire.StartAckSize)
+			}
+			start := time.Now()
+			time.Sleep(20 * time.Second)
+			hs.h.session(1).touch() // REFWAIT ends it 20 s after the other
+			<-done
+			if d := time.Since(start); d != 60*time.Second {
+				t.Errorf("features %v: closed after %v, want SERVWAIT after the 50s of the last session", features, d)
+			}
+		})
+	}
 }
 
 // TestStopAfterRefWait: a client is not told that REFWAIT ended a session, so
@@ -1325,6 +1374,7 @@ func TestConfig(t *testing.T) {
 		{SetupTimeout: -1},
 		{ServWait: -1},
 		{TestPorts: server.PortRange{Low: 30000, High: 20000}},
+		{Count: 512},
 		{Count: 1000},
 		{Count: 3072},
 	}

@@ -60,6 +60,9 @@ func TestSharedConnection(t *testing.T) {
 		if sa, sb := stateOf(t, hs, a.SID), stateOf(t, hs, b.SID); sa != server.SessionDraining || sb != server.SessionActive {
 			t.Errorf("after the stop of a: a %v, b %v", sa, sb)
 		}
+		if _, stop, _ := hs.h.session(0).state(); !stop.Equal(time.Now().Add(a.Request.Timeout.Duration())) {
+			t.Errorf("a reflects until %v, want its Timeout from %v", stop, time.Now())
+		}
 		time.Sleep(3 * time.Second) // a's Timeout is over
 		if _, _, closed := hs.h.session(0).state(); closed != 1 {
 			t.Errorf("a closed %d times", closed)

@@ -44,8 +44,13 @@ func TestGoldenSessionControl(t *testing.T) {
 				t.Errorf("Decode = %+v, %v", m, err)
 			}
 			// Accept is MBZ in the client's messages and ignored there.
-			mbz := bytes.Clone(b)
-			mbz[2], mbz[11] = 0xff, 0xff
+			mbz, first := bytes.Clone(b), 1
+			if c.msg.Command == wire.CommandStartNAck || c.msg.Command == wire.CommandStopNAck {
+				first = 2
+			}
+			for i := first; i < 12; i++ {
+				mbz[i] = 0xff
+			}
 			if !c.msg.Command.IsSessionControl() || m.Decode(mbz) != nil || !reflect.DeepEqual(m, c.msg) {
 				t.Errorf("MBZ octets changed the decoding: %+v", m)
 			}
@@ -87,6 +92,9 @@ func TestGoldenSymmetricalSize(t *testing.T) {
 	sender := readGolden(t, "sender-packet-symmetrical.hex")
 	buf := make([]byte, 2048)
 	n := copy(buf, sender)
+	for i := wire.SenderHeaderSize; i < 41; i++ {
+		buf[i] = 0xff // the MBZ octets, which the reflector ignores
+	}
 	p := goldenReplyFields()
 	p.SymmetricalSize = true
 	m, err := p.Reflect(buf, n)
@@ -159,6 +167,9 @@ func TestGoldenSymmetricalSizeDSCPECN(t *testing.T) {
 	sender := readGolden(t, "sender-packet-symmetrical-dscpecn.hex")
 	buf := bytes.Repeat([]byte{0xee}, 2048) // stale octets
 	n := copy(buf, sender)
+	for i := wire.SenderHeaderSize; i < 42; i++ {
+		buf[i] = 0xff // the MBZ octets, which the reflector ignores
+	}
 	p := goldenReplyFields()
 	p.SymmetricalSize, p.HasDSCPECN, p.DSCPECN = true, true, wire.NewDSCPECN(10, 1)
 	m, err := p.Reflect(buf, n)
@@ -225,10 +236,19 @@ func TestGoldenSTAMP(t *testing.T) {
 	if n, err := p.ReflectSTAMP(dirty, len(dirty)); err != nil || !bytes.Equal(dirty[16:wire.STAMPBaseSize], buf[16:wire.STAMPBaseSize]) {
 		t.Errorf("reflected with MBZ octets set: %v\n got  %x\n want %x", err, dirty[16:n], buf[16:m])
 	}
-	// A TWAMP decoder reads the STAMP reply: the fields are where TWAMP has them.
+	// A TWAMP decoder reads the STAMP reply: the fields are where TWAMP has
+	// them. It ignores the MBZ octets.
+	for _, i := range []int{38, 39, 41, 42, 43} {
+		buf[i] = 0xff
+	}
+	want := goldenReplyFields()
+	want.Seq, want.Timestamp, want.SenderTTL = 0, goldenT3, 64
+	want.SenderSeq, want.SenderTimestamp, want.SenderErrorEstimate = 7, goldenTime, goldenEE
 	var r wire.ReflectorPacket
-	if err := r.Decode(buf[:m]); err != nil || r.SenderSeq != 7 || r.SenderTTL != 64 || r.SSID != 0 {
-		t.Errorf("TWAMP decoding of the STAMP reply: %+v, %v", r, err)
+	err = r.Decode(buf[:m])
+	r.Padding = nil // from offset 41 on, where a STAMP sender does not look
+	if err != nil || !reflect.DeepEqual(r, want) {
+		t.Errorf("TWAMP decoding of the STAMP reply: %v\n got  %+v\n want %+v", err, r, want)
 	}
 }
 
@@ -346,5 +366,50 @@ func TestGoldenSTAMPTLVs(t *testing.T) {
 		if v.Type() == wire.TLVAccessReport && v.AccessReport() != (wire.AccessReport{ID: 1, ReturnCode: 2}) {
 			t.Errorf("access report %+v", v.AccessReport())
 		}
+	}
+}
+
+// TestGoldenSTAMPTLVsReserved: what one end must leave zero, the other end
+// ignores: the fields of a request that the Session-Reflector fills, and the
+// MBZ and Reserved octets of both.
+func TestGoldenSTAMPTLVsReserved(t *testing.T) {
+	sender, reflector := readGolden(t, "stamp-tlvs-sender.hex"), readGolden(t, "stamp-tlvs-reflector.hex")
+	dirty := func(b []byte, parts ...[2]int) []byte {
+		b = bytes.Clone(b)
+		for _, p := range parts {
+			copy(b[p[0]:p[1]], bytes.Repeat([]byte{0xff}, p[1]-p[0]))
+		}
+		return b
+	}
+	// The ports and the values of the sub-TLVs of Location, Timestamp
+	// Information, Class of Service but for DSCP1, the two counters of the
+	// reflector in Direct Measurement, and Follow-Up Telemetry.
+	got := dirty(sender, [2]int{4, 8}, [2]int{12, 20}, [2]int{24, 40}, [2]int{44, 60}, [2]int{64, 68}, [2]int{73, 76}, [2]int{84, 92}, [2]int{96, 112})
+	got[72] |= 3 // the first bits of DSCP2
+	facts := goldenTLVFacts()
+	if dscp := facts.ReflectTLVs(got); dscp != 46 || !bytes.Equal(got, reflector) {
+		t.Errorf("reply DSCP %d, answer\n got  %x\n want %x", dscp, got, reflector)
+	}
+
+	read := func(b []byte) (content []any) {
+		wire.ReadTLVs(sender, b, nil, 0, func(typ wire.TLVType, status wire.TLVStatus, v wire.TLV) {
+			content = append(content, status)
+			switch {
+			case v == nil:
+			case typ == wire.TLVLocation:
+				content = append(content, v.Location())
+			case typ == wire.TLVClassOfService:
+				content = append(content, v.ClassOfService())
+			case typ == wire.TLVFollowUpTelemetry:
+				content = append(content, v.FollowUp())
+			}
+		})
+		return content
+	}
+	// The MBZ octets of the three addresses, and Reserved in Class of Service
+	// and Follow-Up Telemetry.
+	b := dirty(reflector, [2]int{18, 20}, [2]int{28, 40}, [2]int{48, 60}, [2]int{74, 76}, [2]int{109, 112})
+	if got, want := read(b), read(reflector); !reflect.DeepEqual(got, want) {
+		t.Errorf("read with MBZ octets set\n got  %+v\n want %+v", got, want)
 	}
 }

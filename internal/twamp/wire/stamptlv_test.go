@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"net/netip"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -123,7 +124,7 @@ func TestReflectClassOfService(t *testing.T) {
 }
 
 // TestReflectLocation: IPv6 addresses, an EUI-64, and the policy that keeps
-// the location back.
+// the location back. The octets are those of RFC 8972 §4.2.1.
 func TestReflectLocation(t *testing.T) {
 	req := wire.TLVRequest{Types: []wire.TLVType{wire.TLVLocation}}
 	sent := make([]byte, req.Size())
@@ -141,12 +142,27 @@ func TestReflectLocation(t *testing.T) {
 	}
 	f := tlvFacts()
 	f.Location.SourceMAC = []byte{1, 2, 3, 4, 5, 6, 7, 8}
+	want := slices.Concat([]byte{0, 2, 0, 56, 0, 1, 0, 2}, []byte{0, 3, 0, 8}, f.Location.SourceMAC,
+		[]byte{0, 6, 0, 16}, f.Location.Destination.AsSlice(), []byte{0, 9, 0, 16}, f.Location.Source.AsSlice())
+	answer := bytes.Clone(sent)
+	if f.ReflectTLVs(answer); !bytes.Equal(answer, want) {
+		t.Errorf("answer\n got  %x\n want %x", answer, want)
+	}
 	if got := read(f); !reflect.DeepEqual(got, f.Location) {
 		t.Errorf("location %+v, want %+v", got, f.Location)
 	}
 	f.ReportLocation = false
 	if got := read(f); !reflect.DeepEqual(got, wire.Location{}) {
 		t.Errorf("kept back, but got %+v", got)
+	}
+	// The zeros take the place of whatever the request had there.
+	answer, want = bytes.Clone(sent), slices.Concat([]byte{0, 2, 0, 56, 0, 0, 0, 0}, []byte{0, 3, 0, 8}, make([]byte, 8),
+		[]byte{0, 6, 0, 16}, make([]byte, 16), []byte{0, 9, 0, 16}, make([]byte, 16))
+	for _, at := range [][2]int{{4, 8}, {12, 20}, {24, 40}, {44, 60}} {
+		copy(answer[at[0]:at[1]], bytes.Repeat([]byte{0xff}, 16))
+	}
+	if f.ReflectTLVs(answer); !bytes.Equal(answer, want) {
+		t.Errorf("kept back\n got  %x\n want %x", answer, want)
 	}
 }
 
@@ -200,6 +216,82 @@ func TestReflectLocationReserved(t *testing.T) {
 			t.Errorf("location %+v, want %+v", l, f.Location)
 		}
 	})
+}
+
+// TestLocationSubTLVLength: "The value of the Length field MUST be equal to" 8
+// or 16 in each sub-TLV (RFC 8972 §4.2.1): both ends take another length for
+// malformed.
+func TestLocationSubTLVLength(t *testing.T) {
+	for typ := uint8(1); typ <= 9; typ++ {
+		size := 8
+		if typ >= 4 {
+			size = 16
+		}
+		for _, n := range []int{size - 4, size, size + 4} {
+			b := append([]byte{0x80, 2, 0, uint8(8 + n), 0, 0, 0, 0, 0x80, typ, 0, uint8(n)}, make([]byte, n)...)
+			request := bytes.Clone(b)
+			f := tlvFacts()
+			f.ReflectTLVs(b)
+			if got := b[0]&b[8]&wire.TLVMalformed != 0; got != (n != size) {
+				t.Errorf("reflector: type %d of %d octets: malformed %v, %x", typ, n, got, b)
+			}
+			reply := bytes.Clone(request)
+			reply[0], reply[8] = 0, 0
+			want := wire.TLVAnswered
+			if n != size {
+				want = wire.TLVRejected
+			}
+			wire.ReadTLVs(request, reply, nil, 0, func(_ wire.TLVType, got wire.TLVStatus, _ wire.TLV) {
+				if got != want {
+					t.Errorf("sender: type %d of %d octets: %v, want %v", typ, n, got, want)
+				}
+			})
+		}
+	}
+}
+
+// TestLocationSubTLVFlags: "Handling of the U and M flags in the sub-TLV is as
+// defined in Section 4" (RFC 8972 §4.2.1): U skips the sub-TLV, M ends the
+// processing of the packet, at both ends.
+func TestLocationSubTLVFlags(t *testing.T) {
+	req := wire.TLVRequest{Types: []wire.TLVType{wire.TLVLocation, wire.TLVClassOfService}}
+	sent := make([]byte, req.Size())
+	if err := req.Put(sent); err != nil {
+		t.Fatal(err)
+	}
+	f := tlvFacts()
+	f.Location.SourceMAC = []byte{1, 2, 3, 4, 5, 6}
+	answer := bytes.Clone(sent)
+	f.ReflectTLVs(answer)
+	read := func(at int, flag byte) (statuses []wire.TLVStatus, l wire.Location) {
+		b := bytes.Clone(answer)
+		b[at] |= flag
+		wire.ReadTLVs(sent, b, nil, 0, func(typ wire.TLVType, status wire.TLVStatus, v wire.TLV) {
+			statuses = append(statuses, status)
+			if v != nil && typ == wire.TLVLocation {
+				l = v.Location()
+			}
+		})
+		return statuses, l
+	}
+	want := f.Location
+	want.SourceMAC = nil
+	if s, l := read(8, wire.TLVUnrecognized); !slices.Equal(s, []wire.TLVStatus{wire.TLVAnswered, wire.TLVAnswered}) || !reflect.DeepEqual(l, want) {
+		t.Errorf("sender, U on the source MAC address: %v, %+v; want %+v", s, l, want)
+	}
+	for _, at := range []int{8, 20, 40} {
+		if s, _ := read(at, wire.TLVMalformed); !slices.Equal(s, []wire.TLVStatus{wire.TLVRejected, wire.TLVRejected}) {
+			t.Errorf("sender, M on the sub-TLV at %d: %v", at, s)
+		}
+		// The flag comes back, on the TLV as well, and the rest as received.
+		got := bytes.Clone(sent)
+		got[at] |= wire.TLVMalformed
+		want := bytes.Clone(got)
+		want[0] |= wire.TLVMalformed
+		if dscp := f.ReflectTLVs(got); dscp != -1 || !bytes.Equal(got, want) {
+			t.Errorf("reflector, M on the sub-TLV at %d: DSCP %d\n got  %x\n want %x", at, dscp, got, want)
+		}
+	}
 }
 
 // TestReadTLVs: what a Session-Sender makes of the flags of a reply (RFC 8972

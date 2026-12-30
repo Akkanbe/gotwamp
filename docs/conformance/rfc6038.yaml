@@ -94,12 +94,14 @@ requirements:
       session-sender:
         status: implemented
         spec: ["6.2"]
-        code: [internal/twamp/wire/rfc6038.go#PaddingLayout.SenderHeaderSize]
-        tests: [internal/twamp/wire.TestGoldenSymmetricalSize, internal/sender.TestRunFullExtensions]
+        code:
+          - internal/twamp/wire/rfc6038.go#PaddingLayout.SenderHeaderSize
+          - internal/sender/sender.go#Sender.fillPadding
+        tests: [internal/sender.TestPadding]
       session-reflector:
         status: implemented
         spec: ["6.4"]
-        code: [internal/twamp/wire/rfc6038.go#PaddingLayout.SenderHeaderSize]
+        code: [internal/twamp/wire/reflector.go#ReflectorPacket.Reflect]
         tests: [internal/twamp/wire.TestGoldenSymmetricalSize]
 
   - id: RFC6038-3-01
@@ -116,7 +118,7 @@ requirements:
         status: implemented
         spec: ["5.4", "5.9"]
         code: [internal/control/client/isc.go#Client.layout]
-        tests: [internal/sender.TestRunFullExtensions]
+        tests: [internal/control/server.TestReflectOctetsAndSymmetricalSize, internal/sender.TestRunFullExtensions]
       server:
         status: partial
         spec: ["5.4", "5.7"]
@@ -131,8 +133,11 @@ requirements:
       session-reflector:
         status: implemented
         spec: ["6.4"]
-        code: [internal/reflector/full.go#fullSession.serve]
-        tests: [internal/sender.TestRunFullExtensions]
+        code: [internal/reflector/full.go#fullSession.serve, internal/twamp/wire/reflector.go#ReflectorPacket.Reflect]
+        tests:
+          - internal/twamp/wire.TestGoldenReflectOctets
+          - internal/twamp/wire.TestReflectOctetsWithDSCPECN
+          - internal/sender.TestRunFullExtensions
 
   - id: RFC6038-3-02
     section: "3"
@@ -147,18 +152,18 @@ requirements:
       control-client:
         status: implemented
         spec: ["5.4"]
-        code: [internal/control/client/client.go#Config.choose]
-        tests: [internal/sender.TestRunFullExtensions]
+        code: [internal/control/client/client.go#Client.setUp, internal/control/client/isc.go#Client.layout]
+        tests: [internal/control/server.TestReflectOctetsAndSymmetricalSize, internal/sender.TestRunFullExtensions]
       server:
         status: implemented
         spec: ["5.4"]
-        code: [internal/control/server/conn.go#conn.negotiate]
+        code: [internal/control/server/conn.go#conn.run, internal/control/server/isc.go#conn.layout]
         tests: [internal/control/server.TestReflectOctetsAndSymmetricalSize]
       session-sender:
         status: implemented
         spec: ["6.2"]
         code: [internal/twamp/wire/rfc6038.go#PaddingLayout.SenderHeaderSize]
-        tests: [internal/sender.TestRunFullExtensions]
+        tests: [internal/sender.TestPadding, internal/sender.TestRunFullExtensions]
       session-reflector:
         status: implemented
         spec: ["6.4"]
@@ -188,7 +193,7 @@ requirements:
         status: implemented
         spec: ["5.4"]
         code: [internal/control/client/client.go#Client.setUp]
-        tests: [internal/sender.TestRunFullExtensions]
+        tests: [internal/control/server.TestReflectOctetsAndSymmetricalSize, internal/sender.TestRunFullExtensions]
 
   - id: RFC6038-4.2-01
     section: "4.2"
@@ -237,8 +242,8 @@ requirements:
       session-reflector:
         status: implemented
         spec: ["6.4"]
-        code: [internal/twamp/wire/rfc6038.go#PaddingLayout.Reflector]
-        tests: [internal/sender.TestRunFullExtensions, internal/twamp/wire.TestPaddingLayout]
+        code: [internal/twamp/wire/reflector.go#ReflectorPacket.Reflect]
+        tests: [internal/twamp/wire.TestGoldenReflectOctets, internal/sender.TestRunFullExtensions]
 
   - id: RFC6038-4.2-04
     section: "4.2"
@@ -449,7 +454,7 @@ requirements:
         status: implemented
         spec: ["5.2", "5.4"]
         code: [internal/control/client/client.go#Client.setUp]
-        tests: [internal/control/client.TestFullExchange]
+        tests: [internal/control/client.TestReflectedOctetsMismatch]
 
   - id: RFC6038-5.1.2-01
     section: "5.1.2"
@@ -463,8 +468,8 @@ requirements:
       session-sender:
         status: implemented
         spec: ["6.2"]
-        code: [internal/twamp/wire/rfc6038.go#PaddingLayout.Sender]
-        tests: [internal/twamp/wire.TestPaddingLayout, internal/sender.TestRunFullExtensions]
+        code: [internal/control/client/client.go#Client.buildRequest, internal/sender/sender.go#Sender.Run]
+        tests: [internal/control/server.TestReflectOctetsAndSymmetricalSize, internal/sender.TestRunFullExtensions]
 
   - id: RFC6038-5.1.2-02
     section: "5.1.2"
@@ -496,8 +501,8 @@ requirements:
       session-reflector:
         status: implemented
         spec: ["6.4"]
-        code: [internal/twamp/wire/rfc6038.go#PaddingLayout.Reflector]
-        tests: [internal/sender.TestRunFullExtensions]
+        code: [internal/twamp/wire/reflector.go#ReflectorPacket.Reflect]
+        tests: [internal/twamp/wire.TestGoldenReflectOctets, internal/sender.TestRunFullExtensions]
 
   - id: RFC6038-5.1.3-01
     section: "5.1.3"
@@ -609,11 +614,11 @@ requirements:
         status: implemented
         spec: ["6.2"]
         code: [internal/twamp/wire/rfc6038.go#PaddingLayout.SenderHeaderSize]
-        tests: [internal/twamp/wire.TestGoldenSymmetricalSize]
+        tests: [internal/sender.TestPadding]
       session-reflector:
         status: implemented
         spec: ["6.4"]
-        code: [internal/twamp/wire/rfc6038.go#PaddingLayout.SenderHeaderSize]
+        code: [internal/twamp/wire/reflector.go#ReflectorPacket.Reflect]
         tests: [internal/twamp/wire.TestGoldenSymmetricalSize, internal/reflector.TestFullSymmetricalSize]
 
   - id: RFC6038-5.1.5-01
@@ -631,8 +636,8 @@ requirements:
         spec: ["6.2"]
         code:
           - internal/twamp/wire/rfc6038.go#PaddingLayout.SenderHeaderSize
-          - internal/twamp/wire/rfc6038.go#PaddingLayout.Sender
-        tests: [internal/twamp/wire.TestPaddingLayout, internal/sender.TestRunFullExtensions]
+          - internal/sender/sender.go#Sender.finishPadding
+        tests: [internal/sender.TestPadding, internal/sender.TestRunFullExtensions]
 
   - id: RFC6038-5.1.5-02
     section: "5.1.5"
@@ -648,7 +653,10 @@ requirements:
         status: implemented
         spec: ["6.2"]
         code: [internal/twamp/wire/rfc6038.go#PaddingLayout.SenderHeaderSize]
-        tests: [internal/twamp/wire.TestPaddingLayout, internal/sender.TestRunFullExtensions]
+        tests:
+          - internal/sender.TestPadding
+          - internal/twamp/wire.TestPaddingLayout
+          - internal/sender.TestRunFullExtensions
 
   - id: RFC6038-5.2-01
     section: "5.2"
@@ -662,8 +670,8 @@ requirements:
       session-reflector:
         status: implemented
         spec: ["6.4"]
-        code: [internal/twamp/wire/rfc6038.go#PaddingLayout.Reflector]
-        tests: [internal/sender.TestRunFullExtensions]
+        code: [internal/twamp/wire/reflector.go#ReflectorPacket.Reflect]
+        tests: [internal/twamp/wire.TestGoldenReflectOctets, internal/sender.TestRunFullExtensions]
 
   - id: RFC6038-5.2-02
     section: "5.2"
@@ -712,8 +720,8 @@ requirements:
       session-reflector:
         status: implemented
         spec: ["6.4"]
-        code: [internal/twamp/wire/rfc6038.go#PaddingLayout.Reflector]
-        tests: [internal/sender.TestRunFullExtensions]
+        code: [internal/twamp/wire/reflector.go#ReflectorPacket.Reflect]
+        tests: [internal/twamp/wire.TestGoldenReflectOctets, internal/sender.TestRunFullExtensions]
 
   - id: RFC6038-5.2.1-03
     section: "5.2.1"
@@ -744,7 +752,10 @@ requirements:
         status: implemented
         spec: ["6.4"]
         code: [internal/twamp/wire/reflector.go#ReflectorPacket.Reflect]
-        tests: [internal/sender.TestRunFullExtensions, internal/twamp/wire.TestReflectLengths]
+        tests:
+          - internal/twamp/wire.TestGoldenReflectOctets
+          - internal/twamp/wire.TestReflectLengths
+          - internal/sender.TestRunFullExtensions
 
   - id: RFC6038-5.2.1-05
     section: "5.2.1"
@@ -835,7 +846,7 @@ requirements:
         status: implemented
         spec: ["6.4"]
         code: [internal/twamp/wire/rfc6038.go#PaddingLayout.ReplySize]
-        tests: [internal/reflector.TestFullSymmetricalSize, internal/twamp/wire.TestPaddingLayout]
+        tests: [internal/reflector.TestFullSymmetricalSize, internal/twamp/wire.TestGoldenSymmetricalSize]
 
   - id: RFC6038-5.2.3-01
     section: "5.2.3"
@@ -850,8 +861,8 @@ requirements:
       session-reflector:
         status: implemented
         spec: ["6.4"]
-        code: [internal/reflector/full.go#fullSession.serve]
-        tests: [internal/sender.TestRunFullExtensions, internal/twamp/wire.TestPaddingLayout]
+        code: [internal/reflector/full.go#fullSession.serve, internal/twamp/wire/reflector.go#ReflectorPacket.Reflect]
+        tests: [internal/reflector.TestFullSymmetricalSize, internal/sender.TestRunFullExtensions]
 
   - id: RFC6038-5.2.3-02
     section: "5.2.3"
@@ -865,4 +876,4 @@ requirements:
         status: implemented
         spec: ["6.4"]
         code: [internal/twamp/wire/reflector.go#ReflectorPacket.Reflect]
-        tests: [internal/sender.TestRunFullExtensions]
+        tests: [internal/reflector.TestFullSymmetricalSize, internal/sender.TestRunFullExtensions]

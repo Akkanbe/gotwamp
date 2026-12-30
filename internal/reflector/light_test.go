@@ -44,8 +44,7 @@ type txPacket struct {
 	//
 	//declscope:private
 	src netip.Addr
-	//declscope:private
-	at time.Time
+	at  time.Time
 }
 
 // fakeConn is an in-memory tstamp.Conn. ReadFrom blocks on a channel, so
@@ -386,41 +385,49 @@ func TestDSCPPolicy(t *testing.T) {
 }
 
 func TestSequencePerFlow(t *testing.T) {
-	synctest.Test(t, func(t *testing.T) {
-		h := start(t, reflector.Config{Listeners: []netip.AddrPort{listenerA, listenerB}}, reflector.Deps{})
-		senderV6 := netip.MustParseAddrPort("[2001:db8::1]:50000")
-		steps := []struct {
-			listener int
-			from     netip.AddrPort
-			want     uint32
-		}{
-			{0, senderA, 0},
-			{0, senderA, 1},
-			{0, senderB, 0},
-			{0, senderA, 2},
-			{1, senderV6, 0},
-			{0, senderB, 1},
-		}
-		for i, s := range steps {
-			p, _ := h.reflect(s.listener, senderPacket(1000+uint32(i), 41), s.from, tstamp.RxMeta{TTL: 64, TOS: -1})
-			if p.Seq != s.want {
-				t.Errorf("step %d from %v: seq %d, want %d", i, s.from, p.Seq, s.want)
-			}
-		}
-		flows := h.light.Flows()
-		slices.SortFunc(flows, func(a, b reflector.Flow) int { return a.Source.Compare(b.Source) })
-		if len(flows) != 3 {
-			t.Fatalf("flows = %+v", flows)
-		}
-		a := flows[0]
-		if a.Source != senderA || a.Destination != listenerA || a.NextSeq != 3 || a.Received != 3 || a.Reflected != 3 || !a.FirstReceived.Equal(time.Now()) || !a.LastReceived.Equal(time.Now()) {
-			t.Errorf("flow A = %+v", a)
-		}
-		if st := h.light.Status(); st.FlowsActive != 3 || st.Counters.Received != 6 || st.Counters.Reflected != 6 ||
-			st.Listeners[0].Counters.Reflected != 5 || st.Listeners[1].Counters.Received != 1 {
-			t.Errorf("status = %+v", st)
-		}
-	})
+	for _, stamp := range []bool{false, true} {
+		t.Run(fmt.Sprintf("stamp=%v", stamp), func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				h := start(t, reflector.Config{STAMP: stamp, Listeners: []netip.AddrPort{listenerA, listenerB}}, reflector.Deps{})
+				otherPort := netip.AddrPortFrom(senderA.Addr(), senderA.Port()+1)
+				senderV6 := netip.MustParseAddrPort("[2001:db8::1]:50000")
+				steps := []struct {
+					listener int
+					from     netip.AddrPort
+					want     uint32
+				}{
+					{0, senderA, 0},
+					{0, senderA, 1},
+					{0, senderB, 0},
+					{0, senderA, 2},
+					{1, senderV6, 0},
+					{0, senderB, 1},
+					{0, otherPort, 0}, // the source port alone tells two flows apart
+					{0, senderA, 3},
+					{0, otherPort, 1},
+				}
+				for i, s := range steps {
+					p, _ := h.reflect(s.listener, senderPacket(1000+uint32(i), 41), s.from, tstamp.RxMeta{TTL: 64, TOS: -1})
+					if p.Seq != s.want {
+						t.Errorf("step %d from %v: seq %d, want %d", i, s.from, p.Seq, s.want)
+					}
+				}
+				flows := h.light.Flows()
+				slices.SortFunc(flows, func(a, b reflector.Flow) int { return a.Source.Compare(b.Source) })
+				if len(flows) != 4 {
+					t.Fatalf("flows = %+v", flows)
+				}
+				a := flows[0]
+				if a.Source != senderA || a.Destination != listenerA || a.NextSeq != 4 || a.Received != 4 || a.Reflected != 4 || !a.FirstReceived.Equal(time.Now()) || !a.LastReceived.Equal(time.Now()) {
+					t.Errorf("flow A = %+v", a)
+				}
+				if st := h.light.Status(); st.FlowsActive != 4 || st.Counters.Received != 9 || st.Counters.Reflected != 9 ||
+					st.Listeners[0].Counters.Reflected != 8 || st.Listeners[1].Counters.Received != 1 {
+					t.Errorf("status = %+v", st)
+				}
+			})
+		})
+	}
 }
 
 func TestSequenceCopySender(t *testing.T) {
@@ -698,49 +705,54 @@ func TestMaxFlows(t *testing.T) {
 }
 
 func TestACL(t *testing.T) {
-	synctest.Test(t, func(t *testing.T) {
-		h := start(t, reflector.Config{
-			Listeners: []netip.AddrPort{listenerA, listenerB},
-			ACL: []netip.Prefix{
-				netip.MustParsePrefix("192.0.2.0/30"),
-				netip.MustParsePrefix("::ffff:198.51.100.0/120"), // IPv4-mapped form of 198.51.100.0/24
-				netip.MustParsePrefix("2001:db8:1::/48"),
-				netip.MustParsePrefix("fe80::2/128"),
-			},
-		}, reflector.Deps{})
-		meta := tstamp.RxMeta{TTL: 64, TOS: -1}
-		tests := []struct {
-			listener int
-			from     string
-			allowed  bool
-		}{
-			{0, "192.0.2.1:1", true},
-			{0, "192.0.2.4:1", false},
-			{0, "198.51.100.200:1", true},
-			{1, "[::ffff:192.0.2.2]:1", true}, // mapped source matches the IPv4 prefix
-			{1, "[2001:db8:1::5]:1", true},
-			{1, "[2001:db8:2::5]:1", false},
-			{0, "203.0.113.1:1", false},
-			{1, "[fe80::2%eth0]:1", true}, // the kernel reports the zone
-			{1, "[fe80::3%eth0]:1", false},
-		}
-		var drops uint64
-		for _, tt := range tests {
-			out := h.send(tt.listener, senderPacket(1, 41), netip.MustParseAddrPort(tt.from), meta)
-			if got := len(out) == 1; got != tt.allowed {
-				t.Errorf("%s: reflected %v, want %v", tt.from, got, tt.allowed)
-			}
-			if !tt.allowed {
-				drops++
-			}
-		}
-		if got := h.dropped(reflector.DropACL); got != drops {
-			t.Errorf("acl drops = %d, want %d", got, drops)
-		}
-		if f := h.light.Flows(); len(f) != 5 {
-			t.Errorf("dropped packets created flows: %+v", f)
-		}
-	})
+	for _, stamp := range []bool{false, true} {
+		t.Run(fmt.Sprintf("stamp=%v", stamp), func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				h := start(t, reflector.Config{
+					STAMP:     stamp,
+					Listeners: []netip.AddrPort{listenerA, listenerB},
+					ACL: []netip.Prefix{
+						netip.MustParsePrefix("192.0.2.0/30"),
+						netip.MustParsePrefix("::ffff:198.51.100.0/120"), // IPv4-mapped form of 198.51.100.0/24
+						netip.MustParsePrefix("2001:db8:1::/48"),
+						netip.MustParsePrefix("fe80::2/128"),
+					},
+				}, reflector.Deps{})
+				meta := tstamp.RxMeta{TTL: 64, TOS: -1}
+				tests := []struct {
+					listener int
+					from     string
+					allowed  bool
+				}{
+					{0, "192.0.2.1:1", true},
+					{0, "192.0.2.4:1", false},
+					{0, "198.51.100.200:1", true},
+					{1, "[::ffff:192.0.2.2]:1", true}, // mapped source matches the IPv4 prefix
+					{1, "[2001:db8:1::5]:1", true},
+					{1, "[2001:db8:2::5]:1", false},
+					{0, "203.0.113.1:1", false},
+					{1, "[fe80::2%eth0]:1", true}, // the kernel reports the zone
+					{1, "[fe80::3%eth0]:1", false},
+				}
+				var drops uint64
+				for _, tt := range tests {
+					out := h.send(tt.listener, senderPacket(1, 41), netip.MustParseAddrPort(tt.from), meta)
+					if got := len(out) == 1; got != tt.allowed {
+						t.Errorf("%s: reflected %v, want %v", tt.from, got, tt.allowed)
+					}
+					if !tt.allowed {
+						drops++
+					}
+				}
+				if got := h.dropped(reflector.DropACL); got != drops {
+					t.Errorf("acl drops = %d, want %d", got, drops)
+				}
+				if f := h.light.Flows(); len(f) != 5 {
+					t.Errorf("dropped packets created flows: %+v", f)
+				}
+			})
+		})
+	}
 }
 
 // TestLightLoop: a packet from an address and port that the reflector answers
@@ -1022,6 +1034,16 @@ func TestErrorEstimateKernel(t *testing.T) {
 			t.Errorf("timestamping = %v", st.Listeners[0].Timestamping)
 		}
 	})
+	// The one Error Estimate covers T2 as well, whose error is here the larger.
+	synctest.Test(t, func(t *testing.T) {
+		clock := func() (bool, time.Duration) { return true, 0 }
+		h := start(t, reflector.Config{Timestamping: tstamp.ModeKernel, UserspaceError: 20 * time.Microsecond, KernelError: time.Millisecond},
+			reflector.Deps{Clock: clock})
+		p, _ := h.reflect(0, senderPacket(1, 41), senderA, tstamp.RxMeta{TTL: 64, TOS: -1})
+		if want := errest.Compute(time.Millisecond, true); p.ErrorEstimate != want {
+			t.Errorf("Error Estimate %v, want %v", p.ErrorEstimate, want)
+		}
+	})
 }
 
 func TestReadErrors(t *testing.T) {
@@ -1040,8 +1062,10 @@ func TestReadErrors(t *testing.T) {
 func TestListenDefaults(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		h := start(t, reflector.Config{Listeners: []netip.AddrPort{}}, reflector.Deps{})
-		if !slices.Equal(h.light.Addrs(), reflector.DefaultListeners) {
-			t.Errorf("Addrs() = %v, want %v", h.light.Addrs(), reflector.DefaultListeners)
+		// 862 is the well-known port of TWAMP-Test (RFC 8545).
+		want := []netip.AddrPort{netip.MustParseAddrPort("[::]:862"), netip.MustParseAddrPort("0.0.0.0:862")}
+		if !slices.Equal(h.light.Addrs(), want) {
+			t.Errorf("Addrs() = %v, want %v", h.light.Addrs(), want)
 		}
 		if !slices.Equal(h.nets, []string{"udp6", "udp4"}) {
 			t.Errorf("networks = %v", h.nets)
@@ -1381,24 +1405,35 @@ func TestLightDSCPECNMonitoring(t *testing.T) {
 		for _, tt := range []struct {
 			n, tos, wantLen int
 			want            wire.DSCPECN
+			wantTOS         int // of the reply: the DSCP copied, ECN Not-ECT
 		}{
-			{41, 46<<2 | 1, 44, wire.NewDSCPECN(46, 1)}, // the reply grows to the 44-octet header
-			{14, -1, 44, 0}, // TOS unknown
-			{100, 0x20, 100, 0x20},
+			{41, 46<<2 | 1, 44, wire.NewDSCPECN(46, 1), 46 << 2}, // the reply grows to the 44-octet header
+			{14, -1, 44, 0, 0}, // TOS unknown: CS0
+			{100, 0x20, 100, 0x20, 0x20},
 		} {
 			_, tx := h.reflect(0, senderPacket(1, tt.n), senderA, tstamp.RxMeta{TTL: 64, TOS: tt.tos})
 			p := wire.ReflectorPacket{HasDSCPECN: true}
 			if err := p.Decode(tx.b); err != nil {
 				t.Fatal(err)
 			}
-			if len(tx.b) != tt.wantLen || p.DSCPECN != tt.want || tx.b[42] != 0 || tx.b[43] != 0 {
-				t.Errorf("n=%d tos=%#x: %d octets, S-DSCP-ECN %#x", tt.n, tt.tos, len(tx.b), uint8(p.DSCPECN))
+			if len(tx.b) != tt.wantLen || p.DSCPECN != tt.want || tx.b[42] != 0 || tx.b[43] != 0 || tx.tos != tt.wantTOS {
+				t.Errorf("n=%d tos=%#x: %d octets, S-DSCP-ECN %#x, sent with TOS %#x", tt.n, tt.tos, len(tx.b), uint8(p.DSCPECN), tx.tos)
 			}
 			if tt.n == 100 && !bytes.Equal(p.Padding, senderPacket(1, 100)[14:14+56]) {
 				t.Errorf("padding %x", p.Padding)
 			}
 		}
 	})
+	// The provisioned DSCP is that of the socket, whatever was received.
+	for _, dscp := range []uint8{0, 34} {
+		synctest.Test(t, func(t *testing.T) {
+			h := start(t, reflector.Config{DSCPECNMonitoring: true, DSCPPolicy: reflector.DSCPFixed, DSCPFixed: dscp}, reflector.Deps{})
+			_, tx := h.reflect(0, senderPacket(1, 41), senderA, tstamp.RxMeta{TTL: 64, TOS: 46<<2 | 1})
+			if o := h.conns[0].opts; o.TOS != int(dscp)<<2 || tx.tos != -1 || tx.b[41] != 46<<2|1 {
+				t.Errorf("DSCP %d: reply sent with TOS %d on a socket with %#x, S-DSCP-ECN %#x", dscp, tx.tos, o.TOS, tx.b[41])
+			}
+		})
+	}
 }
 
 // TestWildcardListenerRepliesFromDestination checks SPEC §6.1 / §6.6 on a

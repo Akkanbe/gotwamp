@@ -172,7 +172,8 @@ func (t TLV) lacksEnterpriseCode() bool {
 }
 
 // malformedSubTLV returns the offset of the first malformed sub-TLV in b, or
-// -1. Octets too few for a sub-TLV header are malformed as well. location
+// -1. One that arrived with the M flag is, which has the same effect as on a
+// TLV (RFC 8972 §4.2.1), and so are octets too few for a header. location
 // checks the length of the types of the Location TLV.
 //
 //declscope:shared // tlvreflect.go marks the sub-TLV with it
@@ -181,7 +182,7 @@ func malformedSubTLV(b []byte, location bool) int {
 	for len(rest) > 0 {
 		at := len(b) - len(rest)
 		var s TLV
-		if s, rest = NextTLV(rest); s == nil || s.overruns() || s.lacksEnterpriseCode() {
+		if s, rest = NextTLV(rest); s == nil || s.Flags()&TLVMalformed != 0 || s.overruns() || s.lacksEnterpriseCode() {
 			return at
 		}
 		if n := locationSubTLVSize(s[1]); location && n > 0 && len(s) != tlvHeaderSize+n {
@@ -239,7 +240,7 @@ func (t TLV) Location() Location {
 	for rest := v[tlvLocationSize:]; len(rest) > 0; {
 		var s TLV
 		s, rest = NextTLV(rest)
-		if s.Flags()&(TLVUnrecognized|TLVMalformed) != 0 || allZero(s.Value()) {
+		if s.Flags()&TLVUnrecognized != 0 || allZero(s.Value()) {
 			continue
 		}
 		switch b := s.Value(); s[1] {

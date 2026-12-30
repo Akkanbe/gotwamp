@@ -129,9 +129,33 @@ func TestRunFullExponential(t *testing.T) {
 	}
 }
 
+// TestSourceNotOfHost: the test packets leave from an address of this host only
+// (RFC 4656 §6.2), in a Light run and in a Full one, which takes that of its
+// control connection.
+func TestSourceNotOfHost(t *testing.T) {
+	foreign := netip.MustParseAddrPort("192.0.2.1:0")
+	light := fullConfig(1)
+	light.Target, light.Source = netip.MustParseAddrPort("127.0.0.1:862"), foreign
+	if _, err := sender.New(light); !errors.Is(err, syscall.EADDRNOTAVAIL) {
+		t.Errorf("Light: %v, want EADDRNOTAVAIL", err)
+	}
+	fc := scripted(handshake)
+	dial := fc.Dial
+	fc.Dial = func(ctx context.Context, local netip.Addr, server netip.AddrPort) (net.Conn, error) {
+		c, err := dial(ctx, local, server)
+		return tcpAddrs{c, net.TCPAddrFromAddrPort(foreign), c.RemoteAddr()}, err
+	}
+	if _, err := sender.RunFull(t.Context(), fullConfig(1), fc); !errors.Is(err, syscall.EADDRNOTAVAIL) {
+		t.Errorf("Full: %v, want EADDRNOTAVAIL", err)
+	}
+}
+
+// TestRunFullFixedPorts: with zero addresses in the request, the test packets
+// run between the addresses of the control connection (RFC 5357 §3.5).
 func TestRunFullFixedPorts(t *testing.T) {
 	addr, _ := fullServer(t, server.Config{})
 	cfg := fullConfig(5)
+	cfg.Source = netip.MustParseAddrPort("127.0.0.2:0")
 	cfg.DSCP = 46
 	cfg.Padding = 100
 	fc := sender.FullConfig{Server: addr, SenderPort: freePort(t), ReceiverPort: freePort(t), StartTimeNow: true, ZeroAddresses: true, ControlDSCP: 34}
@@ -139,11 +163,12 @@ func TestRunFullFixedPorts(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if sum.Received != 5 || sum.Local.Port() != fc.SenderPort || sum.Remote.Port() != fc.ReceiverPort {
+	local, remote := netip.AddrPortFrom(cfg.Source.Addr(), fc.SenderPort), netip.AddrPortFrom(addr.Addr(), fc.ReceiverPort)
+	if sum.Received != 5 || sum.Local != local || sum.Remote != remote {
 		t.Errorf("summary %+v local %v remote %v", sum.Summary, sum.Local, sum.Remote)
 	}
 	// The fixed Sender Port is now free again; holding it makes a run fail.
-	hold, err := net.ListenUDP("udp4", net.UDPAddrFromAddrPort(netip.AddrPortFrom(addr.Addr(), fc.SenderPort)))
+	hold, err := net.ListenUDP("udp4", net.UDPAddrFromAddrPort(local))
 	if err != nil {
 		t.Fatal(err)
 	}

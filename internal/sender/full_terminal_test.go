@@ -224,6 +224,30 @@ func TestFullTerminalState(t *testing.T) {
 	}
 }
 
+// TestFullStartsWithStartAck: the first test packet leaves as soon as the
+// Start-Ack is there, and none before it (RFC 4656 §3.7).
+func TestFullStartsWithStartAck(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		l := newLink()
+		var acked time.Time
+		fc, _ := terminalConfig(t, false, l, nil, func(peer net.Conn, _ <-chan struct{}) {
+			acked = time.Now()
+			_, _ = io.CopyN(io.Discard, peer, wire.StopSessionsSize)
+		})
+		fc.Started = func() {
+			if n := len(l.sentPackets()); n != 0 {
+				t.Errorf("%d packets sent before the Start-Ack", n)
+			}
+		}
+		if _, err := RunFull(t.Context(), testConfig(2), fc); err != nil {
+			t.Fatal(err)
+		}
+		if sent := l.sentPackets(); len(sent) != 2 || !sent[0].at.Equal(acked) {
+			t.Errorf("%d packets, the first %v after the Start-Ack", len(sent), sent[0].at.Sub(acked))
+		}
+	})
+}
+
 func TestFullStopTimeoutFinalSummary(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		l := newLink()

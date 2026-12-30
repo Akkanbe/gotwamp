@@ -61,9 +61,10 @@ protocol: what is missing there says nothing about TWAMP, and the other way roun
 | Verified | Implemented, and a passed run against other software exercised it in the role, with the security mode, the features and the settings it needs. A skipped test, a fallback, a missing peer or gotwamp against itself never counts. **NOS** and **Hardware** are the part of it seen on a virtual network OS and on a device |
 
 The level STATED marks a rule the RFC states without a keyword of RFC 2119, such as a packet format. "Tested" means that a test
-looks at the behaviour, not that it covers every case. The tests were named by hand: of 74 tested entries drawn at random before
-v0.9.0, 6 named no test that would have failed without the behaviour, and 7 more only tests of a part of it. Those are corrected;
-the entries outside the sample may have the same fault. "Verified" means that the peer accepted it or measured it, in at least one of
+looks at the behaviour, not that it covers every case. The tests are named by hand, and the checker cannot tell whether they are the
+right ones. On 2026-12-30 every entry with a test was checked, nearly all by breaking the behaviour and seeing a named test fail: of
+692 (a requirement counts once for each role), 37 named no test that failed and 145 only tests of a part. Those are corrected. For a
+new entry, do the same. "Verified" means that the peer accepted it or measured it, in at least one of
 the security modes the requirement applies to.`
 
 // documentHowTo says how to change the data.

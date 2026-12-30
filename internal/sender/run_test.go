@@ -370,6 +370,42 @@ func TestWithStart(t *testing.T) {
 	})
 }
 
+// TestDepartureTimes: a packet carries the time it left at, not the one it was
+// scheduled for, when the packet before it held up the sender, or when it left
+// on the second attempt (RFC 5357 §4.1.1).
+func TestDepartureTimes(t *testing.T) {
+	for _, opts := range [][]Option{nil, {withFull()}} {
+		synctest.Test(t, func(t *testing.T) {
+			l := newLink()
+			l.writeErr = func(seq uint32, attempt int) error {
+				switch {
+				case seq == 1:
+					time.Sleep(250 * time.Millisecond)
+				case seq == 5 && attempt == 0:
+					time.Sleep(30 * time.Millisecond)
+					return syscall.ENOBUFS
+				}
+				return nil
+			}
+			t0 := time.Now()
+			if _, _, err := startRun(t.Context(), t, testConfig(6), l, opts...); err != nil {
+				t.Fatal(err)
+			}
+			sent := l.sentPackets()
+			want := []time.Duration{0, 100, 350, 350, 400, 530} // ms; the schedule is 0, 100, ..., 500
+			if len(sent) != len(want) {
+				t.Fatalf("sent %d packets", len(sent))
+			}
+			for i, p := range sent {
+				at := t0.Add(want[i] * time.Millisecond)
+				if t1 := p.pkt.Timestamp.Time(at); !p.at.Equal(at) || !t1.Equal(at) {
+					t.Errorf("packet %d: left after %v with the timestamp %v, want %v", i, p.at.Sub(t0), t1.Sub(t0), at.Sub(t0))
+				}
+			}
+		})
+	}
+}
+
 // TestExponentialRun checks the send times of an exponential schedule: those
 // of the generator of RFC 4656 §5 with the SID as its seed, the first packet
 // included, and that the timeout and the summary go by them.
@@ -733,16 +769,24 @@ func TestErrorEstimate(t *testing.T) {
 
 func TestPadding(t *testing.T) {
 	ones := bytes.Repeat([]byte{0xa5}, 100)
+	layout := func(l wire.PaddingLayout) []Option { return []Option{withFull(), withLayout(l, 0)} }
 	tests := []struct {
 		name string
 		fill PaddingFill
 		opts []Option
 		want byte
+		// The padding starts at header, after mbz octets that are zero.
+		header, mbz int
 	}{
-		{"light auto is zero", PaddingAuto, nil, 0},
-		{"full auto is random", PaddingAuto, []Option{withFull()}, 0xa5},
-		{"explicit random", PaddingRandom, nil, 0xa5},
-		{"explicit zero", PaddingZero, []Option{withFull()}, 0},
+		{"light auto is zero", PaddingAuto, nil, 0, 14, 0},
+		{"full auto is random", PaddingAuto, []Option{withFull()}, 0xa5, 14, 0},
+		{"explicit random", PaddingRandom, nil, 0xa5, 14, 0},
+		{"explicit zero", PaddingZero, []Option{withFull()}, 0, 14, 0},
+		// RFC 6038 §5.1.4 and §5.1.5, RFC 7750 §2.2.2.
+		{"symmetrical size", PaddingAuto, layout(wire.PaddingLayout{SymmetricalSize: true}), 0xa5, 14 + 27, 27},
+		{"symmetrical size, reflect octets", PaddingAuto, layout(wire.PaddingLayout{SymmetricalSize: true, ReflectLength: 8}), 0xa5, 14 + 27, 27},
+		{"symmetrical size, dscp ecn", PaddingAuto, layout(wire.PaddingLayout{SymmetricalSize: true, DSCPECN: true}), 0xa5, 14 + 28, 28},
+		{"symmetrical size, authenticated", PaddingAuto, append(layout(wire.PaddingLayout{SymmetricalSize: true}), withSecurity(wire.SecurityAuthenticated, wire.TestKeys{})), 0xa5, 48 + 64, 64},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -755,8 +799,9 @@ func TestPadding(t *testing.T) {
 				if _, _, err := startRun(t.Context(), t, cfg, l, opts...); err != nil {
 					t.Fatalf("Run: %v", err)
 				}
+				want := append(make([]byte, tt.mbz), bytes.Repeat([]byte{tt.want}, 30)...)
 				for _, p := range l.sentPackets() {
-					if p.len != 44 || !bytes.Equal(p.pkt.Padding, bytes.Repeat([]byte{tt.want}, 30)) {
+					if p.len != tt.header+30 || !bytes.HasSuffix(p.pkt.Padding, want) {
 						t.Errorf("packet %d: length %d, padding %x", p.pkt.Seq, p.len, p.pkt.Padding)
 					}
 				}
@@ -1142,6 +1187,9 @@ func TestOWDValidity(t *testing.T) {
 				}
 				if sum.OWDValid != tc.want || sum.SenderSynced != tc.senderSynced {
 					t.Errorf("summary OWDValid %v, SenderSynced %v", sum.OWDValid, sum.SenderSynced)
+				}
+				if ee := l.sentPackets()[0].pkt.ErrorEstimate; ee.Synchronized() != tc.senderSynced {
+					t.Errorf("sent Error Estimate %v, want synchronized %v", ee, tc.senderSynced)
 				}
 				for _, p := range rec.packets {
 					if p.Result.Metrics.OWDValid != tc.want || p.Result.Metrics.Forward != 5*time.Millisecond {
@@ -1963,7 +2011,6 @@ func TestSTAMPSender(t *testing.T) {
 				cfg := testConfig(3)
 				cfg.Timeout = 200 * time.Millisecond
 				cfg.STAMP, cfg.SSID, cfg.Padding = true, 7, 12
-				var sent []byte
 				sum, _, err := startRun(t.Context(), t, cfg, l)
 				if err != nil {
 					t.Fatal(err)
@@ -1971,13 +2018,18 @@ func TestSTAMPSender(t *testing.T) {
 				if sum.Received != tt.received || sum.ForeignSource != 3-tt.received {
 					t.Errorf("received %d, foreign %d", sum.Received, sum.ForeignSource)
 				}
-				p := l.sentPackets()[1]
-				if p.len != wire.STAMPBaseSize+12 || p.pkt.Seq != 1 {
-					t.Errorf("sent %+v", p)
+				packets := l.sentPackets()
+				if len(packets) != 3 {
+					t.Errorf("sent %d packets", len(packets))
 				}
-				sent = append(sent, p.pkt.Padding...) // the octets after offset 14
-				if !bytes.Equal(sent[:2], []byte{0, 7}) || !bytes.Equal(sent[30:34], []byte{0x80, 1, 0, 8}) {
-					t.Errorf("SSID or TLV header wrong: %x", sent)
+				for i, p := range packets {
+					if p.len != wire.STAMPBaseSize+12 || p.pkt.Seq != uint32(i) {
+						t.Errorf("sent %+v", p)
+					}
+					sent := p.pkt.Padding // the octets after offset 14
+					if !bytes.Equal(sent[:2], []byte{0, 7}) || !bytes.Equal(sent[30:34], []byte{0x80, 1, 0, 8}) {
+						t.Errorf("packet %d: SSID or TLV header wrong: %x", i, sent)
+					}
 				}
 			})
 		})

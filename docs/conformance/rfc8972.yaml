@@ -512,6 +512,7 @@ requirements:
           - internal/twamp/wire.TestReadTLVs
           - internal/sender.TestSTAMPTLVsUnanswered
           - internal/sender.TestSTAMPPadding
+          - internal/sender.TestSTAMPAuthenticated
         note: >-
           The sender looks behind the base packet of a reply when its test packets have a TLV, padding and the
           HMAC TLV included. A reply to a test packet without any is taken for a base packet whatever its
@@ -520,7 +521,10 @@ requirements:
         status: partial
         spec: ["6.7"]
         code: [internal/reflector/stamp.go#Light.answerTLVs, internal/twamp/wire/stamptlv.go#HasTLVs]
-        tests: [internal/twamp/wire.TestReflectTLVs, internal/reflector.TestLightSTAMP]
+        tests:
+          - internal/twamp/wire.TestReflectTLVs
+          - internal/reflector.TestLightSTAMP
+          - internal/reflector.TestLightSTAMPAuthenticated
         note: >-
           The length alone does not decide: the octets behind the base packet are taken for TLVs only when the first
           one has the flags every Session-Sender must set (100xxxxx). Otherwise they are the padding of a TWAMP Light
@@ -645,7 +649,7 @@ requirements:
         status: implemented
         spec: ["6.2", "6.7"]
         code: [internal/sender/sender.go#Sender.fillPadding]
-        tests: [internal/sender.TestSTAMPPaddingFill]
+        tests: [internal/sender.TestSTAMPPaddingFill, internal/sender.TestSTAMPPadding]
         note: "The default (padding_fill auto) for the value of the TLV. The padding of TWAMP Light stays zeros."
 
   - id: RFC8972-4.1-03
@@ -673,7 +677,7 @@ requirements:
         status: implemented
         spec: ["6.2", "9.2"]
         code: [internal/sender/sender.go#Sender.fillPadding]
-        tests: [internal/sender.TestSTAMPPaddingFill]
+        tests: [internal/sender.TestSTAMPPaddingFill, internal/testrun.TestPlanDefaults]
         note: "padding_fill."
 
   - id: RFC8972-4.1-05
@@ -750,7 +754,7 @@ requirements:
         status: implemented
         spec: ["6.7"]
         code: [internal/twamp/wire/stamptlv.go#TLV.Malformed, internal/twamp/wire/stamptlv.go#malformedSubTLV]
-        tests: [internal/twamp/wire.TestReflectTLVs]
+        tests: [internal/twamp/wire.TestReflectTLVs, internal/twamp/wire.TestLocationSubTLVLength]
 
   - id: RFC8972-4.2-04
     section: "4.2"
@@ -791,7 +795,10 @@ requirements:
         code:
           - internal/twamp/wire/tlvreflect.go#TLVFacts.answerLocation
           - internal/twamp/wire/tlvreflect.go#TLVFacts.putAddress
-        tests: [internal/twamp/wire.TestReflectTLVs, internal/reflector.TestLightSTAMPTLVPolicies]
+        tests:
+          - internal/twamp/wire.TestReflectTLVs
+          - internal/reflector.TestLightSTAMPTLVPolicies
+          - internal/twamp/wire.TestGoldenSTAMPTLVsReserved
 
   - id: RFC8972-4.2.1-01
     section: "4.2.1"
@@ -804,14 +811,14 @@ requirements:
         status: implemented
         spec: ["6.7"]
         code: [internal/twamp/wire/tlvrequest.go#TLVRequest.Put, internal/twamp/wire/stamptlv.go#TLV.Location]
-        tests: [internal/twamp/wire.TestGoldenSTAMPTLVs]
+        tests: [internal/twamp/wire.TestGoldenSTAMPTLVs, internal/twamp/wire.TestLocationSubTLVFlags]
       session-reflector:
         status: implemented
         spec: ["6.7"]
         code:
           - internal/twamp/wire/tlvreflect.go#TLVFacts.answerLocation
           - internal/twamp/wire/tlvreflect.go#TLV.markMalformed
-        tests: [internal/twamp/wire.TestReflectTLVs]
+        tests: [internal/twamp/wire.TestReflectTLVs, internal/twamp/wire.TestLocationSubTLVFlags]
 
   - id: RFC8972-4.2.1-02
     section: "4.2.1"
@@ -860,6 +867,7 @@ requirements:
           - internal/twamp/wire.TestGoldenSTAMPTLVs
           - internal/twamp/wire.TestReflectLocationReserved
           - internal/twamp/wire.TestReflectTLVs
+          - internal/twamp/wire.TestLocationSubTLVLength
 
   - id: RFC8972-4.2.1-04
     section: "4.2.1"
@@ -875,7 +883,10 @@ requirements:
         status: implemented
         spec: ["6.7"]
         code: [internal/twamp/wire/stamptlv.go#TLV.Location]
-        tests: [internal/twamp/wire.TestGoldenSTAMPTLVs, internal/twamp/wire.TestReflectLocationReserved]
+        tests:
+          - internal/twamp/wire.TestGoldenSTAMPTLVs
+          - internal/twamp/wire.TestReflectLocationReserved
+          - internal/twamp/wire.TestLocationSubTLVLength
       session-reflector:
         status: not-implemented
         spec: ["6.7"]
@@ -898,7 +909,7 @@ requirements:
         status: implemented
         spec: ["6.7"]
         code: [internal/twamp/wire/stamptlv.go#TLV.Location]
-        tests: [internal/twamp/wire.TestReflectLocation]
+        tests: [internal/twamp/wire.TestReflectLocation, internal/twamp/wire.TestLocationSubTLVLength]
       session-reflector:
         status: implemented
         spec: ["6.7"]
@@ -927,7 +938,10 @@ requirements:
         code:
           - internal/twamp/wire/stamptlv.go#locationSubTLVSize
           - internal/twamp/wire/tlvreflect.go#TLVFacts.putAddress
-        tests: [internal/twamp/wire.TestGoldenSTAMPTLVs, internal/twamp/wire.TestReflectLocationReserved]
+        tests:
+          - internal/twamp/wire.TestGoldenSTAMPTLVs
+          - internal/twamp/wire.TestReflectLocationReserved
+          - internal/twamp/wire.TestLocationSubTLVLength
 
   - id: RFC8972-4.2.1-07
     section: "4.2.1"
@@ -944,7 +958,10 @@ requirements:
         status: implemented
         spec: ["6.7"]
         code: [internal/twamp/wire/stamptlv.go#TLV.Location]
-        tests: [internal/twamp/wire.TestGoldenSTAMPTLVs, internal/twamp/wire.TestReflectLocationReserved]
+        tests:
+          - internal/twamp/wire.TestGoldenSTAMPTLVs
+          - internal/twamp/wire.TestReflectLocationReserved
+          - internal/twamp/wire.TestLocationSubTLVLength
       session-reflector:
         status: implemented
         spec: ["6.7"]
@@ -966,7 +983,7 @@ requirements:
         status: implemented
         spec: ["6.7"]
         code: [internal/twamp/wire/stamptlv.go#TLV.Location]
-        tests: [internal/twamp/wire.TestReflectLocation]
+        tests: [internal/twamp/wire.TestReflectLocation, internal/twamp/wire.TestLocationSubTLVLength]
       session-reflector:
         status: implemented
         spec: ["6.7"]
@@ -995,7 +1012,10 @@ requirements:
         code:
           - internal/twamp/wire/stamptlv.go#locationSubTLVSize
           - internal/twamp/wire/tlvreflect.go#TLVFacts.putAddress
-        tests: [internal/twamp/wire.TestGoldenSTAMPTLVs, internal/twamp/wire.TestReflectLocationReserved]
+        tests:
+          - internal/twamp/wire.TestGoldenSTAMPTLVs
+          - internal/twamp/wire.TestReflectLocationReserved
+          - internal/twamp/wire.TestLocationSubTLVLength
 
   - id: RFC8972-4.2.1-10
     section: "4.2.1"
@@ -1011,7 +1031,10 @@ requirements:
         status: implemented
         spec: ["6.7"]
         code: [internal/twamp/wire/stamptlv.go#TLV.Location]
-        tests: [internal/twamp/wire.TestGoldenSTAMPTLVs, internal/twamp/wire.TestReflectLocationReserved]
+        tests:
+          - internal/twamp/wire.TestGoldenSTAMPTLVs
+          - internal/twamp/wire.TestReflectLocationReserved
+          - internal/twamp/wire.TestLocationSubTLVLength
       session-reflector:
         status: implemented
         spec: ["6.7"]
@@ -1033,7 +1056,7 @@ requirements:
         status: implemented
         spec: ["6.7"]
         code: [internal/twamp/wire/stamptlv.go#TLV.Location]
-        tests: [internal/twamp/wire.TestReflectLocation]
+        tests: [internal/twamp/wire.TestReflectLocation, internal/twamp/wire.TestLocationSubTLVLength]
       session-reflector:
         status: implemented
         spec: ["6.7"]
@@ -1085,7 +1108,10 @@ requirements:
         status: implemented
         spec: ["6.7", "9.2"]
         code: [internal/config/config.go#LightReflector, internal/reflector/stamp.go#Light.answerTLVs]
-        tests: [internal/reflector.TestLightSTAMPTLVPolicies, internal/config.TestExtensionKeys]
+        tests:
+          - internal/reflector.TestLightSTAMPTLVPolicies
+          - internal/config.TestExtensionKeys
+          - internal/daemon.TestLightReflectorPolicies
         note: "light.stamp_location reports all of the location or nothing."
 
   - id: RFC8972-4.2.2-04
@@ -1118,7 +1144,7 @@ requirements:
         code:
           - internal/reflector/stamp.go#Light.answerTLVs
           - internal/twamp/wire/tlvreflect.go#TLVFacts.answerLocation
-        tests: [internal/reflector.TestLightSTAMPTLVs]
+        tests: [internal/reflector.TestLightSTAMPTLVs, internal/twamp/wire.TestReflectTLVs]
         note: >-
           A UDP socket does not see the source MAC address: the answer is always a zero EUI-64. SPEC 6.7 says so (ADR
           0024).
@@ -1432,12 +1458,12 @@ requirements:
         status: implemented
         spec: ["6.7"]
         code: [internal/twamp/wire/stamptlv.go#TLV.putClassOfService]
-        tests: [internal/twamp/wire.TestGoldenSTAMPTLVs]
+        tests: [internal/twamp/wire.TestGoldenSTAMPTLVs, internal/twamp/wire.TestGoldenSTAMPTLVsReserved]
       session-reflector:
         status: implemented
         spec: ["6.7"]
         code: [internal/twamp/wire/stamptlv.go#TLV.putClassOfService]
-        tests: [internal/twamp/wire.TestGoldenSTAMPTLVs]
+        tests: [internal/twamp/wire.TestGoldenSTAMPTLVs, internal/twamp/wire.TestGoldenSTAMPTLVsReserved]
 
   - id: RFC8972-4.4-05
     section: "4.4"
@@ -1485,7 +1511,10 @@ requirements:
         status: implemented
         spec: ["6.7"]
         code: [internal/reflector/stamp.go#Light.answerTLVs]
-        tests: [internal/twamp/wire.TestReflectClassOfService, internal/reflector.TestLightSTAMPTLVPolicies]
+        tests:
+          - internal/twamp/wire.TestReflectClassOfService
+          - internal/reflector.TestLightSTAMPTLVPolicies
+          - internal/daemon.TestLightReflectorPolicies
         note: "The policy is light.dscp_policy: copy permits every DSCP, fixed only light.dscp_fixed."
 
   - id: RFC8972-4.4-08
@@ -1604,7 +1633,7 @@ requirements:
         status: implemented
         spec: ["6.7"]
         code: [internal/sender/stamp.go#stampTLVs.count]
-        tests: [internal/twamp/wire.TestGoldenSTAMPTLVs]
+        tests: [internal/sender.TestSTAMPTLVs]
       session-reflector:
         status: implemented
         spec: ["6.7"]
@@ -1613,6 +1642,7 @@ requirements:
           - internal/twamp/wire.TestGoldenSTAMPTLVs
           - internal/reflector.TestLightSTAMPTLVs
           - internal/reflector.TestLightSTAMPCountsBothWays
+          - internal/twamp/wire.TestGoldenSTAMPTLVsReserved
         note: >-
           The test packets of the session, the present one included. A session beyond light.max_flows has no counters,
           and its TLV comes back with the U flag.
@@ -1631,7 +1661,7 @@ requirements:
         status: implemented
         spec: ["6.7"]
         code: [internal/sender/stamp.go#stampTLVs.count]
-        tests: [internal/twamp/wire.TestGoldenSTAMPTLVs]
+        tests: [internal/sender.TestSTAMPTLVs]
       session-reflector:
         status: implemented
         spec: ["6.7"]
@@ -1640,6 +1670,7 @@ requirements:
           - internal/twamp/wire.TestGoldenSTAMPTLVs
           - internal/reflector.TestLightSTAMPTLVs
           - internal/reflector.TestLightSTAMPCountsBothWays
+          - internal/twamp/wire.TestGoldenSTAMPTLVsReserved
         note: >-
           The replies of the session, the present one included. A session beyond light.max_flows has no counters, and
           its TLV comes back with the U flag.
@@ -1909,7 +1940,7 @@ requirements:
         status: implemented
         spec: ["6.7"]
         code: [internal/twamp/wire/stamptlv.go#TLV.putFollowUp]
-        tests: [internal/twamp/wire.TestGoldenSTAMPTLVs]
+        tests: [internal/twamp/wire.TestGoldenSTAMPTLVsReserved]
 
   - id: RFC8972-4.7-04
     section: "4.7"
@@ -2035,12 +2066,12 @@ requirements:
         status: implemented
         spec: ["6.7"]
         code: [internal/twamp/wire/tlvrequest.go#TLVRequest.Put, internal/twamp/wire/stamptlv.go#TLV.FollowUp]
-        tests: [internal/twamp/wire.TestGoldenSTAMPTLVs]
+        tests: [internal/twamp/wire.TestGoldenSTAMPTLVs, internal/twamp/wire.TestGoldenSTAMPTLVsReserved]
       session-reflector:
         status: implemented
         spec: ["6.7"]
         code: [internal/twamp/wire/stamptlv.go#TLV.putFollowUp]
-        tests: [internal/twamp/wire.TestGoldenSTAMPTLVs]
+        tests: [internal/twamp/wire.TestGoldenSTAMPTLVs, internal/twamp/wire.TestGoldenSTAMPTLVsReserved]
 
   - id: RFC8972-4.8-01
     section: "4.8"
@@ -2131,14 +2162,20 @@ requirements:
       session-sender:
         status: implemented
         spec: ["6.7", "9.2", "10.3"]
-        code: [internal/config/stamp.go#checker.stamp]
-        tests: [internal/config.TestSTAMPProtection, internal/sender.TestSTAMPHMACTLV]
+        code: [internal/config/stamp.go#TestParams.STAMPHMAC]
+        tests:
+          - internal/config.TestSTAMPProtection
+          - internal/sender.TestSTAMPHMACTLV
+          - internal/cli.TestPingSTAMPAuthenticated
         note: "The control is stamp_hmac_tlv."
       session-reflector:
         status: implemented
         spec: ["6.7", "9.2"]
         code: [internal/config/stamp.go#checker.lightSTAMP]
-        tests: [internal/daemon.TestSTAMPKeysFile, internal/reflector.TestLightSTAMPIntegrity]
+        tests:
+          - internal/daemon.TestSTAMPKeysFile
+          - internal/reflector.TestLightSTAMPIntegrity
+          - internal/cli.TestPingSTAMPAuthenticated
         note: "The control is reflector.light.stamp_keys_file."
 
   - id: RFC8972-4.8-06
@@ -2171,7 +2208,7 @@ requirements:
         status: implemented
         spec: ["6.7"]
         code: [internal/twamp/wire/tlvrequest.go#ReadTLVs]
-        tests: [internal/twamp/wire.TestReadTLVsHMAC, internal/sender.TestSTAMPHMACTLV]
+        tests: [internal/twamp/wire.TestReadTLVsHMAC]
       session-reflector:
         status: implemented
         spec: ["6.7"]
@@ -2220,7 +2257,7 @@ requirements:
         status: implemented
         spec: ["6.7"]
         code: [internal/twamp/wire/tlvrequest.go#ReadTLVs]
-        tests: [internal/twamp/wire.TestReadTLVsHMAC, internal/sender.TestSTAMPHMACTLV]
+        tests: [internal/twamp/wire.TestReadTLVsHMAC]
 
   - id: RFC8972-6-01
     section: "6"
@@ -2273,5 +2310,8 @@ requirements:
         status: implemented
         spec: ["6.7", "9.2"]
         code: [internal/reflector/stamp.go#Light.answerTLVs]
-        tests: [internal/twamp/wire.TestReflectClassOfService, internal/reflector.TestLightSTAMPTLVPolicies]
+        tests:
+          - internal/twamp/wire.TestReflectClassOfService
+          - internal/reflector.TestLightSTAMPTLVPolicies
+          - internal/daemon.TestLightReflectorPolicies
         note: "light.dscp_policy."

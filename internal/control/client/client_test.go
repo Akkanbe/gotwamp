@@ -164,6 +164,48 @@ func TestFullExchange(t *testing.T) {
 	}
 }
 
+// TestSetUpMode: whatever else the server offers, the client answers with one
+// security mode that the server offered and the extensions it was told to use,
+// and no other bit (RFC 4656 §3.1, RFC 5618 §3.1, RFC 5938 §3.1).
+func TestSetUpMode(t *testing.T) {
+	const isc = wire.ModeIndividualSessionControl
+	secure := func(modes, features wire.Modes) client.Config {
+		return client.Config{Modes: modes, Features: features, KeyID: "alice", Passphrase: []byte("secretpass")}
+	}
+	for _, tt := range []struct {
+		name    string
+		offered wire.Modes
+		cfg     client.Config
+		want    wire.Modes
+	}{
+		{"every bit but the other security modes", wire.ModeUnauthenticated | ^wire.SecurityModes, client.Config{}, wire.ModeUnauthenticated},
+		{"every bit, unauthenticated", ^wire.Modes(0), client.Config{}, wire.ModeUnauthenticated},
+		{"every bit, authenticated", ^wire.Modes(0), secure(wire.ModeAuthenticated, 0), wire.ModeAuthenticated},
+		{"every bit, encrypted", ^wire.Modes(0), secure(wire.ModeEncrypted, 0), wire.ModeEncrypted},
+		{"every bit, mixed", ^wire.Modes(0), secure(wire.ModeMixed, 0), wire.ModeMixed},
+		{"every bit, any security mode", ^wire.Modes(0), secure(wire.SecurityModes, 0), wire.ModeEncrypted},
+		{"every bit, individual session control", ^wire.Modes(0), client.Config{Features: isc}, wire.ModeUnauthenticated | isc},
+		{"every bit, mixed and individual session control", ^wire.Modes(0), secure(wire.ModeMixed, isc), wire.ModeMixed | isc},
+		{"every bit, every extension", ^wire.Modes(0), client.Config{Features: client.FeatureModes}, wire.ModeUnauthenticated | client.FeatureModes},
+		{"individual session control not offered", wire.ModeUnauthenticated | wire.ModeReflectOctets, client.Config{Features: isc}, wire.ModeUnauthenticated},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			cc, sc := pipe(clientAddr, serverAddr)
+			var setup wire.SetUpResponse
+			wait := serve(t, sc, func(s script) {
+				s.send(&wire.ServerGreeting{Modes: tt.offered, Count: 2048})
+				_ = setup.Decode(s.recv(wire.SetUpResponseSize))
+				_ = s.conn.Close()
+			})
+			_, err := client.Handshake(t.Context(), cc, tt.cfg)
+			wait()
+			if setup.Mode != tt.want || stageOf(err) != client.StageSetup {
+				t.Errorf("Mode %v, %v; want %v, and the close at setup", setup.Mode, err, tt.want)
+			}
+		})
+	}
+}
+
 // TestReuseAfterStop requests two sessions, runs them, and runs another
 // session on the same connection afterwards (SPEC §13).
 func TestReuseAfterStop(t *testing.T) {
@@ -457,6 +499,34 @@ func TestFailures(t *testing.T) {
 			},
 			stage: client.StageRequest, cause: client.ErrRejected, accept: 6,
 			msg: "request: rejected by server: accept-session accept=6 (failure)",
+		},
+		{
+			name: "reserved accept value in server-start",
+			server: func(s script) {
+				s.send(&wire.ServerGreeting{Modes: 1, Count: 2048})
+				s.recv(wire.SetUpResponseSize)
+				s.send(&wire.ServerStart{Accept: 6})
+			},
+			stage: client.StageSetup, cause: client.ErrRejected, accept: 6,
+			msg: "setup: rejected by server: server-start accept=6 (failure)",
+		},
+		{
+			name: "reserved accept value in start-ack",
+			server: func(s script) {
+				s.handshake()
+				s.recv(wire.RequestTWSessionSize)
+				s.send(&wire.AcceptSession{Port: 1})
+				s.recv(wire.StartSessionsSize)
+				s.send(&wire.StartAck{Accept: 255})
+			},
+			run: func(ctx context.Context, c *client.Client) error {
+				if _, err := c.Request(ctx, client.Request{SenderPort: 1}); err != nil {
+					return err
+				}
+				return c.Start(ctx)
+			},
+			stage: client.StageStart, cause: client.ErrRejected, accept: 255,
+			msg: "start: rejected by server: start-ack accept=255 (failure)",
 		},
 		{
 			name: "alternate port refused",
@@ -907,6 +977,14 @@ func TestEncryptedExchange(t *testing.T) {
 }
 
 func TestAuthFailures(t *testing.T) {
+	// dropped requires that the client closed the connection (RFC 4656 §6.10).
+	dropped := func(t *testing.T, server net.Conn) {
+		t.Helper()
+		_ = server.SetReadDeadline(time.Now().Add(time.Second))
+		if _, err := server.Read(make([]byte, 1)); !errors.Is(err, io.EOF) {
+			t.Errorf("server end read %v, want EOF", err)
+		}
+	}
 	t.Run("server refuses the token", func(t *testing.T) {
 		cc, sc := pipe(clientAddr, serverAddr)
 		wait := serve(t, sc, func(sp script) {
@@ -938,6 +1016,7 @@ func TestAuthFailures(t *testing.T) {
 			t.Errorf("err = %v, want an integrity failure at request", err)
 		}
 		wait()
+		dropped(t, sc)
 	})
 	t.Run("corrupted start-n-ack", func(t *testing.T) {
 		const isc = wire.ModeIndividualSessionControl
@@ -966,6 +1045,7 @@ func TestAuthFailures(t *testing.T) {
 			t.Errorf("err = %v, want an integrity failure at start", err)
 		}
 		wait()
+		dropped(t, sc)
 	})
 	t.Run("count below 1024", func(t *testing.T) {
 		cc, sc := pipe(clientAddr, serverAddr)
@@ -1009,7 +1089,8 @@ func TestAuthFailures(t *testing.T) {
 func TestReflectedOctetsMismatch(t *testing.T) {
 	cc, sc := pipe(clientAddr, serverAddr)
 	wait := serve(t, sc, func(s script) {
-		s.send(&wire.ServerGreeting{Modes: wire.ModeUnauthenticated | wire.ModeReflectOctets, Count: 2048})
+		// The client ignores the bits it does not know (RFC 6038 §4.4).
+		s.send(&wire.ServerGreeting{Modes: wire.ModeUnauthenticated | wire.ModeReflectOctets | 0xffff0000, Count: 2048})
 		var setup wire.SetUpResponse
 		_ = setup.Decode(s.recv(wire.SetUpResponseSize))
 		if setup.Mode != wire.ModeUnauthenticated|wire.ModeReflectOctets {
@@ -1180,6 +1261,13 @@ func TestStartNStopN(t *testing.T) {
 			// RFC 5938 §2: the commands of RFC 5357 MUST NOT be used.
 			if err := c.Start(t.Context()); !errors.Is(err, client.ErrState) {
 				t.Fatalf("Start under individual session control: %v", err)
+			}
+			// RFC 5938 §3.2, §3.4: a command names one session or more.
+			if _, err := c.StartN(t.Context(), nil); !errors.Is(err, client.ErrState) {
+				t.Fatalf("StartN of no session: %v", err)
+			}
+			if _, err := c.StopN(t.Context(), nil); !errors.Is(err, client.ErrState) {
+				t.Fatalf("StopN of no session: %v", err)
 			}
 			started, err := c.StartN(t.Context(), []*client.Session{s1, s2})
 			if len(started) != tt.started || !errors.Is(err, tt.errIs) {

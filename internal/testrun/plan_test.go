@@ -54,6 +54,15 @@ func TestPlanDefaults(t *testing.T) {
 		t.Errorf("plan = %+v\nwant test %+v", p, want)
 	}
 
+	// STAMP has the same default port, and takes any other (RFC 8762 §4.1).
+	for port, want := range map[int]uint16{0: 862, 1024: 1024, 65535: 65535} {
+		stamp := c.Sender.Defaults
+		stamp.STAMP, stamp.DSCPECNMonitoring, stamp.ReceiverPort = true, false, port
+		if p, err := NewPlan("x", "", "", stamp, c.Daemon, nil); err != nil || !p.Test.STAMP || p.receiverPort != want {
+			t.Errorf("STAMP to port %d: %+v, %v; want %d", port, p, err, want)
+		}
+	}
+
 	c.Sender.Defaults.IntervalDistribution = "exponential"
 	if p, err := NewPlan("x", "", "", c.Sender.Defaults, c.Daemon, nil); err != nil || !p.Test.Poisson || p.Test.Interval != 100*time.Millisecond {
 		t.Errorf("interval_distribution exponential: %+v, %v", p.Test, err)
