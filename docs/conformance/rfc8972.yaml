@@ -812,16 +812,13 @@ requirements:
         spec: ["6.7"]
         code: [internal/twamp/wire/tlvrequest.go#TLVRequest.Put, internal/twamp/wire/stamptlv.go#TLV.Location]
         tests: [internal/twamp/wire.TestGoldenSTAMPTLVs, internal/twamp/wire.TestLocationSubTLVFlags]
-        note: >-
-          A sub-TLV that comes back with the U or the M flag is not read. Not tested: what becomes of the TLVs and
-          sub-TLVs behind one with the M flag.
       session-reflector:
         status: implemented
         spec: ["6.7"]
         code:
           - internal/twamp/wire/tlvreflect.go#TLVFacts.answerLocation
           - internal/twamp/wire/tlvreflect.go#TLV.markMalformed
-        tests: [internal/twamp/wire.TestReflectTLVs]
+        tests: [internal/twamp/wire.TestReflectTLVs, internal/twamp/wire.TestLocationSubTLVFlags]
 
   - id: RFC8972-4.2.1-02
     section: "4.2.1"

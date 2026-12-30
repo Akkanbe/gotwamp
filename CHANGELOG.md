@@ -7,6 +7,10 @@ the JSON output is announced under "Deprecated" at least one minor version earli
 
 ## [Unreleased]
 
+### Fixed
+
+- STAMP: a Location or Timestamp Information TLV with the M flag on one of its sub-TLVs only is malformed, for the sender and for the reflector, and what follows it is not processed (RFC 8972 §4.2.1). The sender read the other sub-TLVs and the TLVs behind it, and the reflector answered as if the flag were not there.
+
 ## [0.9.0] - 2026-12-30
 
 The first release: a TWAMP (RFC 5357) and STAMP (RFC 8762) sender and reflector for Linux, as the daemon `gotwampd` and
