@@ -355,6 +355,25 @@ func TestFullTimestampFormat(t *testing.T) {
 	}
 }
 
+// TestFullErrorEstimate: the replies of a session carry the error of the
+// reflector's clock, with S set only when it is synchronized (RFC 4656 §4.1.2).
+func TestFullErrorEstimate(t *testing.T) {
+	for _, synced := range []bool{false, true} {
+		synctest.Test(t, func(t *testing.T) {
+			h := newFullDeps(t, reflector.FullConfig{UserspaceError: 20 * time.Microsecond}, reflector.Deps{
+				Clock: func() (bool, time.Duration) { return synced, time.Millisecond },
+			})
+			s, c := h.open(server.SessionSpec{})
+			s.Start(time.Now())
+			out := send(c, senderPacket(1, 41), fullSender)
+			var p wire.ReflectorPacket
+			if want := errest.Compute(1020*time.Microsecond, synced); len(out) != 1 || p.Decode(out[0].b) != nil || p.ErrorEstimate != want {
+				t.Errorf("synchronized %v: reply %+v, want Error Estimate %v", synced, p, want)
+			}
+		})
+	}
+}
+
 // TestFullDSCPECNMonitoringReflectOctets: a reply grows past its request to
 // return all the octets to be reflected, and never past max_packet_size: a
 // session whose replies would is refused.

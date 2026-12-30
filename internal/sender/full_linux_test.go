@@ -129,6 +129,27 @@ func TestRunFullExponential(t *testing.T) {
 	}
 }
 
+// TestSourceNotOfHost: the test packets leave from an address of this host only
+// (RFC 4656 §6.2), in a Light run and in a Full one, which takes that of its
+// control connection.
+func TestSourceNotOfHost(t *testing.T) {
+	foreign := netip.MustParseAddrPort("192.0.2.1:0")
+	light := fullConfig(1)
+	light.Target, light.Source = netip.MustParseAddrPort("127.0.0.1:862"), foreign
+	if _, err := sender.New(light); !errors.Is(err, syscall.EADDRNOTAVAIL) {
+		t.Errorf("Light: %v, want EADDRNOTAVAIL", err)
+	}
+	fc := scripted(handshake)
+	dial := fc.Dial
+	fc.Dial = func(ctx context.Context, local netip.Addr, server netip.AddrPort) (net.Conn, error) {
+		c, err := dial(ctx, local, server)
+		return tcpAddrs{c, net.TCPAddrFromAddrPort(foreign), c.RemoteAddr()}, err
+	}
+	if _, err := sender.RunFull(t.Context(), fullConfig(1), fc); !errors.Is(err, syscall.EADDRNOTAVAIL) {
+		t.Errorf("Full: %v, want EADDRNOTAVAIL", err)
+	}
+}
+
 // TestRunFullFixedPorts: with zero addresses in the request, the test packets
 // run between the addresses of the control connection (RFC 5357 §3.5).
 func TestRunFullFixedPorts(t *testing.T) {

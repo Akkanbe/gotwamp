@@ -109,7 +109,7 @@ requirements:
       server:
         status: implemented
         spec: ["5.1", "9.9"]
-        code: [internal/control/server/server.go#Config.WithDefaults]
+        code: [internal/config/config.go#Default]
         tests: [internal/config.TestSpecExample]
 
   - id: RFC4656-3-01
@@ -139,10 +139,7 @@ requirements:
         status: implemented
         spec: ["5.7", "5.10"]
         code: [internal/control/server/conn.go#conn.readMessage]
-        tests:
-          - internal/control/server.TestPartialMessage
-          - internal/control/server.TestSetupTimeout
-          - internal/control/server.TestSlowloris
+        tests: [internal/control/server.TestPartialMessage, internal/control/server.TestSetupTimeout]
 
   - id: RFC4656-3.1-01
     section: "3.1"
@@ -156,9 +153,9 @@ requirements:
         status: implemented
         spec: ["5.4"]
         code:
-          - internal/control/server/server.go#Config.Validate
+          - internal/control/server/auth.go#Config.validateModes
           - internal/twamp/wire/greeting.go#NewServerGreeting
-        tests: [internal/control/server.TestConfig]
+        tests: [internal/control/server.TestAuthConfig, internal/control/server.TestSessionLifecycle]
 
   - id: RFC4656-3.1-02
     section: "3.1"
@@ -170,7 +167,7 @@ requirements:
         status: implemented
         spec: ["5.2", "5.4"]
         code: [internal/control/client/client.go#Config.choose]
-        tests: [internal/control/client.TestFullExchange, internal/control/client.TestFailures]
+        tests: [internal/control/client.TestSetUpMode]
 
   - id: RFC4656-3.1-03
     section: "3.1"
@@ -181,7 +178,7 @@ requirements:
         status: implemented
         spec: ["5.2", "5.3"]
         code: [internal/twamp/wire/greeting.go#NewServerGreeting]
-        tests: [internal/twamp/wire.TestConstructorsReadRandom, internal/control/server.TestAuthChallenge]
+        tests: [internal/twamp/wire.TestConstructorsReadRandom, internal/control/server.TestAuthNoncesDiffer]
 
   - id: RFC4656-3.1-04
     section: "3.1"
@@ -275,7 +272,7 @@ requirements:
         status: implemented
         spec: ["5.4"]
         code: [internal/control/client/client.go#Config.choose]
-        tests: [internal/control/client.TestFullExchange, internal/control/client.TestEncryptedExchange]
+        tests: [internal/control/client.TestSetUpMode, internal/control/client.TestEncryptedExchange]
 
   - id: RFC4656-3.1-12
     section: "3.1"
@@ -300,7 +297,7 @@ requirements:
         status: implemented
         spec: ["5.4"]
         code: [internal/control/client/client.go#Client.setUp]
-        tests: [internal/control/client.TestFullExchange]
+        tests: [internal/control/client.TestSetUpMode]
 
   - id: RFC4656-3.1-14
     section: "3.1"
@@ -393,8 +390,10 @@ requirements:
         status: implemented
         spec: ["5.2"]
         code: [internal/twamp/wire/auth.go#NewSessionKeys]
-        tests: [internal/twamp/wire.TestNewSessionKeys]
-        note: "Read from crypto/rand. The test shows that the octets come from the reader it is given."
+        tests: [internal/twamp/wire.TestNewSessionKeys, internal/control/client.TestClientIVsDiffer]
+        note: >-
+          Read from crypto/rand. The tests show that the octets come from the reader the function is given, and that
+          no two of 20 connections send the same Token. They do not measure the entropy.
 
   - id: RFC4656-3.1-19
     section: "3.1"
@@ -461,7 +460,7 @@ requirements:
       control-client:
         status: implemented
         spec: ["5.6"]
-        code: [internal/control/client/client.go#Client.setUp]
+        code: [internal/control/client/client.go#Handshake]
         tests: [internal/control/client.TestFailures]
       server:
         status: implemented
@@ -491,8 +490,7 @@ requirements:
         status: implemented
         spec: ["5.3"]
         code: [internal/control/server/server.go#New]
-        tests: [internal/control/server.TestSessionLifecycle]
-        note: "The test checks the value against the start of the server on one connection."
+        tests: [internal/control/server.TestSessionLifecycle, internal/control/server.TestAuthNoncesDiffer]
 
   - id: RFC4656-3.2-01
     section: "3.2"
@@ -568,8 +566,11 @@ requirements:
       server:
         status: implemented
         spec: ["5.5"]
-        code: [internal/twamp/wire/accept.go#Accept.Normalize]
-        tests: [internal/twamp/wire.TestAccept]
+        code: [internal/control/server/conn.go#conn.handleStop]
+        tests: [internal/control/server.TestCommandHandling]
+        note: >-
+          Stop-Sessions is the only message with an Accept that the Server receives. It treats every value but 0
+          alike.
 
   - id: RFC4656-3.4-01
     section: "3.4"
@@ -632,7 +633,7 @@ requirements:
       server:
         status: implemented
         spec: ["5.7"]
-        code: [internal/control/server/conn.go#conn.run]
+        code: [internal/control/server/conn.go#conn.dispatch]
         tests: [internal/control/server.TestCommandHandling]
 
   - id: RFC4656-3.5-01
@@ -701,7 +702,7 @@ requirements:
         status: implemented
         spec: ["5.3"]
         code: [internal/twamp/wire/sid.go#NewSID, internal/control/server/server.go#Server.newSID]
-        tests: [internal/control/server.TestSessionLifecycle]
+        tests: [internal/control/server.TestSessionLifecycle, internal/twamp/wire.TestConstructorsReadRandom]
 
   - id: RFC4656-3.5-06
     section: "3.5"
@@ -749,9 +750,11 @@ requirements:
       server:
         status: implemented
         spec: ["5.7"]
-        code: [internal/control/server/conn.go#conn.start]
+        code: [internal/control/server/conn.go#conn.handleStart]
         tests: [internal/control/server.TestSessionLifecycle]
-        note: "Sent before the sockets are read. The test does not time it."
+        note: >-
+          The server waits for nothing before it sends the message. The test shows that on a synthetic clock, which
+          does not tell how long the work takes.
 
   - id: RFC4656-3.7-03
     section: "3.7"
@@ -798,7 +801,7 @@ requirements:
         status: implemented
         spec: ["5.6"]
         code: [internal/sender/full.go#RunFull]
-        tests: [internal/sender.TestRunFull]
+        tests: [internal/sender.TestFullStartsWithStartAck]
 
   - id: RFC4656-4.1.2-01
     section: "4.1.2"
@@ -833,8 +836,8 @@ requirements:
       session-reflector:
         status: implemented
         spec: ["6.2"]
-        code: [internal/twamp/wire/sender.go#SenderPacket.Decode]
-        tests: [internal/twamp/wire.TestGolden]
+        code: [internal/twamp/wire/reflector.go#ReflectorPacket.Reflect]
+        tests: [internal/twamp/wire.TestGoldenReflect]
     light:
       session-sender:
         status: implemented
@@ -844,8 +847,8 @@ requirements:
       session-reflector:
         status: implemented
         spec: ["6.2"]
-        code: [internal/twamp/wire/sender.go#SenderPacket.Decode]
-        tests: [internal/twamp/wire.TestGolden]
+        code: [internal/twamp/wire/reflector.go#ReflectorPacket.Reflect]
+        tests: [internal/twamp/wire.TestGoldenReflect]
 
   - id: RFC4656-4.1.2-03
     section: "4.1.2"
@@ -863,8 +866,8 @@ requirements:
       session-reflector:
         status: implemented
         spec: ["6.2"]
-        code: [internal/twamp/wire/security.go#AuthSenderPacket.Decode]
-        tests: [internal/twamp/wire.TestAuthVectorsTestPackets]
+        code: [internal/twamp/wire/security.go#AuthReflectorPacket.Reflect]
+        tests: [internal/twamp/wire.TestAuthVectorsTestPackets, internal/twamp/wire.TestAuthReflect]
 
   - id: RFC4656-4.1.2-04
     section: "4.1.2"
@@ -883,7 +886,7 @@ requirements:
         status: implemented
         spec: ["8.3", "8.4"]
         code: [internal/reflector/core.go#estimator.replyClock]
-        tests: [internal/reflector.TestErrorEstimate]
+        tests: [internal/reflector.TestFullErrorEstimate]
         note: "The bit is set from the synchronization state the kernel or the configured source reports."
     light:
       session-sender:
@@ -908,23 +911,23 @@ requirements:
         status: implemented
         spec: ["8.3", "8.4"]
         code: [internal/sender/run.go#run.estimate]
-        tests: [internal/sender.TestErrorEstimate]
+        tests: [internal/sender.TestOWDValidity, internal/sender.TestCountRun]
       session-reflector:
         status: implemented
         spec: ["8.3", "8.4"]
         code: [internal/reflector/core.go#estimator.replyClock]
-        tests: [internal/reflector.TestErrorEstimate]
+        tests: [internal/reflector.TestFullErrorEstimate]
     light:
       session-sender:
         status: implemented
         spec: ["8.3", "8.4"]
         code: [internal/sender/run.go#run.estimate]
-        tests: [internal/sender.TestErrorEstimate]
+        tests: [internal/sender.TestOWDValidity, internal/sender.TestCountRun]
       session-reflector:
         status: implemented
         spec: ["8.3", "8.4"]
         code: [internal/reflector/core.go#estimator.replyClock]
-        tests: [internal/reflector.TestErrorEstimate]
+        tests: [internal/reflector.TestErrorEstimateKernel]
 
   - id: RFC4656-4.1.2-06
     section: "4.1.2"
@@ -932,29 +935,31 @@ requirements:
     text: >-
       The next bit has the same semantics as MBZ fields elsewhere: it MUST be set to zero by the sender and
       ignored by everyone else.
-    note: "The Z bit. RFC 8186 later gives it a meaning, which gotwamp does not use."
+    note: >-
+      The Z bit. Superseded: RFC 8186 Section 2.3 has it tell the format of the timestamps, and gotwamp sets and reads
+      it so. Read as: it is zero beside NTP timestamps.
     full:
       session-sender:
         status: implemented
         spec: ["8.4"]
-        code: [internal/twamp/errest/errest.go#New]
-        tests: [internal/twamp/errest.TestFields, internal/twamp/errest.TestCompute]
+        code: [internal/twamp/errest/errest.go#Compute]
+        tests: [internal/twamp/errest.TestCompute, internal/sender.TestErrorEstimate]
       session-reflector:
         status: implemented
         spec: ["8.4"]
-        code: [internal/twamp/errest/errest.go#New]
-        tests: [internal/twamp/errest.TestFields, internal/twamp/errest.TestCompute]
+        code: [internal/twamp/errest/errest.go#Compute]
+        tests: [internal/reflector.TestFullErrorEstimate, internal/reflector.TestFullTimestampFormat]
     light:
       session-sender:
         status: implemented
         spec: ["8.4"]
-        code: [internal/twamp/errest/errest.go#New]
-        tests: [internal/twamp/errest.TestFields, internal/twamp/errest.TestCompute]
+        code: [internal/twamp/errest/errest.go#Compute]
+        tests: [internal/twamp/errest.TestCompute, internal/sender.TestErrorEstimate]
       session-reflector:
         status: implemented
         spec: ["8.4"]
-        code: [internal/twamp/errest/errest.go#New]
-        tests: [internal/twamp/errest.TestFields, internal/twamp/errest.TestCompute]
+        code: [internal/twamp/errest/errest.go#Compute]
+        tests: [internal/reflector.TestErrorEstimate, internal/reflector.TestLightTimestampFormat]
 
   - id: RFC4656-4.1.2-07
     section: "4.1.2"
@@ -1083,8 +1088,15 @@ requirements:
       server:
         status: implemented
         spec: ["5.7", "5.8"]
-        code: [internal/control/server/conn.go#conn.accept]
-        tests: [internal/control/server.TestRequestAddresses]
+        code:
+          - internal/control/server/conn.go#conn.accept
+          - internal/control/server/ports.go#openFailure
+          - internal/reflector/full.go#Full.Open
+        tests:
+          - internal/control/server.TestRequestAddresses
+          - internal/control/server.TestReceiverAddressNotUnicast
+          - internal/control/server.TestPortAllocation
+          - internal/reflector.TestFullAddressNotOfHost
 
   - id: RFC4656-6.2-03
     section: "6.2"
@@ -1097,18 +1109,18 @@ requirements:
         status: implemented
         spec: ["6.1"]
         code: [internal/sender/full.go#FullConfig.bindSender]
-        tests: [internal/sender.TestRunFullFixedPorts]
+        tests: [internal/sender.TestSourceNotOfHost]
       session-reflector:
         status: implemented
         spec: ["6.1"]
         code: [internal/reflector/full.go#Full.Open]
-        tests: [internal/reflector.TestFullLoopback, internal/tstamp.TestSourceAddress]
+        tests: [internal/reflector.TestFullAddressNotOfHost, internal/reflector.TestFullLoopback]
     light:
       session-sender:
         status: implemented
         spec: ["6.1"]
         code: [internal/sender/sender.go#New]
-        tests: [internal/sender.TestLoopback]
+        tests: [internal/sender.TestSourceNotOfHost]
       session-reflector:
         status: implemented
         spec: ["6.1"]
@@ -1173,8 +1185,8 @@ requirements:
       server:
         status: partial
         spec: ["5.10", A]
-        code: [internal/control/server/server.go#Config.WithDefaults]
-        tests: [internal/config.TestSpecExample]
+        code: [internal/config/config.go#Default, internal/control/server/server.go#Config.WithDefaults]
+        tests: [internal/config.TestSpecExample, internal/control/server.TestConfig]
         note: >-
           The limits on connections and sessions, which bound memory, are on by default. The limit on network capacity,
           reflector.control.rate_limit_pps, is off by default: a conservatively low value would drop the packets of
@@ -1226,7 +1238,7 @@ requirements:
         status: implemented
         spec: ["5.2"]
         code: [internal/twamp/wire/greeting.go#NewServerGreeting]
-        tests: [internal/control/server.TestAuthChallenge]
+        tests: [internal/control/server.TestAuthNoncesDiffer]
         note: "Random, the way the RFC suggests."
 
   - id: RFC4656-6.10-03

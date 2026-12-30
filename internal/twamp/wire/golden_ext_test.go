@@ -44,8 +44,13 @@ func TestGoldenSessionControl(t *testing.T) {
 				t.Errorf("Decode = %+v, %v", m, err)
 			}
 			// Accept is MBZ in the client's messages and ignored there.
-			mbz := bytes.Clone(b)
-			mbz[2], mbz[11] = 0xff, 0xff
+			mbz, first := bytes.Clone(b), 1
+			if c.msg.Command == wire.CommandStartNAck || c.msg.Command == wire.CommandStopNAck {
+				first = 2
+			}
+			for i := first; i < 12; i++ {
+				mbz[i] = 0xff
+			}
 			if !c.msg.Command.IsSessionControl() || m.Decode(mbz) != nil || !reflect.DeepEqual(m, c.msg) {
 				t.Errorf("MBZ octets changed the decoding: %+v", m)
 			}

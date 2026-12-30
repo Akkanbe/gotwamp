@@ -118,12 +118,12 @@ requirements:
         status: implemented
         spec: ["5.6"]
         code: [internal/sender/full.go#RunFull]
-        tests: [internal/sender.TestRunFullExtensions]
+        tests: [internal/testrun.TestSharedRunsAreIndependent, internal/sender.TestRunFullExtensions]
       session-reflector:
         status: implemented
         spec: ["5.7", "6.4"]
         code: [internal/control/server/conn.go#conn.drain]
-        tests: [internal/control/server.TestIndividualSessionControl]
+        tests: [internal/control/server.TestIndividualSessionControl, internal/control/server.TestSharedConnection]
 
   - id: RFC5938-2-02
     section: "2"
@@ -164,7 +164,7 @@ requirements:
         status: implemented
         spec: ["5.7", "6.4"]
         code: [internal/control/server/conn.go#conn.drain]
-        tests: [internal/control/server.TestIndividualSessionControl]
+        tests: [internal/control/server.TestIndividualSessionControl, internal/control/server.TestSharedConnection]
 
   - id: RFC5938-3.1-02
     section: "3.1"
@@ -179,7 +179,7 @@ requirements:
         status: implemented
         spec: ["5.4"]
         code: [internal/control/client/client.go#Client.setUp]
-        tests: [internal/control/client.TestStartNStopN]
+        tests: [internal/control/client.TestSetUpMode]
 
   - id: RFC5938-3.1-03
     section: "3.1"
@@ -237,7 +237,7 @@ requirements:
         status: implemented
         spec: ["5.4"]
         code: [internal/control/client/client.go#Client.setUp]
-        tests: [internal/control/client.TestStartNStopN]
+        tests: [internal/control/client.TestSetUpMode]
 
   - id: RFC5938-3.1-06
     section: "3.1"
@@ -252,7 +252,7 @@ requirements:
         status: implemented
         spec: ["5.4"]
         code: [internal/control/client/client.go#Client.setUp]
-        tests: [internal/sender.TestRunFullExtensions]
+        tests: [internal/control/client.TestSetUpMode, internal/sender.TestRunFullExtensions]
 
   - id: RFC5938-3.2-01
     section: "3.2"
@@ -331,13 +331,16 @@ requirements:
         code: [internal/twamp/wire/isc.go#SessionControl.Append]
         tests: [internal/twamp/wire.TestGoldenSessionControl]
       server:
-        status: implemented
+        status: partial
         spec: ["5.7"]
         code: [internal/control/server/conn.go#conn.messageSize]
         tests: [internal/control/server.TestIndividualSessionControlRaw]
         note: >-
-          The number gives the length of the message, so a mismatch shows as a truncated or an unknown next
-          command; neither is affirmed.
+          The number gives the length of the message. With fewer SIDs than that, the message stays incomplete, and the
+          server closes the connection without an answer unless the client sends more. With more SIDs, the rest is
+          read as the next message. In the unauthenticated mode, where nothing covers the message, the server has then
+          already affirmed the sessions that the number covers; in the other modes the HMAC fails. Only the case of
+          fewer SIDs is tested.
 
   - id: RFC5938-3.2-05
     section: "3.2"
@@ -353,7 +356,9 @@ requirements:
         code:
           - internal/control/server/isc.go#conn.handleStartN
           - internal/control/server/isc.go#conn.acknowledge
-        tests: [internal/control/server.TestIndividualSessionControl]
+        tests:
+          - internal/control/server.TestIndividualSessionControl
+          - internal/control/server.TestIndividualSessionControlRaw
 
   - id: RFC5938-3.2-06
     section: "3.2"
@@ -405,6 +410,7 @@ requirements:
         tests:
           - internal/twamp/wire.TestGoldenSessionControl
           - internal/control/server.TestIndividualSessionControl
+          - internal/control/server.TestIndividualSessionControlRaw
 
   - id: RFC5938-3.3-02
     section: "3.3"
@@ -508,8 +514,8 @@ requirements:
       control-client:
         status: implemented
         spec: ["5.3"]
-        code: [internal/twamp/wire/isc.go#SessionControl.Append]
-        tests: [internal/twamp/wire.TestGoldenSessionControl]
+        code: [internal/control/client/isc.go#Client.StopN, internal/twamp/wire/isc.go#SessionControl.Append]
+        tests: [internal/twamp/wire.TestGoldenSessionControl, internal/control/client.TestStartNStopN]
       server:
         status: implemented
         spec: ["5.7"]
@@ -528,7 +534,9 @@ requirements:
         status: implemented
         spec: ["5.7"]
         code: [internal/control/server/isc.go#conn.handleStopN]
-        tests: [internal/control/server.TestIndividualSessionControl]
+        tests:
+          - internal/control/server.TestIndividualSessionControl
+          - internal/control/server.TestIndividualSessionControlStopAfterRefWait
 
   - id: RFC5938-3.4-06
     section: "3.4"
@@ -557,7 +565,9 @@ requirements:
         status: implemented
         spec: ["5.7"]
         code: [internal/control/server/isc.go#conn.handleStopN, internal/control/server/isc.go#conn.acknowledge]
-        tests: [internal/control/server.TestIndividualSessionControl]
+        tests:
+          - internal/control/server.TestIndividualSessionControl
+          - internal/control/server.TestIndividualSessionControlStopAfterRefWait
 
   - id: RFC5938-3.5-02
     section: "3.5"
@@ -580,6 +590,7 @@ requirements:
         tests:
           - internal/twamp/wire.TestGoldenSessionControl
           - internal/control/server.TestIndividualSessionControl
+          - internal/control/server.TestIndividualSessionControlStopAfterRefWait
 
   - id: RFC5938-3.5-03
     section: "3.5"
@@ -626,8 +637,7 @@ requirements:
         status: implemented
         spec: ["5.7"]
         code: [internal/control/server/conn.go#conn.onTimer]
-        tests: [internal/control/server.TestRefWait]
-        note: "One timer serves both kinds of session control; the test uses Start-Sessions."
+        tests: [internal/control/server.TestServWaitAfterRefWait]
 
   - id: RFC5938-3.6-03
     section: "3.6"
@@ -655,7 +665,7 @@ requirements:
         status: implemented
         spec: ["5.4"]
         code: [internal/control/client/client.go#Client.setUp]
-        tests: [internal/control/client.TestFullExchange, internal/control/client.TestStartNStopN]
+        tests: [internal/control/client.TestSetUpMode, internal/control/client.TestStartNStopN]
 
   - id: RFC5938-4.1-01
     section: "4.1"
@@ -699,7 +709,7 @@ requirements:
         status: implemented
         spec: ["5.7", "6.4"]
         code: [internal/control/server/conn.go#conn.drain, internal/reflector/full.go#fullSession.admit]
-        tests: [internal/control/server.TestIndividualSessionControl, internal/reflector.TestFullLifecycle]
+        tests: [internal/control/server.TestSharedConnection, internal/reflector.TestFullLifecycle]
 
   - id: RFC5938-4.2-03
     section: "4.2"

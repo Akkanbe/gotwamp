@@ -1188,6 +1188,9 @@ func TestOWDValidity(t *testing.T) {
 				if sum.OWDValid != tc.want || sum.SenderSynced != tc.senderSynced {
 					t.Errorf("summary OWDValid %v, SenderSynced %v", sum.OWDValid, sum.SenderSynced)
 				}
+				if ee := l.sentPackets()[0].pkt.ErrorEstimate; ee.Synchronized() != tc.senderSynced {
+					t.Errorf("sent Error Estimate %v, want synchronized %v", ee, tc.senderSynced)
+				}
 				for _, p := range rec.packets {
 					if p.Result.Metrics.OWDValid != tc.want || p.Result.Metrics.Forward != 5*time.Millisecond {
 						t.Errorf("seq %d: OWDValid %v, forward %v", p.Record.SenderSeq, p.Result.Metrics.OWDValid, p.Result.Metrics.Forward)

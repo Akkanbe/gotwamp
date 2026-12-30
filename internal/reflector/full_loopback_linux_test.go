@@ -4,8 +4,10 @@ package reflector_test
 
 import (
 	"context"
+	"errors"
 	"net"
 	"net/netip"
+	"syscall"
 	"testing"
 	"time"
 
@@ -16,6 +18,19 @@ import (
 	"github.com/Akkanbe/gotwamp/internal/twamp/ntptime"
 	"github.com/Akkanbe/gotwamp/internal/twamp/wire"
 )
+
+// TestFullAddressNotOfHost: a session on an address that is not of this host
+// cannot be opened, which has the server decline the request (RFC 4656 §6.2).
+func TestFullAddressNotOfHost(t *testing.T) {
+	full, err := reflector.NewFull(reflector.FullConfig{}, reflector.Deps{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	s, err := full.Open(server.SessionSpec{Local: netip.MustParseAddrPort("192.0.2.1:41000")})
+	if !errors.Is(err, syscall.EADDRNOTAVAIL) {
+		t.Errorf("Open = %v, %v; want EADDRNOTAVAIL", s, err)
+	}
+}
 
 // TestFullLoopback runs TWAMP Full end to end on loopback: the control
 // client and server over TCP, the Full reflector on a real UDP socket.
